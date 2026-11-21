@@ -7,17 +7,21 @@ import { test } from 'node:test';
 
 import { fc } from '@yaltaan/testing';
 import { assertDeclaredReads, checkRules, requiredPaths } from '@yaltaan/rules';
+import * as schemaLibrary from '@yaltaan/schema';
 
 import { derivations as derivationNames, rules as catalogue } from './model.ts';
 import { scenarios, type Scenario } from './scenarios.ts';
 import {
   dayNumber,
   derivations,
+  frenchVatKey,
   isIban,
   isSiren,
   pilotParts,
+  schemasOf,
   submitApplication,
   type PilotParts,
+  type SchemaLibrary,
   type Submission,
 } from './form.ts';
 
@@ -135,6 +139,152 @@ test('taking any rule or derivation out of the form fails at least one scenario'
   assert.deepEqual(unpinned, []);
 });
 
+// The schema's constraints, found by building it: every call of a constructor that takes a bound, a pattern, a list of
+// options or a literal is a place where the schema refuses something. Each is changed alone: taken out, moved one step
+// inward so that the limit itself is refused, and, for a whole number, a length or a count, moved one step outward so
+// that one past the limit is taken. A scenario must notice each change; one that none notices is a constraint the
+// scenarios do not pin. Not changed: the type of each field, the keys an object requires, and a bound on a number that
+// is not whole moved outward, where no step is the next value a user would enter.
+
+type Options = Readonly<Record<string, unknown>>;
+
+/** A change of one constraint: the call it applies to, by its order in the building, and its new options. */
+interface Change {
+  readonly label: string;
+  readonly call: number;
+  readonly constructor: 'string' | 'number' | 'array' | 'picklist' | 'literal';
+  readonly options: (options: Options) => Options | undefined;
+}
+
+/** The next float above `value`, or below it with `step` -1: the smallest move that changes what a bound takes. */
+function nextFloat(value: number, step: 1 | -1): number {
+  const view = new DataView(new ArrayBuffer(8));
+  view.setFloat64(0, value);
+  const bits = view.getBigInt64(0);
+  view.setBigInt64(
+    0,
+    value === 0 ? (step === 1 ? 1n : -9223372036854775807n) : bits + BigInt(value > 0 ? step : -step),
+  );
+  return view.getFloat64(0);
+}
+
+const without = (options: Options, name: string): Options =>
+  Object.fromEntries(Object.entries(options).filter(([key]) => key !== name));
+
+// A text with a pattern needs a maxLength: taken out, it becomes one no text of the scenarios reaches.
+const NO_LIMIT = 1_000_000;
+
+/** What can change in a call whose options are `options`. */
+function changesOf(call: number, constructor: Change['constructor'], options: Options): Change[] {
+  const at = (label: string, change: Change['options']): Change => ({
+    label: `${constructor} #${call} ${label}`,
+    call,
+    constructor,
+    options: change,
+  });
+  if (constructor === 'picklist' || constructor === 'literal') {
+    return [at('taken out', () => undefined)];
+  }
+  const changes: Change[] = [];
+  const whole = constructor !== 'number' || options['integer'] === true;
+  for (const [name, inward, isMinimum] of [
+    ['minLength', 1, true],
+    ['maxLength', -1, false],
+    ['min', 1, true],
+    ['max', -1, false],
+  ] as const) {
+    const bound = options[name];
+    if (typeof bound !== 'number') {
+      continue;
+    }
+    const lengthWithPattern = name === 'maxLength' && options['pattern'] !== undefined;
+    changes.push(
+      at(`${name} taken out`, () => (lengthWithPattern ? { ...options, maxLength: NO_LIMIT } : without(options, name))),
+    );
+    const step = name === 'min' || name === 'max' ? (whole ? 1 : 0) : 1;
+    const tighter = step === 0 ? nextFloat(bound, inward) : bound + inward;
+    changes.push(at(`${name} ${bound} → ${tighter}`, () => ({ ...options, [name]: tighter })));
+    const looser = bound - inward * step;
+    if (step !== 0 && looser >= 0 && !(isMinimum && looser === 0 && constructor !== 'number')) {
+      changes.push(at(`${name} ${bound} → ${looser}`, () => ({ ...options, [name]: looser })));
+    }
+  }
+  if (constructor === 'number' && options['integer'] === true) {
+    changes.push(at('integer taken out', () => without(options, 'integer')));
+  }
+  if (options['pattern'] !== undefined) {
+    changes.push(at('pattern taken out', () => without(options, 'pattern')));
+  }
+  return changes;
+}
+
+/** The library the schema is built with, `change` applied to the call it names, every call counted. */
+function libraryWith(change: Change | undefined, seen: Change[] = []): SchemaLibrary {
+  let calls = 0;
+  const { string, number, array, picklist, literal } = schemaLibrary;
+  const counted = <F extends (...args: never[]) => unknown>(
+    constructor: Change['constructor'],
+    build: F,
+    optionsOf: (args: Parameters<F>) => Options,
+    rebuild: (args: Parameters<F>, options: Options | undefined) => ReturnType<F>,
+  ): F =>
+    ((...args: Parameters<F>) => {
+      const call = calls++;
+      const options = optionsOf(args);
+      seen.push(...changesOf(call, constructor, options));
+      return change?.call === call ? rebuild(args, change.options(options)) : build(...args);
+    }) as F;
+  return {
+    ...schemaLibrary,
+    string: counted(
+      'string',
+      string,
+      ([options]) => (options ?? {}) as Options,
+      (_, options) => string(options as never),
+    ),
+    number: counted(
+      'number',
+      number,
+      ([options]) => (options ?? {}) as Options,
+      (_, options) => number(options as never),
+    ),
+    array: counted(
+      'array',
+      array,
+      ([, options]) => (options ?? {}) as Options,
+      ([element], options) => array(element, options as never),
+    ),
+    // A list of options taken out: any value of their type.
+    picklist: counted(
+      'picklist',
+      picklist,
+      () => ({}),
+      ([options]) => (typeof options[0] === 'number' ? number() : string()) as never,
+    ),
+    literal: counted(
+      'literal',
+      literal,
+      () => ({}),
+      () => schemaLibrary.boolean() as never,
+    ),
+  };
+}
+
+test('every constraint of the schema, taken out or moved a step inward or outward, fails at least one scenario', () => {
+  const today = scenarios[0]!.today;
+  const whole = pilotParts(today);
+  const changes: Change[] = [];
+  schemasOf(libraryWith(undefined, changes));
+  assert.ok(changes.length > 60, `${changes.length} changes`);
+  const unpinned = changes
+    .filter((change) => {
+      const parts = { ...whole, schema: schemasOf(libraryWith(change)).applicationSchema as PilotParts['schema'] };
+      return scenarios.every((scenario) => run(scenario, parts).length === 0);
+    })
+    .map((change) => change.label);
+  assert.deepEqual(unpinned, []);
+});
+
 test('the form derives what the catalogue lists, by the same names', () => {
   assert.deepEqual(Object.keys(derivations).sort(), Object.keys(derivationNames).sort());
 });
@@ -227,6 +377,12 @@ test('a SIREN, an IBAN and a day are read as their standards say', () => {
     assert.ok(isIban(iban.toLowerCase().replace(/(.{4})/g, '$1 ')), `${iban} written in groups`);
   }
   assert.ok(!isIban('FR7630006000011234567890188') && !isIban('FR76') && !isIban('7630006000011234567890189'));
+  // Keys worked out by hand: 404833048 mod 97 = 56 and (12 + 168) mod 97 = 83; 123456782 mod 97 = 32 and
+  // (12 + 96) mod 97 = 11; a multiple of 97 has the key 12; a key under 10 is written with two digits.
+  assert.equal(frenchVatKey('404833048'), '83');
+  assert.equal(frenchVatKey('123456782'), '11');
+  assert.equal(frenchVatKey('000000097'), '12');
+  assert.equal(frenchVatKey('000000029'), '02');
   assert.equal(dayNumber('1970-01-02'), 1);
   assert.equal(dayNumber('2024-02-29'), 19_782);
   for (const text of ['2026-02-29', '2026-13-01', '2026-00-10', '2026-04-31', '26-01-01', '2026-1-1', 1, undefined]) {

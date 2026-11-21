@@ -63,7 +63,8 @@ export function liveSpec(today: string): Spec {
         legalFormOther: input(company.legalFormOther),
         foundedOn: input(company.foundedOn),
         headOffice: readAsOne(company.headOffice),
-        billingSameAsHeadOffice: field(false, { schema: company.billingSameAsHeadOffice }),
+        // Checked when the form opens, as the catalogue says: the billing address follows the head office.
+        billingSameAsHeadOffice: field(true, { schema: company.billingSameAsHeadOffice }),
         billingAddress: subForm(company.headOffice.entries, 'billingSameAsHeadOffice', true),
         hasParentCompany: field(false, { schema: company.hasParentCompany }),
         parent: subForm(parent.entries, 'hasParentCompany', false),

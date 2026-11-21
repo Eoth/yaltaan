@@ -146,6 +146,8 @@ export interface Field {
   readonly kind: FieldKind;
   /** Computed by the form from other fields, shown read-only. */
   readonly derived?: true;
+  /** The identity of a list element, given by the application when it creates the element, never shown. */
+  readonly identity?: true;
 }
 
 const address = (prefix: string, step: Step): Record<string, Field> => ({
@@ -182,11 +184,13 @@ export const fields: Readonly<Record<string, Field>> = {
   'company.parent.ownershipPercent': { step: 'company', kind: 'number' },
   ...address('company.parent.address', 'company'),
   contacts: { step: 'contacts', kind: 'list' },
+  'contacts[*].key': { step: 'contacts', kind: 'text', identity: true },
   'contacts[*].firstName': { step: 'contacts', kind: 'text' },
   'contacts[*].lastName': { step: 'contacts', kind: 'text' },
   'contacts[*].email': { step: 'contacts', kind: 'text' },
   'contacts[*].phone': { step: 'contacts', kind: 'text' },
   'contacts[*].roles': { step: 'contacts', kind: 'choices' },
+  'contacts[*].roles[*]': { step: 'contacts', kind: 'choice' },
   'contacts[*].primary': { step: 'contacts', kind: 'boolean' },
   bank: { step: 'bank', kind: 'object' },
   'bank.iban': { step: 'bank', kind: 'text' },
@@ -199,8 +203,10 @@ export const fields: Readonly<Record<string, Field>> = {
   'terms.contractSignedOn': { step: 'terms', kind: 'date' },
   'terms.validFrom': { step: 'terms', kind: 'date' },
   'terms.validTo': { step: 'terms', kind: 'date' },
+  catalogue: { step: 'catalogue', kind: 'object' },
   'catalogue.currency': { step: 'catalogue', kind: 'choice' },
   'catalogue.products': { step: 'catalogue', kind: 'list' },
+  'catalogue.products[*].key': { step: 'catalogue', kind: 'text', identity: true },
   'catalogue.products[*].reference': { step: 'catalogue', kind: 'text' },
   'catalogue.products[*].label': { step: 'catalogue', kind: 'text' },
   'catalogue.products[*].category': { step: 'catalogue', kind: 'choice' },
@@ -210,17 +216,70 @@ export const fields: Readonly<Record<string, Field>> = {
   'catalogue.products[*].priceIncludingVat': { step: 'catalogue', kind: 'number', derived: true },
   'catalogue.products[*].minimumQuantity': { step: 'catalogue', kind: 'whole-number' },
   'catalogue.products[*].volumeDiscounts': { step: 'catalogue', kind: 'list' },
+  'catalogue.products[*].volumeDiscounts[*].key': { step: 'catalogue', kind: 'text', identity: true },
   'catalogue.products[*].volumeDiscounts[*].fromQuantity': { step: 'catalogue', kind: 'whole-number' },
   'catalogue.products[*].volumeDiscounts[*].discountPercent': { step: 'catalogue', kind: 'number' },
   'catalogue.summary.productCount': { step: 'catalogue', kind: 'whole-number', derived: true },
   'catalogue.summary.highestDiscount': { step: 'catalogue', kind: 'number', derived: true },
   documents: { step: 'documents', kind: 'list' },
+  'documents[*].key': { step: 'documents', kind: 'text', identity: true },
   'documents[*].kind': { step: 'documents', kind: 'choice' },
   'documents[*].fileName': { step: 'documents', kind: 'text' },
   'documents[*].issuedOn': { step: 'documents', kind: 'date' },
   'documents[*].expiresOn': { step: 'documents', kind: 'date' },
+  declarations: { step: 'documents', kind: 'object' },
   'declarations.accuracy': { step: 'documents', kind: 'boolean' },
   'declarations.dataProcessing': { step: 'documents', kind: 'boolean' },
+};
+
+const addressLengths = (prefix: string): Record<string, number> => ({
+  [`${prefix}.street`]: 120,
+  [`${prefix}.postalCode`]: 12,
+  [`${prefix}.city`]: 80,
+  [`${prefix}.country`]: 2,
+});
+
+/**
+ * The longest text each field of text or date takes, in UTF-16 code units: the `maxlength` of its input, which keeps an
+ * entry, or a request built to break the form, finite. A field of text or date has a length here, and only those.
+ */
+export const lengths: Readonly<Record<string, number>> = {
+  'company.legalName': 120,
+  'company.country': 2,
+  'company.siren': 9,
+  'company.foreignRegistration': 40,
+  // The longest VAT numbers of the European Union, in Lithuania, the Netherlands and Sweden, have 14 characters.
+  'company.vatNumber': 14,
+  'company.legalFormOther': 60,
+  'company.foundedOn': 10,
+  ...addressLengths('company.headOffice'),
+  ...addressLengths('company.billingAddress'),
+  'company.parent.legalName': 120,
+  'company.parent.country': 2,
+  'company.parent.siren': 9,
+  'company.parent.foreignRegistration': 40,
+  ...addressLengths('company.parent.address'),
+  'contacts[*].key': 64,
+  'contacts[*].firstName': 60,
+  'contacts[*].lastName': 60,
+  'contacts[*].email': 254,
+  'contacts[*].phone': 30,
+  // 34 characters, written in groups of four: 8 spaces between them.
+  'bank.iban': 42,
+  'bank.bic': 11,
+  'bank.accountHolder': 120,
+  'terms.contractNumber': 40,
+  'terms.contractSignedOn': 10,
+  'terms.validFrom': 10,
+  'terms.validTo': 10,
+  'catalogue.products[*].key': 64,
+  'catalogue.products[*].reference': 40,
+  'catalogue.products[*].label': 120,
+  'catalogue.products[*].volumeDiscounts[*].key': 64,
+  'documents[*].key': 64,
+  'documents[*].fileName': 255,
+  'documents[*].issuedOn': 10,
+  'documents[*].expiresOn': 10,
 };
 
 /** Who checks a rule: the schema of one field, a rule across fields, or the server after submission. */
@@ -236,6 +295,52 @@ export interface PilotRule {
 }
 
 const postalCodes = ['company.headOffice', 'company.billingAddress', 'company.parent.address'];
+
+const countries = [
+  'company.country',
+  'company.headOffice.country',
+  'company.billingAddress.country',
+  'company.parent.country',
+  'company.parent.address.country',
+];
+
+const requiredTexts = [
+  'company.foundedOn',
+  'company.parent.legalName',
+  'contacts[*].firstName',
+  'contacts[*].lastName',
+  'bank.iban',
+  'bank.accountHolder',
+  'terms.validFrom',
+  'catalogue.products[*].reference',
+  'catalogue.products[*].label',
+  'documents[*].fileName',
+  'documents[*].issuedOn',
+];
+
+const choices = [
+  'company.legalForm',
+  'contacts[*].roles[*]',
+  'terms.paymentTerm',
+  'catalogue.currency',
+  'catalogue.products[*].category',
+  'catalogue.products[*].vatRate',
+  'documents[*].kind',
+];
+
+const requiredNumbers = [
+  'company.parent.ownershipPercent',
+  'catalogue.products[*].unitPrice',
+  'catalogue.products[*].minimumQuantity',
+  'catalogue.products[*].volumeDiscounts[*].fromQuantity',
+  'catalogue.products[*].volumeDiscounts[*].discountPercent',
+];
+
+const wholeNumbers = [
+  'terms.depositPercent',
+  'catalogue.products[*].minimumQuantity',
+  'catalogue.products[*].volumeDiscounts[*].fromQuantity',
+];
 
 const dates = [
   'company.foundedOn',
@@ -254,7 +359,7 @@ export const rules: Readonly<Record<string, PilotRule>> = {
   'legal-name': {
     source: 'schema',
     code: 'schema.too_short',
-    says: 'The legal name has 2 to 120 characters once trimmed.',
+    says: 'The legal name has 2 characters at least once trimmed.',
     reads: ['company.legalName'],
     marks: ['company.legalName'],
   },
@@ -293,6 +398,15 @@ export const rules: Readonly<Record<string, PilotRule>> = {
     reads: ['company.country', 'company.vatNumber'],
     marks: ['company.vatNumber'],
   },
+  'vat-key': {
+    source: 'schema',
+    code: 'pilot.vat_key',
+    says:
+      "A French VAT number is FR, a key of two digits and the company's SIREN, the key being " +
+      '(12 + 3 × (SIREN mod 97)) mod 97.',
+    reads: ['company.vatNumber', 'company.siren'],
+    marks: ['company.vatNumber'],
+  },
   'legal-form-other': {
     source: 'rule',
     code: 'rules.required_if',
@@ -313,6 +427,51 @@ export const rules: Readonly<Record<string, PilotRule>> = {
     says: 'A date is a day of the calendar, written YYYY-MM-DD.',
     reads: dates,
     marks: dates,
+  },
+  'country-code': {
+    source: 'schema',
+    code: 'schema.invalid_format',
+    says: 'A country is two capital letters (ISO 3166-1 alpha-2).',
+    reads: countries,
+    marks: countries,
+  },
+  'required-text': {
+    source: 'schema',
+    code: 'schema.too_short',
+    says:
+      'A text the application cannot do without is filled: the founding date, the name of the parent company, each ' +
+      'name of a contact, the IBAN and its holder, the first day of the terms, the reference and the label of a ' +
+      'product, the name and the issue date of a document.',
+    reads: requiredTexts,
+    marks: requiredTexts,
+  },
+  'text-length': {
+    source: 'schema',
+    code: 'schema.too_long',
+    says: 'A text is no longer than its input allows (`lengths`).',
+    reads: Object.keys(lengths),
+    marks: Object.keys(lengths),
+  },
+  choice: {
+    source: 'schema',
+    code: 'schema.invalid_value',
+    says: 'A choice is one of its options; left empty, it is none.',
+    reads: choices,
+    marks: choices,
+  },
+  'number-entered': {
+    source: 'schema',
+    code: 'schema.invalid_type',
+    says: 'A number the application needs is entered: an empty number input holds none.',
+    reads: requiredNumbers,
+    marks: requiredNumbers,
+  },
+  'whole-number': {
+    source: 'schema',
+    code: 'schema.not_integer',
+    says: 'A deposit percentage and a quantity are whole numbers.',
+    reads: wholeNumbers,
+    marks: wholeNumbers,
   },
   'address-fields': {
     source: 'schema',
@@ -352,14 +511,28 @@ export const rules: Readonly<Record<string, PilotRule>> = {
   'parent-ownership': {
     source: 'schema',
     code: 'schema.too_small',
-    says: 'A parent company holds 50 to 100 % of the supplier.',
+    says: 'A parent company holds 50 % of the supplier at least.',
+    reads: ['company.parent.ownershipPercent'],
+    marks: ['company.parent.ownershipPercent'],
+  },
+  'parent-ownership-max': {
+    source: 'schema',
+    code: 'schema.too_large',
+    says: 'A parent company holds 100 % of the supplier at most.',
     reads: ['company.parent.ownershipPercent'],
     marks: ['company.parent.ownershipPercent'],
   },
   'contacts-count': {
     source: 'schema',
     code: 'schema.too_small',
-    says: 'One to five contacts.',
+    says: 'One contact at least.',
+    reads: ['contacts'],
+    marks: ['contacts'],
+  },
+  'contacts-max': {
+    source: 'schema',
+    code: 'schema.too_large',
+    says: 'Five contacts at most.',
     reads: ['contacts'],
     marks: ['contacts'],
   },
@@ -381,6 +554,13 @@ export const rules: Readonly<Record<string, PilotRule>> = {
     source: 'schema',
     code: 'schema.too_small',
     says: 'A contact has at least one role.',
+    reads: ['contacts[*].roles'],
+    marks: ['contacts[*].roles'],
+  },
+  'contact-roles-max': {
+    source: 'schema',
+    code: 'schema.too_large',
+    says: 'A contact has the three roles at most, each once.',
     reads: ['contacts[*].roles'],
     marks: ['contacts[*].roles'],
   },
@@ -422,7 +602,14 @@ export const rules: Readonly<Record<string, PilotRule>> = {
   'deposit-range': {
     source: 'schema',
     code: 'schema.too_large',
-    says: 'A deposit is a whole percentage from 1 to 50.',
+    says: 'A deposit is 50 % at most.',
+    reads: ['terms.depositPercent'],
+    marks: ['terms.depositPercent'],
+  },
+  'deposit-min': {
+    source: 'schema',
+    code: 'schema.too_small',
+    says: 'A deposit is 1 % at least.',
     reads: ['terms.depositPercent'],
     marks: ['terms.depositPercent'],
   },
@@ -443,7 +630,14 @@ export const rules: Readonly<Record<string, PilotRule>> = {
   'catalogue-not-empty': {
     source: 'schema',
     code: 'schema.too_small',
-    says: 'The catalogue lists one to fifty products.',
+    says: 'The catalogue lists one product at least.',
+    reads: ['catalogue.products'],
+    marks: ['catalogue.products'],
+  },
+  'catalogue-max': {
+    source: 'schema',
+    code: 'schema.too_large',
+    says: 'The catalogue lists fifty products at most.',
     reads: ['catalogue.products'],
     marks: ['catalogue.products'],
   },
@@ -457,7 +651,7 @@ export const rules: Readonly<Record<string, PilotRule>> = {
   'unit-price-positive': {
     source: 'schema',
     code: 'schema.too_small',
-    says: 'A unit price is above zero.',
+    says: 'A unit price is one cent at least.',
     reads: ['catalogue.products[*].unitPrice'],
     marks: ['catalogue.products[*].unitPrice'],
   },
@@ -467,6 +661,13 @@ export const rules: Readonly<Record<string, PilotRule>> = {
     says: 'A taxable product gives its VAT rate.',
     reads: ['catalogue.products[*].taxable', 'catalogue.products[*].vatRate'],
     marks: ['catalogue.products[*].vatRate'],
+  },
+  'quantity-min': {
+    source: 'schema',
+    code: 'schema.too_small',
+    says: "A product's minimum quantity, and the quantity a discount starts from, are 1 at least.",
+    reads: ['catalogue.products[*].minimumQuantity', 'catalogue.products[*].volumeDiscounts[*].fromQuantity'],
+    marks: ['catalogue.products[*].minimumQuantity', 'catalogue.products[*].volumeDiscounts[*].fromQuantity'],
   },
   'tiers-count': {
     source: 'schema',
@@ -499,9 +700,23 @@ export const rules: Readonly<Record<string, PilotRule>> = {
   'discount-range': {
     source: 'schema',
     code: 'schema.too_large',
-    says: 'A discount is above 0 and at most 50 %.',
+    says: 'A discount is 50 % at most.',
     reads: ['catalogue.products[*].volumeDiscounts[*].discountPercent'],
     marks: ['catalogue.products[*].volumeDiscounts[*].discountPercent'],
+  },
+  'discount-min': {
+    source: 'schema',
+    code: 'schema.too_small',
+    says: 'A discount is 0.01 % at least.',
+    reads: ['catalogue.products[*].volumeDiscounts[*].discountPercent'],
+    marks: ['catalogue.products[*].volumeDiscounts[*].discountPercent'],
+  },
+  'documents-max': {
+    source: 'schema',
+    code: 'schema.too_large',
+    says: 'Twenty documents at most.',
+    reads: ['documents'],
+    marks: ['documents'],
   },
   'insurance-expiry': {
     source: 'rule',
@@ -530,6 +745,13 @@ export const rules: Readonly<Record<string, PilotRule>> = {
     says: 'A Kbis extract was issued at most 90 days before today.',
     reads: ['documents[*].kind', 'documents[*].issuedOn'],
     marks: ['documents[*].issuedOn'],
+  },
+  'insurance-valid': {
+    source: 'schema',
+    code: 'pilot.document_expired',
+    says: 'An insurance certificate is still valid today: it expires today or later.',
+    reads: ['documents[*].kind', 'documents[*].expiresOn'],
+    marks: ['documents[*].expiresOn'],
   },
   declarations: {
     source: 'schema',

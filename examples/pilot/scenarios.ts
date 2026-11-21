@@ -1,9 +1,9 @@
 // The acceptance scenarios of the pilot form, as data: the values a user enters, the day of the submission, what the
 // server answers, every issue the form must show (by rule and path) and every value it must derive. Written before the
 // code that will pass them; the same scenarios become executable once a schema and rules exist to run them. Every
-// number in them is made up: the SIRENs 123456782 and 222222226 only satisfy their checksum, the IBANs are the examples
-// of the IBAN registry.
-import type { Address, PilotPath, Product, SupplierApplication } from './model.ts';
+// number in them is made up: the SIRENs 123456782 and 222222226 only satisfy their checksum, the French VAT number is
+// computed from the first, the IBANs are the examples of the IBAN registry.
+import { lengths, type Address, type PilotPath, type Product, type SupplierApplication } from './model.ts';
 
 /** What the server answers when the form submits valid values. */
 export type ServerAnswer = 'accepted' | 'siren-taken' | 'iban-rejected' | 'unavailable';
@@ -72,7 +72,7 @@ export const frenchSupplier: SupplierApplication = {
     legalName: 'Atelier Durand SAS',
     country: 'FR',
     siren: '123456782',
-    vatNumber: 'FR32123456782',
+    vatNumber: 'FR11123456782',
     legalForm: 'SAS',
     foundedOn: '2012-03-01',
     headOffice: parisOffice,
@@ -217,6 +217,81 @@ function without<T extends object, K extends keyof T>(value: T, key: K): Omit<T,
   delete copy[key];
   return copy as Omit<T, K>;
 }
+
+/** A text of `count` UTF-16 code units, `letter` repeated: the length of an input at its limit, or past it. */
+const chars = (count: number, letter = 'x'): string => letter.repeat(count);
+
+/** The limit of a text field (`lengths`), and one past it. */
+const longest = (pattern: string): number => lengths[pattern]!;
+const past = (pattern: string): number => longest(pattern) + 1;
+
+/** An email address of `count` characters. */
+const emailOf = (count: number): string => `${chars(count - '@example.org'.length, 'e')}@example.org`;
+
+/** A valid IBAN, written in groups of four and padded with spaces to `count` characters. */
+const ibanOf = (count: number): string => 'FR76 3000 6000 0112 3456 7890 189'.padEnd(count, ' ');
+
+const german = germanSupplier.company;
+const germanParent = german.parent!;
+const [software] = germanSupplier.catalogue.products as readonly [Product];
+const [tierFrom10, tierFrom50] = software.volumeDiscounts as readonly [
+  Product['volumeDiscounts'][number],
+  Product['volumeDiscounts'][number],
+];
+
+/** The German supplier with some company fields replaced. */
+const withGermanCompany = (company: Partial<Company>): SupplierApplication => ({
+  ...germanSupplier,
+  company: { ...german, ...company },
+});
+
+const withGermanProduct = (product: Partial<Product>): SupplierApplication => ({
+  ...germanSupplier,
+  catalogue: { ...germanSupplier.catalogue, products: [{ ...software, ...product }] },
+});
+
+/** A product of a long catalogue: not taxable, sold by one, without discount. */
+const plainProduct = (index: number): Product => ({
+  key: `p${index}`,
+  reference: `GEN-${String(index).padStart(3, '0')}`,
+  label: `Catalogue item ${index}`,
+  category: 'goods',
+  unitPrice: index,
+  taxable: false,
+  minimumQuantity: 1,
+  volumeDiscounts: [],
+});
+
+/** A contact of a long list: sales only, not primary. */
+const salesContact = (index: number): SupplierApplication['contacts'][number] => ({
+  key: `c${index}`,
+  firstName: 'Contact',
+  lastName: `Number ${index}`,
+  email: `contact.${index}@atelier-durand.example`,
+  roles: ['sales'],
+  primary: false,
+});
+
+/** A document of a long list: another kind of document, issued this year. */
+const otherDocument = (index: number): SupplierApplication['documents'][number] => ({
+  key: `d${index}`,
+  kind: 'other',
+  fileName: `annexe-${index}.pdf`,
+  issuedOn: '2026-10-01',
+});
+
+const range = (from: number, to: number): number[] => Array.from({ length: to - from + 1 }, (_, at) => from + at);
+
+const textTooLong = (...path: PilotPath): ExpectedIssue => issue('text-length', ...path);
+
+const contactKey = chars(longest('contacts[*].key'), 'k');
+const productKey = chars(longest('catalogue.products[*].key'), 'p');
+const tierKey = chars(longest('catalogue.products[*].volumeDiscounts[*].key'), 't');
+const documentKey = chars(longest('documents[*].key'), 'd');
+const pastContactKey = chars(past('contacts[*].key'), 'k');
+const pastProductKey = chars(past('catalogue.products[*].key'), 'p');
+const pastTierKey = chars(past('catalogue.products[*].volumeDiscounts[*].key'), 't');
+const pastDocumentKey = chars(past('documents[*].key'), 'd');
 
 export const scenarios: readonly Scenario[] = [
   {
@@ -810,6 +885,637 @@ export const scenarios: readonly Scenario[] = [
     },
     server: 'accepted',
     issues: [],
+    derived: [],
+  },
+  {
+    name: 'French VAT number with a wrong key',
+    given: 'the SIREN 123456782 behind the key 32, where its key is 11',
+    today,
+    values: withCompany({ vatNumber: 'FR32123456782' }),
+    server: 'accepted',
+    issues: [issue('vat-key', 'company', 'vatNumber')],
+    derived: [],
+  },
+  {
+    name: 'French VAT number of another company',
+    given: 'the VAT number of the SIREN 222222226, its key right, on the company whose SIREN is 123456782',
+    today,
+    values: withCompany({ vatNumber: 'FR46222222226' }),
+    server: 'accepted',
+    issues: [issue('vat-key', 'company', 'vatNumber')],
+    derived: [],
+  },
+  {
+    name: 'every rule at its limit, on the passing side',
+    given:
+      'founded today, a Kbis issued 90 days ago, an insurance expiring today, terms of one day, the first discount ' +
+      'from the minimum quantity, two discounts alike, a bank letter expiring the day after its issue',
+    today,
+    values: {
+      ...withCompany({ foundedOn: today }),
+      terms: { ...frenchSupplier.terms, validTo: frenchSupplier.terms.validFrom },
+      catalogue: {
+        ...frenchSupplier.catalogue,
+        products: [
+          {
+            ...chairs,
+            volumeDiscounts: [
+              { key: 't1', fromQuantity: 10, discountPercent: 5 },
+              { key: 't2', fromQuantity: 200, discountPercent: 5 },
+            ],
+          },
+          assembly,
+        ],
+      },
+      documents: [
+        { ...kbis, issuedOn: '2026-07-25' },
+        { ...insurance, expiresOn: today },
+        { key: 'd3', kind: 'bank-letter', fileName: 'rib.pdf', issuedOn: '2026-10-01', expiresOn: '2026-10-02' },
+      ],
+    },
+    server: 'accepted',
+    issues: [],
+    derived: summary(2, 5),
+  },
+  {
+    name: 'every rule one step past its limit',
+    given:
+      'a Kbis issued 91 days ago, an insurance expired yesterday, the first discount below the minimum quantity, ' +
+      'two discounts from the same quantity, a bank letter expiring the day of its issue, a French postal code of ' +
+      'six digits, no primary contact',
+    today,
+    values: {
+      ...withCompany({ headOffice: { ...parisOffice, postalCode: '750110' } }),
+      contacts: [{ ...claire, primary: false }, karim],
+      catalogue: {
+        ...frenchSupplier.catalogue,
+        products: [
+          {
+            ...chairs,
+            volumeDiscounts: [
+              { key: 't1', fromQuantity: 9, discountPercent: 5 },
+              { key: 't2', fromQuantity: 9, discountPercent: 5 },
+            ],
+          },
+          assembly,
+        ],
+      },
+      documents: [
+        { ...kbis, issuedOn: '2026-07-24' },
+        { ...insurance, expiresOn: '2026-10-22' },
+        { key: 'd3', kind: 'bank-letter', fileName: 'rib.pdf', issuedOn: '2026-10-01', expiresOn: '2026-10-01' },
+      ],
+    },
+    server: 'accepted',
+    issues: [
+      issue('kbis-recent', 'documents', { key: 'd1' }, 'issuedOn'),
+      issue('insurance-valid', 'documents', { key: 'd2' }, 'expiresOn'),
+      issue('document-order', 'documents', { key: 'd3' }, 'expiresOn'),
+      issue(
+        'first-tier-above-minimum',
+        'catalogue',
+        'products',
+        { key: 'p1' },
+        'volumeDiscounts',
+        { key: 't1' },
+        'fromQuantity',
+      ),
+      issue(
+        'tiers-increasing',
+        'catalogue',
+        'products',
+        { key: 'p1' },
+        'volumeDiscounts',
+        { key: 't2' },
+        'fromQuantity',
+      ),
+      issue('postal-code', 'company', 'headOffice', 'postalCode'),
+      issue('one-primary', 'contacts'),
+    ],
+    derived: [],
+  },
+  {
+    name: 'required texts left empty',
+    given:
+      'the founding date, a first name, a last name, the IBAN, its holder, the first day of the terms, a reference, ' +
+      'a label, a file name and an issue date left empty: each is marked, and asks for nothing else',
+    today,
+    values: {
+      ...withCompany({ foundedOn: '' }),
+      contacts: [
+        { ...claire, firstName: '' },
+        { ...karim, lastName: '' },
+      ],
+      bank: { iban: '', accountHolder: '' },
+      terms: { ...frenchSupplier.terms, validFrom: '' },
+      catalogue: {
+        ...frenchSupplier.catalogue,
+        products: [
+          { ...chairs, reference: '' },
+          { ...assembly, label: '' },
+        ],
+      },
+      documents: [kbis, { ...insurance, fileName: '', issuedOn: '' }],
+    },
+    server: 'accepted',
+    issues: [
+      issue('required-text', 'company', 'foundedOn'),
+      issue('required-text', 'contacts', { key: 'c1' }, 'firstName'),
+      issue('required-text', 'contacts', { key: 'c2' }, 'lastName'),
+      issue('required-text', 'bank', 'iban'),
+      issue('required-text', 'bank', 'accountHolder'),
+      issue('required-text', 'terms', 'validFrom'),
+      issue('required-text', 'catalogue', 'products', { key: 'p1' }, 'reference'),
+      issue('required-text', 'catalogue', 'products', { key: 'p2' }, 'label'),
+      issue('required-text', 'documents', { key: 'd2' }, 'fileName'),
+      issue('required-text', 'documents', { key: 'd2' }, 'issuedOn'),
+    ],
+    derived: [],
+  },
+  {
+    name: 'parent company and billing address emptied field by field',
+    given: 'both sub-forms opened and filled, then the name of the parent and the street of the billing address erased',
+    today,
+    values: withGermanCompany({
+      parent: { ...germanParent, legalName: '' },
+      billingAddress: { ...german.billingAddress!, street: '' },
+    }),
+    server: 'accepted',
+    issues: [
+      issue('required-text', 'company', 'parent', 'legalName'),
+      issue('address-fields', 'company', 'billingAddress', 'street'),
+    ],
+    derived: [],
+  },
+  {
+    name: 'every required text at its shortest',
+    given:
+      'a legal name of two characters; one character in the name of the parent, a street, a city, the names of a ' +
+      'contact, the holder of the account, a reference, a label and a file name',
+    today,
+    values: {
+      ...withGermanCompany({
+        legalName: 'Mü',
+        headOffice: { ...german.headOffice, street: 'S', city: 'C' },
+        parent: { ...germanParent, legalName: 'P' },
+      }),
+      contacts: [{ ...claire, firstName: 'C', lastName: 'D' }, karim],
+      bank: { ...germanSupplier.bank, accountHolder: 'M' },
+      catalogue: { ...germanSupplier.catalogue, products: [{ ...software, reference: 'R', label: 'L' }] },
+      documents: [{ ...germanSupplier.documents[0]!, fileName: 'v' }],
+    },
+    server: 'accepted',
+    issues: [],
+    derived: [{ derivation: 'legal-name-trimmed', path: ['company', 'legalName'], value: 'Mü' }],
+  },
+  {
+    name: 'one character in the IBAN and the founding date',
+    given: 'an IBAN of one letter and a founding date of one digit: wrong as an IBAN and as a day, not as a length',
+    today,
+    values: { ...withCompany({ foundedOn: '2' }), bank: { ...frenchSupplier.bank, iban: 'F' } },
+    server: 'accepted',
+    issues: [issue('iban-checksum', 'bank', 'iban'), issue('date-exists', 'company', 'foundedOn')],
+    derived: [],
+  },
+  {
+    name: 'every text at its longest',
+    given:
+      'the German supplier, its parent company in the United Kingdom: every text of the company, a contact, the ' +
+      'bank, the terms, a product, a discount and a document as long as its input allows',
+    today,
+    values: {
+      ...withGermanCompany({
+        legalName: chars(longest('company.legalName'), 'M'),
+        foreignRegistration: chars(longest('company.foreignRegistration'), 'R'),
+        vatNumber: `DE${chars(longest('company.vatNumber') - 2, '1')}`,
+        legalFormOther: chars(longest('company.legalFormOther'), 'G'),
+        headOffice: {
+          ...german.headOffice,
+          street: chars(longest('company.headOffice.street'), 's'),
+          city: chars(longest('company.headOffice.city'), 'c'),
+        },
+        parent: {
+          ...germanParent,
+          legalName: chars(longest('company.parent.legalName'), 'P'),
+          foreignRegistration: chars(longest('company.parent.foreignRegistration'), 'F'),
+          address: {
+            street: '1 Fleet Street',
+            postalCode: chars(longest('company.parent.address.postalCode'), 'A'),
+            city: 'London',
+            country: 'GB',
+          },
+        },
+      }),
+      contacts: [
+        {
+          key: contactKey,
+          firstName: chars(longest('contacts[*].firstName'), 'f'),
+          lastName: chars(longest('contacts[*].lastName'), 'l'),
+          email: emailOf(longest('contacts[*].email')),
+          phone: chars(longest('contacts[*].phone'), '0'),
+          roles: ['billing', 'sales', 'technical'],
+          primary: true,
+        },
+        karim,
+      ],
+      bank: {
+        iban: ibanOf(longest('bank.iban')),
+        bic: chars(longest('bank.bic'), 'B'),
+        accountHolder: chars(longest('bank.accountHolder'), 'h'),
+      },
+      terms: {
+        ...frenchSupplier.terms,
+        contractNumber: chars(longest('terms.contractNumber'), 'C'),
+        contractSignedOn: '2026-10-01',
+      },
+      catalogue: {
+        ...germanSupplier.catalogue,
+        products: [
+          {
+            ...software,
+            key: productKey,
+            reference: chars(longest('catalogue.products[*].reference'), 'r'),
+            label: chars(longest('catalogue.products[*].label'), 'b'),
+            volumeDiscounts: [{ ...tierFrom10, key: tierKey }, tierFrom50],
+          },
+        ],
+      },
+      documents: [
+        { ...germanSupplier.documents[0]!, key: documentKey, fileName: chars(longest('documents[*].fileName'), 'n') },
+      ],
+    },
+    server: 'accepted',
+    issues: [],
+    derived: [price(productKey, 239.99), ...summary(1, 12.5)],
+  },
+  {
+    name: 'company texts one character past their limits',
+    given:
+      'the German supplier and its parent company: each text of the company one character longer than its input ' +
+      'allows, a founding date of eleven characters, and a parent SIREN of ten digits, wrong as a SIREN too',
+    today,
+    values: withGermanCompany({
+      legalName: chars(past('company.legalName'), 'M'),
+      foreignRegistration: chars(past('company.foreignRegistration'), 'R'),
+      vatNumber: `DE${chars(past('company.vatNumber') - 2, '1')}`,
+      legalFormOther: chars(past('company.legalFormOther'), 'G'),
+      foundedOn: '1998-06-155',
+      headOffice: {
+        ...german.headOffice,
+        street: chars(past('company.headOffice.street'), 's'),
+        city: chars(past('company.headOffice.city'), 'c'),
+      },
+      parent: {
+        ...germanParent,
+        legalName: chars(past('company.parent.legalName'), 'P'),
+        siren: '2222222260',
+        foreignRegistration: chars(past('company.parent.foreignRegistration'), 'F'),
+        address: {
+          street: '1 Fleet Street',
+          postalCode: chars(past('company.parent.address.postalCode'), 'A'),
+          city: 'London',
+          country: 'GBR',
+        },
+      },
+    }),
+    server: 'accepted',
+    issues: [
+      textTooLong('company', 'legalName'),
+      textTooLong('company', 'foreignRegistration'),
+      textTooLong('company', 'vatNumber'),
+      textTooLong('company', 'legalFormOther'),
+      textTooLong('company', 'foundedOn'),
+      issue('date-exists', 'company', 'foundedOn'),
+      textTooLong('company', 'headOffice', 'street'),
+      textTooLong('company', 'headOffice', 'city'),
+      textTooLong('company', 'parent', 'legalName'),
+      textTooLong('company', 'parent', 'siren'),
+      issue('siren-checksum', 'company', 'parent', 'siren'),
+      textTooLong('company', 'parent', 'foreignRegistration'),
+      textTooLong('company', 'parent', 'address', 'postalCode'),
+      textTooLong('company', 'parent', 'address', 'country'),
+    ],
+    derived: [],
+  },
+  {
+    name: 'other texts one character past their limits',
+    given:
+      'the French supplier: each text of a contact, the bank, the terms, a product, a discount and a document one ' +
+      'character longer than its input allows, the IBAN padded with spaces, a signing date of eleven characters',
+    today,
+    values: {
+      ...frenchSupplier,
+      contacts: [
+        {
+          ...claire,
+          key: pastContactKey,
+          firstName: chars(past('contacts[*].firstName'), 'f'),
+          lastName: chars(past('contacts[*].lastName'), 'l'),
+          email: emailOf(past('contacts[*].email')),
+          phone: chars(past('contacts[*].phone'), '0'),
+        },
+        karim,
+      ],
+      bank: {
+        iban: ibanOf(past('bank.iban')),
+        bic: chars(past('bank.bic'), 'B'),
+        accountHolder: chars(past('bank.accountHolder'), 'h'),
+      },
+      terms: {
+        ...frenchSupplier.terms,
+        contractNumber: chars(past('terms.contractNumber'), 'C'),
+        contractSignedOn: '2026-10-011',
+      },
+      catalogue: {
+        ...frenchSupplier.catalogue,
+        products: [
+          {
+            ...chairs,
+            key: pastProductKey,
+            reference: chars(past('catalogue.products[*].reference'), 'r'),
+            label: chars(past('catalogue.products[*].label'), 'b'),
+            volumeDiscounts: [{ ...chairs.volumeDiscounts[0]!, key: pastTierKey }, chairs.volumeDiscounts[1]!],
+          },
+          assembly,
+        ],
+      },
+      documents: [{ ...kbis, key: pastDocumentKey, fileName: chars(past('documents[*].fileName'), 'n') }, insurance],
+    },
+    server: 'accepted',
+    issues: [
+      textTooLong('contacts', { key: pastContactKey }, 'key'),
+      textTooLong('contacts', { key: pastContactKey }, 'firstName'),
+      textTooLong('contacts', { key: pastContactKey }, 'lastName'),
+      textTooLong('contacts', { key: pastContactKey }, 'email'),
+      textTooLong('contacts', { key: pastContactKey }, 'phone'),
+      textTooLong('bank', 'iban'),
+      textTooLong('bank', 'bic'),
+      textTooLong('bank', 'accountHolder'),
+      textTooLong('terms', 'contractNumber'),
+      textTooLong('terms', 'contractSignedOn'),
+      issue('date-exists', 'terms', 'contractSignedOn'),
+      textTooLong('catalogue', 'products', { key: pastProductKey }, 'key'),
+      textTooLong('catalogue', 'products', { key: pastProductKey }, 'reference'),
+      textTooLong('catalogue', 'products', { key: pastProductKey }, 'label'),
+      textTooLong('catalogue', 'products', { key: pastProductKey }, 'volumeDiscounts', { key: pastTierKey }, 'key'),
+      textTooLong('documents', { key: pastDocumentKey }, 'key'),
+      textTooLong('documents', { key: pastDocumentKey }, 'fileName'),
+    ],
+    derived: [],
+  },
+  {
+    name: 'choices left empty or outside their options',
+    given:
+      'the legal form, the payment term, the category of a product and the kind of a document left on their empty ' +
+      'option; a role, a currency and a VAT rate the form does not offer',
+    today,
+    values: {
+      ...frenchSupplier,
+      company: { ...frenchSupplier.company, legalForm: '' },
+      contacts: [claire, { ...karim, roles: ['technical', 'admin'] }],
+      terms: { ...frenchSupplier.terms, paymentTerm: '' },
+      catalogue: { currency: 'CHF', products: [{ ...chairs, category: '', vatRate: 7 }, assembly] },
+      documents: [kbis, { ...insurance, kind: '' }],
+    },
+    server: 'accepted',
+    issues: [
+      issue('choice', 'company', 'legalForm'),
+      issue('choice', 'contacts', { key: 'c2' }, 'roles', 1),
+      issue('choice', 'terms', 'paymentTerm'),
+      issue('choice', 'catalogue', 'currency'),
+      issue('choice', 'catalogue', 'products', { key: 'p1' }, 'category'),
+      issue('choice', 'catalogue', 'products', { key: 'p1' }, 'vatRate'),
+      issue('choice', 'documents', { key: 'd2' }, 'kind'),
+    ],
+    derived: [],
+  },
+  {
+    name: 'parent company country in lower case',
+    given: 'the country of the parent company written "fr": not a country code, so its SIREN is no longer required',
+    today,
+    values: withGermanCompany({ parent: { ...germanParent, country: 'fr' } }),
+    server: 'accepted',
+    issues: [issue('country-code', 'company', 'parent', 'country')],
+    derived: [],
+  },
+  {
+    name: 'numbers left empty',
+    given:
+      'the ownership of the parent company, the unit price and the minimum quantity of a product, the starting ' +
+      'quantity of a discount and the rate of another left empty: no price with tax is derived',
+    today,
+    values: {
+      ...withGermanCompany({ parent: { ...germanParent, ownershipPercent: null as unknown as number } }),
+      catalogue: withGermanProduct({
+        unitPrice: null as unknown as number,
+        minimumQuantity: null as unknown as number,
+        volumeDiscounts: [
+          { ...tierFrom10, fromQuantity: null as unknown as number },
+          { ...tierFrom50, discountPercent: null as unknown as number },
+        ],
+      }).catalogue,
+    },
+    server: 'accepted',
+    issues: [
+      issue('number-entered', 'company', 'parent', 'ownershipPercent'),
+      issue('number-entered', 'catalogue', 'products', { key: 'p3' }, 'unitPrice'),
+      issue('number-entered', 'catalogue', 'products', { key: 'p3' }, 'minimumQuantity'),
+      issue('number-entered', 'catalogue', 'products', { key: 'p3' }, 'volumeDiscounts', { key: 't1' }, 'fromQuantity'),
+      issue(
+        'number-entered',
+        'catalogue',
+        'products',
+        { key: 'p3' },
+        'volumeDiscounts',
+        { key: 't2' },
+        'discountPercent',
+      ),
+    ],
+    derived: [
+      {
+        derivation: 'price-including-vat',
+        path: ['catalogue', 'products', { key: 'p3' }, 'priceIncludingVat'],
+        value: undefined,
+      },
+    ],
+  },
+  {
+    name: 'fractions where whole numbers go',
+    given: 'a deposit of 1.5 %, chairs sold from 2.5, a discount from 50.5 chairs',
+    today,
+    values: {
+      ...withTerms({ paymentTerm: 'DEPOSIT', depositPercent: 1.5 }),
+      catalogue: {
+        ...frenchSupplier.catalogue,
+        products: [
+          {
+            ...chairs,
+            minimumQuantity: 2.5,
+            volumeDiscounts: [{ ...chairs.volumeDiscounts[0]!, fromQuantity: 50.5 }, chairs.volumeDiscounts[1]!],
+          },
+          assembly,
+        ],
+      },
+    },
+    server: 'accepted',
+    issues: [
+      issue('whole-number', 'terms', 'depositPercent'),
+      issue('whole-number', 'catalogue', 'products', { key: 'p1' }, 'minimumQuantity'),
+      issue('whole-number', 'catalogue', 'products', { key: 'p1' }, 'volumeDiscounts', { key: 't1' }, 'fromQuantity'),
+    ],
+    derived: [],
+  },
+  {
+    name: 'every lower bound on its passing side',
+    given:
+      'one contact, a deposit of 1 %, one product at one cent, sold by one, with a discount of 0.01 % from one; a ' +
+      'parent company holding half of the supplier',
+    today,
+    values: {
+      ...withTerms({ paymentTerm: 'DEPOSIT', depositPercent: 1 }),
+      company: { ...german, parent: { ...germanParent, ownershipPercent: 50 } },
+      contacts: [claire],
+      catalogue: {
+        currency: 'EUR',
+        products: [
+          {
+            ...assembly,
+            unitPrice: 0.01,
+            minimumQuantity: 1,
+            volumeDiscounts: [{ key: 't1', fromQuantity: 1, discountPercent: 0.01 }],
+          },
+        ],
+      },
+      documents: germanSupplier.documents,
+    },
+    server: 'accepted',
+    issues: [],
+    derived: [price('p2', 0.01), ...summary(1, 0.01)],
+  },
+  {
+    name: 'every lower bound one step past',
+    given: 'a deposit of 0 %, chairs sold from 0, a discount of 0 % from 0 chairs',
+    today,
+    values: {
+      ...withTerms({ paymentTerm: 'DEPOSIT', depositPercent: 0 }),
+      catalogue: {
+        ...frenchSupplier.catalogue,
+        products: [
+          {
+            ...chairs,
+            minimumQuantity: 0,
+            volumeDiscounts: [{ key: 't1', fromQuantity: 0, discountPercent: 0 }, chairs.volumeDiscounts[1]!],
+          },
+          assembly,
+        ],
+      },
+    },
+    server: 'accepted',
+    issues: [
+      issue('deposit-min', 'terms', 'depositPercent'),
+      issue('quantity-min', 'catalogue', 'products', { key: 'p1' }, 'minimumQuantity'),
+      issue('quantity-min', 'catalogue', 'products', { key: 'p1' }, 'volumeDiscounts', { key: 't1' }, 'fromQuantity'),
+      issue(
+        'discount-min',
+        'catalogue',
+        'products',
+        { key: 'p1' },
+        'volumeDiscounts',
+        { key: 't1' },
+        'discountPercent',
+      ),
+    ],
+    derived: [],
+  },
+  {
+    name: 'every upper bound on its passing side',
+    given: 'a parent company holding all of the supplier, a deposit of 50 %, three discounts, the last one of 50 %',
+    today,
+    values: {
+      ...withGermanProduct({
+        volumeDiscounts: [tierFrom10, tierFrom50, { key: 't3', fromQuantity: 100, discountPercent: 50 }],
+      }),
+      terms: { ...frenchSupplier.terms, paymentTerm: 'DEPOSIT', depositPercent: 50 },
+    },
+    server: 'accepted',
+    issues: [],
+    derived: summary(1, 50),
+  },
+  {
+    name: 'every upper bound one step past',
+    given: 'a parent company holding 101 %, a deposit of 51 %, a discount of 50.01 %',
+    today,
+    values: {
+      ...withGermanCompany({ parent: { ...germanParent, ownershipPercent: 101 } }),
+      catalogue: withGermanProduct({ volumeDiscounts: [tierFrom10, { ...tierFrom50, discountPercent: 50.01 }] })
+        .catalogue,
+      terms: { ...frenchSupplier.terms, paymentTerm: 'DEPOSIT', depositPercent: 51 },
+    },
+    server: 'accepted',
+    issues: [
+      issue('parent-ownership-max', 'company', 'parent', 'ownershipPercent'),
+      issue('deposit-range', 'terms', 'depositPercent'),
+      issue(
+        'discount-range',
+        'catalogue',
+        'products',
+        { key: 'p3' },
+        'volumeDiscounts',
+        { key: 't2' },
+        'discountPercent',
+      ),
+    ],
+    derived: [],
+  },
+  {
+    name: 'every list at its longest',
+    given:
+      'five contacts, the first with the three roles; fifty products; twenty documents: valid, every product counted',
+    today,
+    values: {
+      ...frenchSupplier,
+      contacts: [{ ...claire, roles: ['billing', 'sales', 'technical'] }, karim, ...range(3, 5).map(salesContact)],
+      catalogue: { currency: 'EUR', products: [chairs, assembly, ...range(3, 50).map(plainProduct)] },
+      documents: [kbis, insurance, ...range(3, 20).map(otherDocument)],
+    },
+    server: 'accepted',
+    issues: [],
+    derived: [price('p50', 50), ...summary(50, 10)],
+  },
+  {
+    name: 'every list one too long',
+    given: 'six contacts, fifty-one products, twenty-one documents: each list refused whole',
+    today,
+    values: {
+      ...frenchSupplier,
+      contacts: [claire, karim, ...range(3, 6).map(salesContact)],
+      catalogue: { currency: 'EUR', products: [chairs, assembly, ...range(3, 51).map(plainProduct)] },
+      documents: [kbis, insurance, ...range(3, 21).map(otherDocument)],
+    },
+    server: 'accepted',
+    issues: [
+      issue('contacts-max', 'contacts'),
+      issue('catalogue-max', 'catalogue', 'products'),
+      issue('documents-max', 'documents'),
+    ],
+    derived: summary(51, 10),
+  },
+  {
+    name: 'a contact with four roles',
+    given: 'a request that sends the sales role twice: four roles where the form offers three',
+    today,
+    values: { ...frenchSupplier, contacts: [{ ...claire, roles: ['billing', 'sales', 'technical', 'sales'] }, karim] },
+    server: 'accepted',
+    issues: [issue('contact-roles-max', 'contacts', { key: 'c1' }, 'roles')],
+    derived: [],
+  },
+  {
+    name: 'accuracy declaration not accepted',
+    given: 'the declaration that the information is accurate left unchecked',
+    today,
+    values: { ...frenchSupplier, declarations: { accuracy: false, dataProcessing: true } },
+    server: 'accepted',
+    issues: [issue('declarations', 'declarations', 'accuracy')],
     derived: [],
   },
 ];

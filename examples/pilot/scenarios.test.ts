@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { derivations, fields, pathPattern, rules, type FieldKind, type PilotPath } from './model.ts';
+import { derivations, fields, lengths, pathPattern, rules, type FieldKind, type PilotPath } from './model.ts';
 import { scenarios } from './scenarios.ts';
 
 const known = (pattern: string): boolean => pattern === '' || Object.hasOwn(fields, pattern);
@@ -57,6 +57,23 @@ test('the form has a field of every kind, lists nested in lists, and derived fie
     Object.values(fields).some((field) => field.derived === true),
     'no derived field',
   );
+});
+
+test('every text, date and country field has the length of its input, and only those', () => {
+  const texts = Object.entries(fields)
+    .filter(([, field]) => field.kind === 'text' || field.kind === 'date')
+    .map(([pattern]) => pattern);
+  assert.deepEqual(
+    texts.filter((pattern) => !Object.hasOwn(lengths, pattern)),
+    [],
+  );
+  assert.deepEqual(
+    Object.keys(lengths).filter((pattern) => !texts.includes(pattern) && !pattern.endsWith('country')),
+    [],
+  );
+  for (const [pattern, length] of Object.entries(lengths)) {
+    assert.ok(Number.isInteger(length) && length > 0, pattern);
+  }
 });
 
 test('every rule and every derivation reads and writes fields of the catalogue', () => {

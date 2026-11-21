@@ -21,18 +21,8 @@ import {
   checkRules,
   type Rule,
 } from '@yaltaan/rules';
-import {
-  array,
-  boolean,
-  literal,
-  number,
-  object,
-  optional,
-  parse,
-  picklist,
-  string,
-  type Schema,
-} from '@yaltaan/schema';
+import * as schemaLibrary from '@yaltaan/schema';
+import { parse, type Schema } from '@yaltaan/schema';
 
 import { euCountries } from './model.ts';
 import type { ServerAnswer } from './scenarios.ts';
@@ -69,101 +59,124 @@ function listAt(values: unknown, ...path: readonly string[]): readonly unknown[]
 
 const isFilled = (value: unknown): value is string => typeof value === 'string' && value !== '';
 
-// The schema. Bounds are the HTML constraint attributes a designer would give each input.
+// The schema. Bounds are the HTML constraint attributes a designer would give each input; `lengths` of model.ts lists
+// every limit of a text. A field the user must fill is a text of one character at least, a choice among its options, a
+// number; a field left empty is '' in a text or a choice, `null` in a number, as an input holds it.
 
-const text = (maxLength: number): Schema<string> => string({ maxLength });
-const filled = (maxLength: number): Schema<string> => string({ minLength: 1, maxLength });
-// Written YYYY-MM-DD by a date input; whether the day exists is the rule `date-exists`.
-const date = text(10);
-const country = string({ minLength: 2, maxLength: 2, pattern: /^[A-Z]{2}$/ });
-const key = filled(64);
+/** The constructors of `@yaltaan/schema` the schema is built with: the tests build it again with one bound changed. */
+export type SchemaLibrary = Pick<
+  typeof schemaLibrary,
+  'array' | 'boolean' | 'literal' | 'number' | 'object' | 'optional' | 'picklist' | 'string'
+>;
 
-const address = object({ street: filled(120), postalCode: text(12), city: filled(80), country });
+/** The schemas of the pilot, built with `library`. */
+export function schemasOf(library: SchemaLibrary) {
+  const { array, boolean, literal, number, object, optional, picklist, string } = library;
+  const text = (maxLength: number): Schema<string> => string({ maxLength });
+  const filled = (maxLength: number): Schema<string> => string({ minLength: 1, maxLength });
+  // Written YYYY-MM-DD by a date input; whether the day exists is the rule `date-exists`.
+  const date = text(10);
+  const requiredDate = filled(10);
+  // Two capital letters: the pattern holds the length, `maxLength` keeps a long text from being matched.
+  const country = string({ maxLength: 2, pattern: /^[A-Z]{2}$/ });
+  // The identity of a list element, given by the application, never entered: a blank one names no element, and the
+  // rules then name it by its index, as the issues of this schema do.
+  const key = text(64);
+  const siren = text(9);
 
-/** A parent company: the sub-form the form version of the pilot reads field by field (live.ts). */
-export const parent = object({
-  legalName: filled(120),
-  country,
-  siren: optional(text(20)),
-  foreignRegistration: optional(text(40)),
-  ownershipPercent: number({ min: 50, max: 100 }),
-  address,
-});
+  const address = object({ street: filled(120), postalCode: text(12), city: filled(80), country });
 
-const contact = object({
-  key,
-  firstName: filled(60),
-  lastName: filled(60),
-  // An address with one @ and a dotted domain; every part excludes the separators, so that a failing match is linear.
-  email: string({ maxLength: 254, pattern: /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/ }),
-  phone: optional(text(30)),
-  roles: array(picklist(['billing', 'sales', 'technical']), { minLength: 1, maxLength: 3 }),
-  primary: boolean(),
-});
-
-const tier = object({
-  key,
-  fromQuantity: number({ min: 1, integer: true }),
-  discountPercent: number({ min: 0.01, max: 50 }),
-});
-
-const product = object({
-  key,
-  reference: filled(40),
-  label: filled(120),
-  category: picklist(['goods', 'services', 'software']),
-  // Above zero: the smallest positive number is the bound, both bounds being included.
-  unitPrice: number({ min: Number.MIN_VALUE }),
-  taxable: boolean(),
-  vatRate: optional(picklist([5.5, 10, 20])),
-  priceIncludingVat: optional(number()),
-  minimumQuantity: number({ min: 1, integer: true }),
-  volumeDiscounts: array(tier, { maxLength: 3 }),
-});
-
-const supportingDocument = object({
-  key,
-  kind: picklist(['kbis', 'insurance', 'bank-letter', 'other']),
-  fileName: filled(255),
-  issuedOn: date,
-  expiresOn: optional(date),
-});
-
-/** The shape of the values the form submits, derived values included; unknown keys are dropped. */
-export const applicationSchema = object({
-  company: object({
-    legalName: string({ minLength: 2, maxLength: 120 }),
+  /** A parent company: the sub-form the form version of the pilot reads field by field (live.ts). */
+  const parent = object({
+    legalName: filled(120),
     country,
-    siren: optional(text(20)),
+    siren: optional(siren),
     foreignRegistration: optional(text(40)),
-    vatNumber: optional(text(20)),
-    legalForm: picklist(['SAS', 'SARL', 'SA', 'EI', 'OTHER']),
-    legalFormOther: optional(text(60)),
-    foundedOn: date,
-    headOffice: address,
-    billingSameAsHeadOffice: boolean(),
-    billingAddress: optional(address),
-    hasParentCompany: boolean(),
-    parent: optional(parent),
-  }),
-  contacts: array(contact, { minLength: 1, maxLength: 5 }),
-  bank: object({ iban: text(42), bic: optional(text(11)), accountHolder: filled(120) }),
-  terms: object({
-    paymentTerm: picklist(['NET30', 'NET45', 'NET60', 'DEPOSIT']),
-    depositPercent: optional(number({ min: 1, max: 50, integer: true })),
-    contractNumber: optional(text(40)),
-    contractSignedOn: optional(date),
-    validFrom: date,
-    validTo: optional(date),
-  }),
-  catalogue: object({
-    currency: picklist(['EUR', 'USD', 'GBP']),
-    products: array(product, { minLength: 1, maxLength: 50 }),
-    summary: optional(object({ productCount: number({ min: 0, integer: true }), highestDiscount: number({ min: 0 }) })),
-  }),
-  documents: array(supportingDocument, { maxLength: 20 }),
-  declarations: object({ accuracy: literal(true), dataProcessing: literal(true) }),
-});
+    ownershipPercent: number({ min: 50, max: 100 }),
+    address,
+  });
+
+  const contact = object({
+    key,
+    firstName: filled(60),
+    lastName: filled(60),
+    // An address with one @ and a dotted domain; every part excludes the separators, so that a failing match is
+    // linear.
+    email: string({ maxLength: 254, pattern: /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/ }),
+    phone: optional(text(30)),
+    roles: array(picklist(['billing', 'sales', 'technical']), { minLength: 1, maxLength: 3 }),
+    primary: boolean(),
+  });
+
+  const tier = object({
+    key,
+    fromQuantity: number({ min: 1, integer: true }),
+    discountPercent: number({ min: 0.01, max: 50 }),
+  });
+
+  const product = object({
+    key,
+    reference: filled(40),
+    label: filled(120),
+    category: picklist(['goods', 'services', 'software']),
+    // One cent at least, in each currency the catalogue offers.
+    unitPrice: number({ min: 0.01 }),
+    taxable: boolean(),
+    vatRate: optional(picklist([5.5, 10, 20])),
+    priceIncludingVat: optional(number()),
+    minimumQuantity: number({ min: 1, integer: true }),
+    volumeDiscounts: array(tier, { maxLength: 3 }),
+  });
+
+  const supportingDocument = object({
+    key,
+    kind: picklist(['kbis', 'insurance', 'bank-letter', 'other']),
+    fileName: filled(255),
+    issuedOn: requiredDate,
+    expiresOn: optional(date),
+  });
+
+  /** The shape of the values the form submits, derived values included; unknown keys are dropped. */
+  const applicationSchema = object({
+    company: object({
+      legalName: string({ minLength: 2, maxLength: 120 }),
+      country,
+      siren: optional(siren),
+      foreignRegistration: optional(text(40)),
+      vatNumber: optional(text(14)),
+      legalForm: picklist(['SAS', 'SARL', 'SA', 'EI', 'OTHER']),
+      legalFormOther: optional(text(60)),
+      foundedOn: requiredDate,
+      headOffice: address,
+      billingSameAsHeadOffice: boolean(),
+      billingAddress: optional(address),
+      hasParentCompany: boolean(),
+      parent: optional(parent),
+    }),
+    contacts: array(contact, { minLength: 1, maxLength: 5 }),
+    // An IBAN may be written in groups of four, spaces between them: 34 characters and 8 spaces.
+    bank: object({ iban: filled(42), bic: optional(text(11)), accountHolder: filled(120) }),
+    terms: object({
+      paymentTerm: picklist(['NET30', 'NET45', 'NET60', 'DEPOSIT']),
+      depositPercent: optional(number({ min: 1, max: 50, integer: true })),
+      contractNumber: optional(text(40)),
+      contractSignedOn: optional(date),
+      validFrom: requiredDate,
+      validTo: optional(date),
+    }),
+    catalogue: object({
+      currency: picklist(['EUR', 'USD', 'GBP']),
+      products: array(product, { minLength: 1, maxLength: 50 }),
+      // Derived by the form: typed, never bounded, since nothing the user enters can put them out of their range.
+      summary: optional(object({ productCount: number(), highestDiscount: number() })),
+    }),
+    documents: array(supportingDocument, { maxLength: 20 }),
+    declarations: object({ accuracy: literal(true), dataProcessing: literal(true) }),
+  });
+  return { applicationSchema, parent };
+}
+
+export const { applicationSchema, parent } = schemasOf(schemaLibrary);
 
 // The checks of one field that the schema cannot state yet, written as an application writes a rule.
 
@@ -179,6 +192,34 @@ export function isSiren(text: string): boolean {
   }
   return sum % 10 === 0;
 }
+
+/** The key of a French VAT number from the nine digits of a SIREN: (12 + 3 × (SIREN mod 97)) mod 97, two digits. */
+export function frenchVatKey(siren: string): string {
+  return String((12 + 3 * (Number(siren) % 97)) % 97).padStart(2, '0');
+}
+
+/**
+ * A French VAT number: FR, its key and the SIREN of the company, the key computed from the SIREN; numbers whose key
+ * holds letters, given to some companies without a SIREN, are not taken. A VAT number of another country is not read.
+ */
+export const vatKey: Rule = {
+  reads: [
+    ['company', 'vatNumber'],
+    ['company', 'siren'],
+  ],
+  targets: [['company', 'vatNumber']],
+  check: (values) => {
+    const vat = at(values, 'company', 'vatNumber');
+    if (!isFilled(vat) || !vat.startsWith('FR')) {
+      return [];
+    }
+    const siren = at(values, 'company', 'siren');
+    const digits = vat.slice(4);
+    const valid =
+      /^FR\d{11}$/.test(vat) && vat.slice(2, 4) === frenchVatKey(digits) && (!isFilled(siren) || siren === digits);
+    return valid ? [] : [{ code: 'pilot.vat_key', path: ['company', 'vatNumber'] }];
+  },
+};
 
 /** An IBAN by ISO 13616: a country, two check digits and up to 30 letters or digits, whose number is 1 modulo 97. */
 export function isIban(text: string): boolean {
@@ -361,6 +402,7 @@ export function pilotRules(today: string): readonly Rule[] {
     requiredIf({ reads: [['company', 'country']], when: (country) => euCountries.has(country as string) }, [
       ['company', 'vatNumber'],
     ]),
+    vatKey,
     requiredIf({ reads: [['company', 'legalForm']], when: isValue('OTHER') }, [['company', 'legalFormOther']]),
     fieldCheck('pilot.founded_in_future', [['company', 'foundedOn']], (text) => (dayNumber(text) ?? -Infinity) <= day),
     fieldCheck('pilot.invalid_date', DATES, (text) => dayNumber(text) !== undefined),
@@ -389,10 +431,11 @@ export function pilotRules(today: string): readonly Rule[] {
       where: (roles) => Array.isArray(roles) && roles.includes('billing'),
     }),
     fieldCheck('pilot.iban_checksum', [['bank', 'iban']], isIban),
+    // Once the IBAN names its country: an IBAN left empty asks for nothing else.
     requiredIf(
       {
         reads: [['bank', 'iban']],
-        when: (iban) => typeof iban === 'string' && !SEPA.has(iban.slice(0, 2).toUpperCase()),
+        when: (iban) => typeof iban === 'string' && iban.length >= 2 && !SEPA.has(iban.slice(0, 2).toUpperCase()),
       },
       [['bank', 'bic']],
     ),
@@ -413,6 +456,10 @@ export function pilotRules(today: string): readonly Rule[] {
     elementCheck(['documents'], 'issuedOn', 'pilot.document_too_old', (text, element) => {
       const issued = dayNumber(text);
       return element['kind'] !== 'kbis' || issued === undefined || day - issued <= KBIS_DAYS;
+    }),
+    elementCheck(['documents'], 'expiresOn', 'pilot.document_expired', (text, element) => {
+      const expires = dayNumber(text);
+      return element['kind'] !== 'insurance' || expires === undefined || expires >= day;
     }),
   ];
 }

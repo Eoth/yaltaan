@@ -124,9 +124,13 @@ const rules: readonly Rule[] = [
     at: ['roles'],
     where: (roles) => Array.isArray(roles) && roles.includes('billing'),
   }),
-  requiredIf({ reads: [['bank', 'iban']], when: (iban) => typeof iban === 'string' && !SEPA.has(iban.slice(0, 2)) }, [
-    ['bank', 'bic'],
-  ]),
+  requiredIf(
+    {
+      reads: [['bank', 'iban']],
+      when: (iban) => typeof iban === 'string' && iban.length >= 2 && !SEPA.has(iban.slice(0, 2)),
+    },
+    [['bank', 'bic']],
+  ),
   requiredIf({ reads: [['terms', 'paymentTerm']], when: isValue('DEPOSIT') }, [['terms', 'depositPercent']]),
   allOrNone([
     ['terms', 'contractNumber'],
