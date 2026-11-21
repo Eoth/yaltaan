@@ -3,7 +3,18 @@
 // code that will pass them; the same scenarios become executable once a schema and rules exist to run them. Every
 // number in them is made up: the SIRENs 123456782 and 222222226 only satisfy their checksum, the French VAT number is
 // computed from the first, the IBANs are the examples of the IBAN registry.
-import { lengths, type Address, type PilotPath, type Product, type SupplierApplication } from './model.ts';
+import {
+  bounds,
+  fields,
+  lengths,
+  options,
+  rules,
+  type Address,
+  type PilotPath,
+  type Product,
+  type Segment,
+  type SupplierApplication,
+} from './model.ts';
 
 /** What the server answers when the form submits valid values. */
 export type ServerAnswer = 'accepted' | 'siren-taken' | 'iban-rejected' | 'unavailable';
@@ -34,6 +45,11 @@ export interface Scenario {
   readonly issues: readonly ExpectedIssue[];
   /** Derived values the form must hold; the ones not listed are not checked by the scenario. */
   readonly derived: readonly ExpectedValue[];
+  /**
+   * Values only a request built by hand can hold, a key left out or a list element without a key: no form holds them,
+   * so they are judged on the schema and the rules alone.
+   */
+  readonly request?: true;
 }
 
 const today = '2026-10-23';
@@ -118,7 +134,7 @@ export const germanSupplier: SupplierApplication = {
     legalName: 'Müller Präzision GmbH',
     country: 'DE',
     foreignRegistration: 'HRB 123456',
-    vatNumber: 'DE123456789',
+    vatNumber: 'DE123456788',
     legalForm: 'OTHER',
     legalFormOther: 'GmbH',
     foundedOn: '1998-06-15',
@@ -218,36 +234,13 @@ function without<T extends object, K extends keyof T>(value: T, key: K): Omit<T,
   return copy as Omit<T, K>;
 }
 
-/** A text of `count` UTF-16 code units, `letter` repeated: the length of an input at its limit, or past it. */
-const chars = (count: number, letter = 'x'): string => letter.repeat(count);
-
-/** The limit of a text field (`lengths`), and one past it. */
-const longest = (pattern: string): number => lengths[pattern]!;
-const past = (pattern: string): number => longest(pattern) + 1;
-
-/** An email address of `count` characters. */
-const emailOf = (count: number): string => `${chars(count - '@example.org'.length, 'e')}@example.org`;
-
-/** A valid IBAN, written in groups of four and padded with spaces to `count` characters. */
-const ibanOf = (count: number): string => 'FR76 3000 6000 0112 3456 7890 189'.padEnd(count, ' ');
-
 const german = germanSupplier.company;
 const germanParent = german.parent!;
-const [software] = germanSupplier.catalogue.products as readonly [Product];
-const [tierFrom10, tierFrom50] = software.volumeDiscounts as readonly [
-  Product['volumeDiscounts'][number],
-  Product['volumeDiscounts'][number],
-];
 
 /** The German supplier with some company fields replaced. */
 const withGermanCompany = (company: Partial<Company>): SupplierApplication => ({
   ...germanSupplier,
   company: { ...german, ...company },
-});
-
-const withGermanProduct = (product: Partial<Product>): SupplierApplication => ({
-  ...germanSupplier,
-  catalogue: { ...germanSupplier.catalogue, products: [{ ...software, ...product }] },
 });
 
 /** A product of a long catalogue: not taxable, sold by one, without discount. */
@@ -282,18 +275,121 @@ const otherDocument = (index: number): SupplierApplication['documents'][number] 
 
 const range = (from: number, to: number): number[] => Array.from({ length: to - from + 1 }, (_, at) => from + at);
 
-const textTooLong = (...path: PilotPath): ExpectedIssue => issue('text-length', ...path);
+// What the generated scenarios share: a field of the catalogue found at its place in some values, and those values with
+// a field changed.
 
-const contactKey = chars(longest('contacts[*].key'), 'k');
-const productKey = chars(longest('catalogue.products[*].key'), 'p');
-const tierKey = chars(longest('catalogue.products[*].volumeDiscounts[*].key'), 't');
-const documentKey = chars(longest('documents[*].key'), 'd');
-const pastContactKey = chars(past('contacts[*].key'), 'k');
-const pastProductKey = chars(past('catalogue.products[*].key'), 'p');
-const pastTierKey = chars(past('catalogue.products[*].volumeDiscounts[*].key'), 't');
-const pastDocumentKey = chars(past('documents[*].key'), 'd');
+type Writable = Record<string | number, unknown>;
 
-export const scenarios: readonly Scenario[] = [
+const isElementKey = (value: unknown): value is string => typeof value === 'string' && value !== '';
+
+/**
+ * Where `pattern` stands in `values`: the path to write, each list element its `at`-th (the first by default), and the
+ * path an issue names, an element by its key, or by its index when it has none; `undefined` when a step is missing.
+ */
+function place(
+  values: unknown,
+  pattern: string,
+  at: readonly number[] = [],
+): { readonly write: (string | number)[]; readonly named: Segment[] } | undefined {
+  const write: (string | number)[] = [];
+  const named: Segment[] = [];
+  let current = values;
+  let lists = 0;
+  for (const part of pattern.split('.')) {
+    const name = part.endsWith('[*]') ? part.slice(0, -3) : part;
+    if (typeof current !== 'object' || current === null || !Object.hasOwn(current, name)) {
+      return undefined;
+    }
+    current = (current as Writable)[name];
+    write.push(name);
+    named.push(name);
+    if (part.endsWith('[*]')) {
+      const index = at[lists++] ?? 0;
+      if (!Array.isArray(current) || index >= current.length) {
+        return undefined;
+      }
+      current = current[index];
+      const key = (current as { key?: unknown } | null)?.key;
+      write.push(index);
+      named.push(isElementKey(key) ? { key } : index);
+    }
+  }
+  return { write, named };
+}
+
+/** The path an issue at `pattern` names in `values`. */
+function named(values: unknown, pattern: string, at: readonly number[] = []): Segment[] {
+  const found = place(values, pattern, at);
+  if (found === undefined) {
+    throw new Error(`no field ${pattern} in these values`);
+  }
+  return found.named;
+}
+
+/** A change of a field: its pattern, its new value, and which element of each list on its way, the first by default. */
+type Write = readonly [pattern: string, value: unknown, at?: readonly number[]];
+
+/** `values` with each write done, the objects on the way created when missing. */
+function changed(values: unknown, writes: readonly Write[]): Readonly<Record<string, unknown>> {
+  const copy = structuredClone(values) as Writable;
+  for (const [pattern, value, at = []] of writes) {
+    const parts = pattern.split('.');
+    const last = parts.pop()!;
+    const parent = parts.length === 0 ? { write: [] } : place(copy, parts.join('.'), at);
+    if (parent === undefined) {
+      throw new Error(`no place for ${pattern}`);
+    }
+    let target: Writable = copy;
+    for (const segment of parent.write) {
+      target = target[segment] as Writable;
+    }
+    target[last] = value;
+  }
+  return copy;
+}
+
+/**
+ * The issues of a request that leaves fields out: every field that is neither optional nor derived, absent from an
+ * object these values hold, the first element of a list standing for every element.
+ */
+function missingKeys(values: unknown): ExpectedIssue[] {
+  return rules['required-key']!.marks.flatMap((pattern) => {
+    const parts = pattern.split('.');
+    const last = parts.pop()!.replace('[*]', '');
+    const parent = parts.length === 0 ? { write: [], named: [] } : place(values, parts.join('.'));
+    if (parent === undefined) {
+      return [];
+    }
+    let holder: unknown = values;
+    for (const segment of parent.write) {
+      holder = (holder as Writable)[segment];
+    }
+    const isObject = typeof holder === 'object' && holder !== null && !Array.isArray(holder);
+    return isObject && !Object.hasOwn(holder as object, last)
+      ? [{ rule: 'required-key', path: [...parent.named, last] }]
+      : [];
+  });
+}
+
+/** A parent company and a product without anything in them, the company kept from being read as French. */
+const innerLeftOut: Readonly<Record<string, unknown>> = {
+  company: { hasParentCompany: true, parent: {} },
+  catalogue: { products: [{}] },
+};
+
+/** Every object of an application, empty: the parent company kept by its box, the lists holding one empty element. */
+const emptied: Readonly<Record<string, unknown>> = {
+  company: { hasParentCompany: true, headOffice: {}, billingAddress: {}, parent: { address: {} } },
+  contacts: [{}],
+  bank: {},
+  terms: {},
+  catalogue: { products: [{ volumeDiscounts: [{}] }] },
+  documents: [{}],
+  declarations: {},
+};
+
+/** The scenarios written one by one. */
+const written: readonly Scenario[] = [
   {
     name: 'valid French supplier',
     given:
@@ -906,10 +1002,37 @@ export const scenarios: readonly Scenario[] = [
     derived: [],
   },
   {
+    name: 'French company with a VAT number of another form',
+    given: 'the VAT number of the French company written in lower case: read as French, refused',
+    today,
+    values: withCompany({ vatNumber: 'fr11123456782' }),
+    server: 'accepted',
+    issues: [issue('vat-key', 'company', 'vatNumber')],
+    derived: [],
+  },
+  {
+    name: 'French company with a German VAT number',
+    given: 'a French company giving a valid German VAT number: a French company has a French one',
+    today,
+    values: withCompany({ vatNumber: 'DE123456788' }),
+    server: 'accepted',
+    issues: [issue('vat-key', 'company', 'vatNumber')],
+    derived: [],
+  },
+  {
+    name: 'IBAN in lower case, written in groups',
+    given: 'the IBAN typed in lower case, a space before it and between its groups: read as its standard says',
+    today,
+    values: { ...frenchSupplier, bank: { ...frenchSupplier.bank, iban: ' fr76 3000 6000 0112 3456 7890 189' } },
+    server: 'accepted',
+    issues: [],
+    derived: [],
+  },
+  {
     name: 'every rule at its limit, on the passing side',
     given:
       'founded today, a Kbis issued 90 days ago, an insurance expiring today, terms of one day, the first discount ' +
-      'from the minimum quantity, two discounts alike, a bank letter expiring the day after its issue',
+      'from the minimum quantity, two discounts alike, a bank letter issued today, expiring the day after',
     today,
     values: {
       ...withCompany({ foundedOn: today }),
@@ -930,7 +1053,7 @@ export const scenarios: readonly Scenario[] = [
       documents: [
         { ...kbis, issuedOn: '2026-07-25' },
         { ...insurance, expiresOn: today },
-        { key: 'd3', kind: 'bank-letter', fileName: 'rib.pdf', issuedOn: '2026-10-01', expiresOn: '2026-10-02' },
+        { key: 'd3', kind: 'bank-letter', fileName: 'rib.pdf', issuedOn: today, expiresOn: '2026-10-24' },
       ],
     },
     server: 'accepted',
@@ -941,8 +1064,8 @@ export const scenarios: readonly Scenario[] = [
     name: 'every rule one step past its limit',
     given:
       'a Kbis issued 91 days ago, an insurance expired yesterday, the first discount below the minimum quantity, ' +
-      'two discounts from the same quantity, a bank letter expiring the day of its issue, a French postal code of ' +
-      'six digits, no primary contact',
+      'two discounts from the same quantity, a bank letter expiring the day of its issue, a quote issued tomorrow, a ' +
+      'French postal code of six digits, no primary contact',
     today,
     values: {
       ...withCompany({ headOffice: { ...parisOffice, postalCode: '750110' } }),
@@ -964,6 +1087,7 @@ export const scenarios: readonly Scenario[] = [
         { ...kbis, issuedOn: '2026-07-24' },
         { ...insurance, expiresOn: '2026-10-22' },
         { key: 'd3', kind: 'bank-letter', fileName: 'rib.pdf', issuedOn: '2026-10-01', expiresOn: '2026-10-01' },
+        { key: 'd4', kind: 'other', fileName: 'devis.pdf', issuedOn: '2026-10-24' },
       ],
     },
     server: 'accepted',
@@ -971,6 +1095,7 @@ export const scenarios: readonly Scenario[] = [
       issue('kbis-recent', 'documents', { key: 'd1' }, 'issuedOn'),
       issue('insurance-valid', 'documents', { key: 'd2' }, 'expiresOn'),
       issue('document-order', 'documents', { key: 'd3' }, 'expiresOn'),
+      issue('document-issued', 'documents', { key: 'd4' }, 'issuedOn'),
       issue(
         'first-tier-above-minimum',
         'catalogue',
@@ -991,275 +1116,6 @@ export const scenarios: readonly Scenario[] = [
       ),
       issue('postal-code', 'company', 'headOffice', 'postalCode'),
       issue('one-primary', 'contacts'),
-    ],
-    derived: [],
-  },
-  {
-    name: 'required texts left empty',
-    given:
-      'the founding date, a first name, a last name, the IBAN, its holder, the first day of the terms, a reference, ' +
-      'a label, a file name and an issue date left empty: each is marked, and asks for nothing else',
-    today,
-    values: {
-      ...withCompany({ foundedOn: '' }),
-      contacts: [
-        { ...claire, firstName: '' },
-        { ...karim, lastName: '' },
-      ],
-      bank: { iban: '', accountHolder: '' },
-      terms: { ...frenchSupplier.terms, validFrom: '' },
-      catalogue: {
-        ...frenchSupplier.catalogue,
-        products: [
-          { ...chairs, reference: '' },
-          { ...assembly, label: '' },
-        ],
-      },
-      documents: [kbis, { ...insurance, fileName: '', issuedOn: '' }],
-    },
-    server: 'accepted',
-    issues: [
-      issue('required-text', 'company', 'foundedOn'),
-      issue('required-text', 'contacts', { key: 'c1' }, 'firstName'),
-      issue('required-text', 'contacts', { key: 'c2' }, 'lastName'),
-      issue('required-text', 'bank', 'iban'),
-      issue('required-text', 'bank', 'accountHolder'),
-      issue('required-text', 'terms', 'validFrom'),
-      issue('required-text', 'catalogue', 'products', { key: 'p1' }, 'reference'),
-      issue('required-text', 'catalogue', 'products', { key: 'p2' }, 'label'),
-      issue('required-text', 'documents', { key: 'd2' }, 'fileName'),
-      issue('required-text', 'documents', { key: 'd2' }, 'issuedOn'),
-    ],
-    derived: [],
-  },
-  {
-    name: 'parent company and billing address emptied field by field',
-    given: 'both sub-forms opened and filled, then the name of the parent and the street of the billing address erased',
-    today,
-    values: withGermanCompany({
-      parent: { ...germanParent, legalName: '' },
-      billingAddress: { ...german.billingAddress!, street: '' },
-    }),
-    server: 'accepted',
-    issues: [
-      issue('required-text', 'company', 'parent', 'legalName'),
-      issue('address-fields', 'company', 'billingAddress', 'street'),
-    ],
-    derived: [],
-  },
-  {
-    name: 'every required text at its shortest',
-    given:
-      'a legal name of two characters; one character in the name of the parent, a street, a city, the names of a ' +
-      'contact, the holder of the account, a reference, a label and a file name',
-    today,
-    values: {
-      ...withGermanCompany({
-        legalName: 'Mü',
-        headOffice: { ...german.headOffice, street: 'S', city: 'C' },
-        parent: { ...germanParent, legalName: 'P' },
-      }),
-      contacts: [{ ...claire, firstName: 'C', lastName: 'D' }, karim],
-      bank: { ...germanSupplier.bank, accountHolder: 'M' },
-      catalogue: { ...germanSupplier.catalogue, products: [{ ...software, reference: 'R', label: 'L' }] },
-      documents: [{ ...germanSupplier.documents[0]!, fileName: 'v' }],
-    },
-    server: 'accepted',
-    issues: [],
-    derived: [{ derivation: 'legal-name-trimmed', path: ['company', 'legalName'], value: 'Mü' }],
-  },
-  {
-    name: 'one character in the IBAN and the founding date',
-    given: 'an IBAN of one letter and a founding date of one digit: wrong as an IBAN and as a day, not as a length',
-    today,
-    values: { ...withCompany({ foundedOn: '2' }), bank: { ...frenchSupplier.bank, iban: 'F' } },
-    server: 'accepted',
-    issues: [issue('iban-checksum', 'bank', 'iban'), issue('date-exists', 'company', 'foundedOn')],
-    derived: [],
-  },
-  {
-    name: 'every text at its longest',
-    given:
-      'the German supplier, its parent company in the United Kingdom: every text of the company, a contact, the ' +
-      'bank, the terms, a product, a discount and a document as long as its input allows',
-    today,
-    values: {
-      ...withGermanCompany({
-        legalName: chars(longest('company.legalName'), 'M'),
-        foreignRegistration: chars(longest('company.foreignRegistration'), 'R'),
-        vatNumber: `DE${chars(longest('company.vatNumber') - 2, '1')}`,
-        legalFormOther: chars(longest('company.legalFormOther'), 'G'),
-        headOffice: {
-          ...german.headOffice,
-          street: chars(longest('company.headOffice.street'), 's'),
-          city: chars(longest('company.headOffice.city'), 'c'),
-        },
-        parent: {
-          ...germanParent,
-          legalName: chars(longest('company.parent.legalName'), 'P'),
-          foreignRegistration: chars(longest('company.parent.foreignRegistration'), 'F'),
-          address: {
-            street: '1 Fleet Street',
-            postalCode: chars(longest('company.parent.address.postalCode'), 'A'),
-            city: 'London',
-            country: 'GB',
-          },
-        },
-      }),
-      contacts: [
-        {
-          key: contactKey,
-          firstName: chars(longest('contacts[*].firstName'), 'f'),
-          lastName: chars(longest('contacts[*].lastName'), 'l'),
-          email: emailOf(longest('contacts[*].email')),
-          phone: chars(longest('contacts[*].phone'), '0'),
-          roles: ['billing', 'sales', 'technical'],
-          primary: true,
-        },
-        karim,
-      ],
-      bank: {
-        iban: ibanOf(longest('bank.iban')),
-        bic: chars(longest('bank.bic'), 'B'),
-        accountHolder: chars(longest('bank.accountHolder'), 'h'),
-      },
-      terms: {
-        ...frenchSupplier.terms,
-        contractNumber: chars(longest('terms.contractNumber'), 'C'),
-        contractSignedOn: '2026-10-01',
-      },
-      catalogue: {
-        ...germanSupplier.catalogue,
-        products: [
-          {
-            ...software,
-            key: productKey,
-            reference: chars(longest('catalogue.products[*].reference'), 'r'),
-            label: chars(longest('catalogue.products[*].label'), 'b'),
-            volumeDiscounts: [{ ...tierFrom10, key: tierKey }, tierFrom50],
-          },
-        ],
-      },
-      documents: [
-        { ...germanSupplier.documents[0]!, key: documentKey, fileName: chars(longest('documents[*].fileName'), 'n') },
-      ],
-    },
-    server: 'accepted',
-    issues: [],
-    derived: [price(productKey, 239.99), ...summary(1, 12.5)],
-  },
-  {
-    name: 'company texts one character past their limits',
-    given:
-      'the German supplier and its parent company: each text of the company one character longer than its input ' +
-      'allows, a founding date of eleven characters, and a parent SIREN of ten digits, wrong as a SIREN too',
-    today,
-    values: withGermanCompany({
-      legalName: chars(past('company.legalName'), 'M'),
-      foreignRegistration: chars(past('company.foreignRegistration'), 'R'),
-      vatNumber: `DE${chars(past('company.vatNumber') - 2, '1')}`,
-      legalFormOther: chars(past('company.legalFormOther'), 'G'),
-      foundedOn: '1998-06-155',
-      headOffice: {
-        ...german.headOffice,
-        street: chars(past('company.headOffice.street'), 's'),
-        city: chars(past('company.headOffice.city'), 'c'),
-      },
-      parent: {
-        ...germanParent,
-        legalName: chars(past('company.parent.legalName'), 'P'),
-        siren: '2222222260',
-        foreignRegistration: chars(past('company.parent.foreignRegistration'), 'F'),
-        address: {
-          street: '1 Fleet Street',
-          postalCode: chars(past('company.parent.address.postalCode'), 'A'),
-          city: 'London',
-          country: 'GBR',
-        },
-      },
-    }),
-    server: 'accepted',
-    issues: [
-      textTooLong('company', 'legalName'),
-      textTooLong('company', 'foreignRegistration'),
-      textTooLong('company', 'vatNumber'),
-      textTooLong('company', 'legalFormOther'),
-      textTooLong('company', 'foundedOn'),
-      issue('date-exists', 'company', 'foundedOn'),
-      textTooLong('company', 'headOffice', 'street'),
-      textTooLong('company', 'headOffice', 'city'),
-      textTooLong('company', 'parent', 'legalName'),
-      textTooLong('company', 'parent', 'siren'),
-      issue('siren-checksum', 'company', 'parent', 'siren'),
-      textTooLong('company', 'parent', 'foreignRegistration'),
-      textTooLong('company', 'parent', 'address', 'postalCode'),
-      textTooLong('company', 'parent', 'address', 'country'),
-    ],
-    derived: [],
-  },
-  {
-    name: 'other texts one character past their limits',
-    given:
-      'the French supplier: each text of a contact, the bank, the terms, a product, a discount and a document one ' +
-      'character longer than its input allows, the IBAN padded with spaces, a signing date of eleven characters',
-    today,
-    values: {
-      ...frenchSupplier,
-      contacts: [
-        {
-          ...claire,
-          key: pastContactKey,
-          firstName: chars(past('contacts[*].firstName'), 'f'),
-          lastName: chars(past('contacts[*].lastName'), 'l'),
-          email: emailOf(past('contacts[*].email')),
-          phone: chars(past('contacts[*].phone'), '0'),
-        },
-        karim,
-      ],
-      bank: {
-        iban: ibanOf(past('bank.iban')),
-        bic: chars(past('bank.bic'), 'B'),
-        accountHolder: chars(past('bank.accountHolder'), 'h'),
-      },
-      terms: {
-        ...frenchSupplier.terms,
-        contractNumber: chars(past('terms.contractNumber'), 'C'),
-        contractSignedOn: '2026-10-011',
-      },
-      catalogue: {
-        ...frenchSupplier.catalogue,
-        products: [
-          {
-            ...chairs,
-            key: pastProductKey,
-            reference: chars(past('catalogue.products[*].reference'), 'r'),
-            label: chars(past('catalogue.products[*].label'), 'b'),
-            volumeDiscounts: [{ ...chairs.volumeDiscounts[0]!, key: pastTierKey }, chairs.volumeDiscounts[1]!],
-          },
-          assembly,
-        ],
-      },
-      documents: [{ ...kbis, key: pastDocumentKey, fileName: chars(past('documents[*].fileName'), 'n') }, insurance],
-    },
-    server: 'accepted',
-    issues: [
-      textTooLong('contacts', { key: pastContactKey }, 'key'),
-      textTooLong('contacts', { key: pastContactKey }, 'firstName'),
-      textTooLong('contacts', { key: pastContactKey }, 'lastName'),
-      textTooLong('contacts', { key: pastContactKey }, 'email'),
-      textTooLong('contacts', { key: pastContactKey }, 'phone'),
-      textTooLong('bank', 'iban'),
-      textTooLong('bank', 'bic'),
-      textTooLong('bank', 'accountHolder'),
-      textTooLong('terms', 'contractNumber'),
-      textTooLong('terms', 'contractSignedOn'),
-      issue('date-exists', 'terms', 'contractSignedOn'),
-      textTooLong('catalogue', 'products', { key: pastProductKey }, 'key'),
-      textTooLong('catalogue', 'products', { key: pastProductKey }, 'reference'),
-      textTooLong('catalogue', 'products', { key: pastProductKey }, 'label'),
-      textTooLong('catalogue', 'products', { key: pastProductKey }, 'volumeDiscounts', { key: pastTierKey }, 'key'),
-      textTooLong('documents', { key: pastDocumentKey }, 'key'),
-      textTooLong('documents', { key: pastDocumentKey }, 'fileName'),
     ],
     derived: [],
   },
@@ -1296,175 +1152,6 @@ export const scenarios: readonly Scenario[] = [
     values: withGermanCompany({ parent: { ...germanParent, country: 'fr' } }),
     server: 'accepted',
     issues: [issue('country-code', 'company', 'parent', 'country')],
-    derived: [],
-  },
-  {
-    name: 'numbers left empty',
-    given:
-      'the ownership of the parent company, the unit price and the minimum quantity of a product, the starting ' +
-      'quantity of a discount and the rate of another left empty: no price with tax is derived',
-    today,
-    values: {
-      ...withGermanCompany({ parent: { ...germanParent, ownershipPercent: null as unknown as number } }),
-      catalogue: withGermanProduct({
-        unitPrice: null as unknown as number,
-        minimumQuantity: null as unknown as number,
-        volumeDiscounts: [
-          { ...tierFrom10, fromQuantity: null as unknown as number },
-          { ...tierFrom50, discountPercent: null as unknown as number },
-        ],
-      }).catalogue,
-    },
-    server: 'accepted',
-    issues: [
-      issue('number-entered', 'company', 'parent', 'ownershipPercent'),
-      issue('number-entered', 'catalogue', 'products', { key: 'p3' }, 'unitPrice'),
-      issue('number-entered', 'catalogue', 'products', { key: 'p3' }, 'minimumQuantity'),
-      issue('number-entered', 'catalogue', 'products', { key: 'p3' }, 'volumeDiscounts', { key: 't1' }, 'fromQuantity'),
-      issue(
-        'number-entered',
-        'catalogue',
-        'products',
-        { key: 'p3' },
-        'volumeDiscounts',
-        { key: 't2' },
-        'discountPercent',
-      ),
-    ],
-    derived: [
-      {
-        derivation: 'price-including-vat',
-        path: ['catalogue', 'products', { key: 'p3' }, 'priceIncludingVat'],
-        value: undefined,
-      },
-    ],
-  },
-  {
-    name: 'fractions where whole numbers go',
-    given: 'a deposit of 1.5 %, chairs sold from 2.5, a discount from 50.5 chairs',
-    today,
-    values: {
-      ...withTerms({ paymentTerm: 'DEPOSIT', depositPercent: 1.5 }),
-      catalogue: {
-        ...frenchSupplier.catalogue,
-        products: [
-          {
-            ...chairs,
-            minimumQuantity: 2.5,
-            volumeDiscounts: [{ ...chairs.volumeDiscounts[0]!, fromQuantity: 50.5 }, chairs.volumeDiscounts[1]!],
-          },
-          assembly,
-        ],
-      },
-    },
-    server: 'accepted',
-    issues: [
-      issue('whole-number', 'terms', 'depositPercent'),
-      issue('whole-number', 'catalogue', 'products', { key: 'p1' }, 'minimumQuantity'),
-      issue('whole-number', 'catalogue', 'products', { key: 'p1' }, 'volumeDiscounts', { key: 't1' }, 'fromQuantity'),
-    ],
-    derived: [],
-  },
-  {
-    name: 'every lower bound on its passing side',
-    given:
-      'one contact, a deposit of 1 %, one product at one cent, sold by one, with a discount of 0.01 % from one; a ' +
-      'parent company holding half of the supplier',
-    today,
-    values: {
-      ...withTerms({ paymentTerm: 'DEPOSIT', depositPercent: 1 }),
-      company: { ...german, parent: { ...germanParent, ownershipPercent: 50 } },
-      contacts: [claire],
-      catalogue: {
-        currency: 'EUR',
-        products: [
-          {
-            ...assembly,
-            unitPrice: 0.01,
-            minimumQuantity: 1,
-            volumeDiscounts: [{ key: 't1', fromQuantity: 1, discountPercent: 0.01 }],
-          },
-        ],
-      },
-      documents: germanSupplier.documents,
-    },
-    server: 'accepted',
-    issues: [],
-    derived: [price('p2', 0.01), ...summary(1, 0.01)],
-  },
-  {
-    name: 'every lower bound one step past',
-    given: 'a deposit of 0 %, chairs sold from 0, a discount of 0 % from 0 chairs',
-    today,
-    values: {
-      ...withTerms({ paymentTerm: 'DEPOSIT', depositPercent: 0 }),
-      catalogue: {
-        ...frenchSupplier.catalogue,
-        products: [
-          {
-            ...chairs,
-            minimumQuantity: 0,
-            volumeDiscounts: [{ key: 't1', fromQuantity: 0, discountPercent: 0 }, chairs.volumeDiscounts[1]!],
-          },
-          assembly,
-        ],
-      },
-    },
-    server: 'accepted',
-    issues: [
-      issue('deposit-min', 'terms', 'depositPercent'),
-      issue('quantity-min', 'catalogue', 'products', { key: 'p1' }, 'minimumQuantity'),
-      issue('quantity-min', 'catalogue', 'products', { key: 'p1' }, 'volumeDiscounts', { key: 't1' }, 'fromQuantity'),
-      issue(
-        'discount-min',
-        'catalogue',
-        'products',
-        { key: 'p1' },
-        'volumeDiscounts',
-        { key: 't1' },
-        'discountPercent',
-      ),
-    ],
-    derived: [],
-  },
-  {
-    name: 'every upper bound on its passing side',
-    given: 'a parent company holding all of the supplier, a deposit of 50 %, three discounts, the last one of 50 %',
-    today,
-    values: {
-      ...withGermanProduct({
-        volumeDiscounts: [tierFrom10, tierFrom50, { key: 't3', fromQuantity: 100, discountPercent: 50 }],
-      }),
-      terms: { ...frenchSupplier.terms, paymentTerm: 'DEPOSIT', depositPercent: 50 },
-    },
-    server: 'accepted',
-    issues: [],
-    derived: summary(1, 50),
-  },
-  {
-    name: 'every upper bound one step past',
-    given: 'a parent company holding 101 %, a deposit of 51 %, a discount of 50.01 %',
-    today,
-    values: {
-      ...withGermanCompany({ parent: { ...germanParent, ownershipPercent: 101 } }),
-      catalogue: withGermanProduct({ volumeDiscounts: [tierFrom10, { ...tierFrom50, discountPercent: 50.01 }] })
-        .catalogue,
-      terms: { ...frenchSupplier.terms, paymentTerm: 'DEPOSIT', depositPercent: 51 },
-    },
-    server: 'accepted',
-    issues: [
-      issue('parent-ownership-max', 'company', 'parent', 'ownershipPercent'),
-      issue('deposit-range', 'terms', 'depositPercent'),
-      issue(
-        'discount-range',
-        'catalogue',
-        'products',
-        { key: 'p3' },
-        'volumeDiscounts',
-        { key: 't2' },
-        'discountPercent',
-      ),
-    ],
     derived: [],
   },
   {
@@ -1518,4 +1205,361 @@ export const scenarios: readonly Scenario[] = [
     issues: [issue('declarations', 'declarations', 'accuracy')],
     derived: [],
   },
+  {
+    name: 'a request with nothing in it',
+    given: 'an empty object sent in place of an application: every step is missing',
+    today,
+    values: {},
+    server: 'accepted',
+    issues: [
+      ...missingKeys({}),
+      issue('foreign-registration-required', 'company', 'foreignRegistration'),
+      issue('one-primary', 'contacts'),
+      issue('billing-contact', 'contacts'),
+    ],
+    derived: [],
+    request: true,
+  },
+  {
+    name: 'a request with empty steps',
+    given: 'the company and the catalogue sent as empty objects, the other steps left out',
+    today,
+    values: { company: {}, catalogue: {} },
+    server: 'accepted',
+    issues: [
+      ...missingKeys({ company: {}, catalogue: {} }),
+      issue('foreign-registration-required', 'company', 'foreignRegistration'),
+      issue('one-primary', 'contacts'),
+      issue('billing-contact', 'contacts'),
+    ],
+    derived: [],
+    request: true,
+  },
+  {
+    name: 'a request with the inner objects left out',
+    given:
+      'a parent company and a product sent as empty objects: the address of one, the discounts of the other missing',
+    today,
+    values: innerLeftOut,
+    server: 'accepted',
+    issues: [
+      ...missingKeys(innerLeftOut),
+      issue('foreign-registration-required', 'company', 'foreignRegistration'),
+      issue('one-primary', 'contacts'),
+      issue('billing-contact', 'contacts'),
+    ],
+    derived: [],
+    request: true,
+  },
+  {
+    name: 'a request with every object empty',
+    given:
+      'every object of an application sent empty, down to an address, a contact, a discount and a document: every ' +
+      'field they hold is missing, the parent company kept by its box',
+    today,
+    values: emptied,
+    server: 'accepted',
+    issues: [
+      ...missingKeys(emptied),
+      issue('foreign-registration-required', 'company', 'foreignRegistration'),
+      issue('postal-code', 'company', 'headOffice', 'postalCode'),
+      issue('postal-code', 'company', 'billingAddress', 'postalCode'),
+      issue('postal-code', 'company', 'parent', 'address', 'postalCode'),
+      issue('one-primary', 'contacts'),
+      issue('billing-contact', 'contacts'),
+    ],
+    derived: [],
+    request: true,
+  },
+];
+
+// Scenarios generated from the tables of the catalogue (model.ts): every text at the length its input allows and one
+// character past it, every text the application needs left empty and at its shortest, every choice set to each of its
+// options, every optional field left empty, every number at each of its bounds and one step past it, and every number
+// left empty. Each changes one field of a supplier where every field is present, and what that field needs to stay
+// valid otherwise (a postal code its country, a deposit its payment term), so that a form must hold each of these
+// limits field by field.
+
+/** The German supplier with every optional field filled that no rule refuses. */
+const complete: SupplierApplication = {
+  ...germanSupplier,
+  bank: { ...germanSupplier.bank, bic: 'COBADEFFXXX' },
+  terms: { ...germanSupplier.terms, contractNumber: 'CT-2026-0042', contractSignedOn: '2026-10-01' },
+};
+
+const kindOf = (pattern: string): string => fields[pattern]?.kind ?? 'text';
+
+/** The rule of the catalogue that gives `code` at `pattern`. */
+function ruleOf(code: string, pattern: string): string {
+  const found = Object.entries(rules).find(([, rule]) => rule.code === code && rule.marks.includes(pattern));
+  if (found === undefined) {
+    throw new Error(`no rule of the catalogue gives ${code} at ${pattern}`);
+  }
+  return found[0];
+}
+
+/** A scenario where one field changes; `issues` name their rule and the pattern they mark. */
+function oneChange(
+  name: string,
+  given: string,
+  base: unknown,
+  writes: readonly Write[],
+  issues: readonly (readonly [rule: string, pattern: string, at?: readonly number[]])[],
+  request?: true,
+): Scenario {
+  const values = changed(base, writes);
+  return {
+    name,
+    given,
+    today,
+    values,
+    server: 'accepted',
+    issues: issues.map(([rule, pattern, at]) => ({ rule, path: named(values, pattern, at) })),
+    derived: [],
+    ...(request ? { request } : {}),
+  };
+}
+
+/** The value of `pattern` in `values`, the first element of each list. */
+function valueAt(values: unknown, pattern: string): unknown {
+  const found = place(values, pattern);
+  let current = values;
+  for (const segment of found?.write ?? []) {
+    current = (current as Writable)[segment];
+  }
+  return found ? current : undefined;
+}
+
+/** A text of `count` characters for `pattern`, what else it needs, and the issues one past the limit adds. */
+function textOf(pattern: string, count: number, base: unknown): { writes: Write[]; past: [string, string][] } {
+  const last = pattern.split('.').at(-1)!;
+  if (kindOf(pattern) === 'date') {
+    const day = valueAt(base, pattern);
+    const valid = typeof day === 'string' && day.length === 10 ? day : '2026-10-01';
+    return { writes: [[pattern, valid.padEnd(count, '1')]], past: [['date-exists', pattern]] };
+  }
+  if (last === 'siren') {
+    const digits = valueAt(base, pattern) as string;
+    const past: [string, string][] = [['siren-checksum', pattern]];
+    return {
+      writes: [[pattern, digits.padEnd(count, '0')]],
+      past: pattern === 'company.siren' ? [...past, ['vat-key', 'company.vatNumber']] : past,
+    };
+  }
+  const text = (letter: string, prefix = ''): string => prefix + letter.repeat(count - prefix.length);
+  const plain: Readonly<Record<string, () => Write[]>> = {
+    email: () => [[pattern, `${'e'.repeat(count - '@example.org'.length)}@example.org`]],
+    iban: () => [[pattern, 'DE89 3704 0044 0532 0130 00'.padEnd(count, ' ')]],
+    country: () => [[pattern, 'GBR'.slice(0, count)]],
+    postalCode: () => [
+      [pattern, text('A')],
+      [pattern.replace(/postalCode$/, 'country'), 'GB'],
+    ],
+    vatNumber: () => [[pattern, text('1', 'DE')]],
+  };
+  return { writes: (plain[last] ?? (() => [[pattern, text(last === 'key' ? 'k' : 'x')]]))(), past: [] };
+}
+
+function lengthScenarios(): Scenario[] {
+  return Object.entries(lengths).flatMap(([pattern, length]) =>
+    [length, length + 1].map((count) => {
+      const base = pattern === 'company.siren' ? frenchSupplier : complete;
+      const { writes, past } = textOf(pattern, count, base);
+      return oneChange(
+        `${pattern} of ${count} characters`,
+        count > length ? 'one character more than its input allows' : 'as long as its input allows',
+        base,
+        writes,
+        count > length ? [['text-length', pattern], ...past] : [],
+      );
+    }),
+  );
+}
+
+/** Every text the application needs: the required texts, the lines of an address and the legal name. */
+const neededTexts = [...rules['required-text']!.marks, ...rules['address-fields']!.marks, 'company.legalName'];
+
+function requiredScenarios(): Scenario[] {
+  return neededTexts.flatMap((pattern) => {
+    const rule = ruleOf('schema.too_short', pattern);
+    const shortest = pattern === 'company.legalName' ? 2 : 1;
+    const value = kindOf(pattern) === 'date' ? '1' : pattern.endsWith('.key') ? 'k' : 'x'.repeat(shortest);
+    const wrongAsWhat =
+      kindOf(pattern) === 'date' ? 'date-exists' : pattern === 'bank.iban' ? 'iban-checksum' : undefined;
+    const identity = fields[pattern]?.identity === true;
+    return [
+      oneChange(
+        `${pattern} left empty`,
+        'its input left empty',
+        complete,
+        [[pattern, '']],
+        [[rule, pattern]],
+        identity || undefined,
+      ),
+      oneChange(
+        `${pattern} of ${shortest} character${shortest > 1 ? 's' : ''}`,
+        wrongAsWhat ? 'one character: long enough, wrong as what it holds' : 'as short as it may be',
+        complete,
+        [[pattern, value]],
+        wrongAsWhat ? [[wrongAsWhat, pattern]] : [],
+      ),
+    ];
+  });
+}
+
+/** What a choice needs beside its option to stay valid. */
+function optionWrites(pattern: string, option: string | number): Write[] {
+  if (pattern === 'contacts[*].roles[*]') {
+    return [['contacts[*].roles', [option], [1]]];
+  }
+  if (pattern === 'terms.paymentTerm' && option === 'DEPOSIT') {
+    return [
+      [pattern, option],
+      ['terms.depositPercent', 30],
+    ];
+  }
+  if (pattern === 'documents[*].kind') {
+    return [
+      [pattern, option],
+      ['documents[*].issuedOn', '2026-10-01'],
+      ['documents[*].expiresOn', '2027-10-01'],
+    ];
+  }
+  return [[pattern, option]];
+}
+
+function countryScenarios(): Scenario[] {
+  return rules['country-code']!.marks.map((pattern) =>
+    oneChange(
+      `${pattern} in lower case`,
+      'two letters, not a country code',
+      complete,
+      [[pattern, 'gb']],
+      [['country-code', pattern]],
+    ),
+  );
+}
+
+function optionScenarios(): Scenario[] {
+  return Object.entries(options).flatMap(([pattern, offered]) =>
+    offered.map((option) =>
+      oneChange(
+        `${pattern} set to ${option}`,
+        'one of the options of its input',
+        complete,
+        optionWrites(pattern, option),
+        [],
+      ),
+    ),
+  );
+}
+
+/** Where an optional field may be left empty with no rule then requiring it, and what that needs. */
+const emptyPlaces: Readonly<Record<string, readonly [base: unknown, writes: readonly Write[]]>> = {
+  'company.siren': [complete, []],
+  'company.foreignRegistration': [frenchSupplier, []],
+  'company.vatNumber': [complete, [['company.country', 'CH']]],
+  'company.legalFormOther': [frenchSupplier, []],
+  'company.parent.siren': [complete, [['company.parent.country', 'GB']]],
+  'terms.contractNumber': [complete, [['terms.contractSignedOn', '']]],
+  'terms.contractSignedOn': [complete, [['terms.contractNumber', '']]],
+  'catalogue.products[*].vatRate': [complete, [['catalogue.products[*].taxable', false]]],
+  'documents[*].expiresOn': [complete, [['documents[*].kind', 'other']]],
+};
+
+function optionalScenarios(): Scenario[] {
+  return Object.entries(fields)
+    .filter(([, field]) => field.optional === true && field.kind !== 'object')
+    .map(([pattern, field]) => {
+      const [base, writes] = emptyPlaces[pattern] ?? [complete, []];
+      const empty = field.kind === 'number' || field.kind === 'whole-number' ? null : '';
+      return oneChange(
+        `${pattern} left empty`,
+        'an optional input left empty',
+        base,
+        [...writes, [pattern, empty]],
+        [],
+      );
+    });
+}
+
+/** Where a bound is played: the elements of the lists on the way, and what else it needs. */
+function boundWrites(pattern: string, side: 'min' | 'max'): { at: number[]; writes: Write[] } {
+  if (pattern === 'terms.depositPercent') {
+    return { at: [], writes: [['terms.paymentTerm', 'DEPOSIT']] };
+  }
+  // A discount at its largest goes on the last tier, which no later tier may undercut.
+  return { at: pattern.endsWith('discountPercent') && side === 'max' ? [0, 1] : [], writes: [] };
+}
+
+function boundScenarios(): Scenario[] {
+  const round = (value: number): number => Math.round(value * 1e6) / 1e6;
+  return Object.entries(bounds).flatMap(([pattern, { min, max, whole, step }]) => {
+    const found: Scenario[] = [];
+    for (const [side, limit, past, code] of [
+      ['min', min, min === undefined ? undefined : round(min - step), 'schema.too_small'],
+      ['max', max, max === undefined ? undefined : round(max + step), 'schema.too_large'],
+    ] as const) {
+      if (limit === undefined || past === undefined) {
+        continue;
+      }
+      const { at, writes } = boundWrites(pattern, side);
+      found.push(
+        oneChange(
+          `${pattern} at ${limit}`,
+          `its ${side === 'min' ? 'smallest' : 'largest'} value`,
+          complete,
+          [...writes, [pattern, limit, at]],
+          [],
+        ),
+      );
+      // Below its minimum, a discount may also start before the product's minimum quantity.
+      const also: [string, string][] =
+        pattern.endsWith('fromQuantity') && side === 'min' ? [['first-tier-above-minimum', pattern]] : [];
+      found.push(
+        oneChange(
+          `${pattern} at ${past}`,
+          `one step past its ${side === 'min' ? 'smallest' : 'largest'} value`,
+          complete,
+          [...writes, [pattern, past, at]],
+          [[ruleOf(code, pattern), pattern, at], ...also.map(([rule, where]) => [rule, where, at] as const)],
+        ),
+      );
+    }
+    if (whole) {
+      const { writes } = boundWrites(pattern, 'min');
+      const fraction = (min ?? 0) + 0.5;
+      found.push(
+        oneChange(
+          `${pattern} at ${fraction}`,
+          'a fraction where a whole number goes',
+          complete,
+          [...writes, [pattern, fraction]],
+          [[ruleOf('schema.not_integer', pattern), pattern]],
+        ),
+      );
+    }
+    if (rules['number-entered']!.marks.includes(pattern)) {
+      found.push(
+        oneChange(
+          `${pattern} left empty`,
+          'its number input left empty',
+          complete,
+          [[pattern, null]],
+          [[ruleOf('schema.invalid_type', pattern), pattern]],
+        ),
+      );
+    }
+    return found;
+  });
+}
+
+export const scenarios: readonly Scenario[] = [
+  ...written,
+  ...lengthScenarios(),
+  ...requiredScenarios(),
+  ...countryScenarios(),
+  ...optionScenarios(),
+  ...optionalScenarios(),
+  ...boundScenarios(),
 ];

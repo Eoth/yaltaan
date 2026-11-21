@@ -140,20 +140,22 @@ test('taking any rule or derivation out of the form fails at least one scenario'
 });
 
 // The schema's constraints, found by building it: every call of a constructor that takes a bound, a pattern, a list of
-// options or a literal is a place where the schema refuses something. Each is changed alone: taken out, moved one step
-// inward so that the limit itself is refused, and, for a whole number, a length or a count, moved one step outward so
-// that one past the limit is taken. A scenario must notice each change; one that none notices is a constraint the
-// scenarios do not pin. Not changed: the type of each field, the keys an object requires, and a bound on a number that
-// is not whole moved outward, where no step is the next value a user would enter.
+// options or a literal is a place where the schema refuses something, and so is every key an object requires. Each
+// field has calls of its own (form.ts shares none), so that a change of one call is a change of one field. Each
+// constraint is changed alone: taken out; moved one step inward, so that the limit itself is refused; for a whole
+// number, a length or a count, moved one step outward, so that one past it is taken, and for another number by a
+// hundredth, or by its last decimal when it has more; an option taken out of its list; a required key made optional.
+// A scenario must notice each change; one that none notices is a constraint the scenarios do not pin. Not changed:
+// the type of each field, and an option added to a list, which no scenario can pin but by playing that very value.
 
 type Options = Readonly<Record<string, unknown>>;
+type Constructor = 'string' | 'number' | 'array' | 'picklist' | 'literal' | 'object';
 
-/** A change of one constraint: the call it applies to, by its order in the building, and its new options. */
+/** A change of one constraint: the call it applies to, by its order in the building, and how it rebuilds it. */
 interface Change {
   readonly label: string;
   readonly call: number;
-  readonly constructor: 'string' | 'number' | 'array' | 'picklist' | 'literal';
-  readonly options: (options: Options) => Options | undefined;
+  readonly rebuild: (args: readonly unknown[]) => unknown;
 }
 
 /** The next float above `value`, or below it with `step` -1: the smallest move that changes what a bound takes. */
@@ -168,114 +170,174 @@ function nextFloat(value: number, step: 1 | -1): number {
   return view.getFloat64(0);
 }
 
+/** The step outward of a bound of a number that is not whole: a hundredth, or its last decimal when it has more. */
+function outwardStep(bound: number): number {
+  const decimals = String(bound).split('.')[1]?.length ?? 0;
+  return 10 ** -Math.max(2, decimals);
+}
+
 const without = (options: Options, name: string): Options =>
   Object.fromEntries(Object.entries(options).filter(([key]) => key !== name));
 
 // A text with a pattern needs a maxLength: taken out, it becomes one no text of the scenarios reaches.
 const NO_LIMIT = 1_000_000;
 
-/** What can change in a call whose options are `options`. */
-function changesOf(call: number, constructor: Change['constructor'], options: Options): Change[] {
-  const at = (label: string, change: Change['options']): Change => ({
-    label: `${constructor} #${call} ${label}`,
-    call,
-    constructor,
-    options: change,
-  });
-  if (constructor === 'picklist' || constructor === 'literal') {
-    return [at('taken out', () => undefined)];
-  }
-  const changes: Change[] = [];
-  const whole = constructor !== 'number' || options['integer'] === true;
-  for (const [name, inward, isMinimum] of [
-    ['minLength', 1, true],
-    ['maxLength', -1, false],
-    ['min', 1, true],
-    ['max', -1, false],
-  ] as const) {
-    const bound = options[name];
-    if (typeof bound !== 'number') {
-      continue;
+/** What can change in a call of `constructor` with `args`, `build` the library's own constructor. */
+function changesOf(
+  call: number,
+  constructor: Constructor,
+  args: readonly unknown[],
+  build: (...args: never[]) => unknown,
+): Omit<Change, 'label'>[] & { readonly labels: string[] } {
+  const changes: Omit<Change, 'label'>[] = [];
+  const labels: string[] = [];
+  const at = (label: string, rebuild: Change['rebuild']): void => {
+    labels.push(label);
+    changes.push({ call, rebuild });
+  };
+  const { boolean, number, optional, string } = schemaLibrary;
+  if (constructor === 'literal') {
+    at('taken out', () => boolean());
+  } else if (constructor === 'picklist') {
+    const offered = args[0] as readonly (string | number)[];
+    at('taken out', () => (typeof offered[0] === 'number' ? number() : string()));
+    for (const option of offered) {
+      at(`without ${JSON.stringify(option)}`, () => build(offered.filter((other) => other !== option) as never));
     }
-    const lengthWithPattern = name === 'maxLength' && options['pattern'] !== undefined;
-    changes.push(
-      at(`${name} taken out`, () => (lengthWithPattern ? { ...options, maxLength: NO_LIMIT } : without(options, name))),
-    );
-    const step = name === 'min' || name === 'max' ? (whole ? 1 : 0) : 1;
-    const tighter = step === 0 ? nextFloat(bound, inward) : bound + inward;
-    changes.push(at(`${name} ${bound} → ${tighter}`, () => ({ ...options, [name]: tighter })));
-    const looser = bound - inward * step;
-    if (step !== 0 && looser >= 0 && !(isMinimum && looser === 0 && constructor !== 'number')) {
-      changes.push(at(`${name} ${bound} → ${looser}`, () => ({ ...options, [name]: looser })));
+  } else if (constructor === 'object') {
+    const entries = args[0] as Readonly<Record<string, { readonly optional?: boolean }>>;
+    for (const [key, entry] of Object.entries(entries)) {
+      if (entry.optional !== true) {
+        at(`${key} optional`, ([, objectOptions]) =>
+          build({ ...entries, [key]: optional(entry as never) } as never, objectOptions as never),
+        );
+      }
+    }
+  } else {
+    const optionsAt = constructor === 'array' ? 1 : 0;
+    const options = (args[optionsAt] ?? {}) as Options;
+    const rebuilt =
+      (next: Options) =>
+      (given: readonly unknown[]): unknown =>
+        build(...((optionsAt === 1 ? [given[0], next] : [next]) as never[]));
+    const whole = constructor !== 'number' || options['integer'] === true;
+    for (const [name, inward] of [
+      ['minLength', 1],
+      ['maxLength', -1],
+      ['min', 1],
+      ['max', -1],
+    ] as const) {
+      const bound = options[name];
+      if (typeof bound !== 'number') {
+        continue;
+      }
+      const lengthWithPattern = name === 'maxLength' && options['pattern'] !== undefined;
+      at(
+        `${name} taken out`,
+        rebuilt(lengthWithPattern ? { ...options, maxLength: NO_LIMIT } : without(options, name)),
+      );
+      const isLength = name === 'minLength' || name === 'maxLength';
+      const tighter = isLength || whole ? bound + inward : nextFloat(bound, inward);
+      at(`${name} ${bound} → ${tighter}`, rebuilt({ ...options, [name]: tighter }));
+      const looser = Number((bound - inward * (isLength || whole ? 1 : outwardStep(bound))).toFixed(10));
+      // A length or a count of at least 0 is no constraint: the same as taking it out.
+      if (!(isLength && looser <= 0)) {
+        at(`${name} ${bound} → ${looser}`, rebuilt({ ...options, [name]: looser }));
+      }
+    }
+    if (options['integer'] === true) {
+      at('integer taken out', rebuilt(without(options, 'integer')));
+    }
+    if (options['pattern'] !== undefined) {
+      at('pattern taken out', rebuilt(without(options, 'pattern')));
     }
   }
-  if (constructor === 'number' && options['integer'] === true) {
-    changes.push(at('integer taken out', () => without(options, 'integer')));
-  }
-  if (options['pattern'] !== undefined) {
-    changes.push(at('pattern taken out', () => without(options, 'pattern')));
-  }
-  return changes;
+  return Object.assign(changes, { labels });
 }
 
-/** The library the schema is built with, `change` applied to the call it names, every call counted. */
-function libraryWith(change: Change | undefined, seen: Change[] = []): SchemaLibrary {
+/**
+ * The library the schema is built with, `change` applied to the call it names. With `seen`, every change that can be
+ * made is listed, each labelled by the path of its field, found as each object names the schemas it holds.
+ */
+function libraryWith(change: Change | undefined, seen?: Change[]): SchemaLibrary {
   let calls = 0;
-  const { string, number, array, picklist, literal } = schemaLibrary;
-  const counted = <F extends (...args: never[]) => unknown>(
-    constructor: Change['constructor'],
-    build: F,
-    optionsOf: (args: Parameters<F>) => Options,
-    rebuild: (args: Parameters<F>, options: Options | undefined) => ReturnType<F>,
-  ): F =>
-    ((...args: Parameters<F>) => {
-      const call = calls++;
-      const options = optionsOf(args);
-      seen.push(...changesOf(call, constructor, options));
-      return change?.call === call ? rebuild(args, change.options(options)) : build(...args);
-    }) as F;
-  return {
-    ...schemaLibrary,
-    string: counted(
-      'string',
-      string,
-      ([options]) => (options ?? {}) as Options,
-      (_, options) => string(options as never),
-    ),
-    number: counted(
-      'number',
-      number,
-      ([options]) => (options ?? {}) as Options,
-      (_, options) => number(options as never),
-    ),
-    array: counted(
-      'array',
-      array,
-      ([, options]) => (options ?? {}) as Options,
-      ([element], options) => array(element, options as never),
-    ),
-    // A list of options taken out: any value of their type.
-    picklist: counted(
-      'picklist',
-      picklist,
-      () => ({}),
-      ([options]) => (typeof options[0] === 'number' ? number() : string()) as never,
-    ),
-    literal: counted(
-      'literal',
-      literal,
-      () => ({}),
-      () => schemaLibrary.boolean() as never,
-    ),
+  const pending: { readonly call: number; readonly labels: string[]; readonly changes: Omit<Change, 'label'>[] }[] = [];
+  // The calls a schema holds, its own and those of the schemas it was built from, and the path of each from it.
+  const held = new WeakMap<object, number[]>();
+  const pathOf: string[] = [];
+  const join = (key: string, rest: string | undefined): string =>
+    rest === undefined || rest === '' ? key : rest.startsWith('[') ? key + rest : `${key}.${rest}`;
+  const holding = (schema: unknown, own: number | undefined, inner: readonly unknown[]): unknown => {
+    const calls = [...(own === undefined ? [] : [own]), ...inner.flatMap((child) => held.get(child as object) ?? [])];
+    held.set(schema as object, calls);
+    return schema;
   };
+  const counted =
+    (
+      constructor: Constructor | undefined,
+      build: (...args: never[]) => unknown,
+      inner: (args: unknown[]) => unknown[],
+    ) =>
+    (...args: unknown[]): unknown => {
+      const children = inner(args);
+      if (constructor === undefined) {
+        return holding(build(...(args as never[])), undefined, children);
+      }
+      const call = calls++;
+      if (seen) {
+        const changes = changesOf(call, constructor, args, build);
+        pending.push({ call, labels: changes.labels, changes });
+      }
+      if (constructor === 'array') {
+        for (const at of held.get(args[0] as object) ?? []) {
+          pathOf[at] = join('[*]', pathOf[at]);
+        }
+      }
+      if (constructor === 'object') {
+        for (const [key, entry] of Object.entries(args[0] as Record<string, object>)) {
+          for (const at of held.get(entry) ?? []) {
+            pathOf[at] = join(key, pathOf[at]);
+          }
+        }
+      }
+      const schema = change?.call === call ? change.rebuild(args) : build(...(args as never[]));
+      return holding(schema, call, children);
+    };
+  const none = (): unknown[] => [];
+  const library = {
+    ...schemaLibrary,
+    string: counted('string', schemaLibrary.string, none),
+    number: counted('number', schemaLibrary.number, none),
+    picklist: counted('picklist', schemaLibrary.picklist, none),
+    literal: counted('literal', schemaLibrary.literal, none),
+    array: counted('array', schemaLibrary.array, ([element]) => [element]),
+    object: counted('object', schemaLibrary.object, ([entries]) => Object.values(entries as object)),
+    optional: counted(undefined, schemaLibrary.optional, ([inner]) => [inner]),
+    nullable: counted(undefined, schemaLibrary.nullable, ([inner]) => [inner]),
+  } as unknown as SchemaLibrary;
+  if (seen) {
+    // Labelled once the whole schema is built, every path then complete.
+    Object.defineProperty(library, 'label', {
+      value: () => {
+        for (const { call, labels, changes } of pending) {
+          changes.forEach((made, index) =>
+            seen.push({ ...made, label: `${pathOf[call] || '(root)'}: ${labels[index]}` }),
+          );
+        }
+      },
+    });
+  }
+  return library;
 }
 
 test('every constraint of the schema, taken out or moved a step inward or outward, fails at least one scenario', () => {
   const today = scenarios[0]!.today;
   const whole = pilotParts(today);
   const changes: Change[] = [];
-  schemasOf(libraryWith(undefined, changes));
-  assert.ok(changes.length > 60, `${changes.length} changes`);
+  const recording = libraryWith(undefined, changes);
+  schemasOf(recording);
+  (recording as unknown as { label(): void }).label();
+  assert.ok(changes.length > 200, `${changes.length} changes`);
   const unpinned = changes
     .filter((change) => {
       const parts = { ...whole, schema: schemasOf(libraryWith(change)).applicationSchema as PilotParts['schema'] };
@@ -351,7 +413,7 @@ test('on a form half filled in, or built to break it, field by field, nothing th
       (scenario, first, second, one, other) => {
         const parts = pilotParts(scenario.today);
         const paths = pathsWithin(scenario.values);
-        const once = changed(scenario.values, paths[first % paths.length]!, one);
+        const once = paths.length === 0 ? scenario.values : changed(scenario.values, paths[first % paths.length]!, one);
         const again = pathsWithin(once);
         const twice = again.length === 0 ? once : changed(once, again[second % again.length]!, other);
         for (const values of [once, twice]) {

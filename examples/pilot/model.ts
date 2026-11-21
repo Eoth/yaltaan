@@ -148,6 +148,11 @@ export interface Field {
   readonly derived?: true;
   /** The identity of a list element, given by the application when it creates the element, never shown. */
   readonly identity?: true;
+  /**
+   * The values may leave it out, and its input may be left empty: '' in a text, a date or a choice, `null` in a number.
+   * Every other field, but a derived one, is in the values, and is filled.
+   */
+  readonly optional?: true;
 }
 
 const address = (prefix: string, step: Step): Record<string, Field> => ({
@@ -166,21 +171,22 @@ export const fields: Readonly<Record<string, Field>> = {
   company: { step: 'company', kind: 'object' },
   'company.legalName': { step: 'company', kind: 'text' },
   'company.country': { step: 'company', kind: 'choice' },
-  'company.siren': { step: 'company', kind: 'text' },
-  'company.foreignRegistration': { step: 'company', kind: 'text' },
-  'company.vatNumber': { step: 'company', kind: 'text' },
+  'company.siren': { step: 'company', kind: 'text', optional: true },
+  'company.foreignRegistration': { step: 'company', kind: 'text', optional: true },
+  'company.vatNumber': { step: 'company', kind: 'text', optional: true },
   'company.legalForm': { step: 'company', kind: 'choice' },
-  'company.legalFormOther': { step: 'company', kind: 'text' },
+  'company.legalFormOther': { step: 'company', kind: 'text', optional: true },
   'company.foundedOn': { step: 'company', kind: 'date' },
   ...address('company.headOffice', 'company'),
   'company.billingSameAsHeadOffice': { step: 'company', kind: 'boolean' },
   ...address('company.billingAddress', 'company'),
+  'company.billingAddress': { step: 'company', kind: 'object', optional: true },
   'company.hasParentCompany': { step: 'company', kind: 'boolean' },
-  'company.parent': { step: 'company', kind: 'object' },
+  'company.parent': { step: 'company', kind: 'object', optional: true },
   'company.parent.legalName': { step: 'company', kind: 'text' },
   'company.parent.country': { step: 'company', kind: 'choice' },
-  'company.parent.siren': { step: 'company', kind: 'text' },
-  'company.parent.foreignRegistration': { step: 'company', kind: 'text' },
+  'company.parent.siren': { step: 'company', kind: 'text', optional: true },
+  'company.parent.foreignRegistration': { step: 'company', kind: 'text', optional: true },
   'company.parent.ownershipPercent': { step: 'company', kind: 'number' },
   ...address('company.parent.address', 'company'),
   contacts: { step: 'contacts', kind: 'list' },
@@ -188,21 +194,21 @@ export const fields: Readonly<Record<string, Field>> = {
   'contacts[*].firstName': { step: 'contacts', kind: 'text' },
   'contacts[*].lastName': { step: 'contacts', kind: 'text' },
   'contacts[*].email': { step: 'contacts', kind: 'text' },
-  'contacts[*].phone': { step: 'contacts', kind: 'text' },
+  'contacts[*].phone': { step: 'contacts', kind: 'text', optional: true },
   'contacts[*].roles': { step: 'contacts', kind: 'choices' },
   'contacts[*].roles[*]': { step: 'contacts', kind: 'choice' },
   'contacts[*].primary': { step: 'contacts', kind: 'boolean' },
   bank: { step: 'bank', kind: 'object' },
   'bank.iban': { step: 'bank', kind: 'text' },
-  'bank.bic': { step: 'bank', kind: 'text' },
+  'bank.bic': { step: 'bank', kind: 'text', optional: true },
   'bank.accountHolder': { step: 'bank', kind: 'text' },
   terms: { step: 'terms', kind: 'object' },
   'terms.paymentTerm': { step: 'terms', kind: 'choice' },
-  'terms.depositPercent': { step: 'terms', kind: 'whole-number' },
-  'terms.contractNumber': { step: 'terms', kind: 'text' },
-  'terms.contractSignedOn': { step: 'terms', kind: 'date' },
+  'terms.depositPercent': { step: 'terms', kind: 'whole-number', optional: true },
+  'terms.contractNumber': { step: 'terms', kind: 'text', optional: true },
+  'terms.contractSignedOn': { step: 'terms', kind: 'date', optional: true },
   'terms.validFrom': { step: 'terms', kind: 'date' },
-  'terms.validTo': { step: 'terms', kind: 'date' },
+  'terms.validTo': { step: 'terms', kind: 'date', optional: true },
   catalogue: { step: 'catalogue', kind: 'object' },
   'catalogue.currency': { step: 'catalogue', kind: 'choice' },
   'catalogue.products': { step: 'catalogue', kind: 'list' },
@@ -212,7 +218,7 @@ export const fields: Readonly<Record<string, Field>> = {
   'catalogue.products[*].category': { step: 'catalogue', kind: 'choice' },
   'catalogue.products[*].unitPrice': { step: 'catalogue', kind: 'number' },
   'catalogue.products[*].taxable': { step: 'catalogue', kind: 'boolean' },
-  'catalogue.products[*].vatRate': { step: 'catalogue', kind: 'choice' },
+  'catalogue.products[*].vatRate': { step: 'catalogue', kind: 'choice', optional: true },
   'catalogue.products[*].priceIncludingVat': { step: 'catalogue', kind: 'number', derived: true },
   'catalogue.products[*].minimumQuantity': { step: 'catalogue', kind: 'whole-number' },
   'catalogue.products[*].volumeDiscounts': { step: 'catalogue', kind: 'list' },
@@ -226,7 +232,7 @@ export const fields: Readonly<Record<string, Field>> = {
   'documents[*].kind': { step: 'documents', kind: 'choice' },
   'documents[*].fileName': { step: 'documents', kind: 'text' },
   'documents[*].issuedOn': { step: 'documents', kind: 'date' },
-  'documents[*].expiresOn': { step: 'documents', kind: 'date' },
+  'documents[*].expiresOn': { step: 'documents', kind: 'date', optional: true },
   declarations: { step: 'documents', kind: 'object' },
   'declarations.accuracy': { step: 'documents', kind: 'boolean' },
   'declarations.dataProcessing': { step: 'documents', kind: 'boolean' },
@@ -248,8 +254,8 @@ export const lengths: Readonly<Record<string, number>> = {
   'company.country': 2,
   'company.siren': 9,
   'company.foreignRegistration': 40,
-  // The longest VAT numbers of the European Union, in Lithuania, the Netherlands and Sweden, have 14 characters.
-  'company.vatNumber': 14,
+  // A Swiss number written as its register prints it, CHE-123.456.789 MWST, has 20 characters.
+  'company.vatNumber': 20,
   'company.legalFormOther': 60,
   'company.foundedOn': 10,
   ...addressLengths('company.headOffice'),
@@ -282,6 +288,36 @@ export const lengths: Readonly<Record<string, number>> = {
   'documents[*].expiresOn': 10,
 };
 
+/** The options of each choice, as its input offers them. */
+export const options: Readonly<Record<string, readonly (string | number)[]>> = {
+  'company.legalForm': ['SAS', 'SARL', 'SA', 'EI', 'OTHER'],
+  'contacts[*].roles[*]': ['billing', 'sales', 'technical'],
+  'terms.paymentTerm': ['NET30', 'NET45', 'NET60', 'DEPOSIT'],
+  'catalogue.currency': ['EUR', 'USD', 'GBP'],
+  'catalogue.products[*].category': ['goods', 'services', 'software'],
+  'catalogue.products[*].vatRate': [5.5, 10, 20],
+  'documents[*].kind': ['kbis', 'insurance', 'bank-letter', 'other'],
+};
+
+/** The range of a number: its bounds, both taken, whether it is whole, and the step its input moves by. */
+export interface Bounds {
+  readonly min?: number;
+  readonly max?: number;
+  readonly whole?: true;
+  readonly step: number;
+}
+
+/** The range of each number a user enters. */
+export const bounds: Readonly<Record<string, Bounds>> = {
+  'company.parent.ownershipPercent': { min: 50, max: 100, step: 0.01 },
+  'terms.depositPercent': { min: 1, max: 50, whole: true, step: 1 },
+  // A price list may go below the cent: four decimals.
+  'catalogue.products[*].unitPrice': { min: 0.0001, step: 0.0001 },
+  'catalogue.products[*].minimumQuantity': { min: 1, whole: true, step: 1 },
+  'catalogue.products[*].volumeDiscounts[*].fromQuantity': { min: 1, whole: true, step: 1 },
+  'catalogue.products[*].volumeDiscounts[*].discountPercent': { min: 0.01, max: 50, step: 0.01 },
+};
+
 /** Who checks a rule: the schema of one field, a rule across fields, or the server after submission. */
 export type RuleSource = 'schema' | 'rule' | 'server';
 
@@ -296,6 +332,11 @@ export interface PilotRule {
 
 const postalCodes = ['company.headOffice', 'company.billingAddress', 'company.parent.address'];
 
+/** Every field the values hold, whatever is entered: neither optional nor derived, nor an element of a list. */
+const requiredKeys = Object.entries(fields)
+  .filter(([pattern, field]) => field.optional !== true && field.derived !== true && !pattern.endsWith('[*]'))
+  .map(([pattern]) => pattern);
+
 const countries = [
   'company.country',
   'company.headOffice.country',
@@ -305,6 +346,10 @@ const countries = [
 ];
 
 const requiredTexts = [
+  'contacts[*].key',
+  'catalogue.products[*].key',
+  'catalogue.products[*].volumeDiscounts[*].key',
+  'documents[*].key',
   'company.foundedOn',
   'company.parent.legalName',
   'contacts[*].firstName',
@@ -402,9 +447,9 @@ export const rules: Readonly<Record<string, PilotRule>> = {
     source: 'schema',
     code: 'pilot.vat_key',
     says:
-      "A French VAT number is FR, a key of two digits and the company's SIREN, the key being " +
-      '(12 + 3 × (SIREN mod 97)) mod 97.',
-    reads: ['company.vatNumber', 'company.siren'],
+      "The VAT number of a French company, or one that starts with FR, is FR, a key of two digits and the company's " +
+      'SIREN, the key being (12 + 3 × (SIREN mod 97)) mod 97.',
+    reads: ['company.country', 'company.vatNumber', 'company.siren'],
     marks: ['company.vatNumber'],
   },
   'legal-form-other': {
@@ -439,11 +484,18 @@ export const rules: Readonly<Record<string, PilotRule>> = {
     source: 'schema',
     code: 'schema.too_short',
     says:
-      'A text the application cannot do without is filled: the founding date, the name of the parent company, each ' +
-      'name of a contact, the IBAN and its holder, the first day of the terms, the reference and the label of a ' +
-      'product, the name and the issue date of a document.',
+      'A text the application cannot do without is filled: the key of a list element, the founding date, the name ' +
+      'of the parent company, each name of a contact, the IBAN and its holder, the first day of the terms, the ' +
+      'reference and the label of a product, the name and the issue date of a document.',
     reads: requiredTexts,
     marks: requiredTexts,
+  },
+  'required-key': {
+    source: 'schema',
+    code: 'schema.missing',
+    says: 'The values hold every field neither optional nor derived: only a request built by hand leaves one out.',
+    reads: requiredKeys,
+    marks: requiredKeys,
   },
   'text-length': {
     source: 'schema',
@@ -560,7 +612,7 @@ export const rules: Readonly<Record<string, PilotRule>> = {
   'contact-roles-max': {
     source: 'schema',
     code: 'schema.too_large',
-    says: 'A contact has the three roles at most, each once.',
+    says: 'A contact has three roles at most.',
     reads: ['contacts[*].roles'],
     marks: ['contacts[*].roles'],
   },
@@ -651,7 +703,7 @@ export const rules: Readonly<Record<string, PilotRule>> = {
   'unit-price-positive': {
     source: 'schema',
     code: 'schema.too_small',
-    says: 'A unit price is one cent at least.',
+    says: 'A unit price is 0.0001 at least, the precision of a price list.',
     reads: ['catalogue.products[*].unitPrice'],
     marks: ['catalogue.products[*].unitPrice'],
   },
@@ -744,6 +796,13 @@ export const rules: Readonly<Record<string, PilotRule>> = {
     code: 'pilot.document_too_old',
     says: 'A Kbis extract was issued at most 90 days before today.',
     reads: ['documents[*].kind', 'documents[*].issuedOn'],
+    marks: ['documents[*].issuedOn'],
+  },
+  'document-issued': {
+    source: 'schema',
+    code: 'pilot.issued_in_future',
+    says: 'A document was issued today or before.',
+    reads: ['documents[*].issuedOn'],
     marks: ['documents[*].issuedOn'],
   },
   'insurance-valid': {

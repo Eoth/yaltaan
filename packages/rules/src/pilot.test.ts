@@ -1,5 +1,5 @@
-// The rules of the pilot form, written with this package, judged by its scenarios: 42 cases fixed as data before this
-// package had a line (examples/pilot/). What three of its rules need that no built-in gives is written as an
+// The rules of the pilot form, written with this package, judged by its scenarios, the first 42 fixed as data before
+// this package had a line (examples/pilot/). What three of its rules need that no built-in gives is written as an
 // application writes it, a `Rule`, and tested as one. The whole form, with the rules whose code is the pilot's own and
 // the schema, is examples/pilot/form.ts, run against the built packages; this file judges the sources.
 import assert from 'node:assert/strict';
@@ -127,7 +127,10 @@ const rules: readonly Rule[] = [
   requiredIf(
     {
       reads: [['bank', 'iban']],
-      when: (iban) => typeof iban === 'string' && iban.length >= 2 && !SEPA.has(iban.slice(0, 2)),
+      when: (iban) => {
+        const country = typeof iban === 'string' ? iban.replaceAll(' ', '').slice(0, 2).toUpperCase() : '';
+        return country.length === 2 && !SEPA.has(country);
+      },
     },
     [['bank', 'bic']],
   ),
@@ -236,7 +239,7 @@ test('on a form half filled in, or built to break it, field by field or row by r
       fc.constantFrom(...STRANGE),
       (scenario, first, second, one, other) => {
         const paths = pathsWithin(scenario.values);
-        const once = changed(scenario.values, paths[first % paths.length]!, one);
+        const once = paths.length === 0 ? scenario.values : changed(scenario.values, paths[first % paths.length]!, one);
         const again = pathsWithin(once);
         const twice = again.length === 0 ? once : changed(once, again[second % again.length]!, other);
         for (const values of [once, twice]) {

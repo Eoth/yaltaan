@@ -256,7 +256,9 @@ test('a state read once its component is destroyed: refused, and nothing left su
 
 test('the pilot runs in Angular, on Signal Forms through validateRules and on the form through signalsOf', async () => {
   let compared = 0;
-  for (const scenario of scenarios) {
+  // A request built by hand holds what no form holds, a key left out or an element without a key.
+  const formed = scenarios.filter((scenario) => scenario.request !== true);
+  for (const scenario of formed) {
     const spec = liveSpec(scenario.today);
     const held = holding(spec, scenario.values);
     const values = defined(held);
@@ -342,7 +344,7 @@ test('the pilot runs in Angular, on Signal Forms through validateRules and on th
     live.destroy();
     compared += 1;
   }
-  assert.equal(compared, scenarios.length);
+  assert.equal(compared, formed.length);
   assert.ok(compared >= 46, `${compared} scenarios`);
 });
 

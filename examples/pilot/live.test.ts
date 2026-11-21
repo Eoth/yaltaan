@@ -81,7 +81,9 @@ function mismatches(scenario: Scenario): string[] {
   return wrong;
 }
 
-for (const scenario of scenarios) {
+// A request built by hand holds what no form holds, a key left out or an element without a key: judged on the schema
+// and the rules alone (form.test.ts).
+for (const scenario of scenarios.filter((each) => each.request !== true)) {
   const waiting = AWAITING_SUB_FORMS[scenario.name];
   test(`scenario through the form: ${scenario.name}`, () => {
     const wrong = mismatches(scenario);
@@ -93,6 +95,11 @@ for (const scenario of scenarios) {
     assert.equal(({} as { polluted?: unknown }).polluted, undefined, 'a prototype was changed');
   });
 }
+
+test('the billing box is checked when the form opens, as the catalogue says', () => {
+  const form = createForm(liveSpec(scenarios[0]!.today)) as unknown as LiveForm;
+  assert.equal(form.children!['company']!.children!['billingSameAsHeadOffice']!.raw.get(), true);
+});
 
 test('the scenarios awaiting a decision on sub-forms are scenarios of the pilot', () => {
   const names = new Set(scenarios.map((scenario) => scenario.name));
@@ -250,7 +257,7 @@ test('on the pilot, a write checks again exactly the rules that read the field w
 
 test('on the pilot, required is what requiredPaths says of what the form submits, node by node', () => {
   const today = scenarios[0]!.today;
-  for (const scenario of scenarios) {
+  for (const scenario of scenarios.filter((each) => each.request !== true)) {
     const spec = liveSpec(today);
     const form = createForm(spec) as unknown as LiveForm;
     form.set(holding(spec, scenario.values));

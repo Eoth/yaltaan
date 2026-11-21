@@ -59,45 +59,45 @@ function listAt(values: unknown, ...path: readonly string[]): readonly unknown[]
 
 const isFilled = (value: unknown): value is string => typeof value === 'string' && value !== '';
 
-// The schema. Bounds are the HTML constraint attributes a designer would give each input; `lengths` of model.ts lists
-// every limit of a text. A field the user must fill is a text of one character at least, a choice among its options, a
-// number; a field left empty is '' in a text or a choice, `null` in a number, as an input holds it.
+// The schema. Bounds are the HTML constraint attributes a designer would give each input, as the catalogue lists them
+// (`lengths`, `options` and `bounds` of model.ts). A field the user must fill is a text of one character at least, a
+// choice among its options, a number. A field left empty is '' in a text, a date or a choice, `null` in a number, as an
+// input holds it: an optional one accepts it, or its absence. Each field has a schema of its own, never shared with
+// another, so that the tests find each field's constraints by building it.
 
-/** The constructors of `@yaltaan/schema` the schema is built with: the tests build it again with one bound changed. */
+/** The constructors of `@yaltaan/schema` the schema is built with: the tests build it with one constraint changed. */
 export type SchemaLibrary = Pick<
   typeof schemaLibrary,
-  'array' | 'boolean' | 'literal' | 'number' | 'object' | 'optional' | 'picklist' | 'string'
+  'array' | 'boolean' | 'literal' | 'nullable' | 'number' | 'object' | 'optional' | 'picklist' | 'string'
 >;
 
 /** The schemas of the pilot, built with `library`. */
 export function schemasOf(library: SchemaLibrary) {
-  const { array, boolean, literal, number, object, optional, picklist, string } = library;
+  const { array, boolean, literal, nullable, number, object, optional, picklist, string } = library;
   const text = (maxLength: number): Schema<string> => string({ maxLength });
   const filled = (maxLength: number): Schema<string> => string({ minLength: 1, maxLength });
   // Written YYYY-MM-DD by a date input; whether the day exists is the rule `date-exists`.
-  const date = text(10);
-  const requiredDate = filled(10);
+  const date = (): Schema<string> => text(10);
+  const requiredDate = (): Schema<string> => filled(10);
   // Two capital letters: the pattern holds the length, `maxLength` keeps a long text from being matched.
-  const country = string({ maxLength: 2, pattern: /^[A-Z]{2}$/ });
-  // The identity of a list element, given by the application, never entered: a blank one names no element, and the
-  // rules then name it by its index, as the issues of this schema do.
-  const key = text(64);
-  const siren = text(9);
-
-  const address = object({ street: filled(120), postalCode: text(12), city: filled(80), country });
+  const country = (): Schema<string> => string({ maxLength: 2, pattern: /^[A-Z]{2}$/ });
+  // The identity of a list element, given by the application, never entered.
+  const key = (): Schema<string> => filled(64);
+  const siren = (): Schema<string> => text(9);
+  const address = () => object({ street: filled(120), postalCode: text(12), city: filled(80), country: country() });
 
   /** A parent company: the sub-form the form version of the pilot reads field by field (live.ts). */
   const parent = object({
     legalName: filled(120),
-    country,
-    siren: optional(siren),
+    country: country(),
+    siren: optional(siren()),
     foreignRegistration: optional(text(40)),
     ownershipPercent: number({ min: 50, max: 100 }),
-    address,
+    address: address(),
   });
 
   const contact = object({
-    key,
+    key: key(),
     firstName: filled(60),
     lastName: filled(60),
     // An address with one @ and a dotted domain; every part excludes the separators, so that a failing match is
@@ -109,47 +109,47 @@ export function schemasOf(library: SchemaLibrary) {
   });
 
   const tier = object({
-    key,
+    key: key(),
     fromQuantity: number({ min: 1, integer: true }),
     discountPercent: number({ min: 0.01, max: 50 }),
   });
 
   const product = object({
-    key,
+    key: key(),
     reference: filled(40),
     label: filled(120),
     category: picklist(['goods', 'services', 'software']),
-    // One cent at least, in each currency the catalogue offers.
-    unitPrice: number({ min: 0.01 }),
+    unitPrice: number({ min: 0.0001 }),
     taxable: boolean(),
-    vatRate: optional(picklist([5.5, 10, 20])),
+    // '' is the empty option of its input.
+    vatRate: optional(picklist([5.5, 10, 20, ''])),
     priceIncludingVat: optional(number()),
     minimumQuantity: number({ min: 1, integer: true }),
     volumeDiscounts: array(tier, { maxLength: 3 }),
   });
 
   const supportingDocument = object({
-    key,
+    key: key(),
     kind: picklist(['kbis', 'insurance', 'bank-letter', 'other']),
     fileName: filled(255),
-    issuedOn: requiredDate,
-    expiresOn: optional(date),
+    issuedOn: requiredDate(),
+    expiresOn: optional(date()),
   });
 
   /** The shape of the values the form submits, derived values included; unknown keys are dropped. */
   const applicationSchema = object({
     company: object({
       legalName: string({ minLength: 2, maxLength: 120 }),
-      country,
-      siren: optional(siren),
+      country: country(),
+      siren: optional(siren()),
       foreignRegistration: optional(text(40)),
-      vatNumber: optional(text(14)),
+      vatNumber: optional(text(20)),
       legalForm: picklist(['SAS', 'SARL', 'SA', 'EI', 'OTHER']),
       legalFormOther: optional(text(60)),
-      foundedOn: requiredDate,
-      headOffice: address,
+      foundedOn: requiredDate(),
+      headOffice: address(),
       billingSameAsHeadOffice: boolean(),
-      billingAddress: optional(address),
+      billingAddress: optional(address()),
       hasParentCompany: boolean(),
       parent: optional(parent),
     }),
@@ -158,17 +158,17 @@ export function schemasOf(library: SchemaLibrary) {
     bank: object({ iban: filled(42), bic: optional(text(11)), accountHolder: filled(120) }),
     terms: object({
       paymentTerm: picklist(['NET30', 'NET45', 'NET60', 'DEPOSIT']),
-      depositPercent: optional(number({ min: 1, max: 50, integer: true })),
+      depositPercent: optional(nullable(number({ min: 1, max: 50, integer: true }))),
       contractNumber: optional(text(40)),
-      contractSignedOn: optional(date),
-      validFrom: requiredDate,
-      validTo: optional(date),
+      contractSignedOn: optional(date()),
+      validFrom: requiredDate(),
+      validTo: optional(date()),
     }),
     catalogue: object({
       currency: picklist(['EUR', 'USD', 'GBP']),
       products: array(product, { minLength: 1, maxLength: 50 }),
-      // Derived by the form: typed, never bounded, since nothing the user enters can put them out of their range.
-      summary: optional(object({ productCount: number(), highestDiscount: number() })),
+      // Derived by the form: typed, neither bounded nor required, since nothing the user enters can change that.
+      summary: optional(object({ productCount: optional(number()), highestDiscount: optional(number()) })),
     }),
     documents: array(supportingDocument, { maxLength: 20 }),
     declarations: object({ accuracy: literal(true), dataProcessing: literal(true) }),
@@ -199,18 +199,20 @@ export function frenchVatKey(siren: string): string {
 }
 
 /**
- * A French VAT number: FR, its key and the SIREN of the company, the key computed from the SIREN; numbers whose key
- * holds letters, given to some companies without a SIREN, are not taken. A VAT number of another country is not read.
+ * The VAT number of a French company, or one that starts with FR: FR, its key and the SIREN of the company, the key
+ * computed from the SIREN; numbers whose key holds letters, given to some companies without a SIREN, are not taken.
+ * The VAT number of a company of another country is otherwise not read.
  */
 export const vatKey: Rule = {
   reads: [
+    ['company', 'country'],
     ['company', 'vatNumber'],
     ['company', 'siren'],
   ],
   targets: [['company', 'vatNumber']],
   check: (values) => {
     const vat = at(values, 'company', 'vatNumber');
-    if (!isFilled(vat) || !vat.startsWith('FR')) {
+    if (!isFilled(vat) || (at(values, 'company', 'country') !== 'FR' && !vat.toUpperCase().startsWith('FR'))) {
       return [];
     }
     const siren = at(values, 'company', 'siren');
@@ -316,6 +318,12 @@ const DATES: readonly (readonly string[])[] = [
 ];
 
 const SEPA: ReadonlySet<string> = new Set([...euCountries, 'AD', 'CH', 'GB', 'IS', 'LI', 'MC', 'NO', 'SM', 'VA']);
+
+/** Whether an IBAN names a country outside the SEPA area, its spaces left out and its letters in capitals. */
+export function outsideSepa(iban: unknown): boolean {
+  const country = typeof iban === 'string' ? iban.replaceAll(' ', '').slice(0, 2).toUpperCase() : '';
+  return country.length === 2 && !SEPA.has(country);
+}
 
 const isValue =
   (expected: unknown) =>
@@ -431,14 +439,8 @@ export function pilotRules(today: string): readonly Rule[] {
       where: (roles) => Array.isArray(roles) && roles.includes('billing'),
     }),
     fieldCheck('pilot.iban_checksum', [['bank', 'iban']], isIban),
-    // Once the IBAN names its country: an IBAN left empty asks for nothing else.
-    requiredIf(
-      {
-        reads: [['bank', 'iban']],
-        when: (iban) => typeof iban === 'string' && iban.length >= 2 && !SEPA.has(iban.slice(0, 2).toUpperCase()),
-      },
-      [['bank', 'bic']],
-    ),
+    // Once the IBAN names its country, read as its check reads it: an IBAN left empty asks for nothing else.
+    requiredIf({ reads: [['bank', 'iban']], when: (iban) => outsideSepa(iban) }, [['bank', 'bic']]),
     requiredIf({ reads: [['terms', 'paymentTerm']], when: isValue('DEPOSIT') }, [['terms', 'depositPercent']]),
     allOrNone([
       ['terms', 'contractNumber'],
@@ -457,6 +459,7 @@ export function pilotRules(today: string): readonly Rule[] {
       const issued = dayNumber(text);
       return element['kind'] !== 'kbis' || issued === undefined || day - issued <= KBIS_DAYS;
     }),
+    elementCheck(['documents'], 'issuedOn', 'pilot.issued_in_future', (text) => (dayNumber(text) ?? -Infinity) <= day),
     elementCheck(['documents'], 'expiresOn', 'pilot.document_expired', (text, element) => {
       const expires = dayNumber(text);
       return element['kind'] !== 'insurance' || expires === undefined || expires >= day;
@@ -590,7 +593,8 @@ function keyedPath(values: unknown, path: readonly (string | number)[]): Path {
   return path.map((segment) => {
     const element = at(current, segment);
     current = element;
-    return typeof segment === 'number' && isRecord(element) && typeof element['key'] === 'string'
+    // A blank key names no element: the rules name it by its index, and so does this path.
+    return typeof segment === 'number' && isRecord(element) && isFilled(element['key'])
       ? { key: element['key'] }
       : segment;
   });
