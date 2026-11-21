@@ -311,8 +311,8 @@ export interface Bounds {
 export const bounds: Readonly<Record<string, Bounds>> = {
   'company.parent.ownershipPercent': { min: 50, max: 100, step: 0.01 },
   'terms.depositPercent': { min: 1, max: 50, whole: true, step: 1 },
-  // A price list may go below the cent: four decimals.
-  'catalogue.products[*].unitPrice': { min: 0.0001, step: 0.0001 },
+  // One cent at least: the price with tax is rounded to the cent.
+  'catalogue.products[*].unitPrice': { min: 0.01, step: 0.01 },
   'catalogue.products[*].minimumQuantity': { min: 1, whole: true, step: 1 },
   'catalogue.products[*].volumeDiscounts[*].fromQuantity': { min: 1, whole: true, step: 1 },
   'catalogue.products[*].volumeDiscounts[*].discountPercent': { min: 0.01, max: 50, step: 0.01 },
@@ -336,6 +336,13 @@ const postalCodes = ['company.headOffice', 'company.billingAddress', 'company.pa
 const requiredKeys = Object.entries(fields)
   .filter(([pattern, field]) => field.optional !== true && field.derived !== true && !pattern.endsWith('[*]'))
   .map(([pattern]) => pattern);
+
+const elementKeys = [
+  'contacts[*].key',
+  'catalogue.products[*].key',
+  'catalogue.products[*].volumeDiscounts[*].key',
+  'documents[*].key',
+];
 
 const countries = [
   'company.country',
@@ -616,6 +623,13 @@ export const rules: Readonly<Record<string, PilotRule>> = {
     reads: ['contacts[*].roles'],
     marks: ['contacts[*].roles'],
   },
+  'element-key-unique': {
+    source: 'rule',
+    code: 'rules.unique',
+    says: 'No two elements of a list share a key; every element sharing one is marked, by its index.',
+    reads: elementKeys,
+    marks: elementKeys,
+  },
   'one-primary': {
     source: 'rule',
     code: 'rules.exactly',
@@ -703,7 +717,7 @@ export const rules: Readonly<Record<string, PilotRule>> = {
   'unit-price-positive': {
     source: 'schema',
     code: 'schema.too_small',
-    says: 'A unit price is 0.0001 at least, the precision of a price list.',
+    says: 'A unit price is one cent at least, so that its price with tax, rounded to the cent, is not zero.',
     reads: ['catalogue.products[*].unitPrice'],
     marks: ['catalogue.products[*].unitPrice'],
   },

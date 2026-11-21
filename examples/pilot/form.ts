@@ -119,7 +119,8 @@ export function schemasOf(library: SchemaLibrary) {
     reference: filled(40),
     label: filled(120),
     category: picklist(['goods', 'services', 'software']),
-    unitPrice: number({ min: 0.0001 }),
+    // One cent at least: its price with tax, rounded to the cent, is never zero.
+    unitPrice: number({ min: 0.01 }),
     taxable: boolean(),
     // '' is the empty option of its input.
     vatRate: optional(picklist([5.5, 10, 20, ''])),
@@ -431,6 +432,11 @@ export function pilotRules(today: string): readonly Rule[] {
       },
       [['company', 'parent', 'siren']],
     ),
+    // A key names one element: two sharing one are named by their index, which tells them apart.
+    unique(['contacts'], ['key']),
+    unique(products, ['key']),
+    each(products, [unique(['volumeDiscounts'], ['key'])], keyed),
+    unique(['documents'], ['key']),
     unique(['contacts'], ['email'], { by: lowerCase, ...keyed }),
     exactly(1, { list: ['contacts'], at: ['primary'], where: isValue(true) }),
     atLeast(1, {

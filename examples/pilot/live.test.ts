@@ -96,6 +96,18 @@ for (const scenario of scenarios.filter((each) => each.request !== true)) {
   });
 }
 
+test('a request built by hand is one the form refuses to hold, so that the flag skips no scenario a form holds', () => {
+  const requests = scenarios.filter((scenario) => scenario.request === true);
+  assert.ok(requests.length > 0);
+  for (const scenario of requests) {
+    assert.throws(
+      () => submitLive(scenario.values as Readonly<Record<string, unknown>>, () => 'accepted', scenario.today),
+      TypeError,
+      scenario.name,
+    );
+  }
+});
+
 test('the billing box is checked when the form opens, as the catalogue says', () => {
   const form = createForm(liveSpec(scenarios[0]!.today)) as unknown as LiveForm;
   assert.equal(form.children!['company']!.children!['billingSameAsHeadOffice']!.raw.get(), true);

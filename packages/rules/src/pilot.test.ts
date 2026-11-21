@@ -117,6 +117,10 @@ const rules: readonly Rule[] = [
     },
     [['company', 'parent', 'siren']],
   ),
+  unique(['contacts'], ['key']),
+  unique(['catalogue', 'products'], ['key']),
+  each(['catalogue', 'products'], [unique(['volumeDiscounts'], ['key'])], keyed),
+  unique(['documents'], ['key']),
   unique(['contacts'], ['email'], { by: lowerCase, ...keyed }),
   exactly(1, { list: ['contacts'], at: ['primary'], where: isValue(true) }),
   atLeast(1, {
@@ -169,7 +173,7 @@ function key(code: string, path: readonly unknown[]): string {
 }
 
 test('the rules of the pilot give every issue its scenarios expect, and no other', () => {
-  assert.equal(judged.length, 23);
+  assert.equal(judged.length, 24);
   const names = new Set(judged.map(([id]) => id));
   let compared = 0;
   for (const scenario of scenarios) {

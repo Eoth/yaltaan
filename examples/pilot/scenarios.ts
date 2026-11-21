@@ -1011,6 +1011,15 @@ const written: readonly Scenario[] = [
     derived: [],
   },
   {
+    name: 'German company with a French VAT number in lower case',
+    given: 'a number that starts with fr, whatever the company: read as French, and refused written so',
+    today,
+    values: withGermanCompany({ vatNumber: 'fr11123456782' }),
+    server: 'accepted',
+    issues: [issue('vat-key', 'company', 'vatNumber')],
+    derived: [],
+  },
+  {
     name: 'French company with a German VAT number',
     given: 'a French company giving a valid German VAT number: a French company has a French one',
     today,
@@ -1206,6 +1215,36 @@ const written: readonly Scenario[] = [
     derived: [],
   },
   {
+    name: 'a request with two elements of each list sharing a key',
+    given: 'two contacts, two products, two discounts and two documents each sent under the key of the one before',
+    today,
+    values: {
+      ...frenchSupplier,
+      contacts: [claire, { ...karim, key: 'c1' }],
+      catalogue: {
+        ...frenchSupplier.catalogue,
+        products: [
+          { ...chairs, volumeDiscounts: [chairs.volumeDiscounts[0]!, { ...chairs.volumeDiscounts[1]!, key: 't1' }] },
+          { ...assembly, key: 'p1' },
+        ],
+      },
+      documents: [kbis, { ...insurance, key: 'd1' }],
+    },
+    server: 'accepted',
+    issues: [
+      issue('element-key-unique', 'contacts', 0, 'key'),
+      issue('element-key-unique', 'contacts', 1, 'key'),
+      issue('element-key-unique', 'catalogue', 'products', 0, 'key'),
+      issue('element-key-unique', 'catalogue', 'products', 1, 'key'),
+      issue('element-key-unique', 'catalogue', 'products', { key: 'p1' }, 'volumeDiscounts', 0, 'key'),
+      issue('element-key-unique', 'catalogue', 'products', { key: 'p1' }, 'volumeDiscounts', 1, 'key'),
+      issue('element-key-unique', 'documents', 0, 'key'),
+      issue('element-key-unique', 'documents', 1, 'key'),
+    ],
+    derived: [],
+    request: true,
+  },
+  {
     name: 'a request with nothing in it',
     given: 'an empty object sent in place of an application: every step is missing',
     today,
@@ -1306,6 +1345,7 @@ function oneChange(
   writes: readonly Write[],
   issues: readonly (readonly [rule: string, pattern: string, at?: readonly number[]])[],
   request?: true,
+  derived: readonly ExpectedValue[] = [],
 ): Scenario {
   const values = changed(base, writes);
   return {
@@ -1315,7 +1355,7 @@ function oneChange(
     values,
     server: 'accepted',
     issues: issues.map(([rule, pattern, at]) => ({ rule, path: named(values, pattern, at) })),
-    derived: [],
+    derived,
     ...(request ? { request } : {}),
   };
 }
@@ -1328,6 +1368,22 @@ function valueAt(values: unknown, pattern: string): unknown {
     current = (current as Writable)[segment];
   }
   return found ? current : undefined;
+}
+
+/**
+ * An email address of `count` characters as its standard allows: 64 characters before the @, labels of 63 at most.
+ */
+function emailOf(count: number): string {
+  const local = 'e'.repeat(64);
+  let left = count - local.length - '@'.length - '.org'.length;
+  const labels: string[] = [];
+  while (left > 0) {
+    // A label of 63 that would leave room for a dot and nothing after it takes one character less.
+    const size = left <= 63 ? left : left === 64 ? 62 : 63;
+    labels.push('d'.repeat(size));
+    left -= size + 1;
+  }
+  return `${local}@${labels.join('.')}.org`;
 }
 
 /** A text of `count` characters for `pattern`, what else it needs, and the issues one past the limit adds. */
@@ -1348,14 +1404,18 @@ function textOf(pattern: string, count: number, base: unknown): { writes: Write[
   }
   const text = (letter: string, prefix = ''): string => prefix + letter.repeat(count - prefix.length);
   const plain: Readonly<Record<string, () => Write[]>> = {
-    email: () => [[pattern, `${'e'.repeat(count - '@example.org'.length)}@example.org`]],
+    email: () => [[pattern, emailOf(count)]],
     iban: () => [[pattern, 'DE89 3704 0044 0532 0130 00'.padEnd(count, ' ')]],
     country: () => [[pattern, 'GBR'.slice(0, count)]],
     postalCode: () => [
       [pattern, text('A')],
       [pattern.replace(/postalCode$/, 'country'), 'GB'],
     ],
-    vatNumber: () => [[pattern, text('1', 'DE')]],
+    // A Swiss company, whose register prints its number on 20 characters.
+    vatNumber: () => [
+      [pattern, 'CHE-123.456.789 MWST'.padEnd(count, '1')],
+      ['company.country', 'CH'],
+    ],
   };
   return { writes: (plain[last] ?? (() => [[pattern, text(last === 'key' ? 'k' : 'x')]]))(), past: [] };
 }
@@ -1504,6 +1564,8 @@ function boundScenarios(): Scenario[] {
         continue;
       }
       const { at, writes } = boundWrites(pattern, side);
+      // The smallest price, taxed at 20 %, still gives a price with tax: 0.012, rounded to 0.01.
+      const derived = pattern.endsWith('unitPrice') ? [price('p3', 0.01)] : [];
       found.push(
         oneChange(
           `${pattern} at ${limit}`,
@@ -1511,6 +1573,8 @@ function boundScenarios(): Scenario[] {
           complete,
           [...writes, [pattern, limit, at]],
           [],
+          undefined,
+          derived,
         ),
       );
       // Below its minimum, a discount may also start before the product's minimum quantity.
