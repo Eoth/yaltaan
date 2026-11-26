@@ -16,8 +16,12 @@ import {
   type SupplierApplication,
 } from './model.ts';
 
-/** What the server answers when the form submits valid values. */
-export type ServerAnswer = 'accepted' | 'siren-taken' | 'iban-rejected' | 'unavailable';
+/**
+ * What the server answers when the form submits valid values; `emailTaken`, the key of a contact whose email the server
+ * already holds for another supplier.
+ */
+export type ServerAnswer =
+  'accepted' | 'siren-taken' | 'iban-rejected' | 'unavailable' | { readonly emailTaken: string };
 
 /** An issue the form shows: the rule that raises it (its code is in the catalogue) and the field it marks. */
 export interface ExpectedIssue {
@@ -56,7 +60,7 @@ const today = '2026-10-23';
 
 const parisOffice: Address = { street: '12 rue des Artisans', postalCode: '75011', city: 'Paris', country: 'FR' };
 
-const chairs: Product = {
+export const chairs: Product = {
   key: 'p1',
   reference: 'CH-100',
   label: 'Workshop chair',
@@ -244,7 +248,7 @@ const withGermanCompany = (company: Partial<Company>): SupplierApplication => ({
 });
 
 /** A product of a long catalogue: not taxable, sold by one, without discount. */
-const plainProduct = (index: number): Product => ({
+export const plainProduct = (index: number): Product => ({
   key: `p${index}`,
   reference: `GEN-${String(index).padStart(3, '0')}`,
   label: `Catalogue item ${index}`,
@@ -256,7 +260,7 @@ const plainProduct = (index: number): Product => ({
 });
 
 /** A contact of a long list: sales only, not primary. */
-const salesContact = (index: number): SupplierApplication['contacts'][number] => ({
+export const salesContact = (index: number): SupplierApplication['contacts'][number] => ({
   key: `c${index}`,
   firstName: 'Contact',
   lastName: `Number ${index}`,
@@ -266,7 +270,7 @@ const salesContact = (index: number): SupplierApplication['contacts'][number] =>
 });
 
 /** A document of a long list: another kind of document, issued this year. */
-const otherDocument = (index: number): SupplierApplication['documents'][number] => ({
+export const otherDocument = (index: number): SupplierApplication['documents'][number] => ({
   key: `d${index}`,
   kind: 'other',
   fileName: `annexe-${index}.pdf`,
@@ -955,6 +959,15 @@ const written: readonly Scenario[] = [
     values: frenchSupplier,
     server: 'iban-rejected',
     issues: [issue('iban-rejected', 'bank', 'iban')],
+    derived: [],
+  },
+  {
+    name: 'contact email held by another supplier',
+    given: 'valid values; the server already holds the email of the second contact for another supplier',
+    today,
+    values: frenchSupplier,
+    server: { emailTaken: 'c2' },
+    issues: [issue('contact-email-taken', 'contacts', { key: 'c2' }, 'email')],
     derived: [],
   },
   {

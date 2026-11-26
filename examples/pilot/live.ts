@@ -9,19 +9,46 @@
 // of their fields is read by its own schema. Each is hidden while its box says it is not needed, the billing address
 // while it follows the head office, the parent company while there is none: a hidden sub-form is left out of the
 // submission, neither checked nor read by a rule, whatever it holds.
+//
+// Given a server, the form asks it whether it holds the SIREN while the user types, once nothing else is wrong with
+// the SIREN, through a validator of the field: the interaction scenarios (interactions.ts) play it through the engine
+// at the end of this file (`liveEngine`), which drives the form as the screen of replay.ts asks.
 import type { Issue } from '@yaltaan/core/issue';
 import type { Path } from '@yaltaan/core/path';
 import type { Result } from '@yaltaan/core/result';
 import { array, createForm, field, group, type Form, type Spec } from '@yaltaan/form';
 import { parse, type Schema } from '@yaltaan/schema';
 
-import { applicationSchema, derivations, parent, pilotRules, type Submission } from './form.ts';
+import { applicationSchema, derivations, parent, pilotRules, serverIssue, type Submission } from './form.ts';
+import type { PilotPath } from './model.ts';
+import type { Engine, FieldState, Placed, Server } from './replay.ts';
 import type { ServerAnswer } from './scenarios.ts';
 
 type AnySchema = Schema<unknown, unknown>;
 
 /** A field read by `schema`, empty until something is entered. */
 const input = (schema?: AnySchema): Spec => field<unknown>(undefined, schema ? { schema } : {});
+
+/** The path of the SIREN, where the server's answer about it goes. */
+const SIREN: PilotPath = ['company', 'siren'];
+
+/** The SIREN, read by its schema; asked about to `server`, once entered and nothing else is wrong with it. */
+function sirenInput(server: Server | undefined): Spec {
+  const schema = company.siren as AnySchema;
+  if (server === undefined) {
+    return input(schema);
+  }
+  return field<unknown>(undefined, {
+    schema,
+    validate: async (siren, { signal }): Promise<Issue[]> =>
+      typeof siren === 'string' && siren !== ''
+        ? (await server.siren(siren, signal)).map((issue) => ({
+            code: issue.code,
+            path: issue.path.slice(SIREN.length),
+          }))
+        : [],
+  });
+}
 
 /** The fields of an object schema, one per entry, each read by its entry, a nested object schema a group of its own. */
 function fieldsOf(entries: Readonly<Record<string, unknown>>): Record<string, Spec> {
@@ -49,14 +76,17 @@ const { entries } = applicationSchema;
 const company = entries.company.entries;
 const keyed = { identity: ['key'] };
 
-/** The description of the pilot form: what `createForm` builds, the rules of `today` at its root. */
-export function liveSpec(today: string): Spec {
+/**
+ * The description of the pilot form: what `createForm` builds, the rules of `today` at its root, the SIREN asked about
+ * to `server` when there is one.
+ */
+export function liveSpec(today: string, server?: Server): Spec {
   return group(
     {
       company: group({
         legalName: input(company.legalName),
         country: input(company.country),
-        siren: input(company.siren),
+        siren: sirenInput(server),
         foreignRegistration: input(company.foreignRegistration),
         vatNumber: input(company.vatNumber),
         legalForm: input(company.legalForm),
@@ -133,12 +163,6 @@ export function holding(spec: Spec, value: unknown): unknown {
   );
 }
 
-const SERVER_ISSUES: Readonly<Record<Exclude<ServerAnswer, 'accepted'>, Issue>> = {
-  'siren-taken': { code: 'pilot.siren_taken', path: ['company', 'siren'] },
-  'iban-rejected': { code: 'pilot.iban_rejected', path: ['bank', 'iban'] },
-  unavailable: { code: 'pilot.server_unavailable', path: [] },
-};
-
 /** What the replay reads of a node of the form, whatever its kind. */
 export interface LiveNode {
   readonly path: Path;
@@ -200,5 +224,123 @@ export function submitLive(
     throw new Error(`the form accepted what the server reads wrong: ${JSON.stringify(sent.error)}`);
   }
   const answer = send(sent.value);
-  return { form, values, issues: answer === 'accepted' ? [] : [SERVER_ISSUES[answer]], sent: sent.value };
+  return { form, values, issues: answer === 'accepted' ? [] : [serverIssue(answer)], sent: sent.value };
+}
+
+// The engine of the interaction scenarios: the pilot form, driven as the screen of replay.ts asks, every path naming
+// list elements by the business key their value holds.
+
+/** A node of the form, with what the engine drives and reads of it. */
+interface DrivenNode extends LiveNode {
+  readonly kind: 'field' | 'group' | 'array';
+  readonly touched: { get(): boolean };
+  readonly dirty: { get(): boolean };
+  readonly pending: { get(): boolean };
+  readonly parsed: { get(): Result<unknown, readonly Issue[]> };
+  readonly children?: Readonly<Record<string, DrivenNode>>;
+  readonly items?: { get(): readonly DrivenNode[] };
+  set(raw: unknown): void;
+  touch(): void;
+  insert(index: number, raw?: unknown): DrivenNode;
+  remove(item: DrivenNode): boolean;
+  move(item: DrivenNode, index: number): boolean;
+}
+
+/** The root of the form, with what only the root has. */
+interface DrivenForm extends DrivenNode {
+  readonly graph: Form<Spec>['graph'];
+  readonly submitted: { get(): boolean };
+  submit(): Result<unknown, readonly Issue[]>;
+  reset(raw?: unknown): void;
+}
+
+const businessKey = (item: LiveNode): string => String((item.raw.get() as { key?: unknown }).key);
+
+/** Builds the pilot form on `opens`, the values it opens with, its SIREN asked about to `server`. */
+export function liveEngine(opens: Readonly<Record<string, unknown>>, today: string, server: Server): Engine {
+  const spec = liveSpec(today, server);
+  const form = createForm(spec) as unknown as DrivenForm;
+  form.reset(holding(spec, opens));
+
+  function nodeAt(path: PilotPath): DrivenNode {
+    let node: DrivenNode | undefined = form;
+    for (const segment of path) {
+      node =
+        typeof segment === 'object'
+          ? node?.items?.get().find((item) => businessKey(item) === segment.key)
+          : node?.children?.[segment as string];
+    }
+    if (node === undefined) {
+      throw new Error(`no node at ${JSON.stringify(path)}`);
+    }
+    return node;
+  }
+
+  function walk(visit: (node: DrivenNode, path: PilotPath) => void, node: DrivenNode = form, path: PilotPath = []) {
+    visit(node, path);
+    for (const [name, child] of Object.entries(node.children ?? {})) {
+      walk(visit, child, [...path, name]);
+    }
+    for (const item of node.items?.get() ?? []) {
+      walk(visit, item, [...path, { key: businessKey(item) }]);
+    }
+  }
+
+  function issues(): Placed[] {
+    const placed: Placed[] = [];
+    walk((node) => {
+      for (const issue of node.issues.get()) {
+        placed.push({ code: issue.code, path: byBusinessKey(form, issue.path) as PilotPath });
+      }
+    });
+    return placed;
+  }
+
+  function fields(): FieldState[] {
+    const states: FieldState[] = [];
+    walk((node, path) => {
+      if (node.kind === 'field') {
+        states.push({ path, touched: node.touched.get(), dirty: node.dirty.get(), pending: node.pending.get() });
+      }
+    });
+    return states;
+  }
+
+  function listAndItem(path: PilotPath): [DrivenNode, DrivenNode] {
+    return [nodeAt(path.slice(0, -1)), nodeAt(path)];
+  }
+
+  return {
+    enter: (path, value) => nodeAt(path).set(value),
+    leave: (path) => nodeAt(path).touch(),
+    insert: (path, index, value) => void nodeAt(path).insert(index, value),
+    remove: (path) => {
+      const [list, item] = listAndItem(path);
+      list.remove(item);
+    },
+    move: (path, index) => {
+      const [list, item] = listAndItem(path);
+      list.move(item, index);
+    },
+    touch: (paths) => form.graph.batch(() => paths.forEach((path) => nodeAt(path).touch())),
+    valid: (paths) => paths.every((path) => nodeAt(path).parsed.get().ok),
+    submit: () => form.submit().ok,
+    // The form has no way yet to place on its nodes what the server answers a submission with.
+    place: undefined,
+    saved: () => form.reset(form.raw.get()),
+    discard: () => form.reset(),
+    settle: async () => {
+      for (let round = 0; round < 3; round += 1) {
+        issues();
+        fields();
+        form.parsed.get();
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+    },
+    holds: () => form.raw.get(),
+    issues,
+    fields,
+    unsaved: () => form.dirty.get(),
+    submitted: () => form.submitted.get(),
+  };
 }

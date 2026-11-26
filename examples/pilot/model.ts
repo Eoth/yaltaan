@@ -836,9 +836,20 @@ export const rules: Readonly<Record<string, PilotRule>> = {
   'siren-taken': {
     source: 'server',
     code: 'pilot.siren_taken',
-    says: 'The server already holds a supplier with this SIREN.',
+    says:
+      'The server already holds a supplier with this SIREN: asked while the user types, once nothing else is wrong ' +
+      'with the SIREN, an answer for a SIREN since replaced ignored, and checked again by the server on submission.',
     reads: ['company.siren'],
     marks: ['company.siren'],
+  },
+  'contact-email-taken': {
+    source: 'server',
+    code: 'pilot.email_taken',
+    says:
+      'On submission, the server finds the email of a contact already held by a contact of another supplier: the ' +
+      'issue follows that contact when the list is reordered, and goes once its email changes.',
+    reads: ['contacts[*].email'],
+    marks: ['contacts[*].email'],
   },
   'iban-rejected': {
     source: 'server',

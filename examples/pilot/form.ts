@@ -565,11 +565,18 @@ export const derivations: Readonly<Record<string, Derivation>> = {
 
 // The server's answers, as issues on the field they concern.
 
-const SERVER_ISSUES: Readonly<Record<Exclude<ServerAnswer, 'accepted'>, Issue>> = {
+const SERVER_ISSUES: Readonly<Record<Exclude<ServerAnswer, 'accepted' | object>, Issue>> = {
   'siren-taken': { code: 'pilot.siren_taken', path: ['company', 'siren'] },
   'iban-rejected': { code: 'pilot.iban_rejected', path: ['bank', 'iban'] },
   unavailable: { code: 'pilot.server_unavailable', path: [] },
 };
+
+/** The issue the server answers with, its path from the root of the values, a contact named by its key. */
+export function serverIssue(answer: Exclude<ServerAnswer, 'accepted'>): Issue {
+  return typeof answer === 'object'
+    ? { code: 'pilot.email_taken', path: ['contacts', { key: answer.emailTaken }, 'email'] }
+    : SERVER_ISSUES[answer];
+}
 
 /** What a form is made of: one schema, its rules and its derivations. The tests take some away. */
 export interface PilotParts {
@@ -626,5 +633,5 @@ export function submitApplication(
     return { values, issues };
   }
   const answer = send(read.value);
-  return { values, issues: answer === 'accepted' ? [] : [SERVER_ISSUES[answer]], sent: read.value };
+  return { values, issues: answer === 'accepted' ? [] : [serverIssue(answer)], sent: read.value };
 }
