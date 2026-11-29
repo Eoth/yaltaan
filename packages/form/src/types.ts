@@ -344,8 +344,8 @@ export interface FormNode<Raw, Output> {
   readonly parsed: ReadableNode<Result<Output, readonly Issue[]>>;
   /**
    * The issues placed on this node by the schemas, validators and rules of the node and of its ancestors, the
-   * outermost first, a node's schema or validator before its rules; none is hidden, on a node left out of the
-   * submission either.
+   * outermost first, a node's schema or validator before its rules, then those `placeIssues` put on it; none is
+   * hidden, on a node left out of the submission either.
    */
   readonly issues: ReadableNode<readonly Issue[]>;
   /** Whether a rule of the node or of an ancestor requires this node, by its `required` on the values it reads. */

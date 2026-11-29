@@ -1,8 +1,8 @@
-// The form of ARCHITECTURE.md §7.11 and ADR 0043 to 0047: a tree of fields, groups and arrays described by `field`,
-// `group` and `array`, built by `createForm` on one reactive graph (ADR 0041), every state a node of that graph. A
-// field holds its raw value, what its input shows, and its initial value; whether it was touched; an array, its items
-// and its initial raw value; the form, whether it was submitted. Everything else is derived, computed when read and
-// again only once what it reads has changed:
+// The form of ARCHITECTURE.md §7.11 and ADR 0043 to 0047 and 0050: a tree of fields, groups and arrays described by
+// `field`, `group` and `array`, built by `createForm` on one reactive graph (ADR 0041), every state a node of that
+// graph. A field holds its raw value, what its input shows, and its initial value; whether it was touched; an array,
+// its items and its initial raw value; the form, whether it was submitted. Everything else is derived, computed when
+// read and again only once what it reads has changed:
 //   - a group's raw value is the object of its children's raw values, by key, in the order of the description, and an
 //     array's the list of its items' raw values: a new one each time one of them is another value (`Object.is`), or
 //     the items change, never an older one kept for being equal;
@@ -46,6 +46,11 @@
 //     descendant's, because it has not yet answered for the raw value it reads. An answer is the promise that one read,
 //     or one run, gave: settled, it counts only while that read is the node's last one, and the node is in the form, so
 //     that the answer for a value since replaced, or for a removed item, is never delivered;
+//   - the issues of a server, put by `placeIssues` (place.ts) once it answered a submission: each on the node its path
+//     names from the root in what the form submits, as a schema's issue is placed, after every other issue of its
+//     node; its node's issues read it through a node that gives it while what the node submits is the value it
+//     submitted then, and nothing from the first time it is not, so that it follows an item that moves and goes at
+//     the first change a read sees; a reset of the node or of an ancestor, or the next call, drops it;
 //   - parsed, the read value: an error with the issues of the node and of its descendants, in that order, while one of
 //     them is not a warning, which is shown and blocks nothing, the node is pending, or it is left out; otherwise the
 //     value its schema gave, or with none, its raw value for a field, the object of its children's read values for a
@@ -54,7 +59,8 @@
 // condition reads included, whatever branch its `when` takes; the states of an array that follow its items are rewired
 // to the new items each time they change (ADR 0044). A write reads its whole value, and checks it, before it writes
 // anything. An answer that settles after its read is delivered from the promise's callback, where nothing awaits what
-// the listeners throw. Validators are ADR 0045's, rules ADR 0046's, what is left out ADR 0047's.
+// the listeners throw. Validators are ADR 0045's, rules ADR 0046's, what is left out ADR 0047's, the issues of a server
+// ADR 0050's.
 export { createForm, field, group } from './node.ts';
 export type {
   ArrayNode,
@@ -85,3 +91,4 @@ export type {
   Validation,
 } from './types.ts';
 export { array } from './array.ts';
+export { placeIssues } from './place.ts';

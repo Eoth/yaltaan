@@ -287,6 +287,44 @@ Chaque exécution a son propre `signal`, interrompu quand l'exécution cesse de 
 - **Un formulaire que vous abandonnez.** Combinez le signal avec le vôtre, `AbortSignal.any([signal, destroyed])`, pour arrêter ce qui est en cours quand le composant disparaît.
 - **Dans une vérification**, ne lisez que ses arguments : un calcul du formulaire l'appelle, et y lire un nœud du formulaire lève une `TypeError`. Ce qui écoute son signal s'exécute plus tard, hors de tout calcul, et peut lire le formulaire.
 
+## Ce que le serveur répond à un envoi
+
+Certaines vérifications n'ont lieu qu'une fois l'envoi reçu par le serveur : un e-mail qu'un autre fournisseur tient déjà, un SIREN enregistré entre-temps. `placeIssues(form, issues)` pose ce que le serveur répond sur les nœuds que nomment leurs chemins depuis la racine, lus dans ce que le formulaire envoie au moment de l'appel, c'est-à-dire ce que le serveur a lu, sauf si l'utilisateur l'a changé depuis : un enfant par sa clé, un élément par la clé que tient sa valeur à `identity`, ou par son rang parmi les éléments envoyés. Chaque issue suit alors son nœud, un élément déplacé l'emportant avec lui. Elle tient `parsed` en échec, si bien que le formulaire n'est pas renvoyé tel quel, et elle disparaît pour de bon dès que la valeur de son nœud change, à un `reset` du nœud ou d'un ancêtre, ou au prochain appel.
+
+```ts
+import { array, createForm, field, group, placeIssues } from '@yaltaan/form';
+
+const form = createForm(
+  group({
+    contacts: array(group({ key: field(''), email: field('') }), {
+      identity: ['key'],
+      initial: [
+        { key: 'c1', email: 'ada@example.org' },
+        { key: 'c2', email: 'grace@example.org' },
+      ],
+    }),
+  }),
+);
+form.submit().ok; // → true
+// Le serveur répond : l'e-mail du deuxième contact appartient à un autre fournisseur.
+placeIssues(form, [{ code: 'app.email_taken', path: ['contacts', { key: 'c2' }, 'email'] }]);
+const [, second] = form.children.contacts.items.get();
+form.children.contacts.move(second!, 0);
+second!.children.email.issues.get().map((issue) => issue.path); // → [['contacts', { key: 1 }, 'email']]
+form.submit().ok; // → false
+second!.children.email.set('grace@example.com');
+second!.children.email.issues.get(); // → []
+form.submit().ok; // → true
+```
+
+- **Les chemins** partent de la racine : `{ key }` nomme un élément par sa clé métier avec `identity`, ou par la clé que le formulaire lui a donnée (`item.key`) sans ; un nombre nomme un élément parmi ceux que la liste envoie. Un chemin qui ne nomme aucun nœud pose son issue sur le nœud le plus profond qu'il nomme, le reste du chemin gardé, si bien que rien de ce que dit le serveur n'est perdu.
+- **Quand une issue disparaît** : la première fois que les issues de son nœud sont lues ou écoutées après que ce que le nœud envoie a changé (`Object.is` ; un nœud caché ou désactivé, ou placé sous l'un d'eux, n'envoie rien). Une valeur tapée puis remise dans un même lot, ou avant que rien ne lise les issues, la garde, comme le fait le `linkedSignal` d'Angular. `placeIssues(form, [])` les retire toutes.
+- **Un avertissement** (`severity: 'warning'`) est montré et ne retient rien. Une réponse qui ne porte pas sur les valeurs, un serveur injoignable, se montre à côté du formulaire ou se pose en avertissement, pour que l'utilisateur puisse renvoyer.
+- **Une réponse à des valeurs changées depuis** : si l'utilisateur a modifié le formulaire pendant que le serveur répondait, un rang peut nommer une autre ligne, et une valeur tapée depuis reçoit l'issue. `form.parsed.get()` rend le même résultat tant que rien n'a changé : ne posez la réponse que s'il est encore celui que `submit()` a rendu ; sinon montrez-la à côté du formulaire, ou renvoyez.
+- **Ordre et vérifications** : ces issues viennent après celles des schémas, des vérifications `validate` et des règles de leur nœud, et ne retiennent ni n'interrompent aucune vérification.
+- **Un nœud que l'utilisateur ne peut pas changer** : une issue qui nomme un nœud caché ou désactivé se pose sur le nœud envoyé le plus proche au-dessus de lui, chemin gardé, pour que l'utilisateur la voie ; une issue sur un nœud en lecture seule reste jusqu'à une remise à zéro ou au prochain appel, puisque l'utilisateur ne peut pas changer sa valeur.
+- **Les octets** : n'importez `placeIssues` que là où vous l'utilisez ; un formulaire qui ne l'importe pas n'en embarque aucun code.
+
 ## Recette : montrer une erreur de façon accessible
 
 Montrez les issues d'un champ une fois qu'il a été touché ou le formulaire envoyé, par votre formateur. Le balisage vous appartient ; gardez le message lié à sa saisie et annoncé, jamais porté par la seule couleur : `aria-invalid="true"` sur la saisie tant qu'il y a une erreur, `aria-describedby` qui désigne le message, et le message dans une zone annoncée (`aria-live`).

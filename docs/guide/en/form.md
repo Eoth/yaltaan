@@ -287,6 +287,44 @@ Each run has its own `signal`, aborted when the run stops counting before it ans
 - **A form you discard.** Combine the signal with yours, `AbortSignal.any([signal, destroyed])`, to stop what is in flight when the component goes away.
 - **Inside a validator**, read only its arguments: a computation of the form calls it, so reading a node of the form there throws a `TypeError`. What listens to its signal runs later, out of any computation, and may read the form.
 
+## What the server answers a submission with
+
+Some checks happen only once the server receives the submission: an email another supplier holds, a SIREN registered in the meantime. `placeIssues(form, issues)` puts what the server answers on the nodes their paths name from the root, read in what the form submits when it is called, which is what the server read unless the user changed it since: a child by its key, an item by the key its value holds at `identity`, or by its index among the items submitted. Each issue then follows its node, an item moved taking it along. It holds `parsed` in error, so that the form is not sent again unchanged, and it goes for good once the value of its node changes, at a `reset` of the node or of an ancestor, or at the next call.
+
+```ts
+import { array, createForm, field, group, placeIssues } from '@yaltaan/form';
+
+const form = createForm(
+  group({
+    contacts: array(group({ key: field(''), email: field('') }), {
+      identity: ['key'],
+      initial: [
+        { key: 'c1', email: 'ada@example.org' },
+        { key: 'c2', email: 'grace@example.org' },
+      ],
+    }),
+  }),
+);
+form.submit().ok; // → true
+// The server answers: the email of the second contact belongs to another supplier.
+placeIssues(form, [{ code: 'app.email_taken', path: ['contacts', { key: 'c2' }, 'email'] }]);
+const [, second] = form.children.contacts.items.get();
+form.children.contacts.move(second!, 0);
+second!.children.email.issues.get().map((issue) => issue.path); // → [['contacts', { key: 1 }, 'email']]
+form.submit().ok; // → false
+second!.children.email.set('grace@example.com');
+second!.children.email.issues.get(); // → []
+form.submit().ok; // → true
+```
+
+- **Paths** start at the root: `{ key }` names an item by its business key with `identity`, or by the key the form gave it (`item.key`) without; a number names an item among those the array submits. A path that names no node puts its issue on the deepest node it names, the rest of the path kept, so that nothing the server says is lost.
+- **When an issue goes**: the first time the issues of its node are read or watched after what the node submits changed (`Object.is`; a node hidden or disabled, or under one, submits nothing). A value typed, then set back within one batch or before anything read the issues, keeps it, as Angular's `linkedSignal` does. `placeIssues(form, [])` drops them all.
+- **A warning** (`severity: 'warning'`) is shown and holds nothing back. An answer that is not about the values, a server that could not be reached, is shown beside the form or placed as a warning, so that the user can send again.
+- **An answer to values since changed**: if the user edited the form while the server answered, an index may name another row, and a value typed since takes the issue. `form.parsed.get()` gives the same result as long as nothing changed: place the answer only while it is still the one `submit()` returned; otherwise show it beside the form, or send again.
+- **Order and validators**: these issues come after those of schemas, validators and rules on their node, and hold no validator back nor abort one.
+- **A node the user cannot change**: an issue that names a node hidden or disabled lands on the nearest node submitted above it, path kept, so that the user sees it; one on a read-only node stays until a reset or the next call, since the user cannot change its value.
+- **Bytes**: import `placeIssues` only where you use it; a form that does not ships none of its code.
+
 ## Recipe: show an error accessibly
 
 Show a field's issues once it was touched or the form submitted, through your formatter. The markup is yours; keep the message tied to its input and announced, never carried by colour alone: `aria-invalid="true"` on the input while there is an error, `aria-describedby` pointing at the message, and the message in a live region.

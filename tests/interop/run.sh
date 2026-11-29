@@ -32,7 +32,7 @@ npm install --no-audit --no-fund --ignore-scripts --save-exact --silent \
   @tanstack/form-core@1.33.5 vue@3.5.44 ./*.tgz
 node "$root/tests/interop/recipes.mjs" "$root/docs/guide/en/reactive.md" "$root/docs/guide/fr/reactive.md"
 for engine in angular tanstack reactive-angular reactive-vue \
-  form-states form-arrays form-async form-rules form-conditions; do
+  form-states form-arrays form-async form-rules form-conditions form-server; do
   cp "$root/tests/interop/$engine.mjs" .
   node "$engine.mjs"
 done

@@ -40,7 +40,14 @@
 //     output is a new value each time it is asked); issues change by content;
 //   - a write that throws (a group set to anything else than an object, an array to anything else than an array or to
 //     more items than it may hold, two items with the same key or a blank one, an index out of range) writes nothing,
-//     and a batch keeps the writes made before it.
+//     and a batch keeps the writes made before it;
+//   - issues of a server put by `placeIssues` (a family of their own): each on the node its path names in what the form
+//     submits, through a child's key, an item's index among the items submitted or the first whose submitted value
+//     holds its key at `k0` (the form's key without identity), the segment replaced by the item's `{ key }`, the rest
+//     of the path kept, a node left out giving it to the nearest node submitted above it; shown after every other issue
+//     of its node, a warning blocking nothing, and holding no validator back; following its node when an item moves;
+//     kept while what the node submits is the same by identity after each step, dropped for good after the first step
+//     where it is not, and by a reset of the node or of an ancestor, or the next call.
 // Values are small integers and, now and then, a list built anew at each write, which is never the same value as
 // another and always equal by content. Blind spots: `equals`, `NaN` and `-0` are left to the examples of
 // index.test.ts; schemas, validators and conditions never throw, left to the examples too, with schemas of
@@ -50,7 +57,8 @@
 // handed); the listeners of an item removed are no longer checked; a listener never reads another node during a write,
 // so what one batch holds is left to the examples; every state is read at each look, so laziness is left to the
 // examples, and with it a run aborted only once its node is read again (validate.test.ts), and a rule checked only once
-// a state that needs it is read (rules.test.ts); so are a write into a removed item, an answer that throws when read,
+// a state that needs it is read (rules.test.ts), and an issue placed kept by a write set back within a step or before a
+// read (place.test.ts); so are a write into a removed item, an answer that throws when read,
 // the turn on which a signal aborts, rules that throw, blank values other than `undefined`, the options a rule is
 // checked against, and the cost of a step.
 import assert from 'node:assert/strict';
@@ -65,7 +73,17 @@ import type { Rule } from '@yaltaan/rules';
 import type { StandardResult, StandardSchema } from '@yaltaan/schema';
 import { fc } from '@yaltaan/testing';
 
-import { array, createForm, field, group, type FormNode, type Spec, type Validation } from './index.ts';
+import {
+  array,
+  createForm,
+  field,
+  group,
+  placeIssues,
+  type Form,
+  type FormNode,
+  type Spec,
+  type Validation,
+} from './index.ts';
 
 type SchemaKind = 'sync' | 'async' | 'mixed' | 'keyed';
 type ValidatorKind = 'sync' | 'async' | 'abortable' | 'thenable' | 'mixed';
@@ -243,7 +261,22 @@ type Step =
   | { readonly kind: 'submit' }
   | { readonly kind: 'settle'; readonly node: number; readonly which: number; readonly how: 'resolve' | 'reject' }
   | { readonly kind: 'release' }
-  | { readonly kind: 'batch'; readonly steps: readonly Write[] };
+  | { readonly kind: 'batch'; readonly steps: readonly Write[] }
+  | { readonly kind: 'place'; readonly issues: readonly PlaceShape[] };
+
+/** An issue `place` puts on the form: the node it aims at, how each item on its way is named, and its kind. */
+interface PlaceShape {
+  readonly node: number;
+  /**
+   * For each item on the way from the root, a digit in base 4: by `{ key }`, its business key or, without `identity`,
+   * the form's (0); by its index among the items its array submits, or among all of them when it is left out (1); by a
+   * key no item holds (2); by an index past the end (3).
+   */
+  readonly via: number;
+  /** Whether segments that name no node follow its path. */
+  readonly tail: boolean;
+  readonly warning: boolean;
+}
 
 /** A write with its node, the place of that node in the tree before it, and the value it gives, built once. */
 type Resolved = Write & { readonly target: number; readonly value?: unknown };
@@ -1048,6 +1081,13 @@ class Naive {
   readonly built: Model[] = [];
   readonly root: Model;
   submitted = false;
+  /** The issues `place` put on the form, each on its node, with what that node submitted then, by identity. */
+  posted: { readonly model: Model; readonly issue: Plain; readonly identity: Identity }[] = [];
+  /** How many of them a change of what their node submits dropped, and how many a reset did. */
+  droppedByChange = 0;
+  droppedByReset = 0;
+  /** How many issues named a node left out, given to the nearest node submitted above it. */
+  lifted = 0;
   /** What a node submits and whether it is left out, by node, until the next write changes a value or the items. */
   readonly memo = new Map<string, unknown>();
 
@@ -1511,6 +1551,10 @@ class Naive {
         }
       }
     }
+    // What `place` put on the node comes last, shown whether it is left out or not, and holds no validator back.
+    if (by === 'shown') {
+      placed.push(...this.posted.filter((entry) => entry.model === model).map((entry) => entry.issue));
+    }
     return placed;
   }
 
@@ -1862,6 +1906,9 @@ class Naive {
           if (write.kind === 'reset' && model === this.root) {
             this.submitted = false;
           }
+          if (write.kind === 'reset') {
+            this.dropBelow(model);
+          }
           return undefined;
         }
         case 'insert': {
@@ -1910,6 +1957,119 @@ class Naive {
       target.touched = true;
     }
     this.submitted = true;
+  }
+
+  /** The issue `shape` names, aimed at a node of `nodes`: its path from the root, each item named as `via` says. */
+  aim(shape: PlaceShape, nodes: readonly Model[]): Issue {
+    this.memo.clear();
+    const way: Model[] = [];
+    for (let at: Model | undefined = nodes[shape.node % nodes.length]; at?.parent; at = at.parent) {
+      way.unshift(at);
+    }
+    let via = shape.via;
+    const path = way.map((model): Path[number] => {
+      if (model.template.key !== undefined) {
+        return model.template.key;
+      }
+      const array = model.parent!;
+      const how = via % 4;
+      via = Math.floor(via / 4);
+      const sent = this.itemsSent(array);
+      return how === 0
+        ? { key: array.template.identity ? keyOf(this.raw(model)) : model.key }
+        : how === 1
+          ? sent.includes(model)
+            ? sent.indexOf(model)
+            : array.items.indexOf(model)
+          : how === 2
+            ? { key: 'nobody' }
+            : MAX_LENGTH + 4;
+    });
+    return {
+      code: shape.warning ? 'law.warning' : 'law.server',
+      path: shape.tail ? [...path, 'zz', 1] : path,
+      ...(shape.warning ? { severity: 'warning' as const } : {}),
+    };
+  }
+
+  /**
+   * Puts `issues` on the nodes their paths name in what the form submits now, in place of those put before: through a
+   * child's key; for an array submitted, through the item its index names among those it submits, or the first whose
+   * submitted value holds the key at `k0` with `identity`, the form's key without, the segment replaced by the item's
+   * `{ key }`; the rest of the path kept; a node left out gives them to the nearest node submitted above it.
+   */
+  post(issues: readonly Issue[]): void {
+    this.memo.clear();
+    this.posted = issues.map((issue) => {
+      let target = this.root;
+      const path = [...issue.path];
+      for (let at = 0; at < path.length; at++) {
+        const segment = path[at];
+        const { kind } = target.template.shape;
+        if (kind === 'group') {
+          const child = target.children.find((one) => one.template.key === segment);
+          if (!child) {
+            break;
+          }
+          target = child;
+          continue;
+        }
+        if (kind !== 'array' || this.gone(target)) {
+          break;
+        }
+        const { identity } = target.template;
+        const sent = this.itemsSent(target);
+        const item =
+          typeof segment === 'number'
+            ? sent[segment]
+            : isObject(segment)
+              ? sent.find((one) =>
+                  new Set([identity ? keyOf(plainOf(this.sent(one))) : one.key]).has((segment as { key: unknown }).key),
+                )
+              : undefined;
+        if (!item) {
+          break;
+        }
+        path[at] = { key: item.key };
+        target = item;
+      }
+      // A node left out gives its issues to the nearest node submitted above it.
+      this.lifted += target.parent && this.gone(target) ? 1 : 0;
+      while (target.parent && this.gone(target)) {
+        target = target.parent;
+      }
+      return {
+        model: target,
+        issue: { code: issue.code, path, message: undefined, cause: undefined },
+        identity: this.judgedIdentity(target),
+      };
+    });
+  }
+
+  /** After a reset of `reset`: drops the issues `place` put at or below it. */
+  dropBelow(reset: Model): void {
+    this.posted = this.posted.filter(({ model }) => {
+      for (let at: Model | undefined = model; at; at = at.parent) {
+        if (at === reset) {
+          this.droppedByReset++;
+          return false;
+        }
+      }
+      return true;
+    });
+  }
+
+  /**
+   * After a step, as a look reads every state: drops the issues `place` put on a node that now submits another value
+   * than when they were put there, by identity, left out of the submission or back in it included.
+   */
+  review(): void {
+    this.memo.clear();
+    this.posted = this.posted.filter(({ model, identity }) => {
+      const same = sameIdentity(identity, this.judgedIdentity(model));
+      this.droppedByChange += same ? 0 : 1;
+      return same;
+    });
   }
 }
 
@@ -2057,6 +2217,16 @@ interface Counts {
   absentOptional: number;
   /** Looks at a field left out whose raw value differs from its initial one: `dirty` hides it. */
   masked: number;
+  /**
+   * Issues `placeIssues` put, those that named a node left out; looks at a node showing one; moves of an item holding
+   * one at or below it; issues dropped by a change of what their node submits, and by a reset.
+   */
+  placed: number;
+  lifted: number;
+  postedSeen: number;
+  movedWithPosted: number;
+  droppedByChange: number;
+  droppedByReset: number;
 }
 
 function resolveWrite(write: Write, nodes: readonly Model[]): Resolved {
@@ -2253,6 +2423,7 @@ async function run(program: Program, scheduler: fc.Scheduler, counts: Counts): P
         model.template.shape.kind === 'field' && naive.off(model) && !isDeepStrictEqual(model.raw, model.initial)
           ? 1
           : 0;
+      counts.postedSeen += naive.posted.some((entry) => entry.model === model) ? 1 : 0;
       const states = new Map<State, unknown>();
       seen.set(node, states);
       for (const state of STATES) {
@@ -2379,6 +2550,16 @@ async function run(program: Program, scheduler: fc.Scheduler, counts: Counts): P
       if (scheduler.count()) {
         await scheduler.waitNext(1);
       }
+    } else if (step.kind === 'place') {
+      const issues = step.issues.map((shape) =>
+        naive.aim(
+          shape,
+          pairs.map(([, model]) => model),
+        ),
+      );
+      naive.post(issues);
+      placeIssues(form as unknown as Form<Spec>, issues);
+      counts.placed += issues.length;
     } else {
       const models = pairs.map(([, model]) => model);
       const nodes = pairs.map(([node]) => node);
@@ -2396,7 +2577,9 @@ async function run(program: Program, scheduler: fc.Scheduler, counts: Counts): P
         // Counted outside a batch only, where every node of the item has been looked at.
         if (step.kind === 'move' && write.kind === 'move' && model.items.length && write.to < model.items.length) {
           counts.moved++;
-          counts.movedWithIssues += naive.allIssues(model.items[write.item % model.items.length]!).length ? 1 : 0;
+          const item = model.items[write.item % model.items.length]!;
+          counts.movedWithIssues += naive.allIssues(item).length ? 1 : 0;
+          counts.movedWithPosted += naive.posted.some((entry) => naive.nodes(item).includes(entry.model)) ? 1 : 0;
         }
         const before = model.items.length;
         want = naive.apply(write, models);
@@ -2422,6 +2605,7 @@ async function run(program: Program, scheduler: fc.Scheduler, counts: Counts): P
     } else {
       assert.equal(thrown, undefined, `${label}: throws nothing`);
     }
+    naive.review();
     look(label);
     await signals(label);
   }
@@ -2433,6 +2617,9 @@ async function run(program: Program, scheduler: fc.Scheduler, counts: Counts): P
     await signals(`run released, ${scheduler.count()} left`);
   }
   counts.validations += asked.length;
+  counts.droppedByChange += naive.droppedByChange;
+  counts.lifted += naive.lifted;
+  counts.droppedByReset += naive.droppedByReset;
   counts.heldByRules += naive.heldByRules;
   counts.restored += naive.restored;
   counts.kept += naive.kept;
@@ -2477,6 +2664,12 @@ const fresh = (): Counts => ({
   leftOutIssues: 0,
   absentOptional: 0,
   masked: 0,
+  placed: 0,
+  lifted: 0,
+  postedSeen: 0,
+  movedWithPosted: 0,
+  droppedByChange: 0,
+  droppedByReset: 0,
 });
 
 test('every state of every node follows the naive model, through writes, moving items and late answers', async () => {
@@ -2963,4 +3156,70 @@ test('a node disabled, hidden, or optional and empty is left out, checked by not
   assert.ok(counts.absentOptional > 300, `${counts.absentOptional} looks at an optional group absent while shown`);
   assert.ok(counts.masked > 100, `${counts.masked} looks at a field whose dirty is hidden`);
   assert.ok(counts.ruleCalls > 1000, `${counts.ruleCalls} calls of rules`);
+});
+
+// A group whose first child is an array, kept by a key or not, beside fields, groups and arrays, some hidden, disabled
+// or optional, under schemas, validators and rules: programs that put issues of a server on any node, by its path from
+// the root, items named by key, by index, or by a segment that names none, among writes, moves, resets and releases,
+// so that issues follow items that move, stay while their node submits the same value, and go at its first change.
+const placeShapes = fc.record({
+  // Now and then a node of the first array, which follows the root in the order of the nodes.
+  node: fc.oneof(fc.nat(40), fc.integer({ min: 1, max: 6 })),
+  via: fc.nat(255),
+  tail: fc.constantFrom(false, false, true),
+  warning: fc.constantFrom(false, false, false, true),
+});
+const placing: fc.Arbitrary<Program> = fc.record({
+  root: fc.record({
+    kind: fc.constant('group' as const),
+    initial: fc.constant(0),
+    children: fc.tuple(lists(2), fc.array(shapes(2, false), { maxLength: 2 })).map(([first, rest]) => [first, ...rest]),
+    schema: fc.constantFrom<SchemaKind | null>(null, null, 'sync', 'async'),
+    validator: validators,
+    condition: fc.constant(null),
+    identity: fc.constant(false),
+    start: fc.constant([]),
+    rules: ruleShapes,
+  }),
+  steps: fc.array(
+    fc.oneof(
+      { arbitrary: steps, weight: 4 },
+      {
+        arbitrary: fc.record({
+          kind: fc.constant('place' as const),
+          issues: fc.array(placeShapes, { maxLength: 4 }),
+        }),
+        weight: 2,
+      },
+      // Moves of the first array's items, outside a batch, where a look follows each.
+      {
+        arbitrary: fc.record({
+          kind: fc.constant('move' as const),
+          node: fc.constant(0),
+          item: fc.nat(3),
+          to: fc.nat(2),
+        }),
+        weight: 2,
+      },
+    ),
+    { minLength: 6, maxLength: 30 },
+  ),
+  watched: fc.boolean(),
+});
+
+test('an issue placed follows its node, stays while it submits the same value, goes at a change or reset', async () => {
+  const counts = fresh();
+  await fc.assert(
+    fc.asyncProperty(placing, fc.scheduler(), (program, scheduler) => run(program, scheduler, counts)),
+    { numRuns: 400 },
+  );
+  console.log(counts);
+  // From six draws: 2,603 to 2,900 issues placed, 317 to 409 of them on a node left out, 4,974 to 5,391 looks at a node
+  // showing one, 33 to 51 moves of an item holding one, 292 to 427 dropped by a change and 117 to 134 by a reset.
+  assert.ok(counts.placed > 1800, `${counts.placed} issues placed`);
+  assert.ok(counts.lifted > 200, `${counts.lifted} issues placed on a node left out, given to a node above it`);
+  assert.ok(counts.postedSeen > 3500, `${counts.postedSeen} looks at a node showing an issue placed`);
+  assert.ok(counts.movedWithPosted > 20, `${counts.movedWithPosted} moves of an item holding an issue placed`);
+  assert.ok(counts.droppedByChange > 180, `${counts.droppedByChange} issues placed dropped by a change`);
+  assert.ok(counts.droppedByReset > 60, `${counts.droppedByReset} issues placed dropped by a reset`);
 });

@@ -372,7 +372,9 @@ function relist(array: Node, items: readonly Node[]): void {
     rewire(array.sent, [array.off, array.items!, ...items.map((item) => item.sent)]);
   }
   rewire(array.below, [...(answer ? [answer] : []), ...items.map((item) => item.below)]);
-  rewire(array.all, [array.issues, ...items.map((item) => item.all)]);
+  if (array.allNode) {
+    rewire(array.allNode, [array.issues, ...items.map((item) => item.all)]);
+  }
   if (!array.own) {
     rewire(array.output, [array.gone, ...items.map((item) => item.output)]);
   }

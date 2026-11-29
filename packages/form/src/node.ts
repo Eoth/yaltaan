@@ -241,15 +241,15 @@ function judge(schema: StandardSchema, value: unknown, path: Path): Answer | Pro
     : answer(result);
 }
 
+// Whether `list` is a list of issues: each with a code and a path.
+export const isIssues = (list: unknown): list is readonly Issue[] =>
+  Array.isArray(list) &&
+  (list as Issue[]).every((issue) => typeof issue?.code === 'string' && Array.isArray(issue.path));
+
 // What a validator's answer means, `value` the raw value it read at `path`: its issues placed from there, nothing found
 // for an empty list, or when it is not a list of issues, a failure whose cause is that answer.
 const heard = (list: unknown, value: unknown, path: Path): Answer =>
-  Array.isArray(list) &&
-  (list as Issue[]).every((issue) => typeof issue?.code === 'string' && Array.isArray(issue.path))
-    ? list.length
-      ? { issues: list.map(placeAt(path)), read: value }
-      : CLEAR
-    : failed(path, list);
+  isIssues(list) ? (list.length ? { issues: list.map(placeAt(path)), read: value } : CLEAR) : failed(path, list);
 
 // The object of `values` by `keys`, a value left out holding `undefined`.
 export const compose = (keys: readonly string[], values: readonly unknown[]): unknown =>
@@ -300,10 +300,7 @@ export class Node {
   declare gone: ReadableNode<boolean>;
   /** For a node that may be left out, what each rule that reads it reads of it, by what it reads: built once. */
   declare reading: Map<Reads, ReadableNode<unknown>> | undefined;
-  declare issues: ReadableNode<readonly Issue[]>;
   declare pending: ReadableNode<boolean>;
-  /** The issues placed on this node and below it, this node's first. */
-  declare all: ReadableNode<readonly Issue[]>;
   declare output: ReadableNode<unknown>;
   /** Whether the schema of an ancestor has not answered. */
   declare above: ReadableNode<boolean>;
@@ -333,8 +330,13 @@ export class Node {
   /** An item's life while a validator sits at or below it: a new object each time it enters the form, null out. */
   declare life: SourceNode<object | null> | undefined;
 
-  /** `dirty`, `parsed` and `required`, built on their first read: few views read them on every field. */
+  /**
+   * `dirty`, `parsed`, `required`, `issues` and the issues of this node and below it (`all`), built on their first
+   * read: few views read them on every field, nor every item of a long list.
+   */
   declare dirtyNode: ReadableNode<boolean> | undefined;
+  declare issuesNode: ReadableNode<readonly Issue[]> | undefined;
+  declare allNode: ReadableNode<readonly Issue[]> | undefined;
   declare requiredNode: ReadableNode<boolean> | undefined;
   declare parsedNode: ReadableNode<Result<unknown, readonly Issue[]>> | undefined;
 
@@ -348,6 +350,28 @@ export class Node {
 
   get dirty(): ReadableNode<boolean> {
     return (this.dirtyNode ??= dirtyOf(this));
+  }
+
+  // No issue is the shared empty list, so that a node holds no list of its own until it has one.
+  get issues(): ReadableNode<readonly Issue[]> {
+    return (this.issuesNode ??= this.graph.derived(
+      sourcesOf(this),
+      (...placed) => {
+        const issues = placed.flatMap((map): readonly Issue[] => map.get(this) ?? NONE);
+        return issues.length ? issues : NONE;
+      },
+      { equals: equal },
+    ));
+  }
+
+  /** The issues placed on this node and below it, this node's first. */
+  get all(): ReadableNode<readonly Issue[]> {
+    return (this.allNode ??=
+      this.items || under(this).length
+        ? this.graph.derived([this.issues, ...under(this).map((child) => child.all)], (...lists) => lists.flat(), {
+            equals: equal,
+          })
+        : this.issues);
   }
 
   get parsed(): ReadableNode<Result<unknown, readonly Issue[]>> {
@@ -390,7 +414,10 @@ export interface Shared {
   /** The items of each raw value of an array, as its node composed it: an index of an issue names one of them. */
   readonly rows: WeakMap<object, readonly Node[]>;
   readonly no: ReadableNode<boolean>;
-  readonly none: ReadableNode<readonly Issue[]>;
+  /** The issues `placeIssues` put on each node, until a reset drops them or it puts others; none before its call. */
+  posted?: Map<Node, Issue[]>;
+  /** Drops the issues `placeIssues` put at or below `node`, or every one without it: set by its first call. */
+  drop?: (shared: Shared, node?: Node) => void;
   root: Node;
   /** The next key the form gives an item. */
   keys: number;
@@ -480,8 +507,11 @@ function write(node: Node, raw: unknown, mode: Mode): void {
         field.marked.set(false);
       }
     }
-    if (mode !== 'set' && !node.parent) {
-      node.submitted.set(false);
+    if (mode !== 'set') {
+      node.shared.drop?.(node.shared, node);
+      if (!node.parent) {
+        node.submitted.set(false);
+      }
     }
   });
 }
@@ -678,35 +708,66 @@ function answerOf(
   return graph.derived([asked, last], (answer) => (isThenable(answer) ? (settled.get(answer) ?? PENDING) : answer));
 }
 
+// Each of `issues`, its path from the root, put on the deepest node its path names below `node`, read in `value`, the
+// value of `node` that named it: through a child's own key, and an item's index or `{ key }` in that value, replaced by
+// the item's own `{ key }`; added to `placed`, by node.
+export function locate(node: Node, issues: readonly Issue[], value: unknown, placed: Map<Node, Issue[]>): void {
+  for (let issue of issues) {
+    let target = node;
+    let read = value;
+    for (let at = node.path.length; at < issue.path.length; at++) {
+      const next = step(target, issue.path[at], read);
+      if (!next) {
+        break;
+      }
+      if (target.items) {
+        issue = { ...issue, path: issue.path.with(at, next[0].path.at(-1)!) };
+      }
+      [target, read] = next;
+    }
+    const here = placed.get(target);
+    if (here) {
+      here.push(issue);
+    } else {
+      placed.set(target, [issue]);
+    }
+  }
+}
+
+// What a node submits now, the error a condition threw standing for it, as a listener compares what `get` gives; while
+// a condition throws, a node that depends on this one does not compute, and sees the value that follows.
+export const now = (node: Node): unknown => {
+  try {
+    return node.judged.get();
+  } catch (error) {
+    return error;
+  }
+};
+
 // The issues of `answers`, by the node each is placed on: the deepest node its path names below `node`.
 function placedOf(node: Node, answers: readonly ReadableNode<Answer>[]): ReadableNode<Map<Node, Issue[]>> {
-  const { path } = node;
   return node.graph.derived(answers, (...list) => {
     const placed = new Map<Node, Issue[]>();
     for (const { issues, read } of list) {
-      for (let issue of issues) {
-        let target = node;
-        let value = read;
-        for (let at = path.length; at < issue.path.length; at++) {
-          const next = step(target, issue.path[at], value);
-          if (!next) {
-            break;
-          }
-          if (target.items) {
-            issue = { ...issue, path: issue.path.with(at, next[0].path.at(-1)!) };
-          }
-          [target, value] = next;
-        }
-        const here = placed.get(target);
-        if (here) {
-          here.push(issue);
-        } else {
-          placed.set(target, [issue]);
-        }
-      }
+      locate(node, issues, read, placed);
     }
     return placed;
   });
+}
+
+// The sources of the issues of `node`: what the schemas, validators and rules of the node and of its ancestors place,
+// the outermost first, a node's schema or validator before its rules.
+export function sourcesOf(node: Node): ReadableNode<Map<Node, Issue[]>>[] {
+  const sources: ReadableNode<Map<Node, Issue[]>>[] = [];
+  for (let at: Node | undefined = node; at; at = at.parent) {
+    if (at.ruled) {
+      sources.unshift(at.ruled);
+    }
+    if (at.placed) {
+      sources.unshift(at.placed);
+    }
+  }
+  return sources;
 }
 
 // What tells whether a schema may still place an issue on `node` or below, or a schema or a rule has: what the
@@ -934,20 +995,6 @@ function connect(node: Node, shared: Shared): void {
   const { graph } = shared;
   const { parent } = node;
   node.above = parent?.answer ? graph.derived([parent.above, parent.answer], some) : (parent?.above ?? shared.no);
-  const sources: ReadableNode<Map<Node, Issue[]>>[] = [];
-  for (let at: Node | undefined = node; at; at = at.parent) {
-    if (at.ruled) {
-      sources.unshift(at.ruled);
-    }
-    if (at.placed) {
-      sources.unshift(at.placed);
-    }
-  }
-  node.issues = sources.length
-    ? graph.derived(sources, (...placed) => placed.flatMap((issues): readonly Issue[] => issues.get(node) ?? NONE), {
-        equals: equal,
-      })
-    : shared.none;
   const children = under(node);
   for (const child of children) {
     connect(child, shared);
@@ -960,12 +1007,6 @@ function connect(node: Node, shared: Shared): void {
       : node.below === shared.no
         ? node.above
         : graph.derived([node.above, node.below], some);
-  node.all =
-    children.length || node.items
-      ? graph.derived([node.issues, ...children.map((child) => child.all)], (...lists) => lists.flat(), {
-          equals: equal,
-        })
-      : node.issues;
   node.output = node.own
     ? graph.derived([node.own], (answer) => answer.value)
     : node.items
@@ -1035,7 +1076,6 @@ export function createForm<S extends Spec>(spec: S, options: FormOptions = {}): 
     settled: new WeakMap(),
     rows: new WeakMap(),
     no: graph.source(false),
-    none: graph.source(NONE),
     keys: 0,
   } as unknown as Writable<Shared>;
   const root = (shared.root = build(spec, [], undefined, shared, initialOf(spec, writesOf(shared))));

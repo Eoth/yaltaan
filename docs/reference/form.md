@@ -415,8 +415,8 @@ export interface FormNode<Raw, Output> {
     readonly parsed: ReadableNode<Result<Output, readonly Issue[]>>;
     /**
      * The issues placed on this node by the schemas, validators and rules of the node and of its ancestors, the
-     * outermost first, a node's schema or validator before its rules; none is hidden, on a node left out of the
-     * submission either.
+     * outermost first, a node's schema or validator before its rules, then those `placeIssues` put on it; none is
+     * hidden, on a node left out of the submission either.
      */
     readonly issues: ReadableNode<readonly Issue[]>;
     /** Whether a rule of the node or of an ancestor requires this node, by its `required` on the values it reads. */
@@ -987,4 +987,34 @@ export declare function group<const C extends Children, Output = OutputOf<C>>(ch
 
 ```ts
 group({ email: field(''), password: field('') })
+```
+
+### `placeIssues`
+
+A function.
+
+Puts `issues`, what a server answered a submission of `form` with, on the nodes their paths name from the root, in place of those a previous call put: each on the deepest node its path names among those the form submits now, through a child's own key, and an item's index among the items its array submits or its `{ key }`, the key its value holds at `identity` (the form's key without `identity`), replaced by the item's own `{ key }`; the rest of the path is kept, so that what names a node left out lands on the nearest node submitted above it. An issue then follows its node, an item moved taking it along; it is shown after the other issues of its node, holds `parsed` of its node and of every ancestor in error unless it is a warning, and starts, holds back or aborts no validator. It is dropped for good the first time the issues of its node are computed, read or watched, while the node submits another value than when the issue was put there (`Object.is`, a node left out included): a write set back within one batch, or before anything read them, drops nothing, as a view never sees it. A `reset` of its node or of an ancestor drops it too, and so does the next call: `placeIssues(form, [])` drops them all.
+
+```ts
+export declare function placeIssues<S extends Spec>(form: Form<S>, issues: readonly Issue[]): void;
+```
+
+| Contract | Value |
+|---|---|
+| `@mutates` | form |
+| `@sharing` | structural |
+| `@complexity` | O(n + i × d × p) (n = nodes, whose submitted value it reads, i = issues, d = depth of the form, p = length of a path, copied at each item it names), plus the notifications of the graph |
+| `@throws` | TypeError when `form` is not the root of a form, or `issues` not a list of issues, each with a code and a path; nothing put |
+| `@throws` | RangeError when `issues` holds more issues than the form's `maxItems`, 10,000 by default; nothing put |
+| `@throws` | what a getter of `issues` throws, each issue read once; nothing put |
+| `@throws` | what the graph's `batch` throws: the errors of listeners, or a `TypeError` when called by a computation of the form's graph |
+| `@since` | 0.3 |
+| `@experimental` | yes |
+
+**Example**
+
+```ts
+const form = createForm(group({ email: field('ada@example.org') }));
+placeIssues(form, [{ code: 'app.email_taken', path: ['email'] }]);
+form.children.email.issues.get() // [{ code: 'app.email_taken', path: ['email'] }]
 ```
