@@ -29,7 +29,7 @@ Outillage de développement (empreinte installée, à ne laisser croître que pa
 
 Une version utilisable d'abord (décision du 2026-10-23, §3) : la 0.1.0 livre `@yaltaan/core`, les utilitaires que les équipes recodent, sur les contrats de §5 d'`ARCHITECTURE.md` ; la 0.2.0 ajoute schéma et règles, validés sur le formulaire pilote ; la 0.3.0 le formulaire et Angular. L'outillage qui reste attend d'être utile. Ces versions sont des jalons de travail : **rien n'est publié avant la v1** (décision du 2026-11-02, §3). Les contrats se gèlent après le pilote (T2.7), pas avant. Une itération peut prendre deux tickets S ou M d'un même domaine.
 
-**Avancement** : 49 étapes closes sur 116 ; prochaine : T2.1 a.
+**Avancement** : 49 étapes closes sur 117 ; prochaine : T2.1 a.
 
 | # | Lot | Tickets, dans l'ordre | Avancement | Sortie |
 |---|---|---|---|---|
@@ -38,7 +38,7 @@ Une version utilisable d'abord (décision du 2026-10-23, §3) : la 0.1.0 livre `
 | 3 | Temporal devant (décision du 2026-11-03, §3) | T4.5, T0.20 b, T4.6, T4.1, T4.2, T4.3, T4.7 | 7 / 7 clos, terminé | Juge test262 et comparateur dayjs d'abord, puis `@yaltaan/temporal` et un kit d'archives pour les bêta-testeurs, rien de publié. |
 | 4 | 0.2.0 — Schéma et règles sur le pilote | T2.1 a, b, T2.8, T2.2, T2.9, T2.3, T1.4 | 6 / 7 clos ; prochain : T2.1 a | Schéma Standard Schema minimal et règles relationnelles, scénarios du pilote verts sans `form`. |
 | 5 | 0.3.0 — Formulaire et Angular | T0.14, T1.6 a, T1.6 b, T2.4 a, b, c, d, e, T2.5, T2.12, T2.10, T2.11 a, b, T2.13, T2.11 c, T2.6, T2.7 | 13 / 17 clos ; prochain : T2.10 | Pilote de bout en bout dans Angular, mesures, **ADR go/no-go de `form`**, gel des contrats. |
-| 6 | Outillage reporté | T1.7, T0.18, T0.19, T0.21, T0.22, T0.24, T0.25, T0.26, T0.27, T0.28, T0.29, T0.30, T0.31, T0.32, T0.33, T0.8, T0.9, T0.13, T0.15 | 0 / 19 clos ; prochain : T1.7 | Selon le besoin réel des versions précédentes. |
+| 6 | Outillage reporté | T1.7, T0.18, T0.19, T0.21, T0.22, T0.24, T0.25, T0.26, T0.27, T0.28, T0.29, T0.30, T0.31, T0.32, T0.33, T0.34, T0.8, T0.9, T0.13, T0.15 | 0 / 20 clos ; prochain : T1.7 | Selon le besoin réel des versions précédentes. |
 | 7 | 3 — Données (suite) | T3.13, T3.3 c, T3.10, T3.11, T3.12 a, b, T3.6 a, b, c, T3.7 a, b, T3.8, T3.9 | 0 / 13 clos ; prochain : T3.13 | Modules `@experimental`. |
 | 8 | 4 — Temporal (suite) | T4.4, T4.8 | 0 / 2 clos ; prochain : T4.4 | Codecs des types Temporal, après T5.2 ; second polyfill. |
 | 9 | 5 — Schéma et règles complets | T5.1 a, b, T5.2, T5.3, T5.4, T5.5, T5.6, T5.7, T5.8, T5.9 | 0 / 10 clos ; prochain : T5.1 a | Interopérabilité Standard Schema vérifiée avec au moins deux moteurs tiers. |
@@ -267,6 +267,13 @@ Une décision de produit (nom, licence, API publique, contrat transverse, exclus
 - **Faire** : donner au comptage un témoin de placement (le même arbre où seul le code change de place, ou les côtés qui ne chargent pas le paquet changé), signaler une variante dont l'écart ne dépasse pas celui du témoin, et réduire l'allocation des scénarios du formulaire pour que leur mesure dise ce que fait le chemin compté.
 - **Où** : `scripts/perf-count.ts`, `scripts/lib/perf-count.ts`, `bench/perf/scenarios/`.
 - **Accepté si** : sur un changement sans effet sur le chemin compté (une fonction ajoutée, jamais appelée), aucune variante n'est dite « plus de travail ».
+- **Taille** S · **Prio** P2 · **Dépend de** —
+
+#### T0.34 — Harnais chronométré : le cœur rapide visé refusé sous un épinglage
+- **Pourquoi** : sous `taskset -c 12-19` (les cœurs que liipien laisse aux autres projets), l'étape « timed harness, alone » de la porte rougit à chaque fois : `pinning()` (`bench/perf/run-perf-time.ts`) vise le dernier cœur rapide, 11, et `scripts/perf-time.ts` refuse `--cpu 11` parce qu'il compare le numéro du cœur à `os.availableParallelism()`, le nombre de cœurs permis (8), et non à la liste des cœurs de la machine (« --cpu needs a logical processor of this machine, 0 to 7 ») ; chaque itération relance le test à la main sur tous les cœurs, et le crochet de poussée, qui rejoue la porte, rougit de même.
+- **Faire** : juger `--cpu` contre les processeurs logiques de la machine (`os.cpus()`), ou contre ceux que l'épinglage permet si le cœur visé doit en faire partie, et le dire dans l'usage ; un test qui lance l'étape sous un épinglage restreint.
+- **Où** : `scripts/perf-time.ts`, `bench/perf/run-perf-time.ts`, `bench/perf/time.serial-test.ts`.
+- **Accepté si** : `taskset -c 12-19 node --test bench/perf/time.serial-test.ts` vert sur ce poste ; le test sous épinglage rouge avant le correctif.
 - **Taille** S · **Prio** P2 · **Dépend de** —
 
 ### Lot 1 — Colonne vertébrale
