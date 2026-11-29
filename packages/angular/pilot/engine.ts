@@ -84,31 +84,13 @@ export function signalFormsEngine(
       return field;
     }
 
-    /** Changes the list at `path`, its elements kept as they are, so that Signal Forms follows each by its object. */
-    function changeList(path: PilotPath, change: (list: readonly Values[]) => Values[]): void {
-      const list = at(path)() as FieldState<Values[]>;
-      list.value.set(change(list.value()));
-    }
-
     const engine: Engine = {
       // An input writes its control's value, which raises Signal Forms' `dirty` flag, read by the witness alone.
       enter: (path, value) => at(path)().controlValue.set(value),
       leave: (path) => at(path)().markAsTouched(),
-      insert: (path, index, value) => {
-        changeList(path, (list) => list.toSpliced(index, 0, value as Values));
-        pilot.added(path, value as { key: string });
-      },
-      remove: (path) => {
-        const { key } = path.at(-1) as { readonly key: string };
-        changeList(path.slice(0, -1), (list) => list.filter((element) => element['key'] !== key));
-      },
-      move: (path, index) => {
-        const { key } = path.at(-1) as { readonly key: string };
-        changeList(path.slice(0, -1), (list) => {
-          const item = list.find((element) => element['key'] === key)!;
-          return list.filter((element) => element !== item).toSpliced(index, 0, item);
-        });
-      },
+      insert: (path, index, value) => pilot.insert(path, index, value as { key: string }),
+      remove: (path) => pilot.remove(path),
+      move: (path, index) => pilot.move(path, index),
       touch: (paths) => paths.forEach((path) => pilot.touch(at(path))),
       valid: (paths) => paths.every((path) => at(path)().valid()),
       submit: () => pilot.submit(),

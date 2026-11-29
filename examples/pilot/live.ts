@@ -42,13 +42,14 @@ function sirenInput(server: Server | undefined): Spec {
   }
   return field<unknown>(undefined, {
     schema,
-    validate: async (siren, { signal }): Promise<Issue[]> =>
-      typeof siren === 'string' && siren !== ''
-        ? (await server.siren(siren, signal)).map((issue) => ({
-            code: issue.code,
-            path: issue.path.slice(SIREN.length),
-          }))
-        : [],
+    validate: async (siren, { signal }): Promise<Issue[]> => {
+      if (typeof siren !== 'string' || siren === '') {
+        return [];
+      }
+      // A check the server fails to answer holds nothing back: the server checks the SIREN again on submission.
+      const answered = await server.siren(siren, signal).catch(() => []);
+      return answered.map((issue) => ({ code: issue.code, path: issue.path.slice(SIREN.length) }));
+    },
   });
 }
 

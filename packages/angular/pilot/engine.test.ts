@@ -17,9 +17,9 @@ import { BrowserTestingModule, platformBrowserTesting } from '@angular/platform-
 import { complete, interactions } from '../../../examples/pilot/interactions.ts';
 import { rules } from '../../../examples/pilot/model.ts';
 import { replay, type OpenEngine } from '../../../examples/pilot/replay.ts';
-import { scenarios, type ServerAnswer } from '../../../examples/pilot/scenarios.ts';
+import { scenarios } from '../../../examples/pilot/scenarios.ts';
 import { issuesOf, signalFormsEngine } from './engine.ts';
-import { createPilotForm, type ServerIssue, type Supplier } from './form.ts';
+import { createPilotForm, emptySupplier, serverIssue, trimmed, type PilotForm, type Supplier } from './form.ts';
 
 getTestBed().initTestEnvironment(BrowserTestingModule, platformBrowserTesting());
 // Without a DOM: no renderer, and no state carried over from a server render, which a resource looks for.
@@ -73,16 +73,6 @@ test("Signal Forms' own dirty and touched fail what needs them by value, and thr
   }
 });
 
-/** What the server answers a submission with, as the catalogue says it: an issue on the field it concerns. */
-function serverIssue(answer: Exclude<ServerAnswer, 'accepted'>): ServerIssue {
-  if (typeof answer === 'object') {
-    return { code: rules['contact-email-taken']!.code, path: ['contacts', { key: answer.emailTaken }, 'email'] };
-  }
-  return answer === 'unavailable'
-    ? { code: rules['server-unavailable']!.code, path: [], severity: 'warning' }
-    : { code: rules[answer]!.code, path: answer === 'siren-taken' ? ['company', 'siren'] : ['bank', 'iban'] };
-}
-
 const keyOf = (issue: { readonly code: string; readonly path: unknown }): string =>
   `${issue.code} ${JSON.stringify(issue.path)}`;
 
@@ -94,12 +84,7 @@ for (const scenario of scenarios.filter((each) => each.request !== true)) {
     try {
       // Every input of the form given, an empty one as its input holds it; the legal name trimmed, as its input does
       // when it loses focus.
-      const entered = complete(scenario.values) as unknown as Supplier;
-      const legalName = entered.company.legalName;
-      const values = {
-        ...entered,
-        company: { ...entered.company, legalName: typeof legalName === 'string' ? legalName.trim() : legalName },
-      };
+      const values = trimmed(complete(scenario.values) as unknown as Supplier);
       const pilot = createPilotForm(values, scenario.today, undefined, injector);
       const sent = pilot.submit();
       if (sent && scenario.server !== 'accepted') {
@@ -115,23 +100,69 @@ for (const scenario of scenarios.filter((each) => each.request !== true)) {
   });
 }
 
-test('a warning of the server holds nothing back: the same values are sent again', async () => {
-  const scenario = scenarios.find((each) => each.server === 'unavailable')!;
+/** Runs `check` on a pilot form opened on `values` in an injector of its own, destroyed afterwards. */
+async function onForm(
+  values: Supplier,
+  today: string,
+  check: (pilot: PilotForm) => Promise<void> | void,
+): Promise<void> {
   const injector = createEnvironmentInjector([], environment);
   try {
-    const pilot = createPilotForm(
-      complete(scenario.values) as unknown as Supplier,
-      scenario.today,
-      undefined,
-      injector,
-    );
-    assert.ok(pilot.submit());
-    pilot.answer([serverIssue('unavailable')]);
-    // The submission ends once its action has answered, a turn of the event loop later.
-    await new Promise((resolve) => setImmediate(resolve));
-    assert.deepEqual(issuesOf(pilot).map(keyOf), [keyOf({ code: rules['server-unavailable']!.code, path: [] })]);
-    assert.ok(pilot.submit(), 'the form sends the same values again');
+    await check(createPilotForm(values, today, undefined, injector));
   } finally {
     injector.destroy();
   }
+}
+
+/** A turn of the event loop: a submission ends once its action has answered, one turn later. */
+const turn = (): Promise<unknown> => new Promise((resolve) => setImmediate(resolve));
+
+const unreachable = scenarios.find((each) => each.server === 'unavailable')!;
+const warning = keyOf({ code: rules['server-unavailable']!.code, path: [] });
+
+test('a warning of the server holds nothing back: the same values are sent again', async () => {
+  await onForm(complete(unreachable.values) as unknown as Supplier, unreachable.today, async (pilot) => {
+    assert.ok(pilot.submit());
+    pilot.answer([serverIssue('unavailable')]);
+    await turn();
+    assert.deepEqual(issuesOf(pilot).map(keyOf), [warning]);
+    assert.ok(pilot.submit(), 'the form sends the same values again');
+  });
+});
+
+test('a warning of the server goes once a value changes, with a discard, or with the next answer', async () => {
+  const values = complete(unreachable.values) as unknown as Supplier;
+  const warned = async (pilot: PilotForm): Promise<void> => {
+    pilot.submit();
+    pilot.answer([serverIssue('unavailable')]);
+    await turn();
+    assert.deepEqual(issuesOf(pilot).map(keyOf), [warning]);
+  };
+  await onForm(values, unreachable.today, async (pilot) => {
+    await warned(pilot);
+    const legalName = pilot.tree.company.legalName().value;
+    legalName.set(`${legalName()} `);
+    assert.deepEqual(issuesOf(pilot), [], 'a value typed');
+    legalName.set(legalName().trimEnd());
+    assert.deepEqual(issuesOf(pilot), [], 'and set back');
+  });
+  await onForm(values, unreachable.today, async (pilot) => {
+    await warned(pilot);
+    pilot.discard();
+    assert.deepEqual(issuesOf(pilot), [], 'a discard');
+  });
+  await onForm(values, unreachable.today, async (pilot) => {
+    await warned(pilot);
+    pilot.submit();
+    pilot.answer([serverIssue('iban-rejected')]);
+    assert.deepEqual(issuesOf(pilot).map(keyOf), [keyOf(serverIssue('iban-rejected'))], 'the next answer');
+  });
+});
+
+test('the billing box is checked when the form opens empty, as the catalogue says', async () => {
+  await onForm(emptySupplier(), unreachable.today, (pilot) => {
+    assert.equal(pilot.tree.company.billingSameAsHeadOffice().value(), true);
+    assert.equal(pilot.tree.company.billingAddress().hidden(), true);
+    assert.equal(pilot.unsaved(), false);
+  });
 });

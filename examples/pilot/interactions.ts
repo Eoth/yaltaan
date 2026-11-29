@@ -49,19 +49,21 @@ export type Action =
   // the changes are discarded or saved.
   | { readonly do: 'next' }
   // Presses Submit: every input is touched, hidden ones included, and the form submitted; sent to the server when
-  // nothing holds it back.
+  // nothing holds it back. While a submission waits for its answer, the button does nothing.
   | { readonly do: 'submit' }
   // Discards the changes: the values the form opened with, nothing touched, checked or submitted, the first step.
   | { readonly do: 'discard' }
   // The server answers its request numbered `request` (from 0), with these issues, paths from the root of the values;
   // an answer to a submission without an issue saves the values, which become the ones the form opened with.
-  | { readonly do: 'answer'; readonly request: number; readonly issues: readonly ExpectedIssue[] };
+  | { readonly do: 'answer'; readonly request: number; readonly issues: readonly ExpectedIssue[] }
+  // The server fails to answer its request numbered `request`, a check of the SIREN: the request ends in an error.
+  | { readonly do: 'fail'; readonly request: number };
 
 /**
  * Where a request stands: `aborted` once the form aborted its signal before the answer came, `answered` once answered
- * before that, whatever happens to its signal afterwards, which no user sees.
+ * before that, whatever happens to its signal afterwards, which no user sees, `failed` once the server failed it.
  */
-export type RequestState = 'waiting' | 'answered' | 'aborted';
+export type RequestState = 'waiting' | 'answered' | 'aborted' | 'failed';
 
 /** A request the server received: what it was asked, `siren <digits>` or `submission`, and where it stands. */
 export interface Request {
@@ -79,7 +81,10 @@ export interface Visible {
   readonly touched: readonly PilotPath[];
   /** Every input shown whose value differs from the one its element opened with, or was added with. */
   readonly dirty: readonly PilotPath[];
-  /** Whether the values differ from the ones the form opened with, a list reordered or resized included. */
+  /**
+   * Whether the values shown differ from the ones the form opened with, a list reordered or resized included: what a
+   * sub-form holds while its box hides it is not submitted, and changes nothing.
+   */
   readonly unsaved: boolean;
   /** Every input waiting for the server's answer. */
   readonly pending: readonly PilotPath[];
@@ -326,6 +331,12 @@ const twoOfEach = edit(
   ['documents'],
   [complete(otherDocument(1), 'documents[*]'), ...(german['documents'] as readonly unknown[])],
 );
+/** The German supplier without a parent company nor its founding date: a submission it holds back. */
+const noParentUndated = edit(noParent, [...companyStep, 'foundedOn'], '');
+
+/** The German supplier whose billing address follows the head office: its sub-form hidden, holding an address. */
+const billingFollows = edit(german, [...companyStep, 'billingSameAsHeadOffice'], true);
+const legalName = [...companyStep, 'legalName'];
 const asked = (digits: string, state: RequestState): Request => ({ ask: `siren ${digits}`, state });
 const submission = (state: RequestState): Request => ({ ask: 'submission', state });
 
@@ -974,6 +985,163 @@ const written: readonly Interaction[] = [
         issues: [],
         then: { touched: [], requests: [asked('123456782', 'answered'), submission('answered')] },
       },
+    ],
+  },
+  {
+    name: 'a sub-form shown after a submission held back, then discarded',
+    given:
+      'the German supplier without a parent company nor its founding date: Submit touches the hidden sub-form too, ' +
+      'so that once its box is checked its inputs show touched and its issue is shown; discarding forgets both',
+    today,
+    opens: noParentUndated,
+    moves: [
+      { do: 'go', step: 'documents', then: { step: 'documents' } },
+      {
+        do: 'submit',
+        then: { touched: inputsOf(noParentUndated), shown: [issue('required-text', ...companyStep, 'foundedOn')] },
+      },
+      {
+        do: 'enter',
+        path: [...companyStep, 'hasParentCompany'],
+        value: true,
+        then: {
+          touched: inputsOf(edit(noParentUndated, [...companyStep, 'hasParentCompany'], true)),
+          shown: [
+            issue('required-text', ...companyStep, 'foundedOn'),
+            issue('parent-required', ...companyStep, 'parent'),
+          ],
+          dirty: [[...companyStep, 'hasParentCompany']],
+          unsaved: true,
+        },
+      },
+      { do: 'discard', then: { step: 'company', touched: [], shown: [], dirty: [], unsaved: false } },
+      {
+        do: 'enter',
+        path: [...companyStep, 'hasParentCompany'],
+        value: true,
+        then: { dirty: [[...companyStep, 'hasParentCompany']], unsaved: true },
+      },
+    ],
+  },
+  {
+    name: 'a hidden sub-form changed, then hidden again',
+    given:
+      'the German supplier whose billing address follows the head office: the box unchecked, a line of the billing ' +
+      'address typed, then the box checked again; what the hidden sub-form holds is not submitted: nothing unsaved',
+    today,
+    opens: billingFollows,
+    moves: [
+      {
+        do: 'enter',
+        path: [...companyStep, 'billingSameAsHeadOffice'],
+        value: false,
+        then: { dirty: [[...companyStep, 'billingSameAsHeadOffice']], unsaved: true },
+      },
+      {
+        do: 'enter',
+        path: [...companyStep, 'billingAddress', 'street'],
+        value: 'Postfach 9',
+        then: {
+          dirty: [
+            [...companyStep, 'billingSameAsHeadOffice'],
+            [...companyStep, 'billingAddress', 'street'],
+          ],
+        },
+      },
+      {
+        do: 'enter',
+        path: [...companyStep, 'billingSameAsHeadOffice'],
+        value: true,
+        then: { dirty: [], unsaved: false },
+      },
+    ],
+  },
+  {
+    name: 'a server out of reach, the same values sent again',
+    given:
+      'the German supplier, submitted while the server cannot be reached: a warning marks the whole form and holds ' +
+      'nothing back; the next answer replaces it, a submission saved drops it, and so does any value typed',
+    today,
+    opens: german,
+    moves: [
+      { do: 'go', step: 'documents', then: { step: 'documents' } },
+      { do: 'submit', then: { touched: inputsOf(german), requests: [submission('waiting')] } },
+      {
+        do: 'answer',
+        request: 0,
+        issues: [issue('server-unavailable')],
+        then: { shown: [issue('server-unavailable')], requests: [submission('answered')] },
+      },
+      { do: 'submit', then: { requests: [submission('answered'), submission('waiting')] } },
+      {
+        do: 'answer',
+        request: 1,
+        issues: [issue('server-unavailable')],
+        then: { requests: [submission('answered'), submission('answered')] },
+      },
+      {
+        do: 'submit',
+        then: { requests: [submission('answered'), submission('answered'), submission('waiting')] },
+      },
+      {
+        do: 'answer',
+        request: 2,
+        issues: [],
+        then: {
+          touched: [],
+          shown: [],
+          requests: [submission('answered'), submission('answered'), submission('answered')],
+        },
+      },
+      { do: 'leave', path: legalName, then: { touched: [legalName] } },
+      {
+        do: 'submit',
+        then: {
+          touched: inputsOf(german),
+          requests: [...Array.from({ length: 3 }, () => submission('answered')), submission('waiting')],
+        },
+      },
+      {
+        do: 'answer',
+        request: 3,
+        issues: [issue('server-unavailable')],
+        then: {
+          shown: [issue('server-unavailable')],
+          requests: Array.from({ length: 4 }, () => submission('answered')),
+        },
+      },
+      {
+        do: 'enter',
+        path: legalName,
+        value: 'Müller Präzision AG',
+        then: { shown: [], dirty: [legalName], unsaved: true },
+      },
+      { do: 'enter', path: legalName, value: 'Müller Präzision GmbH', then: { dirty: [], unsaved: false } },
+    ],
+  },
+  {
+    name: 'a server check of the SIREN that fails',
+    given:
+      'the French supplier, whose SIREN the server fails to answer about: nothing is shown and nothing held back, ' +
+      'since the server checks the SIREN again on submission',
+    today,
+    opens: french,
+    opened: { pending: [siren], requests: [asked('123456782', 'waiting')] },
+    moves: [
+      { do: 'fail', request: 0, then: { pending: [], requests: [asked('123456782', 'failed')] } },
+      { do: 'next', then: { step: 'contacts', touched: inputsOf(french, 'company') } },
+    ],
+  },
+  {
+    name: 'Submit pressed again while the submission waits',
+    given: 'the German supplier, submitted twice before the server answers: one submission reaches the server',
+    today,
+    opens: german,
+    moves: [
+      { do: 'go', step: 'documents', then: { step: 'documents' } },
+      { do: 'submit', then: { touched: inputsOf(german), requests: [submission('waiting')] } },
+      { do: 'submit' },
+      { do: 'answer', request: 0, issues: [], then: { touched: [], requests: [submission('answered')] } },
     ],
   },
 ];

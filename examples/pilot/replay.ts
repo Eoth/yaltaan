@@ -1,8 +1,9 @@
 // The replay of the interaction scenarios (interactions.ts) on a form engine. Two halves: the screen around the form
 // and the server, written here once for every engine, and the engine, which builds the pilot form and holds its
-// values and states (live.ts for @yaltaan/form; Signal Forms next). The screen shows one step at a time; Next touches
-// the inputs of its step, checks the step alone and goes on when it holds nothing; an issue is shown on a node at or
-// above an input touched, or below one, in a step Next checked, or once the form is submitted. The server records each
+// values and states (live.ts for @yaltaan/form; packages/angular/pilot/engine.ts for Angular Signal Forms alone). The
+// screen shows one step at a time; Next touches the inputs of its step, checks the step alone and goes on when it
+// holds nothing; Submit does nothing while a submission waits for its answer; an issue is shown on a node at or above
+// an input touched, or below one, in a step Next checked, or once the form is submitted. The server records each
 // request and answers only when a scenario says so, an answer for a request whose signal the form aborted delivered
 // all the same: ignoring it is the form's work.
 //
@@ -26,6 +27,8 @@ import { pathPattern, rules, steps, type PilotPath, type Segment, type Step } fr
 export interface Placed {
   readonly code: string;
   readonly path: PilotPath;
+  /** A warning of the server holds nothing back; the replay compares codes and paths alone. */
+  readonly severity?: 'warning';
 }
 
 /** What an engine shows of a field of the form. */
@@ -81,10 +84,17 @@ export type OpenEngine = (opens: Readonly<Record<string, unknown>>, today: strin
 interface Asked {
   readonly ask: string;
   readonly deliver: (issues: readonly Placed[]) => void;
+  readonly fail: (error: Error) => void;
   state: Request['state'];
 }
 
 const codeOf = (rule: string): string => rules[rule]?.code ?? `<no rule ${rule}>`;
+
+/** The issue a rule of the catalogue raises at `path`, a warning where the catalogue says so. */
+function placed(rule: string, path: PilotPath): Placed {
+  const severity = rules[rule]?.severity;
+  return severity === undefined ? { code: codeOf(rule), path } : { code: codeOf(rule), path, severity };
+}
 
 function sameSegment(a: Segment, b: Segment): boolean {
   return typeof a === 'object' && typeof b === 'object' ? a.key === b.key : a === b;
@@ -157,10 +167,11 @@ export async function replay(interaction: Interaction, open: OpenEngine): Promis
   const requests: Asked[] = [];
   const server: Server = {
     siren: (siren, signal) =>
-      new Promise((resolve) => {
+      new Promise((resolve, reject) => {
         const request: Asked = {
           ask: `siren ${siren}`,
           deliver: resolve,
+          fail: reject,
           state: signal.aborted ? 'aborted' : 'waiting',
         };
         // An abort counts only before the answer: one after it, as an engine may abort every earlier run, is unseen.
@@ -263,8 +274,12 @@ export async function replay(interaction: Interaction, open: OpenEngine): Promis
         break;
       }
       case 'submit':
+        // While a submission waits for its answer, the button does nothing: no engine is asked twice.
+        if (requests.some((request) => request.ask === 'submission' && request.state === 'waiting')) {
+          break;
+        }
         if (engine.submit()) {
-          requests.push({ ask: 'submission', deliver: () => undefined, state: 'waiting' });
+          requests.push({ ask: 'submission', deliver: () => undefined, fail: () => undefined, state: 'waiting' });
         }
         break;
       case 'discard':
@@ -281,7 +296,7 @@ export async function replay(interaction: Interaction, open: OpenEngine): Promis
         if (request.state === 'waiting') {
           request.state = 'answered';
         }
-        const issues = action.issues.map((issue) => ({ code: codeOf(issue.rule), path: issue.path }));
+        const issues = action.issues.map((issue) => placed(issue.rule, issue.path));
         if (request.ask !== 'submission') {
           request.deliver(issues);
         } else if (issues.length === 0) {
@@ -293,6 +308,17 @@ export async function replay(interaction: Interaction, open: OpenEngine): Promis
         } else {
           throw new Error('the engine has no way to place the issues the server answers a submission with');
         }
+        break;
+      }
+      case 'fail': {
+        const request = requests[action.request];
+        if (request === undefined || request.ask === 'submission') {
+          throw new Error(`no check of the server numbered ${action.request}`);
+        }
+        if (request.state === 'waiting') {
+          request.state = 'failed';
+        }
+        request.fail(new Error('the server could not answer'));
         break;
       }
     }

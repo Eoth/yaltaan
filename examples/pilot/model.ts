@@ -328,6 +328,8 @@ export interface PilotRule {
   readonly says: string;
   readonly reads: readonly string[];
   readonly marks: readonly string[];
+  /** A warning holds nothing back; every other issue does. */
+  readonly severity?: 'warning';
 }
 
 const postalCodes = ['company.headOffice', 'company.billingAddress', 'company.parent.address'];
@@ -838,7 +840,8 @@ export const rules: Readonly<Record<string, PilotRule>> = {
     code: 'pilot.siren_taken',
     says:
       'The server already holds a supplier with this SIREN: asked while the user types, once nothing else is wrong ' +
-      'with the SIREN, an answer for a SIREN since replaced ignored, and checked again by the server on submission.',
+      'with the SIREN, an answer for a SIREN since replaced ignored, a check the server fails to answer holding ' +
+      'nothing back, and checked again by the server on submission.',
     reads: ['company.siren'],
     marks: ['company.siren'],
   },
@@ -864,6 +867,7 @@ export const rules: Readonly<Record<string, PilotRule>> = {
     says: 'The server could not be reached; a warning marks the whole form, and the same values may be sent again.',
     reads: [],
     marks: [''],
+    severity: 'warning',
   },
 };
 

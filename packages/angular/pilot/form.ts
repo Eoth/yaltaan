@@ -123,6 +123,75 @@ export interface ServerIssue {
 /** What the server tells of a SIREN while the user types it. */
 export type AskSiren = (siren: string, signal: AbortSignal) => Promise<readonly ServerIssue[]>;
 
+// What any form of the pilot does beside its checks: open empty, trim the legal name, read the server's answers.
+
+const emptyAddress = (): Address => ({ street: '', postalCode: '', city: '', country: '' });
+
+/** The values of a form opened empty: the billing address follows the head office, as the catalogue says. */
+export function emptySupplier(): Supplier {
+  return {
+    company: {
+      legalName: '',
+      country: '',
+      siren: '',
+      foreignRegistration: '',
+      vatNumber: '',
+      legalForm: '',
+      legalFormOther: '',
+      foundedOn: '',
+      headOffice: emptyAddress(),
+      billingSameAsHeadOffice: true,
+      billingAddress: emptyAddress(),
+      hasParentCompany: false,
+      parent: {
+        legalName: '',
+        country: '',
+        siren: '',
+        foreignRegistration: '',
+        ownershipPercent: null,
+        address: emptyAddress(),
+      },
+    },
+    contacts: [],
+    bank: { iban: '', bic: '', accountHolder: '' },
+    terms: {
+      paymentTerm: '',
+      depositPercent: null,
+      contractNumber: '',
+      contractSignedOn: '',
+      validFrom: '',
+      validTo: '',
+    },
+    catalogue: { currency: '', products: [] },
+    documents: [],
+    declarations: { accuracy: false, dataProcessing: false },
+  };
+}
+
+/** `values` with the legal name trimmed, as its input does when it loses focus. */
+export function trimmed(values: Supplier): Supplier {
+  return { ...values, company: { ...values.company, legalName: values.company.legalName.trim() } };
+}
+
+/** What the server answers a submission with, `emailTaken` the key of a contact whose email it holds elsewhere. */
+export type ServerAnswer =
+  'accepted' | 'siren-taken' | 'iban-rejected' | 'unavailable' | { readonly emailTaken: string };
+
+/** The issue the server answers with, on the field it concerns; not reached, a warning on the whole form. */
+export function serverIssue(answer: Exclude<ServerAnswer, 'accepted'>): ServerIssue {
+  if (typeof answer === 'object') {
+    return { code: 'pilot.email_taken', path: ['contacts', { key: answer.emailTaken }, 'email'] };
+  }
+  switch (answer) {
+    case 'siren-taken':
+      return { code: 'pilot.siren_taken', path: ['company', 'siren'] };
+    case 'iban-rejected':
+      return { code: 'pilot.iban_rejected', path: ['bank', 'iban'] };
+    case 'unavailable':
+      return { code: 'pilot.server_unavailable', path: [], severity: 'warning' };
+  }
+}
+
 // The validators. The key of a list element is given by the application when it adds the element, never entered: a
 // form holds no key shared by two elements, which only a request built by hand holds and the server refuses, so that no
 // validator looks for one; its length is checked as any text's.
@@ -319,6 +388,7 @@ export function pilotSchema(today: string, askSiren: AskSiren | undefined) {
         factory: (params) =>
           resource({ params, loader: ({ params: asked, abortSignal }) => askSiren(asked, abortSignal) }),
         onSuccess: (issues) => issues.map((issue) => error(issue.code)),
+        // A check the server fails to answer holds nothing back: the server checks the SIREN again on submission.
         onError: () => undefined,
       });
     }
@@ -563,18 +633,22 @@ export interface PilotForm {
   readonly tree: FieldTree<Supplier>;
   /** Whether the field at `path` is shown and holds another value than its element opened with, or was added with. */
   dirty(path: readonly Segment[]): boolean;
-  /** Whether the values differ from the ones the form opened with, a list reordered or resized included. */
+  /** Whether the values shown differ from the ones the form opened with, a list reordered or resized included. */
   unsaved(): boolean;
   /** Whether a field shows touched, touched while a box hid it included. */
   touched(field: FieldState<unknown>): boolean;
   /** Whether the form was submitted since it opened or was saved or discarded. */
   readonly submitted: Signal<boolean>;
-  /** The warnings the server answered the last submission with. */
+  /** The warnings of the server's last answer, each until the value of its field changes. */
   readonly warnings: Signal<readonly ServerIssue[]>;
   /** Touches every field at or below `tree`, those a box hides included. */
   touch(tree: FieldTree<unknown>): void;
-  /** Records an element added to the list at `path`: what its fields compare with. */
-  added(path: readonly Segment[], element: { readonly key: string }): void;
+  /** Adds `element` to the list at `path`, at `index`: what its fields compare with. */
+  insert(path: readonly Segment[], index: number, element: { readonly key: string }): void;
+  /** Removes the list element at `path`. */
+  remove(path: readonly Segment[]): void;
+  /** Moves the list element at `path` to `index`. */
+  move(path: readonly Segment[], index: number): void;
   /** Touches every field and submits; whether the values are sent, nothing holding them back. */
   submit(): boolean;
   /** Puts what the server answered the submission with on the fields its paths name, in place of any earlier answer. */
@@ -601,6 +675,9 @@ function withElement(values: unknown, path: readonly Segment[], element: { reado
   return { ...object, [segment]: withElement(object[segment], rest, element) };
 }
 
+/** The sub-forms a box hides, by their path in the company. */
+const SUB_FORMS = ['billingAddress', 'parent'] as const;
+
 /** Builds the pilot form on `opens` in `injector`, the rules of `today`, the SIREN asked about through `askSiren`. */
 export function createPilotForm(
   opens: Supplier,
@@ -614,8 +691,9 @@ export function createPilotForm(
   // Requirement: `dirty` compares values with the ones the form opened with, so that a value set back is clean again;
   // Signal Forms' is a flag the first keystroke sets. A list element compares with the value it was added with.
   const baseline = signal<unknown>(opening());
-  // Requirement: unsaved changes are values that differ from the ones the form opened with, a list reordered or resized
-  // included; Signal Forms' `dirty` of the form is the same flag, raised by any keystroke below it.
+  // Requirement: unsaved changes are values shown that differ from the ones the form opened with, a list reordered or
+  // resized included, a sub-form a box hides left out; Signal Forms' `dirty` of the form is the same flag, raised by
+  // any keystroke below it.
   // Requirement: a field touched while a box hid it, by Next or Submit, shows touched once shown; Signal Forms skips a
   // hidden field.
   const touchedHidden = signal<ReadonlySet<FieldState<unknown>>>(new Set());
@@ -626,9 +704,9 @@ export function createPilotForm(
   // values stay; nothing public clears them, so that the whole is written here. Each answer replaces the last, where
   // Signal Forms merges them field by field: no submission of this form tells the two apart, since an error holds the
   // values back until its field changes, which drops it.
-  const answered = signal<readonly { readonly issue: ServerIssue; readonly gone: Signal<boolean> }[]>([]);
   // Requirement: a warning of the server holds nothing back; Signal Forms knows only errors, which hold a form invalid.
-  const warnings = signal<readonly ServerIssue[]>([]);
+  const answered = signal<readonly { readonly issue: ServerIssue; readonly gone: Signal<boolean> }[]>([]);
+  const alive = computed(() => answered().filter(({ gone }) => !gone()));
   let finish: (() => void) | undefined;
 
   const tree = form(
@@ -636,8 +714,8 @@ export function createPilotForm(
     (p) => {
       pilotSchema(today, askSiren)(p);
       validateTree(p, ({ fieldTree }) =>
-        answered()
-          .filter(({ gone }) => !gone())
+        alive()
+          .filter(({ issue }) => issue.severity !== 'warning')
           .flatMap(({ issue }) => {
             const field = fieldAt(fieldTree, model(), issue.path);
             return field === undefined ? [] : [{ kind: issue.code, fieldTree: field }];
@@ -656,13 +734,29 @@ export function createPilotForm(
     at().markAsTouched();
   }
 
+  /** `values` without the sub-forms a box hides now. */
+  function shown(values: Supplier): unknown {
+    const company: Partial<Supplier['company']> = { ...values.company };
+    for (const name of SUB_FORMS) {
+      if (tree.company[name]().hidden()) {
+        delete company[name];
+      }
+    }
+    return { ...values, company };
+  }
+
+  /** Changes the list at `path`, its elements kept as they are, so that Signal Forms follows each by its object. */
+  function changeList(path: readonly Segment[], change: (list: readonly { key: string }[]) => { key: string }[]): void {
+    const list = fieldAt(tree, model(), path)!() as FieldState<{ key: string }[]>;
+    list.value.set(change(list.value()));
+  }
+
   function cleared(): void {
     finish?.();
     finish = undefined;
     touchedHidden.set(new Set());
     submitted.set(false);
     answered.set([]);
-    warnings.set([]);
     baseline.set(opening());
   }
 
@@ -676,12 +770,30 @@ export function createPilotForm(
         JSON.stringify(valueAt(model(), path)) !== JSON.stringify(valueAt(baseline(), path))
       );
     },
-    unsaved: () => JSON.stringify(model()) !== JSON.stringify(opening()),
+    unsaved: () => JSON.stringify(shown(model())) !== JSON.stringify(shown(opening())),
     touched: (field) => field.touched() || (touchedHidden().has(field) && !field.hidden()),
     submitted,
-    warnings,
+    warnings: computed(() =>
+      alive()
+        .filter(({ issue }) => issue.severity === 'warning')
+        .map(({ issue }) => issue),
+    ),
     touch,
-    added: (path, element) => baseline.update((values) => withElement(values, path, plain(element))),
+    insert: (path, index, element) => {
+      changeList(path, (list) => list.toSpliced(index, 0, element));
+      baseline.update((values) => withElement(values, path, plain(element)));
+    },
+    remove: (path) => {
+      const { key } = path.at(-1) as { readonly key: string };
+      changeList(path.slice(0, -1), (list) => list.filter((element) => element.key !== key));
+    },
+    move: (path, index) => {
+      const { key } = path.at(-1) as { readonly key: string };
+      changeList(path.slice(0, -1), (list) => {
+        const item = list.find((element) => element.key === key)!;
+        return list.filter((element) => element !== item).toSpliced(index, 0, item);
+      });
+    },
     submit: () => {
       submitted.set(true);
       touch(tree);
@@ -698,18 +810,16 @@ export function createPilotForm(
     answer: (issues) => {
       finish?.();
       finish = undefined;
-      warnings.set(issues.filter((issue) => issue.severity === 'warning'));
       answered.set(
-        issues
-          .filter((issue) => issue.severity !== 'warning')
-          .map((issue) => ({
-            issue,
-            // Gone for good once a read sees another value at its path, the field removed included.
-            gone: linkedSignal({
-              source: computed(() => valueAt(model(), issue.path)),
-              computation: (_, before) => before !== undefined,
-            }),
-          })),
+        issues.map((issue) => ({
+          issue,
+          // Gone for good once a read sees another value at its path, the field removed included; at the root of the
+          // values, a warning on the whole form, once any value changes.
+          gone: linkedSignal({
+            source: computed(() => valueAt(model(), issue.path)),
+            computation: (_, before) => before !== undefined,
+          }),
+        })),
       );
     },
     saved: () => {
