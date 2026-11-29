@@ -1502,7 +1502,7 @@ function optionWrites(pattern: string, option: string | number): Write[] {
 }
 
 function countryScenarios(): Scenario[] {
-  return rules['country-code']!.marks.map((pattern) =>
+  return rules['country-code']!.marks.flatMap((pattern) => [
     oneChange(
       `${pattern} in lower case`,
       'two letters, not a country code',
@@ -1510,7 +1510,29 @@ function countryScenarios(): Scenario[] {
       [[pattern, 'gb']],
       [['country-code', pattern]],
     ),
-  );
+    oneChange(
+      `${pattern} with no country chosen`,
+      'empty, which no country code is',
+      complete,
+      [[pattern, '']],
+      [['country-code', pattern]],
+    ),
+  ]);
+}
+
+/** An email left empty is no address; one past its length is too long, and not matched against the format then. */
+function emailScenarios(): Scenario[] {
+  const pattern = 'contacts[*].email';
+  return [
+    oneChange(`${pattern} left empty`, 'no address', complete, [[pattern, '']], [['contact-email', pattern]]),
+    oneChange(
+      `${pattern} of 255 characters, not an address`,
+      'one character more than its input allows, and no @',
+      complete,
+      [[pattern, 'x'.repeat(255)]],
+      [['text-length', pattern]],
+    ),
+  ];
 }
 
 function optionScenarios(): Scenario[] {
@@ -1636,6 +1658,7 @@ export const scenarios: readonly Scenario[] = [
   ...lengthScenarios(),
   ...requiredScenarios(),
   ...countryScenarios(),
+  ...emailScenarios(),
   ...optionScenarios(),
   ...optionalScenarios(),
   ...boundScenarios(),
