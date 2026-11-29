@@ -108,6 +108,23 @@ test('a request built by hand is one the form refuses to hold, so that the flag 
   }
 });
 
+test('a server that could not be reached marks the form with a warning: the same values are sent again', () => {
+  const scenario = scenarios.find((each) => each.server === 'unavailable')!;
+  const asked: unknown[] = [];
+  const { form } = submitLive(
+    scenario.values as Readonly<Record<string, unknown>>,
+    (values) => (asked.push(values), 'unavailable'),
+    scenario.today,
+  );
+  assert.deepEqual(
+    form.issues.get().map((issue) => issue.code),
+    ['pilot.server_unavailable'],
+  );
+  const again = form.submit();
+  assert.ok(again.ok, 'the form sends the same values again');
+  assert.equal(asked.length, 1);
+});
+
 test('the billing box is checked when the form opens, as the catalogue says', () => {
   const form = createForm(liveSpec(scenarios[0]!.today)) as unknown as LiveForm;
   assert.equal(form.children!['company']!.children!['billingSameAsHeadOffice']!.raw.get(), true);

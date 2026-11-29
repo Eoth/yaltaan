@@ -15,12 +15,7 @@ import { fields, pathPattern, rules, type PilotPath } from './model.ts';
 import { applied, replay, type Engine, type OpenEngine } from './replay.ts';
 
 /** The scenarios that wait for a change of the form, with the ticket that brings it and what fails until then. */
-const AWAITING: Readonly<Record<string, readonly [ticket: string, failure: string]>> = {
-  'a server issue on a contact, gone once its email is typed again': [
-    'T2.13',
-    'the engine has no way to place the issues the server answers a submission with',
-  ],
-};
+const AWAITING: Readonly<Record<string, readonly [ticket: string, failure: string]>> = {};
 
 for (const interaction of interactions) {
   const waiting = AWAITING[interaction.name];

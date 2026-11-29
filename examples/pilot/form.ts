@@ -568,7 +568,8 @@ export const derivations: Readonly<Record<string, Derivation>> = {
 const SERVER_ISSUES: Readonly<Record<Exclude<ServerAnswer, 'accepted' | object>, Issue>> = {
   'siren-taken': { code: 'pilot.siren_taken', path: ['company', 'siren'] },
   'iban-rejected': { code: 'pilot.iban_rejected', path: ['bank', 'iban'] },
-  unavailable: { code: 'pilot.server_unavailable', path: [] },
+  // Not about the values: a warning, which holds nothing back, so that the same values can be sent again.
+  unavailable: { code: 'pilot.server_unavailable', path: [], severity: 'warning' },
 };
 
 /** The issue the server answers with, its path from the root of the values, a contact named by its key. */

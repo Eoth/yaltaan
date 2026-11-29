@@ -861,7 +861,7 @@ export const rules: Readonly<Record<string, PilotRule>> = {
   'server-unavailable': {
     source: 'server',
     code: 'pilot.server_unavailable',
-    says: 'The server could not be reached; the form as a whole is marked and the values are kept.',
+    says: 'The server could not be reached; a warning marks the whole form, and the same values may be sent again.',
     reads: [],
     marks: [''],
   },

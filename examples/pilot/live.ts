@@ -12,11 +12,13 @@
 //
 // Given a server, the form asks it whether it holds the SIREN while the user types, once nothing else is wrong with
 // the SIREN, through a validator of the field: the interaction scenarios (interactions.ts) play it through the engine
-// at the end of this file (`liveEngine`), which drives the form as the screen of replay.ts asks.
+// at the end of this file (`liveEngine`), which drives the form as the screen of replay.ts asks. What the server
+// answers a submission with is put on the nodes its paths name (`placeIssues`), a contact named by its business key: it
+// follows its node and goes once that node's value changes.
 import type { Issue } from '@yaltaan/core/issue';
 import type { Path } from '@yaltaan/core/path';
 import type { Result } from '@yaltaan/core/result';
-import { array, createForm, field, group, type Form, type Spec } from '@yaltaan/form';
+import { array, createForm, field, group, placeIssues, type Form, type Spec } from '@yaltaan/form';
 import { parse, type Schema } from '@yaltaan/schema';
 
 import { applicationSchema, derivations, parent, pilotRules, serverIssue, type Submission } from './form.ts';
@@ -197,10 +199,22 @@ function byBusinessKey(form: LiveNode, path: Path): Path {
   });
 }
 
+/** Every issue placed on a node of the form, its path naming each item by the business key its value holds. */
+function issuesOn(form: LiveNode, node: LiveNode = form, into: Issue[] = []): Issue[] {
+  for (const issue of node.issues.get()) {
+    into.push({ ...issue, path: byBusinessKey(form, issue.path) });
+  }
+  for (const child of [...Object.values(node.children ?? {}), ...(node.items?.get() ?? [])]) {
+    issuesOn(form, child, into);
+  }
+  return into;
+}
+
 /**
  * Submits what the user entered through the form: the legal name trimmed, as its input does when it loses focus, every
  * value written into the form, which shows every issue its schemas and its rules find; the server is asked only when
- * the form reads none, with what the form submits and the values the derivations give from it.
+ * the form reads none, with what the form submits and the values the derivations give from it, and the issue it answers
+ * with is put on the node its path names. The issues are those the nodes of the form show.
  */
 export function submitLive(
   entered: Readonly<Record<string, unknown>>,
@@ -214,7 +228,7 @@ export function submitLive(
   if (!read.ok) {
     const raw = form.raw.get() as Readonly<Record<string, unknown>>;
     const values = Object.values(derivations).reduce((current, derive) => derive(current), raw);
-    return { form, values, issues: read.error.map((issue) => ({ ...issue, path: byBusinessKey(form, issue.path) })) };
+    return { form, values, issues: issuesOn(form) };
   }
   // What the form submits, a hidden sub-form `undefined` and an empty optional one absent, is what the server reads.
   const submitted = read.value as Readonly<Record<string, unknown>>;
@@ -224,7 +238,10 @@ export function submitLive(
     throw new Error(`the form accepted what the server reads wrong: ${JSON.stringify(sent.error)}`);
   }
   const answer = send(sent.value);
-  return { form, values, issues: answer === 'accepted' ? [] : [serverIssue(answer)], sent: sent.value };
+  if (answer !== 'accepted') {
+    placeIssues(form as unknown as Form<Spec>, [serverIssue(answer)]);
+  }
+  return { form, values, issues: issuesOn(form), sent: sent.value };
 }
 
 // The engine of the interaction scenarios: the pilot form, driven as the screen of replay.ts asks, every path naming
@@ -286,15 +303,7 @@ export function liveEngine(opens: Readonly<Record<string, unknown>>, today: stri
     }
   }
 
-  function issues(): Placed[] {
-    const placed: Placed[] = [];
-    walk((node) => {
-      for (const issue of node.issues.get()) {
-        placed.push({ code: issue.code, path: byBusinessKey(form, issue.path) as PilotPath });
-      }
-    });
-    return placed;
-  }
+  const issues = (): Placed[] => issuesOn(form).map((issue) => ({ code: issue.code, path: issue.path as PilotPath }));
 
   function fields(): FieldState[] {
     const states: FieldState[] = [];
@@ -325,8 +334,8 @@ export function liveEngine(opens: Readonly<Record<string, unknown>>, today: stri
     touch: (paths) => form.graph.batch(() => paths.forEach((path) => nodeAt(path).touch())),
     valid: (paths) => paths.every((path) => nodeAt(path).parsed.get().ok),
     submit: () => form.submit().ok,
-    // The form has no way yet to place on its nodes what the server answers a submission with.
-    place: undefined,
+    // The paths the server answers with name each list element by its business key, the key at `identity`.
+    place: (answered) => placeIssues(form as unknown as Form<Spec>, answered),
     saved: () => form.reset(form.raw.get()),
     discard: () => form.reset(),
     settle: async () => {
