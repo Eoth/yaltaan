@@ -923,6 +923,59 @@ const written: readonly Interaction[] = [
       },
     ],
   },
+  {
+    name: 'a server issue dropped with the changes discarded',
+    given:
+      'the German supplier, submitted: the server holds the email of the second contact for another supplier; ' +
+      'discarding the changes drops that issue with them, so that the same values, submitted again, reach the server',
+    today,
+    opens: german,
+    moves: [
+      { do: 'go', step: 'documents', then: { step: 'documents' } },
+      { do: 'submit', then: { touched: inputsOf(german), requests: [submission('waiting')] } },
+      {
+        do: 'answer',
+        request: 0,
+        issues: [issue('contact-email-taken', ...contacts, key('c2'), 'email')],
+        then: {
+          shown: [issue('contact-email-taken', ...contacts, key('c2'), 'email')],
+          requests: [submission('answered')],
+        },
+      },
+      { do: 'discard', then: { step: 'company', touched: [], shown: [] } },
+      {
+        do: 'submit',
+        then: { touched: inputsOf(german), requests: [submission('answered'), submission('waiting')] },
+      },
+      {
+        do: 'answer',
+        request: 1,
+        issues: [],
+        then: { touched: [], requests: [submission('answered'), submission('answered')] },
+      },
+    ],
+  },
+  {
+    name: 'a submission held back while the server checks the SIREN',
+    given:
+      'the French supplier, submitted while the server is still asked about its SIREN: nothing is sent until it ' +
+      'answers, and submitted again once it has, the values go',
+    today,
+    opens: french,
+    opened: { pending: [siren], requests: [asked('123456782', 'waiting')] },
+    moves: [
+      { do: 'go', step: 'documents', then: { step: 'documents' } },
+      { do: 'submit', then: { touched: inputsOf(french) } },
+      { do: 'answer', request: 0, issues: [], then: { pending: [], requests: [asked('123456782', 'answered')] } },
+      { do: 'submit', then: { requests: [asked('123456782', 'answered'), submission('waiting')] } },
+      {
+        do: 'answer',
+        request: 1,
+        issues: [],
+        then: { touched: [], requests: [asked('123456782', 'answered'), submission('answered')] },
+      },
+    ],
+  },
 ];
 
 // The family that plays every input of the form alone, from the tables of the catalogue: a value typed, then the one
