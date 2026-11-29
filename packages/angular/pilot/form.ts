@@ -1,0 +1,725 @@
+// The pilot form written with Angular Signal Forms alone, as an application writes it without Yaltaan: the values in a
+// model signal, every constraint of the catalogue (examples/pilot/model.ts) a validator written by hand, each raising
+// the code the catalogue gives, so that the interaction scenarios judge it as they judge the form of the library. The
+// checks of one field that no schema states (checksums, days of the calendar) are the pilot's own, shared with that
+// form (examples/pilot/checks.ts).
+//
+// Two parts, counted apart: the validators, which any form of the pilot needs; and what the product requires that
+// Signal Forms does not give (`PilotForm` below), each requirement under a comment that starts with "Requirement".
+import { computed, linkedSignal, resource, signal, type Injector, type Signal } from '@angular/core';
+import {
+  applyEach,
+  applyWhen,
+  form,
+  hidden,
+  maxLength,
+  min,
+  max,
+  minLength,
+  pattern,
+  required,
+  submit,
+  validate,
+  validateAsync,
+  validateTree,
+  type FieldState,
+  type FieldTree,
+  type ReadonlyFieldTree,
+  type SchemaPath,
+  type SchemaPathTree,
+  type ValidationError,
+} from '@angular/forms/signals';
+
+import { dayNumber, frenchVatKey, isIban, isSiren, outsideSepa } from '../../../examples/pilot/checks.ts';
+import { euCountries } from '../../../examples/pilot/model.ts';
+
+// The values, every field held whether entered or not: '' in an empty text, date or choice, `null` in an empty number.
+
+export interface Address {
+  street: string;
+  postalCode: string;
+  city: string;
+  country: string;
+}
+export interface ParentCompany {
+  legalName: string;
+  country: string;
+  siren: string;
+  foreignRegistration: string;
+  ownershipPercent: number | null;
+  address: Address;
+}
+export interface Contact {
+  key: string;
+  firstName: string;
+  lastName: string;
+  email: string;
+  phone: string;
+  roles: string[];
+  primary: boolean;
+}
+export interface Tier {
+  key: string;
+  fromQuantity: number | null;
+  discountPercent: number | null;
+}
+export interface Product {
+  key: string;
+  reference: string;
+  label: string;
+  category: string;
+  unitPrice: number | null;
+  taxable: boolean;
+  vatRate: number | '';
+  minimumQuantity: number | null;
+  volumeDiscounts: Tier[];
+}
+export interface SupportingDocument {
+  key: string;
+  kind: string;
+  fileName: string;
+  issuedOn: string;
+  expiresOn: string;
+}
+export interface Supplier {
+  company: {
+    legalName: string;
+    country: string;
+    siren: string;
+    foreignRegistration: string;
+    vatNumber: string;
+    legalForm: string;
+    legalFormOther: string;
+    foundedOn: string;
+    headOffice: Address;
+    billingSameAsHeadOffice: boolean;
+    billingAddress: Address;
+    hasParentCompany: boolean;
+    parent: ParentCompany;
+  };
+  contacts: Contact[];
+  bank: { iban: string; bic: string; accountHolder: string };
+  terms: {
+    paymentTerm: string;
+    depositPercent: number | null;
+    contractNumber: string;
+    contractSignedOn: string;
+    validFrom: string;
+    validTo: string;
+  };
+  catalogue: { currency: string; products: Product[] };
+  documents: SupportingDocument[];
+  declarations: { accuracy: boolean; dataProcessing: boolean };
+}
+
+/** An issue of the server: its code, and the path of its field from the root, list elements named by their `key`. */
+export interface ServerIssue {
+  readonly code: string;
+  readonly path: readonly (string | number | { readonly key: string })[];
+  /** A warning holds nothing back: the same values may be sent again. */
+  readonly severity?: 'warning';
+}
+
+/** What the server tells of a SIREN while the user types it. */
+export type AskSiren = (siren: string, signal: AbortSignal) => Promise<readonly ServerIssue[]>;
+
+// The validators. The key of a list element is given by the application when it adds the element, never entered: a
+// form holds no key shared by two elements, which only a request built by hand holds and the server refuses, so that no
+// validator looks for one; its length is checked as any text's.
+
+const error = (kind: string): ValidationError => ({ kind });
+const TOO_SHORT = error('schema.too_short');
+const TOO_LONG = error('schema.too_long');
+const TOO_SMALL = error('schema.too_small');
+const TOO_LARGE = error('schema.too_large');
+const NOT_INTEGER = error('schema.not_integer');
+const NOT_A_NUMBER = error('schema.invalid_type');
+const NOT_AN_OPTION = error('schema.invalid_value');
+const BAD_FORMAT = error('schema.invalid_format');
+const REQUIRED_IF = error('rules.required_if');
+const UNIQUE = error('rules.unique');
+const ORDERED = error('rules.ordered');
+const INVALID_DATE = error('pilot.invalid_date');
+
+/** Blank, as a rule reads a field of text, date or number: nothing entered. `0` and `false` are values. */
+const isBlank = (value: unknown): boolean => value === undefined || value === null || value === '';
+const isFilled = (value: unknown): value is string => typeof value === 'string' && value !== '';
+
+/** Whether a sub-form holds anything but blanks: one the user has not started is absent, its fields not checked. */
+const started = (value: unknown): boolean =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? Object.values(value).some(started)
+    : !isBlank(value);
+
+/** A text of `length` code units at most. */
+function text(path: SchemaPath<string>, length: number): void {
+  maxLength(path, length, { error: TOO_LONG });
+}
+
+/** A text the user must fill, of `length` code units at most. */
+function filled(path: SchemaPath<string>, length: number): void {
+  required(path, { error: TOO_SHORT });
+  text(path, length);
+}
+
+/** One of `options`; left empty, none. */
+function choice(path: SchemaPath<unknown>, options: readonly unknown[]): void {
+  validate(path, ({ value }) => (options.includes(value()) ? undefined : NOT_AN_OPTION));
+}
+
+/** Two capital letters, ISO 3166-1 alpha-2. */
+function country(path: SchemaPath<string>): void {
+  required(path, { error: BAD_FORMAT });
+  text(path, 2);
+  pattern(path, /^[A-Z]{2}$/, { error: BAD_FORMAT, when: ({ value }) => value().length <= 2 });
+}
+
+/** A number the user must enter, within these bounds, whole if asked. */
+function number(path: SchemaPath<number | null>, bounds: { min?: number; max?: number; whole?: true }): void {
+  required(path, { error: NOT_A_NUMBER });
+  if (bounds.min !== undefined) {
+    min(path, bounds.min, { error: TOO_SMALL });
+  }
+  if (bounds.max !== undefined) {
+    max(path, bounds.max, { error: TOO_LARGE });
+  }
+  if (bounds.whole) {
+    validate(path, ({ value }) => {
+      const entered = value();
+      return typeof entered === 'number' && !Number.isInteger(entered) ? NOT_INTEGER : undefined;
+    });
+  }
+}
+
+/** A day of the calendar, written YYYY-MM-DD, when something is entered. */
+function date(path: SchemaPath<string>): void {
+  text(path, 10);
+  validate(path, ({ value }) => (isFilled(value()) && dayNumber(value()) === undefined ? INVALID_DATE : undefined));
+}
+
+/** Every line of an address, and its postal code by the format of its country. */
+function address(path: SchemaPathTree<Address>): void {
+  filled(path.street, 120);
+  text(path.postalCode, 12);
+  filled(path.city, 80);
+  country(path.country);
+  validate(path.postalCode, ({ value, valueOf }) => {
+    const inCountry = valueOf(path.country);
+    const valid = inCountry === 'FR' || inCountry === 'DE' ? /^\d{5}$/.test(value()) : value() !== '';
+    return valid ? undefined : error('pilot.postal_code_format');
+  });
+}
+
+/** A SIREN, nine digits whose Luhn checksum holds, when one is entered. */
+function siren(path: SchemaPath<string>): void {
+  text(path, 9);
+  validate(path, ({ value }) => (isFilled(value()) && !isSiren(value()) ? error('pilot.siren_checksum') : undefined));
+}
+
+/** A list of `length` elements at most: past it, the elements are not checked one by one, as a schema reads it. */
+function upTo<T>(path: SchemaPath<T[]>, length: number, element: (item: SchemaPathTree<T>) => void): void {
+  maxLength(path, length, { error: TOO_LARGE });
+  applyWhen(
+    path,
+    ({ value }) => value().length <= length,
+    (list) => applyEach(list as SchemaPath<T[]>, element as never),
+  );
+}
+
+/** Whether `value`, lowercased, is shared by another element of `list` at `field`. */
+function sharedIgnoringCase<T>(list: readonly T[], field: (element: T) => unknown, value: unknown): boolean {
+  if (!isFilled(value)) {
+    return false;
+  }
+  const lower = value.toLowerCase();
+  return list.filter((element) => String(field(element) ?? '').toLowerCase() === lower).length > 1;
+}
+
+/** The schema of the pilot form on the day `today` (YYYY-MM-DD), the SIREN asked about through `askSiren`. */
+export function pilotSchema(today: string, askSiren: AskSiren | undefined) {
+  const day = dayNumber(today);
+  if (day === undefined) {
+    throw new TypeError(`not a day of the calendar: ${today}`);
+  }
+  return (p: SchemaPathTree<Supplier>): void => {
+    const company = p.company;
+    // The company.
+    required(company.legalName, { error: TOO_SHORT });
+    minLength(company.legalName, 2, { error: TOO_SHORT });
+    text(company.legalName, 120);
+    country(company.country);
+    siren(company.siren);
+    required(company.siren, { error: REQUIRED_IF, when: ({ valueOf }) => valueOf(company.country) === 'FR' });
+    text(company.foreignRegistration, 40);
+    required(company.foreignRegistration, {
+      error: REQUIRED_IF,
+      when: ({ valueOf }) => valueOf(company.country) !== 'FR',
+    });
+    for (const one of [company.siren, company.foreignRegistration]) {
+      validate(one, ({ valueOf }) =>
+        isFilled(valueOf(company.siren)) && isFilled(valueOf(company.foreignRegistration))
+          ? error('rules.mutually_exclusive')
+          : undefined,
+      );
+    }
+    text(company.vatNumber, 20);
+    required(company.vatNumber, {
+      error: REQUIRED_IF,
+      when: ({ valueOf }) => euCountries.has(valueOf(company.country)),
+    });
+    validate(company.vatNumber, ({ value, valueOf }) => {
+      const vat = value();
+      if (!isFilled(vat) || (valueOf(company.country) !== 'FR' && !vat.toUpperCase().startsWith('FR'))) {
+        return undefined;
+      }
+      const sirenGiven = valueOf(company.siren);
+      const digits = vat.slice(4);
+      const valid =
+        /^FR\d{11}$/.test(vat) &&
+        vat.slice(2, 4) === frenchVatKey(digits) &&
+        (!isFilled(sirenGiven) || sirenGiven === digits);
+      return valid ? undefined : error('pilot.vat_key');
+    });
+    choice(company.legalForm, ['SAS', 'SARL', 'SA', 'EI', 'OTHER']);
+    text(company.legalFormOther, 60);
+    required(company.legalFormOther, {
+      error: REQUIRED_IF,
+      when: ({ valueOf }) => valueOf(company.legalForm) === 'OTHER',
+    });
+    required(company.foundedOn, { error: TOO_SHORT });
+    date(company.foundedOn);
+    validate(company.foundedOn, ({ value }) =>
+      isFilled(value()) && (dayNumber(value()) ?? -Infinity) > day ? error('pilot.founded_in_future') : undefined,
+    );
+    address(company.headOffice);
+    // The billing address and the parent company: sub-forms shown while their box says they are needed, each
+    // required then, its fields checked once started (Requirement: an optional sub-form left empty is absent).
+    hidden(company.billingAddress, { when: ({ valueOf }) => valueOf(company.billingSameAsHeadOffice) === true });
+    validate(company.billingAddress, ({ value }) => (started(value()) ? undefined : REQUIRED_IF));
+    applyWhen(company.billingAddress, ({ value }) => started(value()), address);
+    hidden(company.parent, { when: ({ valueOf }) => valueOf(company.hasParentCompany) !== true });
+    validate(company.parent, ({ value }) => (started(value()) ? undefined : REQUIRED_IF));
+    applyWhen(
+      company.parent,
+      ({ value }) => started(value()),
+      (parent) => {
+        filled(parent.legalName, 120);
+        country(parent.country);
+        siren(parent.siren);
+        required(parent.siren, { error: REQUIRED_IF, when: ({ valueOf }) => valueOf(parent.country) === 'FR' });
+        text(parent.foreignRegistration, 40);
+        number(parent.ownershipPercent, { min: 50, max: 100 });
+        address(parent.address);
+      },
+    );
+    if (askSiren !== undefined) {
+      // Asked once nothing else is wrong with the SIREN: Signal Forms waits for the field's own validators to pass.
+      validateAsync(company.siren, {
+        params: ({ value }) => (isFilled(value()) ? value() : undefined),
+        factory: (params) =>
+          resource({ params, loader: ({ params: asked, abortSignal }) => askSiren(asked, abortSignal) }),
+        onSuccess: (issues) => issues.map((issue) => error(issue.code)),
+        onError: () => undefined,
+      });
+    }
+
+    // The contacts.
+    validate(p.contacts, ({ value }) => (value().length < 1 ? TOO_SMALL : undefined));
+    upTo(p.contacts, 5, (contact) => {
+      filled(contact.key, 64);
+      filled(contact.firstName, 60);
+      filled(contact.lastName, 60);
+      text(contact.email, 254);
+      required(contact.email, { error: BAD_FORMAT });
+      pattern(contact.email, /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/, {
+        error: BAD_FORMAT,
+        when: ({ value }) => value().length <= 254,
+      });
+      text(contact.phone, 30);
+      validate(contact.roles, ({ value }) => (value().length < 1 ? TOO_SMALL : undefined));
+      upTo(contact.roles, 3, (role) => choice(role, ['billing', 'sales', 'technical']));
+    });
+    applyEach(p.contacts, (contact) => {
+      validate(contact.email, ({ value, valueOf }) =>
+        sharedIgnoringCase(valueOf(p.contacts), (each) => each.email, value()) ? UNIQUE : undefined,
+      );
+    });
+    validate(p.contacts, ({ value }) =>
+      value().filter((contact) => contact.primary === true).length === 1 ? undefined : error('rules.exactly'),
+    );
+    validate(p.contacts, ({ value }) =>
+      value().some((contact) => Array.isArray(contact.roles) && contact.roles.includes('billing'))
+        ? undefined
+        : error('rules.at_least'),
+    );
+
+    // The bank account.
+    filled(p.bank.iban, 42);
+    validate(p.bank.iban, ({ value }) =>
+      isFilled(value()) && !isIban(value()) ? error('pilot.iban_checksum') : undefined,
+    );
+    text(p.bank.bic, 11);
+    required(p.bank.bic, { error: REQUIRED_IF, when: ({ valueOf }) => outsideSepa(valueOf(p.bank.iban)) });
+    filled(p.bank.accountHolder, 120);
+
+    // The terms.
+    const terms = p.terms;
+    choice(terms.paymentTerm, ['NET30', 'NET45', 'NET60', 'DEPOSIT']);
+    min(terms.depositPercent, 1, { error: TOO_SMALL });
+    max(terms.depositPercent, 50, { error: TOO_LARGE });
+    validate(terms.depositPercent, ({ value }) => {
+      const entered = value();
+      return typeof entered === 'number' && !Number.isInteger(entered) ? NOT_INTEGER : undefined;
+    });
+    required(terms.depositPercent, {
+      error: REQUIRED_IF,
+      when: ({ valueOf }) => valueOf(terms.paymentTerm) === 'DEPOSIT',
+    });
+    text(terms.contractNumber, 40);
+    date(terms.contractSignedOn);
+    for (const one of [terms.contractNumber, terms.contractSignedOn]) {
+      validate(one, ({ value, valueOf }) =>
+        isBlank(value()) && (isFilled(valueOf(terms.contractNumber)) || isFilled(valueOf(terms.contractSignedOn)))
+          ? error('rules.all_or_none')
+          : undefined,
+      );
+    }
+    required(terms.validFrom, { error: TOO_SHORT });
+    date(terms.validFrom);
+    date(terms.validTo);
+    validate(terms.validTo, ({ value, valueOf }) =>
+      isFilled(value()) && isFilled(valueOf(terms.validFrom)) && value() < valueOf(terms.validFrom)
+        ? ORDERED
+        : undefined,
+    );
+
+    // The catalogue.
+    const products = p.catalogue.products;
+    choice(p.catalogue.currency, ['EUR', 'USD', 'GBP']);
+    validate(products, ({ value }) => (value().length < 1 ? TOO_SMALL : undefined));
+    upTo(products, 50, (product) => {
+      filled(product.key, 64);
+      filled(product.reference, 40);
+      filled(product.label, 120);
+      choice(product.category, ['goods', 'services', 'software']);
+      number(product.unitPrice, { min: 0.01 });
+      choice(product.vatRate, [5.5, 10, 20, '']);
+      number(product.minimumQuantity, { min: 1, whole: true });
+      upTo(product.volumeDiscounts, 3, (tier) => {
+        filled(tier.key, 64);
+        number(tier.fromQuantity, { min: 1, whole: true });
+        number(tier.discountPercent, { min: 0.01, max: 50 });
+      });
+    });
+    applyEach(products, (product) => {
+      validate(product.reference, ({ value, valueOf }) =>
+        sharedIgnoringCase(valueOf(products), (each) => each.reference, value()) ? UNIQUE : undefined,
+      );
+      required(product.vatRate, { error: REQUIRED_IF, when: ({ valueOf }) => valueOf(product.taxable) === true });
+      // Each discount against the one before it, the later one marked; the first against the minimum quantity.
+      validateTree(product, ({ value, fieldTreeOf }) => {
+        const tiers = value().volumeDiscounts;
+        const tree = fieldTreeOf(product.volumeDiscounts);
+        const found: ValidationError.WithFieldTree[] = [];
+        const first = tiers[0]?.fromQuantity;
+        const minimum = value().minimumQuantity;
+        if (typeof first === 'number' && typeof minimum === 'number' && first < minimum) {
+          found.push({ ...ORDERED, fieldTree: tree[0]!.fromQuantity });
+        }
+        tiers.forEach((tier, index) => {
+          const before = tiers[index - 1];
+          if (before === undefined) {
+            return;
+          }
+          if (typeof before.fromQuantity === 'number' && typeof tier.fromQuantity === 'number') {
+            if (tier.fromQuantity <= before.fromQuantity) {
+              found.push({ ...ORDERED, fieldTree: tree[index]!.fromQuantity });
+            }
+          }
+          if (typeof before.discountPercent === 'number' && typeof tier.discountPercent === 'number') {
+            if (tier.discountPercent < before.discountPercent) {
+              found.push({ ...ORDERED, fieldTree: tree[index]!.discountPercent });
+            }
+          }
+        });
+        return found;
+      });
+    });
+
+    // The documents.
+    upTo(p.documents, 20, (document) => {
+      filled(document.key, 64);
+      choice(document.kind, ['kbis', 'insurance', 'bank-letter', 'other']);
+      filled(document.fileName, 255);
+      required(document.issuedOn, { error: TOO_SHORT });
+      text(document.issuedOn, 10);
+      text(document.expiresOn, 10);
+    });
+    applyEach(p.documents, (document) => {
+      for (const one of [document.issuedOn, document.expiresOn]) {
+        validate(one, ({ value }) =>
+          isFilled(value()) && dayNumber(value()) === undefined ? INVALID_DATE : undefined,
+        );
+      }
+      required(document.expiresOn, {
+        error: REQUIRED_IF,
+        when: ({ valueOf }) => valueOf(document.kind) === 'insurance',
+      });
+      validate(document.expiresOn, ({ value, valueOf }) =>
+        isFilled(value()) && isFilled(valueOf(document.issuedOn)) && !(valueOf(document.issuedOn) < value())
+          ? ORDERED
+          : undefined,
+      );
+      validate(document.issuedOn, ({ value, valueOf }) => {
+        const issued = dayNumber(value());
+        return valueOf(document.kind) === 'kbis' && issued !== undefined && day - issued > 90
+          ? error('pilot.document_too_old')
+          : undefined;
+      });
+      validate(document.issuedOn, ({ value }) =>
+        isFilled(value()) && (dayNumber(value()) ?? -Infinity) > day ? error('pilot.issued_in_future') : undefined,
+      );
+      validate(document.expiresOn, ({ value, valueOf }) => {
+        const expires = dayNumber(value());
+        return valueOf(document.kind) === 'insurance' && expires !== undefined && expires < day
+          ? error('pilot.document_expired')
+          : undefined;
+      });
+    });
+    validate(p.documents, ({ value, valueOf }) =>
+      valueOf(company.country) === 'FR' && !value().some((document) => document.kind === 'kbis')
+        ? error('rules.at_least')
+        : undefined,
+    );
+
+    // The declarations.
+    for (const one of [p.declarations.accuracy, p.declarations.dataProcessing]) {
+      validate(one, ({ value }) => (value() === true ? undefined : NOT_AN_OPTION));
+    }
+  };
+}
+
+// What the product requires that Signal Forms does not give.
+
+type Segment = ServerIssue['path'][number];
+type Tree = FieldTree<unknown> & { readonly [key: PropertyKey]: Tree };
+
+/** What `values` hold at `path`, a list element found by its `key`; `undefined` once anything on the way is gone. */
+function valueAt(values: unknown, path: readonly Segment[]): unknown {
+  let current = values;
+  for (const segment of path) {
+    if (typeof segment === 'object') {
+      current = Array.isArray(current) ? current.find((element) => element?.key === segment.key) : undefined;
+    } else {
+      current =
+        typeof current === 'object' && current !== null ? (current as Record<string, unknown>)[segment] : undefined;
+    }
+  }
+  return current;
+}
+
+/** The field of `root` at `path`, a list element found by its `key` in `values`; `undefined` once it is gone. */
+export function fieldAt(
+  root: FieldTree<unknown> | ReadonlyFieldTree<unknown>,
+  values: unknown,
+  path: readonly Segment[],
+): Tree | undefined {
+  let tree: Tree | undefined = root as unknown as Tree;
+  let current = values;
+  for (const segment of path) {
+    if (typeof segment === 'object') {
+      const index: number = Array.isArray(current) ? current.findIndex((element) => element?.key === segment.key) : -1;
+      current = index === -1 ? undefined : (current as unknown[])[index];
+      tree = index === -1 ? undefined : tree?.[index];
+    } else {
+      current = (current as Record<PropertyKey, unknown> | undefined)?.[segment];
+      tree = current === undefined ? undefined : tree?.[segment];
+    }
+  }
+  return tree;
+}
+
+/** The fields at and below `tree`, whatever hides them: a list of plain values is one field. */
+function fieldsBelow(tree: Tree, value: unknown, into: FieldState<unknown>[] = []): FieldState<unknown>[] {
+  const nested =
+    typeof value === 'object' &&
+    value !== null &&
+    (!Array.isArray(value) || value.some((element) => typeof element === 'object' && element !== null));
+  if (!nested) {
+    into.push(tree());
+    return into;
+  }
+  for (const key of Object.keys(value)) {
+    fieldsBelow(tree[key]!, (value as Record<string, unknown>)[key], into);
+  }
+  return into;
+}
+
+/** A plain copy of the values: Signal Forms marks each list element it tracks with a property of its own. */
+const plain = <T>(values: T): T => structuredClone(values);
+
+/** The pilot form, and what its screen reads beside the states of Signal Forms. */
+export interface PilotForm {
+  readonly tree: FieldTree<Supplier>;
+  /** Whether the field at `path` is shown and holds another value than its element opened with, or was added with. */
+  dirty(path: readonly Segment[]): boolean;
+  /** Whether the values differ from the ones the form opened with, a list reordered or resized included. */
+  unsaved(): boolean;
+  /** Whether a field shows touched, touched while a box hid it included. */
+  touched(field: FieldState<unknown>): boolean;
+  /** Whether the form was submitted since it opened or was saved or discarded. */
+  readonly submitted: Signal<boolean>;
+  /** The warnings the server answered the last submission with. */
+  readonly warnings: Signal<readonly ServerIssue[]>;
+  /** Touches every field at or below `tree`, those a box hides included. */
+  touch(tree: FieldTree<unknown>): void;
+  /** Records an element added to the list at `path`: what its fields compare with. */
+  added(path: readonly Segment[], element: { readonly key: string }): void;
+  /** Touches every field and submits; whether the values are sent, nothing holding them back. */
+  submit(): boolean;
+  /** Puts what the server answered the submission with on the fields its paths name, in place of any earlier answer. */
+  answer(issues: readonly ServerIssue[]): void;
+  /** The server saved the values: they become the ones the form opened with. */
+  saved(): void;
+  /** Gives back the values the form opened with, nothing touched or submitted. */
+  discard(): void;
+}
+
+/** A list element at `path` in `values`, `element` put in place of the one of the same key, or added. */
+function withElement(values: unknown, path: readonly Segment[], element: { readonly key: string }): unknown {
+  if (path.length === 0) {
+    const list = Array.isArray(values) ? values : [];
+    return [...list.filter((each) => each?.key !== element.key), element];
+  }
+  const [segment, ...rest] = path as [Segment, ...Segment[]];
+  if (typeof segment === 'object') {
+    return (values as { key?: string }[]).map((each) =>
+      each?.key === segment.key ? withElement(each, rest, element) : each,
+    );
+  }
+  const object = values as Record<string, unknown>;
+  return { ...object, [segment]: withElement(object[segment], rest, element) };
+}
+
+/** Builds the pilot form on `opens` in `injector`, the rules of `today`, the SIREN asked about through `askSiren`. */
+export function createPilotForm(
+  opens: Supplier,
+  today: string,
+  askSiren: AskSiren | undefined,
+  injector: Injector,
+): PilotForm {
+  // The values the form opened with, or the server saved last: a signal, so that a template reading `unsaved` follows.
+  const opening = signal(plain(opens));
+  const model = signal(plain(opening()));
+  // Requirement: `dirty` compares values with the ones the form opened with, so that a value set back is clean again;
+  // Signal Forms' is a flag the first keystroke sets. A list element compares with the value it was added with.
+  const baseline = signal<unknown>(opening());
+  // Requirement: unsaved changes are values that differ from the ones the form opened with, a list reordered or resized
+  // included; Signal Forms' `dirty` of the form is the same flag, raised by any keystroke below it.
+  // Requirement: a field touched while a box hid it, by Next or Submit, shows touched once shown; Signal Forms skips a
+  // hidden field.
+  const touchedHidden = signal<ReadonlySet<FieldState<unknown>>>(new Set());
+  // Requirement: the screen shows every issue once the form is submitted; Signal Forms has no such state.
+  const submitted = signal(false);
+  // Requirement: what the server answers a submission with is put on the fields its paths name, until their value
+  // changes, as Signal Forms' submission errors do, but a reset drops it, where Signal Forms keeps them while the
+  // values stay; nothing public clears them, so that the whole is written here. Each answer replaces the last, where
+  // Signal Forms merges them field by field: no submission of this form tells the two apart, since an error holds the
+  // values back until its field changes, which drops it.
+  const answered = signal<readonly { readonly issue: ServerIssue; readonly gone: Signal<boolean> }[]>([]);
+  // Requirement: a warning of the server holds nothing back; Signal Forms knows only errors, which hold a form invalid.
+  const warnings = signal<readonly ServerIssue[]>([]);
+  let finish: (() => void) | undefined;
+
+  const tree = form(
+    model,
+    (p) => {
+      pilotSchema(today, askSiren)(p);
+      validateTree(p, ({ fieldTree }) =>
+        answered()
+          .filter(({ gone }) => !gone())
+          .flatMap(({ issue }) => {
+            const field = fieldAt(fieldTree, model(), issue.path);
+            return field === undefined ? [] : [{ kind: issue.code, fieldTree: field }];
+          }),
+      );
+    },
+    { injector },
+  );
+
+  function touch(at: FieldTree<unknown>): void {
+    const below = fieldsBelow(at as Tree, at().value());
+    const hiddenNow = below.filter((field) => field.hidden());
+    if (hiddenNow.length > 0) {
+      touchedHidden.update((touched) => new Set([...touched, ...hiddenNow]));
+    }
+    at().markAsTouched();
+  }
+
+  function cleared(): void {
+    finish?.();
+    finish = undefined;
+    touchedHidden.set(new Set());
+    submitted.set(false);
+    answered.set([]);
+    warnings.set([]);
+    baseline.set(opening());
+  }
+
+  return {
+    tree,
+    dirty: (path) => {
+      const field = fieldAt(tree, model(), path);
+      return (
+        field !== undefined &&
+        !field().hidden() &&
+        JSON.stringify(valueAt(model(), path)) !== JSON.stringify(valueAt(baseline(), path))
+      );
+    },
+    unsaved: () => JSON.stringify(model()) !== JSON.stringify(opening()),
+    touched: (field) => field.touched() || (touchedHidden().has(field) && !field.hidden()),
+    submitted,
+    warnings,
+    touch,
+    added: (path, element) => baseline.update((values) => withElement(values, path, plain(element))),
+    submit: () => {
+      submitted.set(true);
+      touch(tree);
+      let sending = false;
+      void submit(tree, {
+        ignoreValidators: 'none',
+        action: () => {
+          sending = true;
+          return new Promise<undefined>((resolve) => (finish = () => resolve(undefined)));
+        },
+      });
+      return sending;
+    },
+    answer: (issues) => {
+      finish?.();
+      finish = undefined;
+      warnings.set(issues.filter((issue) => issue.severity === 'warning'));
+      answered.set(
+        issues
+          .filter((issue) => issue.severity !== 'warning')
+          .map((issue) => ({
+            issue,
+            // Gone for good once a read sees another value at its path, the field removed included.
+            gone: linkedSignal({
+              source: computed(() => valueAt(model(), issue.path)),
+              computation: (_, before) => before !== undefined,
+            }),
+          })),
+      );
+    },
+    saved: () => {
+      opening.set(plain(model()));
+      cleared();
+      tree().reset();
+    },
+    discard: () => {
+      cleared();
+      tree().reset(plain(opening()));
+    },
+  };
+}
