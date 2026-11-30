@@ -32,7 +32,7 @@
 //     it is replacing, and a write would change the sources under the computation. A batch opened there notifies
 //     nothing; creating nodes and unsubscribing are not refused.
 //
-// Differences from @preact/signals-core 1.14.4, each found on its inputs by the judge, our side judged by the laws:
+// Differences from @preact/signals-core 1.14.5, each found on its inputs by the judge, our side judged by the laws:
 //   - createGraph: values compare by `Object.is`, so a source set to `NaN` again keeps it and notifies nobody, and `-0`
 //     replaces `0`; preact compares with `!==`
 //   - createGraph: a listener is called only when what `get` gives, a value or a thrown error, differs from what it

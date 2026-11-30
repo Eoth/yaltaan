@@ -12,8 +12,8 @@ references/es-toolkit-ten-primitives	esbuild	1665	732	657	66bab324ac6f5d6a
 references/es-toolkit-ten-primitives	rollup	1705	735	661	609032171bb1c757
 references/es-toolkit-to-path	esbuild	1047	548	496	c351ef76a2357932
 references/es-toolkit-to-path	rollup	1063	555	495	470f6443168d6a71
-references/preact-signals	esbuild	4670	1686	1562	703e0e44eba998cf
-references/preact-signals	rollup	4670	1684	1559	11a02797017f1a4d
+references/preact-signals	esbuild	4683	1687	1561	410df6548240fb31
+references/preact-signals	rollup	4683	1686	1561	dd68554e68ae15d1
 references/temporal-polyfill	esbuild	57158	19793	17851	27300b9b8508605f
 references/temporal-polyfill	rollup	57911	19849	17876	705b0870ad76d476
 references/valibot-login	esbuild	3472	1408	1285	bbd0d9439e42b90b
