@@ -29,7 +29,7 @@ Il vous faut Node 22.12 ou plus récent. Dans un dossier vide, avec `KIT` régl�
 npm init -y
 npm pkg set type=module
 npm install "$KIT"/yaltaan-core-*.tgz "$KIT"/yaltaan-temporal-*.tgz
-npm install --save-exact temporal-polyfill@1.0.5
+npm install --save-exact temporal-polyfill@1.0.8
 cp "$KIT/try.mjs" .
 node try.mjs
 ```
@@ -80,13 +80,13 @@ Ouvrez `docs/comparisons/dayjs-migration.md` : une ligne par besoin, l'appel à 
 - **Avec le plugin `timezone`, près d'un changement d'heure, il se trompe** : après `.tz().add(3, 'hour')` l'instant est juste et l'heure affichée fausse ; le début d'une journée avec un changement d'heure peut être décalé d'une heure ; `dayjs.tz` dépend du jour où le code tourne, `.tz()` du fuseau de la machine.
 - Commencez par les lecteurs (`parsePlainDate`, `parseZonedDateTime`) : ils transforment des dates fausses et silencieuses en issues que vous pouvez afficher. Puis ce qui utilise `.tz`. Le code en mode local ou `dayjs.utc`, avec une lecture stricte, peut attendre.
 
-**Ce que dayjs garde**, mesuré dans `docs/comparisons/dayjs-measures.md` : il est environ trois fois plus léger que le polyfill sur Safari, iOS, Node 22 et 24 ; il fait moins d'instructions que le polyfill sur certaines opérations ; `format('DD/MM/YYYY')` est plus court qu'`Intl.DateTimeFormat`, dont la sortie suit une locale, pas un motif ; un seul objet chaîné s'apprend plus vite que six classes. Le Temporal natif coûte 0 octet et fait le moins d'instructions sur chaque opération qu'il sait faire ; `parsePlainDate` en fait plus que `PlainDate.from` natif sur une date ISO, qui lit moins strictement, et moins que dayjs en mode strict.
+**Ce que dayjs garde**, mesuré dans `docs/comparisons/dayjs-measures.md` : il est environ trois fois plus léger que le polyfill sur Safari, iOS, Node 22 et 24 ; `format('DD/MM/YYYY')` est plus court qu'`Intl.DateTimeFormat`, dont la sortie suit une locale, pas un motif ; un seul objet chaîné s'apprend plus vite que six classes. Le Temporal natif coûte 0 octet et fait le moins d'instructions sur chaque opération qu'il sait faire ; `parsePlainDate` en fait plus que `PlainDate.from` natif sur une date ISO, qui lit moins strictement, et moins que dayjs en mode strict.
 
 ## 4. Ce qui est testé, et sur quoi
 
 | Juge | Sur quoi | Résultat |
 |---|---|---|
-| test262, les tests officiels de Temporal, 6 634 tests | Natif de Node 26.12.1 ; `temporal-polyfill` 1.0.5, entrées par défaut et `full` | `docs/test262/` |
+| test262, les tests officiels de Temporal, 6 634 tests | Natif de Node 26.12.1 ; `temporal-polyfill` 1.0.8, entrées par défaut et `full` | `docs/test262/` |
 | Comparaison avec dayjs et java.time, cas générés sur 418 fuseaux | Node 26.12.1, natif et polyfill ; `java.time` du JDK 17 en départage | `docs/comparisons/dayjs.md`, rejoué à l'octet |
 | Lois et fuzzing de chaque fonction, sur des entrées générées | Natif de Node 26 ; polyfill sous Node 22, 24 et 26 | Dans la porte du dépôt |
 | Limites : texte, format, fuseau, calendrier, un million d'intervalles, nombres de jours énormes, calendriers où tout est férié | Idem | Dans la porte du dépôt |
@@ -102,7 +102,7 @@ La date des données compte : une réponse de fuseau est une affirmation sur les
 - **Pas de formatage ni de noms de mois** : `Intl.DateTimeFormat` écrit, et rien ne lit `4 mars 2024`.
 - **Les plugins de dayjs autres que** `utc`, `timezone`, `customParseFormat`, `isBetween`, `quarterOfYear` et `isoWeek` n'ont pas été comparés, ni ses locales.
 - **Aucun projet réel n'a fait tourner ceci.** Les cas de la comparaison sont générés, et le projet à l'origine de ce travail n'a pas été à sa disposition. Votre projet est le juge qui manque.
-- **Le polyfill n'est pas le Temporal natif.** Il échantillonne le décalage de chaque fuseau par période, et rate une heure d'été courte dont les deux bouts ont le même décalage : sur les changements d'heure depuis 2000, neuf fuseaux diffèrent du natif, dont `Africa/Casablanca` et `Africa/Cairo`, où il répond comme si l'horloge n'avait pas changé (`2021-05-16T02:30:00` à Casablanca ; la liste est dans `docs/comparisons/dayjs.md`), et il accepte quatre anciens noms de fuseaux que le Temporal natif refuse, comme `US/Pacific-New`. Il garde aussi en mémoire ce qu'il a appris de chaque fuseau : un service sous Node 22 ou 24 qui lit des dates et des fuseaux venus de l'extérieur grossit avec eux. Sur un serveur, préférez Node 26.
+- **Le polyfill n'est pas le Temporal natif.** Depuis la 1.0.8, il donne le même résultat que le natif sur chaque changement d'heure depuis 1850 (`docs/comparisons/dayjs.md`) ; les versions antérieures ratent une heure d'été courte dont les deux bouts ont le même décalage, dans neuf fuseaux depuis 2000, dont `Africa/Casablanca` et `Africa/Cairo`, où elles répondent comme si l'horloge n'avait pas changé : installez la 1.0.8 ou plus récente. Il accepte quatre anciens noms de fuseaux que le Temporal natif refuse, comme `US/Pacific-New`. Il garde aussi en mémoire ce qu'il a appris de chaque fuseau : un service sous Node 22 ou 24 qui lit des dates et des fuseaux venus de l'extérieur grossit avec eux. Sur un serveur, préférez Node 26.
 
 ## 6. Les mesures, et comment les rejouer
 

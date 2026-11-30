@@ -29,7 +29,7 @@ You need Node 22.12 or later. In an empty folder, with `KIT` set to the folder o
 npm init -y
 npm pkg set type=module
 npm install "$KIT"/yaltaan-core-*.tgz "$KIT"/yaltaan-temporal-*.tgz
-npm install --save-exact temporal-polyfill@1.0.5
+npm install --save-exact temporal-polyfill@1.0.8
 cp "$KIT/try.mjs" .
 node try.mjs
 ```
@@ -80,13 +80,13 @@ Open `docs/comparisons/dayjs-migration.md`: one line per need, the dayjs call, w
 - **With the `timezone` plugin, near a change of clock, it goes wrong**: after `.tz().add(3, 'hour')` the instant is right and the wall clock false; the start of a day with a transition can be an hour off; `dayjs.tz` depends on the day the code runs, `.tz()` on the time zone of the machine.
 - Move the readers first (`parsePlainDate`, `parseZonedDateTime`): they turn silent wrong dates into issues you can show. Then what uses `.tz`. Code in local mode or `dayjs.utc`, with strict reading, can wait.
 
-**What dayjs keeps**, measured in `docs/comparisons/dayjs-measures.md`: it is about three times lighter than the polyfill on Safari, iOS, Node 22 and 24; it does fewer instructions than the polyfill on some operations; `format('DD/MM/YYYY')` is shorter than `Intl.DateTimeFormat`, whose output follows a locale, not a pattern; one chained object is less to learn than six classes. The native Temporal costs 0 bytes and does the fewest instructions on every operation it can do; `parsePlainDate` does more than the native `PlainDate.from` on an ISO date, which reads less strictly, and fewer than dayjs in strict mode.
+**What dayjs keeps**, measured in `docs/comparisons/dayjs-measures.md`: it is about three times lighter than the polyfill on Safari, iOS, Node 22 and 24; `format('DD/MM/YYYY')` is shorter than `Intl.DateTimeFormat`, whose output follows a locale, not a pattern; one chained object is less to learn than six classes. The native Temporal costs 0 bytes and does the fewest instructions on every operation it can do; `parsePlainDate` does more than the native `PlainDate.from` on an ISO date, which reads less strictly, and fewer than dayjs in strict mode.
 
 ## 4. What is tested, and on what
 
 | Judge | On what | Result |
 |---|---|---|
-| test262, the official Temporal tests, 6,634 tests | Native on Node 26.12.1; `temporal-polyfill` 1.0.5, default and `full` entries | `docs/test262/` |
+| test262, the official Temporal tests, 6,634 tests | Native on Node 26.12.1; `temporal-polyfill` 1.0.8, default and `full` entries | `docs/test262/` |
 | Comparison with dayjs and java.time, generated cases on 418 time zones | Node 26.12.1, native and polyfill; `java.time` of JDK 17 as referee | `docs/comparisons/dayjs.md`, replayed to the byte |
 | Laws and fuzzing of each function, on generated inputs | Native on Node 26; polyfill on Node 22, 24 and 26 | In the repository's gate |
 | Limits: text, format, time zone, calendar, a million intervals, huge numbers of days, calendars of holidays only | Same | In the repository's gate |
@@ -102,7 +102,7 @@ The date of the data matters: a time zone answer is a statement about the data o
 - **No formatting and no month names**: `Intl.DateTimeFormat` writes, and nothing reads `4 March 2024`.
 - **dayjs plugins other than** `utc`, `timezone`, `customParseFormat`, `isBetween`, `quarterOfYear` and `isoWeek` were not compared, nor its locales.
 - **No real project has run this.** The comparison's cases are generated, and the project that started this work was not available to it. Your project is the missing judge.
-- **The polyfill is not the native Temporal.** It samples each zone's offset by period, and misses a short daylight saving whose two ends share an offset: on transitions since 2000, nine zones differ from native, among them `Africa/Casablanca` and `Africa/Cairo`, where it answers as if the clock had not changed (`2021-05-16T02:30:00` in Casablanca; the list is in `docs/comparisons/dayjs.md`), and it accepts four old zone names the native Temporal refuses, such as `US/Pacific-New`. It also keeps what it learned of each zone in memory: a service on Node 22 or 24 that reads dates and zones from outside grows with them. On a server, prefer Node 26.
+- **The polyfill is not the native Temporal.** From 1.0.8 it agrees with native on every change of clock since 1850 (`docs/comparisons/dayjs.md`); earlier versions miss a short daylight saving whose two ends share an offset, in nine zones since 2000, among them `Africa/Casablanca` and `Africa/Cairo`, where they answer as if the clock had not changed: install 1.0.8 or later. It accepts four old zone names the native Temporal refuses, such as `US/Pacific-New`. It also keeps what it learned of each zone in memory: a service on Node 22 or 24 that reads dates and zones from outside grows with them. On a server, prefer Node 26.
 
 ## 6. Measures, and how to replay them
 

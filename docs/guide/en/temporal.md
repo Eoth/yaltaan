@@ -28,7 +28,7 @@ parsePlainDate('2024-02-29').ok; // → true
 
 The declarations of this package bring the types of Temporal with them: no `lib` to add, from TypeScript 6.0.
 
-The polyfill is not the native Temporal: it misses a short daylight saving whose two ends share an offset, and answers as if the clock had not changed, in nine zones since 2000, among them `Africa/Casablanca` and `Africa/Cairo` ([the list](../../comparisons/dayjs.md)). It also keeps what it learned of each zone in memory. For a service that reads dates and zones from outside, prefer a runtime with a native Temporal.
+The polyfill is not the native Temporal. From 1.0.8 it agrees with native on every change of clock since 1850 ([the comparison](../../comparisons/dayjs.md)); earlier versions miss a short daylight saving whose two ends share an offset, and answer as if the clock had not changed, in nine zones since 2000, among them `Africa/Casablanca` and `Africa/Cairo`: install 1.0.8 or later. It also keeps what it learned of each zone in memory. For a service that reads dates and zones from outside, prefer a runtime with a native Temporal.
 
 ## Intervals
 

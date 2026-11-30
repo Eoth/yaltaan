@@ -363,7 +363,7 @@ Each domain is described by its scope, its decisions, what it does not do, and i
 **Decisions**
 
 - `globalThis.Temporal` is read at call time, never when the module loads. If it is absent, an explicit error names the recommended polyfill.
-- The library embeds no polyfill. The polyfill the documentation recommends (ADR 0005) is `temporal-polyfill` (1.0.5, MIT, 19.3 kB minified + brotli as jsDelivr builds it and 17.9 kB once an application bundler tree-shakes it, ADR 0009; maintained, up to date with the September 2026 specification) rather than `@js-temporal/polyfill` (0.5.1, 38.9 kB as jsDelivr builds it, no release since March 2025). The default entry of `temporal-polyfill` covers the ISO and Gregorian calendars; its full build adds the others.
+- The library embeds no polyfill. The polyfill the documentation recommends (ADR 0005) is `temporal-polyfill` (1.0.8, MIT, 17.6 kB minified + brotli once an application bundler tree-shakes it, ADR 0009, where 1.0.5 weighed 17.9 kB, and 19.3 kB as jsDelivr built 1.0.5; maintained, up to date with the September 2026 specification) rather than `@js-temporal/polyfill` (0.5.1, 38.9 kB as jsDelivr builds it, no release since March 2025). The default entry of `temporal-polyfill` covers the ISO and Gregorian calendars; its full build adds the others.
 - Tests run against the native implementation (Chrome, Firefox, Node 26, Deno, Bun) and against both polyfills, `@js-temporal/polyfill` for as long as it remains widely installed.
 
 **Does not do**: time-zone data, daylight saving computation, formatting (`Intl` does it).

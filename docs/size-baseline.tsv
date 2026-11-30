@@ -14,8 +14,8 @@ references/es-toolkit-to-path	esbuild	1047	548	496	c351ef76a2357932
 references/es-toolkit-to-path	rollup	1063	555	495	470f6443168d6a71
 references/preact-signals	esbuild	4683	1687	1561	410df6548240fb31
 references/preact-signals	rollup	4683	1686	1561	dd68554e68ae15d1
-references/temporal-polyfill	esbuild	57158	19793	17851	27300b9b8508605f
-references/temporal-polyfill	rollup	57911	19849	17876	705b0870ad76d476
+references/temporal-polyfill	esbuild	56107	19422	17554	503d84247b12c465
+references/temporal-polyfill	rollup	56829	19450	17616	c53bdf27f483ae74
 references/valibot-login	esbuild	3472	1408	1285	bbd0d9439e42b90b
 references/valibot-login	rollup	3354	1371	1254	7e92d1ca736dfefc
 yaltaan/angular-adapter	esbuild	3341	1641	1488	6fabb03dea5e7e7c

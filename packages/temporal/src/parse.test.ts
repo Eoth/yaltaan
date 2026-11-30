@@ -532,7 +532,7 @@ test('a polluted Object.prototype fills no field and adds no token', () => {
 });
 
 test(
-  'the polyfill misses a change of clock whose two ends share an offset: the native Temporal is the reference',
+  'the polyfill finds a change of clock whose two ends share an offset, as the native Temporal does',
   { skip: OTHER_IMPLEMENTATION === undefined },
   () => {
     const [Native, Other] = OTHER_IMPLEMENTATION as readonly [typeof Temporal, typeof Temporal];
@@ -540,12 +540,12 @@ test(
       (globalThis as { Temporal?: typeof Temporal }).Temporal = temporal;
       return errorCode(parseZonedDateTime(text, { timeZone }));
     };
-    // Written for the guide, and to be seen when a version of the polyfill changes this: a difference ADR 0037
-    // documents.
-    assert.equal(read(Native, '2021-05-16T02:30:00', 'Africa/Casablanca'), 'temporal.nonexistent_time');
-    assert.equal(read(Other, '2021-05-16T02:30:00', 'Africa/Casablanca'), undefined);
-    assert.equal(read(Native, '2010-08-10T23:30:00', 'Africa/Cairo'), 'temporal.ambiguous_time');
-    assert.equal(read(Other, '2010-08-10T23:30:00', 'Africa/Cairo'), undefined);
+    // Written for the guide: before 1.0.8 the polyfill took these short daylight savings for no change of clock, the
+    // difference ADR 0037 documents; this fails if a version brings it back.
+    for (const temporal of [Native, Other]) {
+      assert.equal(read(temporal, '2021-05-16T02:30:00', 'Africa/Casablanca'), 'temporal.nonexistent_time');
+      assert.equal(read(temporal, '2010-08-10T23:30:00', 'Africa/Cairo'), 'temporal.ambiguous_time');
+    }
   },
 );
 

@@ -4,16 +4,16 @@ Written by `bash tests/compare-dayjs/run.sh --write`, and replayed to the byte b
 
 A disagreement goes to java.time, which shares no code with the others: "dayjs differs" means dayjs answers otherwise while java.time and the native Temporal agree, and "Temporal differs" the reverse. "Undecided" means this rule does not settle it: three different answers, a case where java.time or Temporal has no answer, or the polyfill alone against the rest (the last column counts those). A referee can only say who agrees with it: where a rule is a convention, the notes under the table say so. A family name ending in `:old` holds the cases of transitions before 2000, apart from what an application meets every day.
 
-Sides: dayjs 1.11.23 with its `utc`, `timezone`, `customParseFormat`, `isBetween`, `quarterOfYear` and `isoWeek` plugins; native Temporal of Node 26.12.1 (ICU 78.3, time zone data 2026e); temporal-polyfill 1.0.5 on the same Node; java 17.0.20.1, tzdb 2026b. Time zones: 418, read from `Intl.supportedValuesOf('timeZone')`. The process runs in UTC unless a family says otherwise. dayjs sees a machine clock fixed at 15 January 2026, because `dayjs.tz` reads the clock, and a report must not depend on the day.
+Sides: dayjs 1.11.23 with its `utc`, `timezone`, `customParseFormat`, `isBetween`, `quarterOfYear` and `isoWeek` plugins; native Temporal of Node 26.12.1 (ICU 78.3, time zone data 2026e); temporal-polyfill 1.0.8 on the same Node; java 17.0.20.1, tzdb 2026b. Time zones: 418, read from `Intl.supportedValuesOf('timeZone')`. The process runs in UTC unless a family says otherwise. dayjs sees a machine clock fixed at 15 January 2026, because `dayjs.tz` reads the clock, and a report must not depend on the day.
 
 | Family | Cases | All agree | dayjs differs | Temporal differs | java.time alone | Undecided | Native and polyfill differ | `@yaltaan/temporal` differs |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | add-days | 4570 | 4570 | 0 | 0 | 0 | 0 | 0 | 0 |
 | add-months | 5941 | 5941 | 0 | 0 | 0 | 0 | 0 | 0 |
-| all-transitions-instant | 8795 | 8779 | 0 | 0 | 0 | 16 | 14 | 14 |
-| all-transitions-instant:old | 14748 | 14725 | 0 | 0 | 0 | 23 | 20 | 20 |
-| all-transitions-wall | 8795 | 8765 | 0 | 0 | 0 | 30 | 28 | 28 |
-| all-transitions-wall:old | 14748 | 14713 | 0 | 0 | 0 | 35 | 32 | 32 |
+| all-transitions-instant | 8795 | 8793 | 0 | 0 | 0 | 2 | 0 | 0 |
+| all-transitions-instant:old | 14748 | 14745 | 0 | 0 | 0 | 3 | 0 | 0 |
+| all-transitions-wall | 8795 | 8793 | 0 | 0 | 0 | 2 | 0 | 0 |
+| all-transitions-wall:old | 14748 | 14745 | 0 | 0 | 0 | 3 | 0 | 0 |
 | between | 3195 | 2751 | 444 | 0 | 0 | 0 | 0 | 0 |
 | between:old | 2088 | 1792 | 296 | 0 | 0 | 0 | 0 | 0 |
 | business-days-add | 7312 | 7312 | 0 | 0 | 0 | 0 | 0 | 0 |
@@ -21,39 +21,39 @@ Sides: dayjs 1.11.23 with its `utc`, `timezone`, `customParseFormat`, `isBetween
 | compare | 3195 | 2886 | 307 | 0 | 2 | 0 | 0 | 0 |
 | compare:old | 2088 | 1729 | 359 | 0 | 0 | 0 | 0 | 0 |
 | date-to-zone | 5325 | 5325 | 0 | 0 | 0 | 0 | 0 | 0 |
-| date-to-zone:old | 3480 | 2619 | 855 | 0 | 3 | 3 | 3 | 3 |
+| date-to-zone:old | 3480 | 2622 | 855 | 0 | 3 | 0 | 0 | 0 |
 | date-to-zone@new-york | 5325 | 5316 | 9 | 0 | 0 | 0 | 0 | 0 |
-| date-to-zone@new-york:old | 3480 | 2470 | 1004 | 0 | 3 | 3 | 3 | 3 |
+| date-to-zone@new-york:old | 3480 | 2473 | 1004 | 0 | 3 | 0 | 0 | 0 |
 | date-to-zone@paris | 5325 | 5153 | 172 | 0 | 0 | 0 | 0 | 0 |
-| date-to-zone@paris:old | 3480 | 1981 | 1493 | 0 | 3 | 3 | 3 | 3 |
+| date-to-zone@paris:old | 3480 | 1984 | 1493 | 0 | 3 | 0 | 0 | 0 |
 | diff-days | 8570 | 8570 | 0 | 0 | 0 | 0 | 0 | 0 |
 | diff-months | 8570 | 8408 | 162 | 0 | 0 | 0 | 0 | 0 |
 | diff-years | 8570 | 8568 | 2 | 0 | 0 | 0 | 0 | 0 |
 | end-of-plain | 2742 | 2742 | 0 | 0 | 0 | 0 | 0 | 0 |
 | end-of-zoned | 6808 | 6801 | 0 | 0 | 7 | 0 | 0 | 0 |
-| end-of-zoned:old | 4176 | 1670 | 2500 | 0 | 2 | 4 | 4 | 11 |
+| end-of-zoned:old | 4176 | 1674 | 2500 | 0 | 2 | 0 | 0 | 7 |
 | extreme-add-month | 17 | 9 | 6 | 0 | 2 | 0 | 0 | 0 |
 | extreme-add-year | 17 | 9 | 6 | 0 | 2 | 0 | 0 | 0 |
 | extreme-read | 17 | 11 | 5 | 0 | 1 | 0 | 0 | 6 |
 | far-date-to-zone | 836 | 829 | 0 | 0 | 7 | 0 | 0 | 0 |
 | gap-in-zone | 1602 | 1602 | 0 | 0 | 0 | 0 | 0 | 0 |
-| gap-in-zone:old | 1392 | 1386 | 0 | 0 | 3 | 3 | 3 | 3 |
+| gap-in-zone:old | 1392 | 1389 | 0 | 0 | 3 | 0 | 0 | 0 |
 | gap-local | 1602 | 1602 | 0 | 0 | 0 | 0 | 0 | 0 |
-| gap-local:old | 1392 | 1386 | 0 | 0 | 3 | 3 | 3 | 3 |
+| gap-local:old | 1392 | 1389 | 0 | 0 | 3 | 0 | 0 | 0 |
 | interval-contains | 3195 | 2929 | 266 | 0 | 0 | 0 | 0 | 0 |
 | interval-contains:old | 2088 | 1829 | 259 | 0 | 0 | 0 | 0 | 0 |
 | interval-overlaps | 2130 | 1913 | 217 | 0 | 0 | 0 | 0 | 0 |
 | interval-overlaps:old | 1392 | 1312 | 80 | 0 | 0 | 0 | 0 | 0 |
 | local-add-days | 2130 | 1599 | 0 | 0 | 531 | 0 | 0 | 0 |
-| local-add-days:old | 1392 | 1156 | 2 | 0 | 234 | 0 | 2 | 0 |
+| local-add-days:old | 1392 | 1156 | 2 | 0 | 234 | 0 | 0 | 0 |
 | local-add-hours | 6390 | 6390 | 0 | 0 | 0 | 0 | 0 | 0 |
-| local-add-hours:old | 4176 | 4168 | 3 | 0 | 4 | 1 | 4 | 0 |
+| local-add-hours:old | 4176 | 4169 | 3 | 0 | 4 | 0 | 0 | 0 |
 | local-add-months | 1065 | 1065 | 0 | 0 | 0 | 0 | 0 | 0 |
-| local-add-months:old | 696 | 670 | 24 | 0 | 1 | 1 | 1 | 0 |
+| local-add-months:old | 696 | 671 | 24 | 0 | 1 | 0 | 0 | 0 |
 | local-end-of | 6390 | 6382 | 1 | 0 | 7 | 0 | 0 | 0 |
-| local-end-of:old | 4176 | 4146 | 24 | 0 | 2 | 4 | 4 | 0 |
+| local-end-of:old | 4176 | 4150 | 24 | 0 | 2 | 0 | 0 | 0 |
 | local-start-of | 6390 | 6390 | 0 | 0 | 0 | 0 | 0 | 0 |
-| local-start-of:old | 4176 | 4174 | 0 | 0 | 1 | 1 | 1 | 0 |
+| local-start-of:old | 4176 | 4175 | 0 | 0 | 1 | 0 | 0 | 0 |
 | old-date-to-zone | 836 | 805 | 31 | 0 | 0 | 0 | 0 | 0 |
 | overlap-in-zone | 1593 | 210 | 1383 | 0 | 0 | 0 | 0 | 0 |
 | overlap-in-zone:old | 696 | 354 | 342 | 0 | 0 | 0 | 0 | 0 |
@@ -67,12 +67,12 @@ Sides: dayjs 1.11.23 with its `utc`, `timezone`, `customParseFormat`, `isBetween
 | same-day:old | 1392 | 1338 | 54 | 0 | 0 | 0 | 0 | 0 |
 | start-of-plain | 2742 | 2742 | 0 | 0 | 0 | 0 | 0 | 0 |
 | start-of-zoned | 6808 | 6469 | 339 | 0 | 0 | 0 | 0 | 0 |
-| start-of-zoned:old | 4176 | 3038 | 1137 | 1 | 0 | 0 | 1 | 1 |
+| start-of-zoned:old | 4176 | 3038 | 1137 | 1 | 0 | 0 | 0 | 0 |
 | two-digit-year | 300 | 231 | 0 | 0 | 0 | 69 | 0 | 69 |
 | validate-permissive | 2310 | 1827 | 483 | 0 | 0 | 0 | 0 | 0 |
 | validate-strict | 2310 | 2310 | 0 | 0 | 0 | 0 | 0 | 0 |
 | wall-clock-strict | 3195 | 0 | 3195 | 0 | 0 | 0 | 0 | 0 |
-| wall-clock-strict:old | 2088 | 0 | 2085 | 0 | 0 | 3 | 3 | 3 |
+| wall-clock-strict:old | 2088 | 0 | 2085 | 0 | 0 | 3 | 0 | 0 |
 | zone-to-date | 1483 | 1482 | 1 | 0 | 0 | 0 | 0 | 0 |
 | zone-to-date:old | 696 | 678 | 18 | 0 | 0 | 0 | 0 | 0 |
 | zone-to-date@new-york | 1065 | 1064 | 1 | 0 | 0 | 0 | 0 | 0 |
@@ -84,16 +84,16 @@ Sides: dayjs 1.11.23 with its `utc`, `timezone`, `customParseFormat`, `isBetween
 | zone-to-zone | 1065 | 1064 | 1 | 0 | 0 | 0 | 0 | 0 |
 | zone-to-zone:old | 696 | 666 | 30 | 0 | 0 | 0 | 0 | 0 |
 | zoned-add-days | 2130 | 531 | 1068 | 531 | 0 | 0 | 0 | 0 |
-| zoned-add-days:old | 1392 | 221 | 937 | 230 | 0 | 4 | 2 | 0 |
+| zoned-add-days:old | 1392 | 221 | 937 | 230 | 0 | 4 | 0 | 0 |
 | zoned-add-hours | 6390 | 2128 | 4262 | 0 | 0 | 0 | 0 | 0 |
-| zoned-add-hours:old | 4176 | 1318 | 2854 | 4 | 0 | 0 | 4 | 0 |
+| zoned-add-hours:old | 4176 | 1318 | 2854 | 4 | 0 | 0 | 0 | 0 |
 | zoned-add-months | 1065 | 705 | 360 | 0 | 0 | 0 | 0 | 0 |
-| zoned-add-months:old | 696 | 68 | 627 | 1 | 0 | 0 | 1 | 0 |
+| zoned-add-months:old | 696 | 68 | 627 | 1 | 0 | 0 | 0 | 0 |
 | zoned-diff-days | 1065 | 1065 | 0 | 0 | 0 | 0 | 0 | 0 |
 | zoned-diff-days:old | 696 | 692 | 4 | 0 | 0 | 0 | 0 | 0 |
 | zoned-diff-hours | 1065 | 1063 | 2 | 0 | 0 | 0 | 0 | 0 |
-| zoned-diff-hours:old | 696 | 690 | 4 | 0 | 1 | 1 | 1 | 0 |
-| **All** | 274415 | 244223 | 28393 | 767 | 825 | 207 | 137 | 205 |
+| zoned-diff-hours:old | 696 | 691 | 4 | 0 | 1 | 0 | 0 | 0 |
+| **All** | 274415 | 244344 | 28393 | 767 | 825 | 86 | 0 | 88 |
 
 ## How to read it
 
@@ -107,8 +107,8 @@ Sides: dayjs 1.11.23 with its `utc`, `timezone`, `customParseFormat`, `isBetween
 - `parse-strict`, `validate-strict`: with a format and `true`, dayjs agrees everywhere: a project that always uses its strict mode does not meet the errors of `validate-permissive`.
 - `parse-strict` is answered by Temporal only for `YYYY-MM-DD`: it reads ISO 8601 and nothing else.
 - `@yaltaan/temporal` answers where it has the function, on the native Temporal and on the polyfill, each as `globalThis.Temporal`; its column counts the cases where it differs from the native Temporal, or from java.time where Temporal has no answer.
-- `all-transitions-*` visit every change of clock of every zone since 1850, without dayjs. The polyfill samples each zone's offset by period, and takes a period whose two ends share an offset for one without a change: it misses a short daylight saving, and answers as if there were none.
-- Time zones where the native Temporal and the polyfill differ, read from the results: on transitions since 2000, Africa/Cairo, Africa/Casablanca, America/Argentina/La_Rioja, America/Argentina/Rio_Gallegos, America/Argentina/San_Luis, America/Argentina/Ushuaia, America/Catamarca, Asia/Tomsk, Pacific/Fiji; before 2000, Africa/El_Aaiun, America/Edmonton, America/Santiago, Arctic/Longyearbyen, Asia/Shanghai, Europe/Athens, Europe/Berlin, Europe/Chisinau, Europe/Copenhagen, Europe/Gibraltar, Europe/Guernsey, Europe/Isle_of_Man, Europe/Istanbul, Europe/Jersey, Europe/Kaliningrad, Europe/Kiev, Europe/London, Europe/Moscow, Europe/Oslo, Europe/Stockholm.
+- `all-transitions-*` visit every change of clock of every zone since 1850, without dayjs. Before 1.0.8, the polyfill sampled each zone's offset by period, and took a period whose two ends share an offset for one without a change: it missed a short daylight saving, and answered as if there were none.
+- Time zones where the native Temporal and the polyfill differ, read from the results: on transitions since 2000, none; before 2000, none.
 - `end-of-zoned`: `@yaltaan/temporal` differs where a clock goes back over the end of a day, `America/St_Johns` among them: Temporal composed by hand, and java.time, take one nanosecond or one millisecond before the next start, an instant before some of the values of that day; the library takes the later one.
 - Time zones where Temporal differs by more than the side of an overlap, read from the results: America/Bogota. The time zone data of Node are newer than those of Java.
 
@@ -149,22 +149,18 @@ Sides: dayjs 1.11.23 with its `utc`, `timezone`, `customParseFormat`, `isBetween
 
 ### all-transitions-instant
 
-- `java.time=native=yaltaan \| polyfill=yaltaan on polyfill`, 14 cases. `[1017514800000,"Asia/Tomsk"]` → java.time: `2002-3-31T3:0:0.0 1017514800000`; native: `2002-3-31T3:0:0.0 1017514800000`; polyfill: `2002-3-31T2:0:0.0 1017514800000`; yaltaan: `2002-3-31T3:0:0.0 1017514800000`; yaltaan on polyfill: `2002-3-31T2:0:0.0 1017514800000`
 - `java.time \| native=polyfill=yaltaan=yaltaan on polyfill`, 2 cases. `[1789866000000,"Africa/El_Aaiun"]` → java.time: `2026-9-20T2:0:0.0 1789866000000`; native: `2026-9-20T1:0:0.0 1789866000000`; polyfill: `2026-9-20T1:0:0.0 1789866000000`; yaltaan: `2026-9-20T1:0:0.0 1789866000000`; yaltaan on polyfill: `2026-9-20T1:0:0.0 1789866000000`
 
 ### all-transitions-instant:old
 
-- `java.time=native=yaltaan \| polyfill=yaltaan on polyfill`, 20 cases. `[-714610800000,"Europe/Oslo"]` → java.time: `1947-5-11T4:0:0.0 -714610800000`; native: `1947-5-11T4:0:0.0 -714610800000`; polyfill: `1947-5-11T3:0:0.0 -714610800000`; yaltaan: `1947-5-11T4:0:0.0 -714610800000`; yaltaan on polyfill: `1947-5-11T3:0:0.0 -714610800000`
 - `java.time \| native=polyfill=yaltaan=yaltaan on polyfill`, 3 cases. `[296512200000,"Asia/Tehran"]` → java.time: `1979-5-26T0:0:0.0 296512200000`; native: `1979-5-26T1:0:0.0 296512200000`; polyfill: `1979-5-26T1:0:0.0 296512200000`; yaltaan: `1979-5-26T1:0:0.0 296512200000`; yaltaan on polyfill: `1979-5-26T1:0:0.0 296512200000`
 
 ### all-transitions-wall
 
-- `java.time=native=yaltaan \| polyfill=yaltaan on polyfill`, 28 cases. `["2002-03-31T02:30:00","Asia/Tomsk"]` → java.time: `refused`; native: `refused`; polyfill: `2002-3-31T2:30:0.0 1017516600000`; yaltaan: `refused`; yaltaan on polyfill: `2002-3-31T2:30:0.0 1017516600000`
 - `java.time \| native=polyfill=yaltaan=yaltaan on polyfill`, 2 cases. `["2026-09-20T01:30:00","Africa/El_Aaiun"]` → java.time: `2026-9-20T1:30:0.0 1789864200000`; native: `refused`; polyfill: `refused`; yaltaan: `refused`; yaltaan on polyfill: `refused`
 
 ### all-transitions-wall:old
 
-- `java.time=native=yaltaan \| polyfill=yaltaan on polyfill`, 32 cases. `["1943-10-04T02:30:00","Europe/Kiev"]` → java.time: `refused`; native: `refused`; polyfill: `1943-10-4T2:30:0.0 -828228600000`; yaltaan: `refused`; yaltaan on polyfill: `1943-10-4T2:30:0.0 -828228600000`
 - `java.time \| native=polyfill=yaltaan=yaltaan on polyfill`, 3 cases. `["1979-05-26T00:30:00","Asia/Tehran"]` → java.time: `1979-5-26T0:30:0.0 296514000000`; native: `refused`; polyfill: `refused`; yaltaan: `refused`; yaltaan on polyfill: `refused`
 
 ### between
@@ -187,7 +183,6 @@ Sides: dayjs 1.11.23 with its `utc`, `timezone`, `customParseFormat`, `isBetween
 ### date-to-zone:old
 
 - `dayjs \| java.time=native=polyfill=yaltaan=yaltaan on polyfill`, 855 cases. `[-719636811999,"Asia/Aden"]` → dayjs: `1947-3-13T23:53:8.1 -719636810999`; java.time: `1947-3-13T23:53:8.1 -719636811999`; native: `1947-3-13T23:53:8.1 -719636811999`; polyfill: `1947-3-13T23:53:8.1 -719636811999`; yaltaan: `1947-3-13T23:53:8.1 -719636811999`; yaltaan on polyfill: `1947-3-13T23:53:8.1 -719636811999`
-- `dayjs=java.time=native=yaltaan \| polyfill=yaltaan on polyfill`, 3 cases. `[198291600000,"Africa/El_Aaiun"]` → dayjs: `1976-4-14T1:0:0.0 198291600000`; java.time: `1976-4-14T1:0:0.0 198291600000`; native: `1976-4-14T1:0:0.0 198291600000`; polyfill: `1976-4-14T0:0:0.0 198291600000`; yaltaan: `1976-4-14T1:0:0.0 198291600000`; yaltaan on polyfill: `1976-4-14T0:0:0.0 198291600000`
 - `dayjs=native=polyfill=yaltaan=yaltaan on polyfill \| java.time`, 3 cases. `[704782800000,"America/Bogota"]` → dayjs: `1992-5-2T1:0:0.0 704782800000`; java.time: `1992-5-2T0:0:0.0 704782800000`; native: `1992-5-2T1:0:0.0 704782800000`; polyfill: `1992-5-2T1:0:0.0 704782800000`; yaltaan: `1992-5-2T1:0:0.0 704782800000`; yaltaan on polyfill: `1992-5-2T1:0:0.0 704782800000`
 
 ### date-to-zone@new-york
@@ -197,7 +192,6 @@ Sides: dayjs 1.11.23 with its `utc`, `timezone`, `customParseFormat`, `isBetween
 ### date-to-zone@new-york:old
 
 - `dayjs \| java.time=native=polyfill=yaltaan=yaltaan on polyfill`, 1004 cases. `[-719636811999,"Asia/Aden"]` → dayjs: `1947-3-13T23:53:8.1 -719636810999`; java.time: `1947-3-13T23:53:8.1 -719636811999`; native: `1947-3-13T23:53:8.1 -719636811999`; polyfill: `1947-3-13T23:53:8.1 -719636811999`; yaltaan: `1947-3-13T23:53:8.1 -719636811999`; yaltaan on polyfill: `1947-3-13T23:53:8.1 -719636811999`
-- `dayjs=java.time=native=yaltaan \| polyfill=yaltaan on polyfill`, 3 cases. `[198291600000,"Africa/El_Aaiun"]` → dayjs: `1976-4-14T1:0:0.0 198291600000`; java.time: `1976-4-14T1:0:0.0 198291600000`; native: `1976-4-14T1:0:0.0 198291600000`; polyfill: `1976-4-14T0:0:0.0 198291600000`; yaltaan: `1976-4-14T1:0:0.0 198291600000`; yaltaan on polyfill: `1976-4-14T0:0:0.0 198291600000`
 - `dayjs=native=polyfill=yaltaan=yaltaan on polyfill \| java.time`, 3 cases. `[704782800000,"America/Bogota"]` → dayjs: `1992-5-2T1:0:0.0 704782800000`; java.time: `1992-5-2T0:0:0.0 704782800000`; native: `1992-5-2T1:0:0.0 704782800000`; polyfill: `1992-5-2T1:0:0.0 704782800000`; yaltaan: `1992-5-2T1:0:0.0 704782800000`; yaltaan on polyfill: `1992-5-2T1:0:0.0 704782800000`
 
 ### date-to-zone@paris
@@ -207,7 +201,6 @@ Sides: dayjs 1.11.23 with its `utc`, `timezone`, `customParseFormat`, `isBetween
 ### date-to-zone@paris:old
 
 - `dayjs \| java.time=native=polyfill=yaltaan=yaltaan on polyfill`, 1493 cases. `[-719636811999,"Asia/Aden"]` → dayjs: `1947-3-13T23:53:8.1 -719636810999`; java.time: `1947-3-13T23:53:8.1 -719636811999`; native: `1947-3-13T23:53:8.1 -719636811999`; polyfill: `1947-3-13T23:53:8.1 -719636811999`; yaltaan: `1947-3-13T23:53:8.1 -719636811999`; yaltaan on polyfill: `1947-3-13T23:53:8.1 -719636811999`
-- `dayjs=java.time=native=yaltaan \| polyfill=yaltaan on polyfill`, 3 cases. `[198291600000,"Africa/El_Aaiun"]` → dayjs: `1976-4-14T1:0:0.0 198291600000`; java.time: `1976-4-14T1:0:0.0 198291600000`; native: `1976-4-14T1:0:0.0 198291600000`; polyfill: `1976-4-14T0:0:0.0 198291600000`; yaltaan: `1976-4-14T1:0:0.0 198291600000`; yaltaan on polyfill: `1976-4-14T0:0:0.0 198291600000`
 - `dayjs=native=polyfill=yaltaan=yaltaan on polyfill \| java.time`, 3 cases. `[704782800000,"America/Bogota"]` → dayjs: `1992-5-2T1:0:0.0 704782800000`; java.time: `1992-5-2T0:0:0.0 704782800000`; native: `1992-5-2T1:0:0.0 704782800000`; polyfill: `1992-5-2T1:0:0.0 704782800000`; yaltaan: `1992-5-2T1:0:0.0 704782800000`; yaltaan on polyfill: `1992-5-2T1:0:0.0 704782800000`
 
 ### diff-months
@@ -226,7 +219,6 @@ Sides: dayjs 1.11.23 with its `utc`, `timezone`, `customParseFormat`, `isBetween
 
 - `dayjs \| java.time=native=polyfill=yaltaan=yaltaan on polyfill`, 2493 cases. `["1900-10-01T02:42:08","Asia/Gaza","day"]` → dayjs: `1900-10-2T0:0:0.999 -2185322398001`; java.time: `1900-10-1T23:59:59.999 -2185322400001`; native: `1900-10-1T23:59:59.999 -2185322400001`; polyfill: `1900-10-1T23:59:59.999 -2185322400001`; yaltaan: `1900-10-1T23:59:59.999 -2185322400001`; yaltaan on polyfill: `1900-10-1T23:59:59.999 -2185322400001`
 - `dayjs \| java.time=native=polyfill \| yaltaan=yaltaan on polyfill`, 7 cases. `["1867-10-18T15:44:35","America/Adak","day"]` → dayjs: `1867-10-19T0:0:0.999 -3225269600001`; java.time: `1867-10-18T23:59:59.999 -3225269602001`; native: `1867-10-18T23:59:59.999 -3225269602001`; polyfill: `1867-10-18T23:59:59.999 -3225269602001`; yaltaan: `1867-10-18T23:59:59.999 -3225183202001`; yaltaan on polyfill: `1867-10-18T23:59:59.999 -3225183202001`
-- `dayjs=java.time=native=yaltaan \| polyfill=yaltaan on polyfill`, 4 cases. `["1976-04-14T04:00:00","Africa/El_Aaiun","day"]` → dayjs: `1976-4-14T23:59:59.999 198374399999`; java.time: `1976-4-14T23:59:59.999 198374399999`; native: `1976-4-14T23:59:59.999 198374399999`; polyfill: `1976-4-14T23:59:59.999 198377999999`; yaltaan: `1976-4-14T23:59:59.999 198374399999`; yaltaan on polyfill: `1976-4-14T23:59:59.999 198377999999`
 - `dayjs=native=polyfill=yaltaan=yaltaan on polyfill \| java.time`, 2 cases. `["1992-05-02T04:00:00","America/Bogota","day"]` → dayjs: `1992-5-2T23:59:59.999 704865599999`; java.time: `1992-5-2T23:59:59.999 704869199999`; native: `1992-5-2T23:59:59.999 704865599999`; polyfill: `1992-5-2T23:59:59.999 704865599999`; yaltaan: `1992-5-2T23:59:59.999 704865599999`; yaltaan on polyfill: `1992-5-2T23:59:59.999 704865599999`
 
 ### extreme-add-month
@@ -252,12 +244,10 @@ Sides: dayjs 1.11.23 with its `utc`, `timezone`, `customParseFormat`, `isBetween
 
 ### gap-in-zone:old
 
-- `dayjs=java.time=native=yaltaan \| polyfill=yaltaan on polyfill`, 3 cases. `["1976-04-14T00:00:00","Africa/El_Aaiun"]` → dayjs: `1976-4-14T1:0:0.0 198291600000`; java.time: `1976-4-14T1:0:0.0 198291600000`; native: `1976-4-14T1:0:0.0 198291600000`; polyfill: `1976-4-14T0:0:0.0 198291600000`; yaltaan: `1976-4-14T1:0:0.0 198291600000`; yaltaan on polyfill: `1976-4-14T0:0:0.0 198291600000`
 - `dayjs=native=polyfill=yaltaan=yaltaan on polyfill \| java.time`, 3 cases. `["1992-05-02T00:00:00","America/Bogota"]` → dayjs: `1992-5-2T1:0:0.0 704782800000`; java.time: `1992-5-2T0:0:0.0 704782800000`; native: `1992-5-2T1:0:0.0 704782800000`; polyfill: `1992-5-2T1:0:0.0 704782800000`; yaltaan: `1992-5-2T1:0:0.0 704782800000`; yaltaan on polyfill: `1992-5-2T1:0:0.0 704782800000`
 
 ### gap-local:old
 
-- `dayjs=java.time=native=yaltaan \| polyfill=yaltaan on polyfill`, 3 cases. `["1976-04-14T00:00:00","Africa/El_Aaiun"]` → dayjs: `1976-4-14T1:0:0.0 198291600000`; java.time: `1976-4-14T1:0:0.0 198291600000`; native: `1976-4-14T1:0:0.0 198291600000`; polyfill: `1976-4-14T0:0:0.0 198291600000`; yaltaan: `1976-4-14T1:0:0.0 198291600000`; yaltaan on polyfill: `1976-4-14T0:0:0.0 198291600000`
 - `dayjs=native=polyfill=yaltaan=yaltaan on polyfill \| java.time`, 3 cases. `["1992-05-02T00:00:00","America/Bogota"]` → dayjs: `1992-5-2T1:0:0.0 704782800000`; java.time: `1992-5-2T0:0:0.0 704782800000`; native: `1992-5-2T1:0:0.0 704782800000`; polyfill: `1992-5-2T1:0:0.0 704782800000`; yaltaan: `1992-5-2T1:0:0.0 704782800000`; yaltaan on polyfill: `1992-5-2T1:0:0.0 704782800000`
 
 ### interval-contains
@@ -283,18 +273,16 @@ Sides: dayjs 1.11.23 with its `utc`, `timezone`, `customParseFormat`, `isBetween
 ### local-add-days:old
 
 - `dayjs=native=polyfill \| java.time`, 234 cases. `["1900-10-01T23:51:04","Asia/Gaza",-1]` → dayjs: `1900-9-30T23:51:4.0 -2185410408000`; java.time: `1900-9-30T23:51:4.0 -2185409336000`; native: `1900-9-30T23:51:4.0 -2185410408000`; polyfill: `1900-9-30T23:51:4.0 -2185410408000`
-- `dayjs \| java.time=native \| polyfill`, 2 cases. `["1976-04-13T00:30:00","Africa/El_Aaiun",1]` → dayjs: `1976-4-14T2:30:0.0 198293400000`; java.time: `1976-4-14T1:30:0.0 198293400000`; native: `1976-4-14T1:30:0.0 198293400000`; polyfill: `1976-4-14T0:30:0.0 198293400000`
+- `dayjs \| java.time=native=polyfill`, 2 cases. `["1976-04-13T00:30:00","Africa/El_Aaiun",1]` → dayjs: `1976-4-14T2:30:0.0 198293400000`; java.time: `1976-4-14T1:30:0.0 198293400000`; native: `1976-4-14T1:30:0.0 198293400000`; polyfill: `1976-4-14T1:30:0.0 198293400000`
 
 ### local-add-hours:old
 
 - `dayjs=native=polyfill \| java.time`, 4 cases. `["1992-05-01T21:00:00","America/Bogota",3]` → dayjs: `1992-5-2T1:0:0.0 704782800000`; java.time: `1992-5-2T0:0:0.0 704782800000`; native: `1992-5-2T1:0:0.0 704782800000`; polyfill: `1992-5-2T1:0:0.0 704782800000`
-- `dayjs \| java.time=native \| polyfill`, 3 cases. `["1976-04-13T21:00:00","Africa/El_Aaiun",4]` → dayjs: `1976-4-14T3:0:0.0 198295200000`; java.time: `1976-4-14T2:0:0.0 198295200000`; native: `1976-4-14T2:0:0.0 198295200000`; polyfill: `1976-4-14T1:0:0.0 198295200000`
-- `dayjs=java.time=native \| polyfill`, 1 cases. `["1976-04-13T21:00:00","Africa/El_Aaiun",3]` → dayjs: `1976-4-14T1:0:0.0 198291600000`; java.time: `1976-4-14T1:0:0.0 198291600000`; native: `1976-4-14T1:0:0.0 198291600000`; polyfill: `1976-4-14T0:0:0.0 198291600000`
+- `dayjs \| java.time=native=polyfill`, 3 cases. `["1976-04-13T21:00:00","Africa/El_Aaiun",4]` → dayjs: `1976-4-14T3:0:0.0 198295200000`; java.time: `1976-4-14T2:0:0.0 198295200000`; native: `1976-4-14T2:0:0.0 198295200000`; polyfill: `1976-4-14T2:0:0.0 198295200000`
 
 ### local-add-months:old
 
 - `dayjs \| java.time=native=polyfill`, 24 cases. `["1844-11-30T12:00:00","Asia/Manila",1]` → dayjs: `1844-12-1T12:0:0.0 -3947169832000`; java.time: `1844-12-30T12:0:0.0 -3944664232000`; native: `1844-12-30T12:0:0.0 -3944664232000`; polyfill: `1844-12-30T12:0:0.0 -3944664232000`
-- `dayjs=java.time=native \| polyfill`, 1 cases. `["1976-03-14T00:30:00","Africa/El_Aaiun",1]` → dayjs: `1976-4-14T1:30:0.0 198293400000`; java.time: `1976-4-14T1:30:0.0 198293400000`; native: `1976-4-14T1:30:0.0 198293400000`; polyfill: `1976-4-14T0:30:0.0 198293400000`
 - `dayjs=native=polyfill \| java.time`, 1 cases. `["1992-04-02T00:30:00","America/Bogota",1]` → dayjs: `1992-5-2T1:30:0.0 704784600000`; java.time: `1992-5-2T0:30:0.0 704784600000`; native: `1992-5-2T1:30:0.0 704784600000`; polyfill: `1992-5-2T1:30:0.0 704784600000`
 
 ### local-end-of
@@ -305,12 +293,10 @@ Sides: dayjs 1.11.23 with its `utc`, `timezone`, `customParseFormat`, `isBetween
 ### local-end-of:old
 
 - `dayjs \| java.time=native=polyfill`, 24 cases. `["1892-07-04T03:00:00","Pacific/Apia","day"]` → dayjs: `1892-7-4T23:59:59.999 -2445424384001`; java.time: `1892-7-4T23:59:59.999 -2445337984001`; native: `1892-7-4T23:59:59.999 -2445337984001`; polyfill: `1892-7-4T23:59:59.999 -2445337984001`
-- `dayjs=java.time=native \| polyfill`, 4 cases. `["1976-04-14T04:00:00","Africa/El_Aaiun","day"]` → dayjs: `1976-4-14T23:59:59.999 198374399999`; java.time: `1976-4-14T23:59:59.999 198374399999`; native: `1976-4-14T23:59:59.999 198374399999`; polyfill: `1976-4-14T23:59:59.999 198377999999`
 - `dayjs=native=polyfill \| java.time`, 2 cases. `["1992-05-02T04:00:00","America/Bogota","day"]` → dayjs: `1992-5-2T23:59:59.999 704865599999`; java.time: `1992-5-2T23:59:59.999 704869199999`; native: `1992-5-2T23:59:59.999 704865599999`; polyfill: `1992-5-2T23:59:59.999 704865599999`
 
 ### local-start-of:old
 
-- `dayjs=java.time=native \| polyfill`, 1 cases. `["1976-04-14T04:00:00","Africa/El_Aaiun","day"]` → dayjs: `1976-4-14T1:0:0.0 198291600000`; java.time: `1976-4-14T1:0:0.0 198291600000`; native: `1976-4-14T1:0:0.0 198291600000`; polyfill: `1976-4-14T0:0:0.0 198291600000`
 - `dayjs=native=polyfill \| java.time`, 1 cases. `["1992-05-02T04:00:00","America/Bogota","day"]` → dayjs: `1992-5-2T1:0:0.0 704782800000`; java.time: `1992-5-2T0:0:0.0 704782800000`; native: `1992-5-2T1:0:0.0 704782800000`; polyfill: `1992-5-2T1:0:0.0 704782800000`
 
 ### old-date-to-zone
@@ -352,9 +338,8 @@ Sides: dayjs 1.11.23 with its `utc`, `timezone`, `customParseFormat`, `isBetween
 
 ### start-of-zoned:old
 
-- `dayjs \| java.time=native=polyfill=yaltaan=yaltaan on polyfill`, 1136 cases. `["1912-01-01T03:00:00","Asia/Dili","day"]` → dayjs: `1912-1-1T0:0:0.0 -1830412800000`; java.time: `1912-1-1T0:0:0.0 -1830414140000`; native: `1912-1-1T0:0:0.0 -1830414140000`; polyfill: `1912-1-1T0:0:0.0 -1830414140000`; yaltaan: `1912-1-1T0:0:0.0 -1830414140000`; yaltaan on polyfill: `1912-1-1T0:0:0.0 -1830414140000`
+- `dayjs \| java.time=native=polyfill=yaltaan=yaltaan on polyfill`, 1137 cases. `["1912-01-01T03:00:00","Asia/Dili","day"]` → dayjs: `1912-1-1T0:0:0.0 -1830412800000`; java.time: `1912-1-1T0:0:0.0 -1830414140000`; native: `1912-1-1T0:0:0.0 -1830414140000`; polyfill: `1912-1-1T0:0:0.0 -1830414140000`; yaltaan: `1912-1-1T0:0:0.0 -1830414140000`; yaltaan on polyfill: `1912-1-1T0:0:0.0 -1830414140000`
 - `dayjs=java.time \| native=polyfill=yaltaan=yaltaan on polyfill`, 1 cases. `["1992-05-02T04:00:00","America/Bogota","day"]` → dayjs: `1992-5-2T0:0:0.0 704782800000`; java.time: `1992-5-2T0:0:0.0 704782800000`; native: `1992-5-2T1:0:0.0 704782800000`; polyfill: `1992-5-2T1:0:0.0 704782800000`; yaltaan: `1992-5-2T1:0:0.0 704782800000`; yaltaan on polyfill: `1992-5-2T1:0:0.0 704782800000`
-- `dayjs=polyfill=yaltaan on polyfill \| java.time=native=yaltaan`, 1 cases. `["1976-04-14T04:00:00","Africa/El_Aaiun","day"]` → dayjs: `1976-4-14T0:0:0.0 198291600000`; java.time: `1976-4-14T1:0:0.0 198291600000`; native: `1976-4-14T1:0:0.0 198291600000`; polyfill: `1976-4-14T0:0:0.0 198291600000`; yaltaan: `1976-4-14T1:0:0.0 198291600000`; yaltaan on polyfill: `1976-4-14T0:0:0.0 198291600000`
 
 ### two-digit-year
 
@@ -370,9 +355,8 @@ Sides: dayjs 1.11.23 with its `utc`, `timezone`, `customParseFormat`, `isBetween
 
 ### wall-clock-strict:old
 
-- `dayjs \| java.time=native=polyfill=yaltaan=yaltaan on polyfill`, 2082 cases. `["1900-09-30T23:42:08","Asia/Gaza"]` → dayjs: `1900-9-30T23:42:8.0 -2185409872000`; java.time: `refused`; native: `refused`; polyfill: `refused`; yaltaan: `refused`; yaltaan on polyfill: `refused`
+- `dayjs \| java.time=native=polyfill=yaltaan=yaltaan on polyfill`, 2085 cases. `["1900-09-30T23:42:08","Asia/Gaza"]` → dayjs: `1900-9-30T23:42:8.0 -2185409872000`; java.time: `refused`; native: `refused`; polyfill: `refused`; yaltaan: `refused`; yaltaan on polyfill: `refused`
 - `dayjs \| java.time \| native=polyfill=yaltaan=yaltaan on polyfill`, 3 cases. `["1992-05-02T00:00:00","America/Bogota"]` → dayjs: `1992-5-2T1:0:0.0 704782800000`; java.time: `1992-5-2T0:0:0.0 704782800000`; native: `refused`; polyfill: `refused`; yaltaan: `refused`; yaltaan on polyfill: `refused`
-- `dayjs \| java.time=native=yaltaan \| polyfill=yaltaan on polyfill`, 3 cases. `["1976-04-14T00:00:00","Africa/El_Aaiun"]` → dayjs: `1976-4-14T1:0:0.0 198291600000`; java.time: `refused`; native: `refused`; polyfill: `1976-4-14T0:0:0.0 198291600000`; yaltaan: `refused`; yaltaan on polyfill: `1976-4-14T0:0:0.0 198291600000`
 
 ### zone-to-date
 
@@ -421,11 +405,9 @@ Sides: dayjs 1.11.23 with its `utc`, `timezone`, `customParseFormat`, `isBetween
 
 ### zoned-add-days:old
 
-- `dayjs \| java.time=native=polyfill`, 935 cases. `["1919-11-13T00:03:15","Asia/Omsk",1]` → dayjs: `1919-11-14T0:3:15.0 -1582087815000`; java.time: `1919-11-14T0:9:45.0 -1582087815000`; native: `1919-11-14T0:9:45.0 -1582087815000`; polyfill: `1919-11-14T0:9:45.0 -1582087815000`
+- `dayjs \| java.time=native=polyfill`, 937 cases. `["1919-11-13T00:03:15","Asia/Omsk",1]` → dayjs: `1919-11-14T0:3:15.0 -1582087815000`; java.time: `1919-11-14T0:9:45.0 -1582087815000`; native: `1919-11-14T0:9:45.0 -1582087815000`; polyfill: `1919-11-14T0:9:45.0 -1582087815000`
 - `dayjs=java.time \| native=polyfill`, 230 cases. `["1900-10-01T23:51:04","Asia/Gaza",-1]` → dayjs: `1900-9-30T23:51:4.0 -2185409336000`; java.time: `1900-9-30T23:51:4.0 -2185409336000`; native: `1900-9-30T23:51:4.0 -2185410408000`; polyfill: `1900-9-30T23:51:4.0 -2185410408000`
 - `dayjs \| java.time \| native=polyfill`, 4 cases. `["1881-05-12T23:44:18","Africa/Tunis",-1]` → dayjs: `1881-5-12T8:55:57.0 -2797201503000`; java.time: `1881-5-11T23:44:18.0 -2797201503000`; native: `1881-5-11T23:44:18.0 -2797203386000`; polyfill: `1881-5-11T23:44:18.0 -2797203386000`
-- `dayjs \| java.time=native \| polyfill`, 1 cases. `["1976-04-15T00:30:00","Africa/El_Aaiun",-1]` → dayjs: `1976-4-14T0:30:0.0 198289800000`; java.time: `1976-4-14T1:30:0.0 198293400000`; native: `1976-4-14T1:30:0.0 198293400000`; polyfill: `1976-4-14T0:30:0.0 198293400000`
-- `dayjs=polyfill \| java.time=native`, 1 cases. `["1976-04-13T00:30:00","Africa/El_Aaiun",1]` → dayjs: `1976-4-14T0:30:0.0 198293400000`; java.time: `1976-4-14T1:30:0.0 198293400000`; native: `1976-4-14T1:30:0.0 198293400000`; polyfill: `1976-4-14T0:30:0.0 198293400000`
 
 ### zoned-add-hours
 
@@ -433,9 +415,8 @@ Sides: dayjs 1.11.23 with its `utc`, `timezone`, `customParseFormat`, `isBetween
 
 ### zoned-add-hours:old
 
-- `dayjs \| java.time=native=polyfill`, 2850 cases. `["1900-09-30T21:00:00","Asia/Gaza",3]` → dayjs: `1900-10-1T0:0:0.0 -2185409872000`; java.time: `1900-9-30T23:42:8.0 -2185409872000`; native: `1900-9-30T23:42:8.0 -2185409872000`; polyfill: `1900-9-30T23:42:8.0 -2185409872000`
+- `dayjs \| java.time=native=polyfill`, 2854 cases. `["1900-09-30T21:00:00","Asia/Gaza",3]` → dayjs: `1900-10-1T0:0:0.0 -2185409872000`; java.time: `1900-9-30T23:42:8.0 -2185409872000`; native: `1900-9-30T23:42:8.0 -2185409872000`; polyfill: `1900-9-30T23:42:8.0 -2185409872000`
 - `dayjs=java.time \| native=polyfill`, 4 cases. `["1992-05-01T21:00:00","America/Bogota",3]` → dayjs: `1992-5-2T0:0:0.0 704782800000`; java.time: `1992-5-2T0:0:0.0 704782800000`; native: `1992-5-2T1:0:0.0 704782800000`; polyfill: `1992-5-2T1:0:0.0 704782800000`
-- `dayjs=polyfill \| java.time=native`, 4 cases. `["1976-04-13T21:00:00","Africa/El_Aaiun",3]` → dayjs: `1976-4-14T0:0:0.0 198291600000`; java.time: `1976-4-14T1:0:0.0 198291600000`; native: `1976-4-14T1:0:0.0 198291600000`; polyfill: `1976-4-14T0:0:0.0 198291600000`
 
 ### zoned-add-months
 
@@ -443,9 +424,8 @@ Sides: dayjs 1.11.23 with its `utc`, `timezone`, `customParseFormat`, `isBetween
 
 ### zoned-add-months:old
 
-- `dayjs \| java.time=native=polyfill`, 626 cases. `["1900-08-30T23:51:04","Asia/Gaza",1]` → dayjs: `1900-9-1T23:51:4.0 -2187916008000`; java.time: `1900-9-30T23:51:4.0 -2185410408000`; native: `1900-9-30T23:51:4.0 -2185410408000`; polyfill: `1900-9-30T23:51:4.0 -2185410408000`
+- `dayjs \| java.time=native=polyfill`, 627 cases. `["1900-08-30T23:51:04","Asia/Gaza",1]` → dayjs: `1900-9-1T23:51:4.0 -2187916008000`; java.time: `1900-9-30T23:51:4.0 -2185410408000`; native: `1900-9-30T23:51:4.0 -2185410408000`; polyfill: `1900-9-30T23:51:4.0 -2185410408000`
 - `dayjs=java.time \| native=polyfill`, 1 cases. `["1992-04-02T00:30:00","America/Bogota",1]` → dayjs: `1992-5-2T0:30:0.0 704784600000`; java.time: `1992-5-2T0:30:0.0 704784600000`; native: `1992-5-2T1:30:0.0 704784600000`; polyfill: `1992-5-2T1:30:0.0 704784600000`
-- `dayjs=polyfill \| java.time=native`, 1 cases. `["1976-03-14T00:30:00","Africa/El_Aaiun",1]` → dayjs: `1976-4-14T0:30:0.0 198293400000`; java.time: `1976-4-14T1:30:0.0 198293400000`; native: `1976-4-14T1:30:0.0 198293400000`; polyfill: `1976-4-14T0:30:0.0 198293400000`
 
 ### zoned-diff-days:old
 
@@ -458,5 +438,4 @@ Sides: dayjs 1.11.23 with its `utc`, `timezone`, `customParseFormat`, `isBetween
 ### zoned-diff-hours:old
 
 - `dayjs \| java.time=native=polyfill`, 4 cases. `["1965-01-01T00:00:00","1964-12-31T21:00:00","Antarctica/Palmer"]` → dayjs: `3`; java.time: `6`; native: `6`; polyfill: `6`
-- `dayjs=java.time=native \| polyfill`, 1 cases. `["1976-04-14T04:00:00","1976-04-13T21:00:00","Africa/El_Aaiun"]` → dayjs: `6`; java.time: `6`; native: `6`; polyfill: `7`
 - `dayjs=native=polyfill \| java.time`, 1 cases. `["1992-05-02T04:00:00","1992-05-01T21:00:00","America/Bogota"]` → dayjs: `6`; java.time: `7`; native: `6`; polyfill: `6`

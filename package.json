@@ -45,7 +45,7 @@
     "prettier": "3.9.9",
     "publint": "0.3.25",
     "rxjs": "7.8.2",
-    "temporal-polyfill": "1.0.5",
+    "temporal-polyfill": "1.0.8",
     "typescript": "7.0.2",
     "valibot": "1.5.0"
   }
