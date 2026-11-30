@@ -42,7 +42,7 @@
     "esbuild-wasm": "0.28.2",
     "fast-check": "4.11.0",
     "jsdom": "31.0.1",
-    "prettier": "3.9.9",
+    "prettier": "3.10.1",
     "publint": "0.3.25",
     "rxjs": "7.8.2",
     "temporal-polyfill": "1.0.8",
