@@ -220,9 +220,10 @@ judge.compare('sortBy', {
   differences: [
     {
       text:
-        '`NaN` is a missing key, after every present key; es-toolkit compares it with `<`, so it equals every key ' +
-        'and the input may come back unsorted',
-      applies: ([items]) => columnsOf(items).some((keys) => keys.some((key) => Number.isNaN(key))),
+        '`NaN` is a missing key, after every present key in both orders; es-toolkit sorts it after them in ' +
+        'ascending order and before them in descending order',
+      applies: ([items, first, second]) =>
+        columnsOf(items).some((keys, column) => (column === 0 ? first : second) === 'desc' && keys.some(Number.isNaN)),
     },
     {
       text:

@@ -12,7 +12,7 @@
 //   anything else (Map, Set, Date, class instances, arrays of another realm or subclass)  taken whole, as the value
 // A getter is read once, and only when its field is kept; an exception it throws is propagated.
 //
-// Differences from es-toolkit 1.52.0, each checked on generated inputs by the judge of the tests:
+// Differences from es-toolkit 1.53.2, each checked on generated inputs by the judge of the tests:
 //   - pick, omit, mapValues, mapKeys, merge, defaults: a dictionary without prototype stays one; es-toolkit returns an
 //     `Object` instance
 //   - pick, mapValues, mapKeys: a "__proto__" key stays a key; es-toolkit assigns it, which replaces the prototype of

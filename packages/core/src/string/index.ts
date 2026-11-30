@@ -12,7 +12,7 @@
 // as it is found, so the time is linear in the text. An end anchor (`\p{White_Space}+$`) retries every run of
 // whitespace to its end, 700 ms on 40 000 spaces.
 //
-// Differences from es-toolkit 1.52.0, each checked on generated inputs by the judge of the tests:
+// Differences from es-toolkit 1.53.2, each checked on generated inputs by the judge of the tests:
 //   - truncate: graphemes are counted, so an emoji sequence, a flag or a letter and its accents are kept whole or
 //     left out whole; es-toolkit counts code points and cuts them
 //   - truncate: an omission longer than the bound is a RangeError; es-toolkit returns the omission

@@ -9,7 +9,7 @@
 // UTF-16 code unit; `undefined`, `null` and `NaN` are missing, after every present key in both directions. `topK`
 // orders as `toSorted` does, so its judge is the platform; `paginate` is judged against es-toolkit's `chunk`.
 //
-// Differences from es-toolkit 1.52.0, each checked on generated inputs by the judge of the tests:
+// Differences from es-toolkit 1.53.2, each checked on generated inputs by the judge of the tests:
 //   - indexBy: a key met twice is an error with the position of both elements; es-toolkit keeps the last element
 //   - indexBy, countBy: the result is a `Map`, whose keys keep their type; es-toolkit returns a record, whose keys are
 //     strings, so `1` and `'1'` collide
@@ -19,8 +19,8 @@
 //     es-toolkit keeps it once per key
 //   - minBy, maxBy: an element whose key is `NaN` is never chosen; es-toolkit returns the first element whose key is
 //     `NaN`
-//   - sortBy: `NaN` is a missing key, after every present key; es-toolkit compares it with `<`, so it equals every
-//     key and the input may come back unsorted
+//   - sortBy: `NaN` is a missing key, after every present key in both orders; es-toolkit sorts it after them in
+//     ascending order and before them in descending order
 //   - sortBy: `undefined` and `null` sort last in both orders, equal to each other; es-toolkit sorts `null` before
 //     `undefined`, and both first in descending order
 //   - sortBy: a number sorts before a string; es-toolkit compares them with `<`, which converts the string to a

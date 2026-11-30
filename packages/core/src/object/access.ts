@@ -11,7 +11,7 @@
 //   anything else (Map, Set, Date, class instances, arrays of another realm or subclass, primitives)  not walked
 // A getter is read once, and only on the path; an exception it throws is propagated.
 //
-// Differences from es-toolkit 1.52.0, each checked on generated inputs by the judge of the tests:
+// Differences from es-toolkit 1.53.2, each checked on generated inputs by the judge of the tests:
 //   - get, has, set, update: an empty path designates the value itself; es-toolkit reads or writes nothing there
 //   - remove: a field that holds `undefined` is removed; es-toolkit leaves it
 //   - get, has, set, update, remove: a number segment designates an index of an array, a string a field of a record,

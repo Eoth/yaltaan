@@ -2,16 +2,16 @@
 # (gzip level 9, brotli quality 11). Written by `node scripts/size-report.ts --update`, never by hand: the gate
 # fails on any difference, and the commit that records one explains it.
 scenario	bundler	raw	gzip	brotli	sha256
-references/es-toolkit-compat-omit	esbuild	8832	3009	2741	24cb02e1f65ba87f
-references/es-toolkit-compat-omit	rollup	8918	3015	2755	3d3d7b5a6467f800
-references/es-toolkit-is-equal	esbuild	3356	1298	1162	d2180786e4c08d45
-references/es-toolkit-is-equal	rollup	3374	1301	1166	feb908726fcb435f
+references/es-toolkit-compat-omit	esbuild	8571	2984	2729	bdea2da161e6a9cc
+references/es-toolkit-compat-omit	rollup	8648	2990	2737	f7bf5163fe907597
+references/es-toolkit-is-equal	esbuild	3369	1311	1183	757100799e57ead7
+references/es-toolkit-is-equal	rollup	3389	1312	1176	91e089bd39a70c39
 references/es-toolkit-omit	esbuild	108	116	90	45d594c53e3c6de1
 references/es-toolkit-omit	rollup	112	116	97	51ad18dd0793fec6
 references/es-toolkit-ten-primitives	esbuild	1665	732	657	66bab324ac6f5d6a
 references/es-toolkit-ten-primitives	rollup	1705	735	661	609032171bb1c757
-references/es-toolkit-to-path	esbuild	1047	548	496	c351ef76a2357932
-references/es-toolkit-to-path	rollup	1063	555	495	470f6443168d6a71
+references/es-toolkit-to-path	esbuild	1142	600	533	227b976b58d5cebe
+references/es-toolkit-to-path	rollup	1158	605	536	f13754e4854d1b24
 references/preact-signals	esbuild	4683	1687	1561	410df6548240fb31
 references/preact-signals	rollup	4683	1686	1561	dd68554e68ae15d1
 references/temporal-polyfill	esbuild	56107	19422	17554	503d84247b12c465

@@ -16,7 +16,7 @@
 // nearest number: the decimal a person reads is the one rounded, as Intl.NumberFormat rounds it, never the binary
 // value that `toFixed` rounds.
 //
-// Differences from es-toolkit 1.52.0, each checked on generated inputs by the judge of the tests:
+// Differences from es-toolkit 1.53.2, each checked on generated inputs by the judge of the tests:
 //   - clamp, inRange: a `NaN` bound is a RangeError; es-toolkit compares with it
 //   - clamp: a `min` above `max` is a RangeError; es-toolkit returns `max`
 //   - clamp: a value within the bounds comes back as it is, so a zero keeps its sign; es-toolkit returns the zero
