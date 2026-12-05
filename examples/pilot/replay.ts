@@ -8,7 +8,9 @@
 // all the same: ignoring it is the form's work.
 //
 // After each action the replay compares what the engine shows with the scenario, every category whole, and the values
-// the engine holds with the values the actions give from the ones the form opened with.
+// the engine holds with the values the actions give from the ones the form opened with. The screen and its server
+// (`openScreen`) stand on their own, so that two engines can be driven side by side by the same actions
+// (packages/angular/pilot/lockstep.test.ts).
 import { isDeepStrictEqual } from 'node:util';
 
 import {
@@ -159,11 +161,30 @@ const pathsKey = (paths: readonly PilotPath[]): string =>
 const placedKey = (issues: readonly Placed[]): string =>
   JSON.stringify(issues.map((issue) => `${issue.code} ${JSON.stringify(issue.path)}`).sort());
 
+/** The screen around a form and the server, driving the engine it opened: one action at a time, what it shows. */
+export interface Screen {
+  /** The engine the screen drives. */
+  readonly engine: Engine;
+  /** Plays `action`, through the screen's buttons or the server, then waits for the engine to settle. */
+  act(action: Action): Promise<void>;
+  /** What the form shows: the step on screen, the issues it shows, the states of its inputs, the requests. */
+  look(): Visible;
+  /** The values the actions give from the ones the form opened with, or was last saved with. */
+  values(): unknown;
+  /** The values the form opened with, or was last saved with: what `dirty` and `unsaved` compare with. */
+  opening(): unknown;
+}
+
 /**
- * Plays `interaction` on the engine `open` builds: what the engine gets wrong after each action, an empty list when it
- * gets nothing wrong. Every engine is driven by the same screen and the same server.
+ * Opens the pilot form the engine `open` builds on `opens`, the rules of `today`, inside the screen and beside the
+ * server: every engine is driven by the same screen and the same server. An answer or a failure of the server names its
+ * request by its number in `look().requests`.
  */
-export async function replay(interaction: Interaction, open: OpenEngine): Promise<string[]> {
+export async function openScreen(
+  opens: Readonly<Record<string, unknown>>,
+  today: string,
+  open: OpenEngine,
+): Promise<Screen> {
   const requests: Asked[] = [];
   const server: Server = {
     siren: (siren, signal) =>
@@ -183,19 +204,12 @@ export async function replay(interaction: Interaction, open: OpenEngine): Promis
         requests.push(request);
       }),
   };
-  const wrong: string[] = [];
-  let opening: unknown = interaction.opens;
-  let values: unknown = interaction.opens;
+  let opening: unknown = opens;
+  let values: unknown = opens;
   let step: Step = steps[0];
   const checked = new Set<Step>();
-  let expected: Visible = { ...closed, ...interaction.opened };
-  let engine: Engine;
-  try {
-    engine = open(interaction.opens, interaction.today, server);
-    await engine.settle();
-  } catch (error) {
-    return [`opening: ${(error as Error).message}`];
-  }
+  const engine = open(opens, today, server);
+  await engine.settle();
 
   function look(): Visible {
     const shownFields = engine.fields().filter((field) => isInput(pathPattern(field.path)));
@@ -214,32 +228,6 @@ export async function replay(interaction: Interaction, open: OpenEngine): Promis
       pending: shownFields.filter((field) => field.pending).map((field) => field.path),
       requests: requests.map(({ ask, state }) => ({ ask, state })),
     };
-  }
-
-  function compare(where: string): void {
-    const seen = look();
-    if (seen.step !== expected.step) {
-      wrong.push(`${where}: step ${seen.step}, expected ${expected.step}`);
-    }
-    const shown = seen.shown.map((issue) => ({ code: issue.rule, path: issue.path }));
-    const shownExpected = expected.shown.map((issue) => ({ code: codeOf(issue.rule), path: issue.path }));
-    if (placedKey(shown) !== placedKey(shownExpected)) {
-      wrong.push(`${where}: shown ${placedKey(shown)}, expected ${placedKey(shownExpected)}`);
-    }
-    for (const category of ['touched', 'dirty', 'pending'] as const) {
-      if (pathsKey(seen[category]) !== pathsKey(expected[category])) {
-        wrong.push(`${where}: ${category} ${pathsKey(seen[category])}, expected ${pathsKey(expected[category])}`);
-      }
-    }
-    if (seen.unsaved !== expected.unsaved) {
-      wrong.push(`${where}: unsaved ${String(seen.unsaved)}, expected ${String(expected.unsaved)}`);
-    }
-    if (JSON.stringify(seen.requests) !== JSON.stringify(expected.requests)) {
-      wrong.push(`${where}: requests ${JSON.stringify(seen.requests)}, expected ${JSON.stringify(expected.requests)}`);
-    }
-    if (!isDeepStrictEqual(engine.holds(), values)) {
-      wrong.push(`${where}: the values held differ from the values entered`);
-    }
   }
 
   async function act(action: Action): Promise<void> {
@@ -326,11 +314,68 @@ export async function replay(interaction: Interaction, open: OpenEngine): Promis
     await engine.settle();
   }
 
+  return { engine, act, look, values: () => values, opening: () => opening };
+}
+
+/** What the form shows, each list in one order whatever order the engine lists it in: two looks compare as strings. */
+export function sortedLook(seen: Visible): Readonly<Record<keyof Visible, string>> {
+  const shown = seen.shown.map((issue) => ({ code: issue.rule, path: issue.path }));
+  return {
+    step: seen.step,
+    shown: placedKey(shown),
+    touched: pathsKey(seen.touched),
+    dirty: pathsKey(seen.dirty),
+    unsaved: String(seen.unsaved),
+    pending: pathsKey(seen.pending),
+    requests: JSON.stringify(seen.requests),
+  };
+}
+
+/**
+ * Plays `interaction` on the engine `open` builds: what the engine gets wrong after each action, an empty list when it
+ * gets nothing wrong. Every engine is driven by the same screen and the same server.
+ */
+export async function replay(interaction: Interaction, open: OpenEngine): Promise<string[]> {
+  const wrong: string[] = [];
+  let expected: Visible = { ...closed, ...interaction.opened };
+  let screen: Screen;
+  try {
+    screen = await openScreen(interaction.opens, interaction.today, open);
+  } catch (error) {
+    return [`opening: ${(error as Error).message}`];
+  }
+
+  function compare(where: string): void {
+    const seen = screen.look();
+    if (seen.step !== expected.step) {
+      wrong.push(`${where}: step ${seen.step}, expected ${expected.step}`);
+    }
+    const shown = seen.shown.map((issue) => ({ code: issue.rule, path: issue.path }));
+    const shownExpected = expected.shown.map((issue) => ({ code: codeOf(issue.rule), path: issue.path }));
+    if (placedKey(shown) !== placedKey(shownExpected)) {
+      wrong.push(`${where}: shown ${placedKey(shown)}, expected ${placedKey(shownExpected)}`);
+    }
+    for (const category of ['touched', 'dirty', 'pending'] as const) {
+      if (pathsKey(seen[category]) !== pathsKey(expected[category])) {
+        wrong.push(`${where}: ${category} ${pathsKey(seen[category])}, expected ${pathsKey(expected[category])}`);
+      }
+    }
+    if (seen.unsaved !== expected.unsaved) {
+      wrong.push(`${where}: unsaved ${String(seen.unsaved)}, expected ${String(expected.unsaved)}`);
+    }
+    if (JSON.stringify(seen.requests) !== JSON.stringify(expected.requests)) {
+      wrong.push(`${where}: requests ${JSON.stringify(seen.requests)}, expected ${JSON.stringify(expected.requests)}`);
+    }
+    if (!isDeepStrictEqual(screen.engine.holds(), screen.values())) {
+      wrong.push(`${where}: the values held differ from the values entered`);
+    }
+  }
+
   compare('opened');
   for (const [index, move] of interaction.moves.entries()) {
     const where = `move ${index} (${describe(move)})`;
     try {
-      await act(move);
+      await screen.act(move);
     } catch (error) {
       wrong.push(`${where}: ${(error as Error).message}`);
       return wrong;
