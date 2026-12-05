@@ -841,7 +841,8 @@ export const rules: Readonly<Record<string, PilotRule>> = {
     says:
       'The server already holds a supplier with this SIREN: asked while the user types, once nothing else is wrong ' +
       'with the SIREN, an answer for a SIREN since replaced ignored, a check the server fails to answer holding ' +
-      'nothing back, and checked again by the server on submission.',
+      'nothing back, and checked again by the server on submission; an issue of the server about the SIREN, as a ' +
+      'refusal of a submission, holds no check back, so that its going asks nothing, the SIREN unchanged.',
     reads: ['company.siren'],
     marks: ['company.siren'],
   },

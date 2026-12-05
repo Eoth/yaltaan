@@ -304,8 +304,16 @@ function sharedIgnoringCase<T>(list: readonly T[], field: (element: T) => unknow
   return list.filter((element) => String(field(element) ?? '').toLowerCase() === lower).length > 1;
 }
 
-/** The schema of the pilot form on the day `today` (YYYY-MM-DD), the SIREN asked about through `askSiren`. */
-export function pilotSchema(today: string, askSiren: AskSiren | undefined) {
+/**
+ * The schema of the pilot form on the day `today` (YYYY-MM-DD), the SIREN asked about through `askSiren`, the form
+ * destroyed with `injector`; `sirenAsked` gives the SIREN the server is asked about, `undefined` while none is.
+ */
+export function pilotSchema(
+  today: string,
+  askSiren: AskSiren | undefined,
+  injector: Injector,
+  sirenAsked?: () => string | undefined,
+) {
   const day = dayNumber(today);
   if (day === undefined) {
     throw new TypeError(`not a day of the calendar: ${today}`);
@@ -385,8 +393,17 @@ export function pilotSchema(today: string, askSiren: AskSiren | undefined) {
       // Asked once nothing else is wrong with the SIREN: Signal Forms waits for the field's own validators to pass.
       validateAsync(company.siren, {
         params: ({ value }) => (isFilled(value()) ? value() : undefined),
+        // Requirement: an issue of the server about the SIREN holds no check back; Signal Forms asks only while no
+        // other error holds the field, the server's refusal of a submission included, so that it asked again once
+        // that refusal went, the SIREN unchanged (a discard): the SIREN asked is given by `sirenAsked`.
+        // Workaround: Signal Forms (22.3) creates the resource in an injector of its own, destroyed only when the
+        // field goes, so that a form destroyed kept its check alive, and in memory: it is given the form's injector.
         factory: (params) =>
-          resource({ params, loader: ({ params: asked, abortSignal }) => askSiren(asked, abortSignal) }),
+          resource({
+            params: sirenAsked ?? params,
+            loader: ({ params: asked, abortSignal }) => askSiren(asked, abortSignal),
+            injector,
+          }),
         onSuccess: (issues) => issues.map((issue) => error(issue.code)),
         // A check the server fails to answer holds nothing back: the server checks the SIREN again on submission.
         onError: () => undefined,
@@ -708,11 +725,17 @@ export function createPilotForm(
   const answered = signal<readonly { readonly issue: ServerIssue; readonly gone: Signal<boolean> }[]>([]);
   const alive = computed(() => answered().filter(({ gone }) => !gone()));
   let finish: (() => void) | undefined;
+  // The SIREN the server is asked about: filled, and held by none of its own checks, read again from the values since
+  // Signal Forms tells no error the server raised from the field's own (the checksum, a foreign registration given).
+  const sirenAsked = computed(() => {
+    const { siren, foreignRegistration } = model().company;
+    return isFilled(siren) && isSiren(siren) && !isFilled(foreignRegistration) ? siren : undefined;
+  });
 
   const tree = form(
     model,
     (p) => {
-      pilotSchema(today, askSiren)(p);
+      pilotSchema(today, askSiren, injector, sirenAsked)(p);
       validateTree(p, ({ fieldTree }) =>
         alive()
           .filter(({ issue }) => issue.severity !== 'warning')
@@ -814,9 +837,12 @@ export function createPilotForm(
         issues.map((issue) => ({
           issue,
           // Gone for good once a read sees another value at its path, the field removed included; at the root of the
-          // values, a warning on the whole form, once any value changes.
+          // values, a warning on the whole form, once any value changes. Values compared as values: a list element put
+          // back in its own place gives a new list that holds the same values, and changes nothing.
           gone: linkedSignal({
-            source: computed(() => valueAt(model(), issue.path)),
+            source: computed(() => valueAt(model(), issue.path), {
+              equal: (one, other) => JSON.stringify(one) === JSON.stringify(other),
+            }),
             computation: (_, before) => before !== undefined,
           }),
         })),

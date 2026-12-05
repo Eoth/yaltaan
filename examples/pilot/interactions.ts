@@ -1144,6 +1144,101 @@ const written: readonly Interaction[] = [
       { do: 'answer', request: 0, issues: [], then: { touched: [], requests: [submission('answered')] } },
     ],
   },
+  {
+    name: 'a line put back in its place, the warning of the server kept',
+    given:
+      'the German supplier, submitted while the server is out of reach: a contact dropped back in its own place ' +
+      'changes no value and keeps the warning; moved below the next one, it changes the values, and the warning goes',
+    today,
+    opens: german,
+    moves: [
+      { do: 'submit', then: { touched: inputsOf(german), requests: [submission('waiting')] } },
+      {
+        do: 'answer',
+        request: 0,
+        issues: [issue('server-unavailable')],
+        then: { shown: [issue('server-unavailable')], requests: [submission('answered')] },
+      },
+      { do: 'move', path: [...contacts, key('c1')], index: 0 },
+      { do: 'move', path: [...contacts, key('c1')], index: 1, then: { shown: [], unsaved: true } },
+    ],
+  },
+  {
+    name: 'the SIREN refused on submission, then the changes discarded',
+    given:
+      'the French supplier, its SIREN checked while typed, then refused by the server on submission: discarding the ' +
+      'changes drops that refusal, which held no check back, and the server is not asked about the same SIREN again',
+    today,
+    opens: french,
+    opened: { pending: [siren], requests: [asked('123456782', 'waiting')] },
+    moves: [
+      { do: 'answer', request: 0, issues: [], then: { pending: [], requests: [asked('123456782', 'answered')] } },
+      {
+        do: 'submit',
+        then: { touched: inputsOf(french), requests: [asked('123456782', 'answered'), submission('waiting')] },
+      },
+      {
+        do: 'answer',
+        request: 1,
+        issues: [issue('siren-taken', ...siren)],
+        then: {
+          shown: [issue('siren-taken', ...siren)],
+          requests: [asked('123456782', 'answered'), submission('answered')],
+        },
+      },
+      { do: 'discard', then: { touched: [], shown: [] } },
+    ],
+  },
+  {
+    name: 'the SIREN refused on submission, then given a foreign registration and discarded',
+    given:
+      'the French supplier, its SIREN refused by the server on submission, then a foreign registration entered: ' +
+      'the SIREN is held by an issue of the form, and asked about again once the changes discarded drop it',
+    today,
+    opens: french,
+    opened: { pending: [siren], requests: [asked('123456782', 'waiting')] },
+    moves: [
+      { do: 'answer', request: 0, issues: [], then: { pending: [], requests: [asked('123456782', 'answered')] } },
+      {
+        do: 'submit',
+        then: { touched: inputsOf(french), requests: [asked('123456782', 'answered'), submission('waiting')] },
+      },
+      {
+        do: 'answer',
+        request: 1,
+        issues: [issue('siren-taken', ...siren)],
+        then: {
+          shown: [issue('siren-taken', ...siren)],
+          requests: [asked('123456782', 'answered'), submission('answered')],
+        },
+      },
+      {
+        do: 'enter',
+        path: [...companyStep, 'foreignRegistration'],
+        value: 'HRB 123456',
+        then: {
+          shown: [
+            issue('siren-taken', ...siren),
+            issue('one-registration', ...siren),
+            issue('one-registration', ...companyStep, 'foreignRegistration'),
+          ],
+          dirty: [[...companyStep, 'foreignRegistration']],
+          unsaved: true,
+        },
+      },
+      {
+        do: 'discard',
+        then: {
+          touched: [],
+          shown: [],
+          dirty: [],
+          unsaved: false,
+          pending: [siren],
+          requests: [asked('123456782', 'answered'), submission('answered'), asked('123456782', 'waiting')],
+        },
+      },
+    ],
+  },
 ];
 
 // The family that plays every input of the form alone, from the tables of the catalogue: a value typed, then the one
