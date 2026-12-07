@@ -5,4 +5,10 @@
 set -euo pipefail
 
 repo_root="$(git rev-parse --show-toplevel)"
+# The refs being pushed, one line each: <local ref> <local sha> <remote ref> <remote sha>.
+refs=$(cat)
+# What this clone alone asks of a push, outside the repository, gets the same refs; its refusal counts as this hook's,
+# before the gate spends its minutes.
+local_hook=$(git rev-parse --git-common-dir)/local-pre-push
+if [ -x "$local_hook" ]; then "$local_hook" "$@" <<< "$refs"; fi
 bash "$repo_root/scripts/verify.sh"
