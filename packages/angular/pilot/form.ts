@@ -123,6 +123,9 @@ export interface ServerIssue {
 /** What the server tells of a SIREN while the user types it. */
 export type AskSiren = (siren: string, signal: AbortSignal) => Promise<readonly ServerIssue[]>;
 
+/** What the server tells of the email of a contact while the user types it. */
+export type AskEmail = (email: string, signal: AbortSignal) => Promise<readonly ServerIssue[]>;
+
 // What any form of the pilot does beside its checks: open empty, trim the legal name, read the server's answers.
 
 const emptyAddress = (): Address => ({ street: '', postalCode: '', city: '', country: '' });
@@ -295,6 +298,9 @@ function upTo<T>(path: SchemaPath<T[]>, length: number, element: (item: SchemaPa
   );
 }
 
+/** An email address: one @ and a dotted domain, each part without the separators, so that a failing match is linear. */
+const EMAIL = /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/;
+
 /** Whether `value`, lowercased, is shared by another element of `list` at `field`. */
 function sharedIgnoringCase<T>(list: readonly T[], field: (element: T) => unknown, value: unknown): boolean {
   if (!isFilled(value)) {
@@ -305,14 +311,17 @@ function sharedIgnoringCase<T>(list: readonly T[], field: (element: T) => unknow
 }
 
 /**
- * The schema of the pilot form on the day `today` (YYYY-MM-DD), the SIREN asked about through `askSiren`, the form
- * destroyed with `injector`; `sirenAsked` gives the SIREN the server is asked about, `undefined` while none is.
+ * The schema of the pilot form on the day `today` (YYYY-MM-DD), the SIREN asked about through `askSiren`, the email of
+ * each contact through `askEmail`, the form destroyed with `injector`; `sirenAsked` gives the SIREN the server is asked
+ * about, `undefined` while none is, and `emailAsked` the email of the contact of a key.
  */
 export function pilotSchema(
   today: string,
   askSiren: AskSiren | undefined,
   injector: Injector,
   sirenAsked?: () => string | undefined,
+  askEmail?: AskEmail,
+  emailAsked?: (key: string) => string | undefined,
 ) {
   const day = dayNumber(today);
   if (day === undefined) {
@@ -418,7 +427,7 @@ export function pilotSchema(
       filled(contact.lastName, 60);
       text(contact.email, 254);
       required(contact.email, { error: BAD_FORMAT });
-      pattern(contact.email, /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/, {
+      pattern(contact.email, EMAIL, {
         error: BAD_FORMAT,
         when: ({ value }) => value().length <= 254,
       });
@@ -430,6 +439,32 @@ export function pilotSchema(
       validate(contact.email, ({ value, valueOf }) =>
         sharedIgnoringCase(valueOf(p.contacts), (each) => each.email, value()) ? UNIQUE : undefined,
       );
+      if (askEmail !== undefined) {
+        // Asked once nothing else is wrong with the email, as the SIREN is, and for the same reasons given by
+        // `emailAsked`, the contact named by its key, kept from the last time Signal Forms asked (Requirement), and
+        // given the form's injector (Workaround), where the resource of a contact removed stays until the form goes. A
+        // contact removed drops its question: the parameters of its field, read again, throw (an orphan field), which
+        // ends the resource and aborts the request.
+        validateAsync(contact.email, {
+          params: ({ value, valueOf }) =>
+            isFilled(value()) ? { key: valueOf(contact.key), email: value() } : undefined,
+          factory: (params) => {
+            let key: string | undefined;
+            return resource({
+              params: () => {
+                const given = params();
+                key = given?.key ?? key;
+                return emailAsked === undefined ? given?.email : key === undefined ? undefined : emailAsked(key);
+              },
+              loader: ({ params: asked, abortSignal }) => askEmail(asked, abortSignal),
+              injector,
+            });
+          },
+          onSuccess: (issues) => issues.map((issue) => error(issue.code)),
+          // A check the server fails to answer holds nothing back: the server checks every email again on submission.
+          onError: () => undefined,
+        });
+      }
     });
     validate(p.contacts, ({ value }) =>
       value().filter((contact) => contact.primary === true).length === 1 ? undefined : error('rules.exactly'),
@@ -645,6 +680,32 @@ function fieldsBelow(tree: Tree, value: unknown, into: FieldState<unknown>[] = [
 /** A plain copy of the values: Signal Forms marks each list element it tracks with a property of its own. */
 const plain = <T>(values: T): T => structuredClone(values);
 
+const isObject = (value: unknown): value is Readonly<Record<string, unknown>> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/**
+ * `given`, each list element that `current` holds under the same key written into a copy of the object Signal Forms
+ * tracks it by, the property that marks it copied: its field, and the check of its email, stay.
+ */
+function kept(current: unknown, given: unknown): unknown {
+  if (Array.isArray(given)) {
+    const list: unknown[] = Array.isArray(current) ? current : [];
+    return given.map((element: unknown) => {
+      const key = isObject(element) ? element['key'] : undefined;
+      const same = key === undefined ? undefined : list.find((each) => isObject(each) && each['key'] === key);
+      return same === undefined ? element : kept(same, element);
+    });
+  }
+  if (!isObject(given)) {
+    return given;
+  }
+  const object = isObject(current) ? current : {};
+  return {
+    ...object,
+    ...Object.fromEntries(Object.entries(given).map(([name, value]) => [name, kept(object[name], value)])),
+  };
+}
+
 /** The pilot form, and what its screen reads beside the states of Signal Forms. */
 export interface PilotForm {
   readonly tree: FieldTree<Supplier>;
@@ -695,12 +756,16 @@ function withElement(values: unknown, path: readonly Segment[], element: { reado
 /** The sub-forms a box hides, by their path in the company. */
 const SUB_FORMS = ['billingAddress', 'parent'] as const;
 
-/** Builds the pilot form on `opens` in `injector`, the rules of `today`, the SIREN asked about through `askSiren`. */
+/**
+ * Builds the pilot form on `opens` in `injector`, the rules of `today`, the SIREN asked about through `askSiren`, the
+ * email of each contact through `askEmail`.
+ */
 export function createPilotForm(
   opens: Supplier,
   today: string,
   askSiren: AskSiren | undefined,
   injector: Injector,
+  askEmail?: AskEmail,
 ): PilotForm {
   // The values the form opened with, or the server saved last: a signal, so that a template reading `unsaved` follows.
   const opening = signal(plain(opens));
@@ -732,10 +797,21 @@ export function createPilotForm(
     return isFilled(siren) && isSiren(siren) && !isFilled(foreignRegistration) ? siren : undefined;
   });
 
+  // The email the server is asked about for the contact of `key`: entered, and held by none of the form's checks, read
+  // again from the values as the SIREN is; past five contacts, the form checks none of them one by one.
+  const emailAsked = (key: string): string | undefined => {
+    const { contacts } = model();
+    const email = contacts.find((contact) => contact.key === key)?.email;
+    const wellFormed = contacts.length > 5 || (email !== undefined && email.length <= 254 && EMAIL.test(email));
+    return isFilled(email) && wellFormed && !sharedIgnoringCase(contacts, (each) => each.email, email)
+      ? email
+      : undefined;
+  };
+
   const tree = form(
     model,
     (p) => {
-      pilotSchema(today, askSiren, injector, sirenAsked)(p);
+      pilotSchema(today, askSiren, injector, sirenAsked, askEmail, emailAsked)(p);
       validateTree(p, ({ fieldTree }) =>
         alive()
           .filter(({ issue }) => issue.severity !== 'warning')
@@ -855,7 +931,9 @@ export function createPilotForm(
     },
     discard: () => {
       cleared();
-      tree().reset(plain(opening()));
+      // Requirement: discarding the changes asks the server nothing about an email they left as it was; Signal Forms
+      // follows a list element by its object, and new objects would be new fields, each asking again.
+      tree().reset(kept(model(), plain(opening())) as Supplier);
     },
   };
 }

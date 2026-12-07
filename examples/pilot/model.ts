@@ -850,8 +850,16 @@ export const rules: Readonly<Record<string, PilotRule>> = {
     source: 'server',
     code: 'pilot.email_taken',
     says:
-      'On submission, the server finds the email of a contact already held by a contact of another supplier: the ' +
-      'issue follows that contact when the list is reordered, and goes once its email changes.',
+      'The server already holds the email of a contact for a contact of another supplier. A server that checks ' +
+      'emails while the user types is asked about the email of each contact once nothing else is wrong with it ' +
+      '(entered, well formed, shared by no other contact; past five contacts, the form checks none of them one by ' +
+      'one, and an email is asked about as it stands), those a draft opens with included: a contact moved keeps ' +
+      'its question and its answer; an answer for an email since replaced, or for a contact since removed, is ' +
+      'ignored, its question aborted, and that contact added back, or given back by a discard, is asked about ' +
+      'again; two emails no longer shared are both asked about; discarding the changes asks nothing about an email ' +
+      'they leave as it was; a submission waits for the checks in flight, and a check the server fails to answer, ' +
+      'or an issue of the server about the email, holds nothing back. On submission, the server checks every email ' +
+      'again: the issue follows that contact when the list is reordered, and goes once its email changes.',
     reads: ['contacts[*].email'],
     marks: ['contacts[*].email'],
   },

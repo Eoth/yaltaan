@@ -56,7 +56,8 @@ export type Action =
   // The server answers its request numbered `request` (from 0), with these issues, paths from the root of the values;
   // an answer to a submission without an issue saves the values, which become the ones the form opened with.
   | { readonly do: 'answer'; readonly request: number; readonly issues: readonly ExpectedIssue[] }
-  // The server fails to answer its request numbered `request`, a check of the SIREN: the request ends in an error.
+  // The server fails to answer its request numbered `request`, a check while the user types: the request ends in an
+  // error.
   | { readonly do: 'fail'; readonly request: number };
 
 /**
@@ -65,7 +66,10 @@ export type Action =
  */
 export type RequestState = 'waiting' | 'answered' | 'aborted' | 'failed';
 
-/** A request the server received: what it was asked, `siren <digits>` or `submission`, and where it stands. */
+/**
+ * A request the server received: what it was asked, `siren <digits>`, `email <address>` or `submission`, and where it
+ * stands.
+ */
 export interface Request {
   readonly ask: string;
   readonly state: RequestState;
@@ -102,6 +106,11 @@ export interface Interaction {
   readonly today: string;
   /** What every field of the form holds when it opens, a draft saved earlier: what `dirty` compares with. */
   readonly opens: Readonly<Record<string, unknown>>;
+  /**
+   * Whether the server checks the email of each contact while the user types; the interactions without it talk to a
+   * server that checks the SIREN alone, and ask nothing about the emails a draft holds.
+   */
+  readonly checksEmails?: true;
   /** What the form shows once open, where it differs from `closed`. */
   readonly opened?: Partial<Visible>;
   readonly moves: readonly Move[];
@@ -339,6 +348,18 @@ const billingFollows = edit(german, [...companyStep, 'billingSameAsHeadOffice'],
 const legalName = [...companyStep, 'legalName'];
 const asked = (digits: string, state: RequestState): Request => ({ ask: `siren ${digits}`, state });
 const submission = (state: RequestState): Request => ({ ask: 'submission', state });
+const emailAsked = (address: string, state: RequestState): Request => ({ ask: `email ${address}`, state });
+const claireEmail = [...contacts, key('c1'), 'email'];
+const karimEmail = [...contacts, key('c2'), 'email'];
+const [CLAIRE, KARIM] = (german['contacts'] as readonly Values[]).map((contact) => String(contact['email'])) as [
+  string,
+  string,
+];
+const KARIM_TYPED = 'karim.benali@mueller-praezision.example';
+const CLAIRE_TYPED = 'claire.durand@mueller-praezision.example';
+const KARIM_AGAIN = 'k.benali@mueller-praezision.example';
+/** The second contact of the German supplier, its email typed again. */
+const karimTyped = { ...(german['contacts'] as readonly Values[])[1]!, email: KARIM_TYPED };
 
 const written: readonly Interaction[] = [
   {
@@ -684,6 +705,404 @@ const written: readonly Interaction[] = [
           requests: [submission('answered'), submission('answered')],
         },
       },
+    ],
+  },
+  {
+    name: "a server check of a contact's email, its line moved while it waits",
+    given:
+      'the German supplier, whose server checks the emails of the contacts while they are typed: the question about ' +
+      'an email follows its contact through a move, and so does the answer',
+    today,
+    opens: german,
+    checksEmails: true,
+    opened: {
+      pending: [claireEmail, karimEmail],
+      requests: [emailAsked(CLAIRE, 'waiting'), emailAsked(KARIM, 'waiting')],
+    },
+    moves: [
+      {
+        do: 'answer',
+        request: 0,
+        issues: [],
+        then: { pending: [karimEmail], requests: [emailAsked(CLAIRE, 'answered'), emailAsked(KARIM, 'waiting')] },
+      },
+      {
+        do: 'answer',
+        request: 1,
+        issues: [],
+        then: { pending: [], requests: [emailAsked(CLAIRE, 'answered'), emailAsked(KARIM, 'answered')] },
+      },
+      {
+        do: 'enter',
+        path: karimEmail,
+        value: KARIM_TYPED,
+        then: {
+          pending: [karimEmail],
+          dirty: [karimEmail],
+          unsaved: true,
+          requests: [emailAsked(CLAIRE, 'answered'), emailAsked(KARIM, 'answered'), emailAsked(KARIM_TYPED, 'waiting')],
+        },
+      },
+      { do: 'leave', path: karimEmail, then: { touched: [karimEmail] } },
+      { do: 'move', path: [...contacts, key('c2')], index: 0 },
+      {
+        do: 'answer',
+        request: 2,
+        issues: [issue('contact-email-taken', ...karimEmail)],
+        then: {
+          pending: [],
+          shown: [issue('contact-email-taken', ...karimEmail)],
+          requests: [
+            emailAsked(CLAIRE, 'answered'),
+            emailAsked(KARIM, 'answered'),
+            emailAsked(KARIM_TYPED, 'answered'),
+          ],
+        },
+      },
+      {
+        do: 'enter',
+        path: karimEmail,
+        value: KARIM,
+        then: {
+          shown: [],
+          pending: [karimEmail],
+          dirty: [],
+          requests: [
+            emailAsked(CLAIRE, 'answered'),
+            emailAsked(KARIM, 'answered'),
+            emailAsked(KARIM_TYPED, 'answered'),
+            emailAsked(KARIM, 'waiting'),
+          ],
+        },
+      },
+    ],
+  },
+  {
+    name: "a server check of a contact's email, its line moved then removed while it waits",
+    given:
+      'the German supplier, whose server checks the emails of the contacts while they are typed: a contact removed ' +
+      'drops the question about its email; the same contact added back is asked about again, and the answer to the ' +
+      'question dropped, which comes afterwards, is ignored',
+    today,
+    opens: german,
+    checksEmails: true,
+    opened: {
+      pending: [claireEmail, karimEmail],
+      requests: [emailAsked(CLAIRE, 'waiting'), emailAsked(KARIM, 'waiting')],
+    },
+    moves: [
+      {
+        do: 'answer',
+        request: 0,
+        issues: [],
+        then: { pending: [karimEmail], requests: [emailAsked(CLAIRE, 'answered'), emailAsked(KARIM, 'waiting')] },
+      },
+      {
+        do: 'answer',
+        request: 1,
+        issues: [],
+        then: { pending: [], requests: [emailAsked(CLAIRE, 'answered'), emailAsked(KARIM, 'answered')] },
+      },
+      {
+        do: 'enter',
+        path: karimEmail,
+        value: KARIM_TYPED,
+        then: {
+          pending: [karimEmail],
+          dirty: [karimEmail],
+          unsaved: true,
+          requests: [emailAsked(CLAIRE, 'answered'), emailAsked(KARIM, 'answered'), emailAsked(KARIM_TYPED, 'waiting')],
+        },
+      },
+      { do: 'move', path: [...contacts, key('c2')], index: 0 },
+      {
+        do: 'remove',
+        path: [...contacts, key('c2')],
+        then: {
+          pending: [],
+          dirty: [],
+          requests: [emailAsked(CLAIRE, 'answered'), emailAsked(KARIM, 'answered'), emailAsked(KARIM_TYPED, 'aborted')],
+        },
+      },
+      {
+        do: 'insert',
+        path: contacts,
+        index: 0,
+        value: karimTyped,
+        then: {
+          pending: [karimEmail],
+          requests: [
+            emailAsked(CLAIRE, 'answered'),
+            emailAsked(KARIM, 'answered'),
+            emailAsked(KARIM_TYPED, 'aborted'),
+            emailAsked(KARIM_TYPED, 'waiting'),
+          ],
+        },
+      },
+      // The answer for the contact removed, which comes once the same contact is back with the same email: it is
+      // ignored, the contact waits for the answer to its own question.
+      { do: 'answer', request: 2, issues: [issue('contact-email-taken', ...karimEmail)] },
+      { do: 'leave', path: karimEmail, then: { touched: [karimEmail] } },
+      {
+        do: 'answer',
+        request: 3,
+        issues: [],
+        then: {
+          pending: [],
+          requests: [
+            emailAsked(CLAIRE, 'answered'),
+            emailAsked(KARIM, 'answered'),
+            emailAsked(KARIM_TYPED, 'aborted'),
+            emailAsked(KARIM_TYPED, 'answered'),
+          ],
+        },
+      },
+    ],
+  },
+  {
+    name: "a contact's email replaced while its check waits, then a check that fails",
+    given:
+      'the German supplier, whose server checks the emails of the contacts while they are typed: the answer for an ' +
+      'email since replaced, which comes while the contact is still on the list, is ignored; a check the server ' +
+      'fails to answer holds nothing back, and Next goes on',
+    today,
+    opens: german,
+    checksEmails: true,
+    opened: {
+      pending: [claireEmail, karimEmail],
+      requests: [emailAsked(CLAIRE, 'waiting'), emailAsked(KARIM, 'waiting')],
+    },
+    moves: [
+      {
+        do: 'answer',
+        request: 0,
+        issues: [],
+        then: { pending: [karimEmail], requests: [emailAsked(CLAIRE, 'answered'), emailAsked(KARIM, 'waiting')] },
+      },
+      {
+        do: 'answer',
+        request: 1,
+        issues: [],
+        then: { pending: [], requests: [emailAsked(CLAIRE, 'answered'), emailAsked(KARIM, 'answered')] },
+      },
+      {
+        do: 'enter',
+        path: karimEmail,
+        value: KARIM_TYPED,
+        then: {
+          pending: [karimEmail],
+          dirty: [karimEmail],
+          unsaved: true,
+          requests: [emailAsked(CLAIRE, 'answered'), emailAsked(KARIM, 'answered'), emailAsked(KARIM_TYPED, 'waiting')],
+        },
+      },
+      { do: 'leave', path: karimEmail, then: { touched: [karimEmail] } },
+      {
+        do: 'enter',
+        path: karimEmail,
+        value: KARIM_AGAIN,
+        then: {
+          requests: [
+            emailAsked(CLAIRE, 'answered'),
+            emailAsked(KARIM, 'answered'),
+            emailAsked(KARIM_TYPED, 'aborted'),
+            emailAsked(KARIM_AGAIN, 'waiting'),
+          ],
+        },
+      },
+      // The answer for the email replaced, which comes last: nothing changes.
+      { do: 'answer', request: 2, issues: [issue('contact-email-taken', ...karimEmail)] },
+      { do: 'go', step: 'contacts', then: { step: 'contacts' } },
+      {
+        do: 'fail',
+        request: 3,
+        then: {
+          pending: [],
+          requests: [
+            emailAsked(CLAIRE, 'answered'),
+            emailAsked(KARIM, 'answered'),
+            emailAsked(KARIM_TYPED, 'aborted'),
+            emailAsked(KARIM_AGAIN, 'failed'),
+          ],
+        },
+      },
+      { do: 'next', then: { step: 'bank', touched: inputsOf(german, 'contacts') } },
+    ],
+  },
+  {
+    name: 'two contacts sharing an email, asked about once told apart',
+    given:
+      'the German supplier, whose server checks the emails of the contacts while they are typed: an email another ' +
+      'contact shares is not asked about, and the question answered before is dropped; told apart by a change of the ' +
+      'first, both emails are asked about at once, numbered in the order of what they ask',
+    today,
+    opens: german,
+    checksEmails: true,
+    opened: {
+      pending: [claireEmail, karimEmail],
+      requests: [emailAsked(CLAIRE, 'waiting'), emailAsked(KARIM, 'waiting')],
+    },
+    moves: [
+      {
+        do: 'answer',
+        request: 0,
+        issues: [],
+        then: { pending: [karimEmail], requests: [emailAsked(CLAIRE, 'answered'), emailAsked(KARIM, 'waiting')] },
+      },
+      {
+        do: 'answer',
+        request: 1,
+        issues: [],
+        then: { pending: [], requests: [emailAsked(CLAIRE, 'answered'), emailAsked(KARIM, 'answered')] },
+      },
+      {
+        do: 'enter',
+        path: karimEmail,
+        value: CLAIRE,
+        then: { dirty: [karimEmail], unsaved: true },
+      },
+      {
+        do: 'leave',
+        path: karimEmail,
+        then: { touched: [karimEmail], shown: [issue('contact-email-unique', ...karimEmail)] },
+      },
+      {
+        do: 'enter',
+        path: claireEmail,
+        value: CLAIRE_TYPED,
+        then: {
+          shown: [],
+          dirty: [claireEmail, karimEmail],
+          pending: [claireEmail, karimEmail],
+          requests: [
+            emailAsked(CLAIRE, 'answered'),
+            emailAsked(KARIM, 'answered'),
+            emailAsked(CLAIRE, 'waiting'),
+            emailAsked(CLAIRE_TYPED, 'waiting'),
+          ],
+        },
+      },
+      {
+        do: 'answer',
+        request: 2,
+        issues: [issue('contact-email-taken', ...karimEmail)],
+        then: {
+          pending: [claireEmail],
+          shown: [issue('contact-email-taken', ...karimEmail)],
+          requests: [
+            emailAsked(CLAIRE, 'answered'),
+            emailAsked(KARIM, 'answered'),
+            emailAsked(CLAIRE, 'answered'),
+            emailAsked(CLAIRE_TYPED, 'waiting'),
+          ],
+        },
+      },
+    ],
+  },
+  {
+    name: "a contact's email checked, then the changes discarded",
+    given:
+      'the German supplier, whose server checks the emails of the contacts while they are typed, holding the email ' +
+      'of the second for another supplier: discarding the changes asks again about the email they changed back, ' +
+      'and nothing about the one they left as it was, whose answer stays',
+    today,
+    opens: german,
+    checksEmails: true,
+    opened: {
+      pending: [claireEmail, karimEmail],
+      requests: [emailAsked(CLAIRE, 'waiting'), emailAsked(KARIM, 'waiting')],
+    },
+    moves: [
+      {
+        do: 'answer',
+        request: 0,
+        issues: [],
+        then: { pending: [karimEmail], requests: [emailAsked(CLAIRE, 'answered'), emailAsked(KARIM, 'waiting')] },
+      },
+      {
+        do: 'answer',
+        request: 1,
+        issues: [issue('contact-email-taken', ...karimEmail)],
+        then: { pending: [], requests: [emailAsked(CLAIRE, 'answered'), emailAsked(KARIM, 'answered')] },
+      },
+      {
+        do: 'enter',
+        path: claireEmail,
+        value: CLAIRE_TYPED,
+        then: {
+          pending: [claireEmail],
+          dirty: [claireEmail],
+          unsaved: true,
+          requests: [
+            emailAsked(CLAIRE, 'answered'),
+            emailAsked(KARIM, 'answered'),
+            emailAsked(CLAIRE_TYPED, 'waiting'),
+          ],
+        },
+      },
+      {
+        do: 'discard',
+        then: {
+          dirty: [],
+          unsaved: false,
+          requests: [
+            emailAsked(CLAIRE, 'answered'),
+            emailAsked(KARIM, 'answered'),
+            emailAsked(CLAIRE_TYPED, 'aborted'),
+            emailAsked(CLAIRE, 'waiting'),
+          ],
+        },
+      },
+      { do: 'go', step: 'contacts', then: { step: 'contacts' } },
+      {
+        do: 'next',
+        then: { touched: inputsOf(german, 'contacts'), shown: [issue('contact-email-taken', ...karimEmail)] },
+      },
+    ],
+  },
+  {
+    name: "a contact's email refused on submission, then the changes discarded",
+    given:
+      'the German supplier, whose server checks the emails of the contacts while they are typed and found nothing: ' +
+      'the server refuses the submission for the email of the second; an issue of the server holds no check back, ' +
+      'so that discarding the changes, which drops it, asks nothing about the email it left as it was',
+    today,
+    opens: german,
+    checksEmails: true,
+    opened: {
+      pending: [claireEmail, karimEmail],
+      requests: [emailAsked(CLAIRE, 'waiting'), emailAsked(KARIM, 'waiting')],
+    },
+    moves: [
+      {
+        do: 'answer',
+        request: 0,
+        issues: [],
+        then: { pending: [karimEmail], requests: [emailAsked(CLAIRE, 'answered'), emailAsked(KARIM, 'waiting')] },
+      },
+      {
+        do: 'answer',
+        request: 1,
+        issues: [],
+        then: { pending: [], requests: [emailAsked(CLAIRE, 'answered'), emailAsked(KARIM, 'answered')] },
+      },
+      {
+        do: 'submit',
+        then: {
+          touched: inputsOf(german),
+          requests: [emailAsked(CLAIRE, 'answered'), emailAsked(KARIM, 'answered'), submission('waiting')],
+        },
+      },
+      {
+        do: 'answer',
+        request: 2,
+        issues: [issue('contact-email-taken', ...karimEmail)],
+        then: {
+          shown: [issue('contact-email-taken', ...karimEmail)],
+          requests: [emailAsked(CLAIRE, 'answered'), emailAsked(KARIM, 'answered'), submission('answered')],
+        },
+      },
+      { do: 'discard', then: { shown: [], touched: [] } },
     ],
   },
   {

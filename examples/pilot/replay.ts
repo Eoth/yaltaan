@@ -5,7 +5,8 @@
 // holds nothing; Submit does nothing while a submission waits for its answer; an issue is shown on a node at or above
 // an input touched, or below one, in a step Next checked, or once the form is submitted. The server records each
 // request and answers only when a scenario says so, an answer for a request whose signal the form aborted delivered
-// all the same: ignoring it is the form's work.
+// all the same: ignoring it is the form's work. The requests one action sends together are numbered in the order of
+// what they ask, whatever order the engine sent them in.
 //
 // After each action the replay compares what the engine shows with the scenario, every category whole, and the values
 // the engine holds with the values the actions give from the ones the form opened with. The screen and its server
@@ -45,6 +46,11 @@ export interface FieldState {
 export interface Server {
   /** Whether the server holds this SIREN: its answer, the issues it finds, paths from the root of the values. */
   siren(siren: string, signal: AbortSignal): Promise<readonly Placed[]>;
+  /**
+   * Whether the server holds this email of a contact for a contact of another supplier, answered as `siren` is; absent
+   * from a server that checks no email while the user types.
+   */
+  readonly email?: (email: string, signal: AbortSignal) => Promise<readonly Placed[]>;
 }
 
 /** The pilot form built by an engine, as the screen drives it: every path names list elements by their key. */
@@ -177,39 +183,51 @@ export interface Screen {
 
 /**
  * Opens the pilot form the engine `open` builds on `opens`, the rules of `today`, inside the screen and beside the
- * server: every engine is driven by the same screen and the same server. An answer or a failure of the server names its
- * request by its number in `look().requests`.
+ * server: every engine is driven by the same screen and the same server, which checks the emails of the contacts
+ * while the user types when `checksEmails` says so. An answer or a failure of the server names its request by its
+ * number in `look().requests`.
  */
 export async function openScreen(
   opens: Readonly<Record<string, unknown>>,
   today: string,
   open: OpenEngine,
+  options: { readonly checksEmails?: boolean } = {},
 ): Promise<Screen> {
   const requests: Asked[] = [];
+  /** A request of a check while the user types, `ask` what the server is asked: answered when a scenario says so. */
+  const check = (ask: string, signal: AbortSignal): Promise<readonly Placed[]> =>
+    new Promise((resolve, reject) => {
+      const request: Asked = { ask, deliver: resolve, fail: reject, state: signal.aborted ? 'aborted' : 'waiting' };
+      // An abort counts only before the answer: one after it, as an engine may abort every earlier run, is unseen.
+      signal.addEventListener('abort', () => {
+        if (request.state === 'waiting') {
+          request.state = 'aborted';
+        }
+      });
+      requests.push(request);
+    });
   const server: Server = {
-    siren: (siren, signal) =>
-      new Promise((resolve, reject) => {
-        const request: Asked = {
-          ask: `siren ${siren}`,
-          deliver: resolve,
-          fail: reject,
-          state: signal.aborted ? 'aborted' : 'waiting',
-        };
-        // An abort counts only before the answer: one after it, as an engine may abort every earlier run, is unseen.
-        signal.addEventListener('abort', () => {
-          if (request.state === 'waiting') {
-            request.state = 'aborted';
-          }
-        });
-        requests.push(request);
-      }),
+    siren: (siren, signal) => check(`siren ${siren}`, signal),
+    ...(options.checksEmails ? { email: (email: string, signal: AbortSignal) => check(`email ${email}`, signal) } : {}),
   };
   let opening: unknown = opens;
   let values: unknown = opens;
   let step: Step = steps[0];
   const checked = new Set<Step>();
+  /**
+   * Numbers the requests sent since the first `from` in the order of what they ask: the checks an action starts
+   * together, as two emails no longer shared, go out at once, in whatever order an engine sends them.
+   */
+  const number = (from: number): void => {
+    requests.splice(
+      from,
+      Infinity,
+      ...requests.slice(from).sort((a, b) => (a.ask < b.ask ? -1 : a.ask > b.ask ? 1 : 0)),
+    );
+  };
   const engine = open(opens, today, server);
   await engine.settle();
+  number(0);
 
   function look(): Visible {
     const shownFields = engine.fields().filter((field) => isInput(pathPattern(field.path)));
@@ -231,6 +249,7 @@ export async function openScreen(
   }
 
   async function act(action: Action): Promise<void> {
+    const sent = requests.length;
     switch (action.do) {
       // An input gives a value of its own each time, a list of choices a new list: never the one the form opened with.
       case 'enter':
@@ -312,6 +331,7 @@ export async function openScreen(
     }
     values = applied(values, action);
     await engine.settle();
+    number(sent);
   }
 
   return { engine, act, look, values: () => values, opening: () => opening };
@@ -340,7 +360,9 @@ export async function replay(interaction: Interaction, open: OpenEngine): Promis
   let expected: Visible = { ...closed, ...interaction.opened };
   let screen: Screen;
   try {
-    screen = await openScreen(interaction.opens, interaction.today, open);
+    screen = await openScreen(interaction.opens, interaction.today, open, {
+      checksEmails: interaction.checksEmails === true,
+    });
   } catch (error) {
     return [`opening: ${(error as Error).message}`];
   }

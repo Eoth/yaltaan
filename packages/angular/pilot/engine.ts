@@ -71,6 +71,7 @@ export function signalFormsEngine(
       today,
       (siren, signal) => server.siren(siren, signal),
       injector,
+      server.email,
     );
     const { tree } = pilot;
     const application = injector.get(ApplicationRef);

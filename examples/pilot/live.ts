@@ -11,10 +11,11 @@
 // submission, neither checked nor read by a rule, whatever it holds.
 //
 // Given a server, the form asks it whether it holds the SIREN while the user types, once nothing else is wrong with
-// the SIREN, through a validator of the field: the interaction scenarios (interactions.ts) play it through the engine
-// at the end of this file (`liveEngine`), which drives the form as the screen of replay.ts asks. What the server
-// answers a submission with is put on the nodes its paths name (`placeIssues`), a contact named by its business key: it
-// follows its node and goes once that node's value changes.
+// the SIREN, through a validator of the field, and, when the server checks emails, whether it holds the email of each
+// contact alike: the interaction scenarios (interactions.ts) play it through the engine at the end of this file
+// (`liveEngine`), which drives the form as the screen of replay.ts asks. What the server answers a submission with is
+// put on the nodes its paths name (`placeIssues`), a contact named by its business key: it follows its node and goes
+// once that node's value changes.
 import type { Issue } from '@yaltaan/core/issue';
 import type { Path } from '@yaltaan/core/path';
 import type { Result } from '@yaltaan/core/result';
@@ -53,6 +54,30 @@ function sirenInput(server: Server | undefined): Spec {
   });
 }
 
+/** The length of the path of a contact's email from the root, where the server's answer about it goes. */
+const CONTACT_EMAIL_DEPTH = ['contacts', { key: '' }, 'email'].length;
+
+/**
+ * The email of a contact, asked about to `server` once entered and nothing else is wrong with it, when the server
+ * checks emails while the user types: the form drops the question of an email replaced or of a contact removed.
+ */
+function emailInput(server: Server | undefined): Spec {
+  const ask = server?.email;
+  if (ask === undefined) {
+    return input();
+  }
+  return field<unknown>(undefined, {
+    validate: async (email, { signal }): Promise<Issue[]> => {
+      if (typeof email !== 'string' || email === '') {
+        return [];
+      }
+      // A check the server fails to answer holds nothing back: the server checks every email again on submission.
+      const answered = await ask(email, signal).catch(() => []);
+      return answered.map((issue) => ({ code: issue.code, path: issue.path.slice(CONTACT_EMAIL_DEPTH) }));
+    },
+  });
+}
+
 /** The fields of an object schema, one per entry, each read by its entry, a nested object schema a group of its own. */
 function fieldsOf(entries: Readonly<Record<string, unknown>>): Record<string, Spec> {
   return Object.fromEntries(
@@ -81,7 +106,7 @@ const keyed = { identity: ['key'] };
 
 /**
  * The description of the pilot form: what `createForm` builds, the rules of `today` at its root, the SIREN asked about
- * to `server` when there is one.
+ * to `server` when there is one, and the email of each contact when that server checks emails.
  */
 export function liveSpec(today: string, server?: Server): Spec {
   return group(
@@ -107,7 +132,7 @@ export function liveSpec(today: string, server?: Server): Spec {
           key: input(),
           firstName: input(),
           lastName: input(),
-          email: input(),
+          email: emailInput(server),
           phone: input(),
           roles: field<unknown>([]),
           primary: field(false),
@@ -274,7 +299,7 @@ interface DrivenForm extends DrivenNode {
 
 const businessKey = (item: LiveNode): string => String((item.raw.get() as { key?: unknown }).key);
 
-/** Builds the pilot form on `opens`, the values it opens with, its SIREN asked about to `server`. */
+/** Builds the pilot form on `opens`, the values it opens with, its SIREN and its emails asked about to `server`. */
 export function liveEngine(opens: Readonly<Record<string, unknown>>, today: string, server: Server): Engine {
   const spec = liveSpec(today, server);
   const form = createForm(spec) as unknown as DrivenForm;

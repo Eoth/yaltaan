@@ -2,10 +2,11 @@
 // one written with Angular Signal Forms alone (form.ts). Sequences of actions drawn by fast-check, the user's (enter a
 // value, set one back, leave an input, check or clear a box that shows a sub-form, show one to type in it then hide it
 // again, add, remove or move a list element, go to a step, Next, Submit, discard) and the server's (an answer to a
-// check of the SIREN or to a submission, a check it fails to answer), are played on both forms through the same screen
-// and the same server (examples/pilot/replay.ts), on every input or, half the time, on those of one step; after each
-// action, what the two forms show is compared, every category whole, with every issue each holds, shown or not, and
-// the values each holds. A difference fails with the actions played up to it, and fast-check's seed.
+// check of the SIREN, of a contact's email or to a submission, a check it fails to answer), are played on both forms
+// through the same screen and the same server (examples/pilot/replay.ts), which checks the emails of the contacts half
+// the time, on every input or, half the time, on those of one step; after each action, what the two forms show is
+// compared, every category whole, with every issue each holds, shown or not, and the values each holds. A difference
+// fails with the actions played up to it, and fast-check's seed.
 //
 // The scenarios of interactions.ts judge each form by what a reader wrote; this judge finds what no reader thought of,
 // as long as the other form gets it right: a mistake both forms make alike is not seen here, and a difference that
@@ -168,7 +169,7 @@ function elementsOf(values: unknown): [PilotPath, number][] {
  * The inputs the server checks while the user types, entered on their own as well: one among the twenty-odd inputs of
  * its step, an entry drawn at random would seldom reach one.
  */
-const ASKED_WHILE_TYPING: readonly string[] = ['company.siren'];
+const ASKED_WHILE_TYPING: readonly string[] = ['company.siren', 'contacts[*].email'];
 
 /** The value at `path`, a list element named by its key. */
 function valueAt(values: unknown, path: PilotPath): unknown {
@@ -265,6 +266,20 @@ function submissionAnswer(values: unknown, b: number, c: number): Extract<Action
   const elements = elementsOf(values).filter(([path]) => pathPattern(path.slice(0, -1)) === list);
   const element = elements[c % Math.max(1, elements.length)];
   return element === undefined ? [] : [{ rule, path: [...element[0], ...pattern.slice(list.length + 4).split('.')] }];
+}
+
+/**
+ * The issue the server finds when a check while the user types, of the SIREN or of an email, finds one: on the contact
+ * holding that email, or on the first one when none holds it now, as a server names the contact it was asked about.
+ */
+function checkAnswer(values: unknown, ask: string): Extract<Action, { do: 'answer' }>['issues'] {
+  if (ask.startsWith('siren ')) {
+    return [{ rule: 'siren-taken', path: ['company', 'siren'] }];
+  }
+  const contacts = elementsOf(values).filter(([path]) => pathPattern(path) === 'contacts[*]');
+  const holder =
+    contacts.find(([path]) => `email ${String(valueAt(values, [...path, 'email']))}` === ask) ?? contacts[0];
+  return [{ rule: 'contact-email-taken', path: [...(holder?.[0] ?? ['contacts', { key: 'c1' }]), 'email'] }];
 }
 
 /** How a sequence is played: every input and list, or those of `step` alone. */
@@ -370,8 +385,8 @@ function actionOf(
       return { do: drawn.kind };
     case 'answer':
     case 'fail': {
-      // A check of the SIREN may be answered after the form aborted it, as a server does; a submission only while it
-      // waits; the server never fails a submission.
+      // A check while the user types may be answered after the form aborted it, as a server does; a submission only
+      // while it waits; the server never fails a submission.
       const requests = screen
         .look()
         .requests.flatMap(({ ask, state }, index) =>
@@ -394,7 +409,7 @@ function actionOf(
           ? submissionAnswer(values, b, c)
           : b % 2 === 0
             ? []
-            : [{ rule: 'siren-taken', path: ['company', 'siren'] }];
+            : checkAnswer(values, request.ask);
       return { do: 'answer', request: request.index, issues };
     }
   }
@@ -429,17 +444,27 @@ const openings = [...new Map(interactions.toReversed().map((each) => [JSON.strin
  * Plays `drawn` on both forms opened as the opening numbered `opening`, on every input and list or, as a user who works
  * on one step, on those of the step numbered `focus` alone; throws at the first difference.
  */
-async function lockstep(opening: number, focus: number | undefined, drawnActions: readonly Drawn[]): Promise<void> {
+async function lockstep(
+  opening: number,
+  focus: number | undefined,
+  checksEmails: boolean,
+  drawnActions: readonly Drawn[],
+): Promise<void> {
   const interaction = openings[opening % openings.length]!;
   const injector = createEnvironmentInjector([], environment);
   const step = focus === undefined ? undefined : steps[focus % steps.length];
-  const played: string[] = [`opens as "${interaction.name}"${step === undefined ? '' : `, works on the step ${step}`}`];
+  const played: string[] = [
+    `opens as "${interaction.name}"${step === undefined ? '' : `, works on the step ${step}`}` +
+      (checksEmails ? ', the server checking emails' : ''),
+  ];
   const fail = (what: string): never => {
     throw new Error(`${what}\n  after:\n    ${played.join('\n    ')}`);
   };
   try {
-    const live = await openScreen(interaction.opens, interaction.today, liveEngine);
-    const angular = await openScreen(interaction.opens, interaction.today, signalFormsEngine(injector));
+    const live = await openScreen(interaction.opens, interaction.today, liveEngine, { checksEmails });
+    const angular = await openScreen(interaction.opens, interaction.today, signalFormsEngine(injector), {
+      checksEmails,
+    });
     const settled = new Set<number>();
     let made = 0;
     const fresh = (): string => `n${(made += 1)}`;
@@ -501,6 +526,7 @@ test('both forms of the pilot show the same after every action of sequences draw
     fc.asyncProperty(
       pick,
       fc.option(pick, { freq: 2, nil: undefined }),
+      fc.boolean(),
       fc.array(actions, { minLength: 1, maxLength: 40, size: 'max' }),
       lockstep,
     ),
