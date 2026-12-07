@@ -763,21 +763,39 @@ test('rewire: a node given dependencies created after it keeps its values, its l
   assert.deepEqual(order, ['early 20', 'late 20']);
 });
 
-/** The fastest of five runs, in nanoseconds: the least disturbed by the rest of the machine. */
-function fastest(run: () => void): number {
-  let best = Number.POSITIVE_INFINITY;
-  for (let attempt = 0; attempt < 5; attempt++) {
-    const started = process.hrtime.bigint();
-    run();
-    best = Math.min(best, Number(process.hrtime.bigint() - started));
-  }
-  return best;
+/** The time of one run, in nanoseconds. */
+function time(run: () => void): number {
+  const started = process.hrtime.bigint();
+  run();
+  return Number(process.hrtime.bigint() - started);
 }
 
-/** Throws when `large` takes more than `limit` times as long as `small`: the same work at another size. */
+/**
+ * Throws when `large` takes more than `limit` times as long as `small`: the same work at another size, compared by
+ * the fastest run of each, the least disturbed by the rest of the machine. The two sizes run by turns, fifteen times
+ * each: a disturbance as long as several runs, which slowed every run of one size when each ran in a block of five,
+ * now slows runs of both. Blocks read 8.1 and 8.3 for a ratio of about 2 on a shared machine; a median of the
+ * ratios of pairs gave 3 false reds in 400 verdicts under a steady load, these minima none in 700.
+ */
 function assertScales(what: string, small: () => void, large: () => void, limit: number): void {
-  fastest(small);
-  const ratio = fastest(large) / fastest(small);
+  for (let warm = 0; warm < 2; warm++) {
+    small();
+    large();
+  }
+  let fastestSmall = Number.POSITIVE_INFINITY;
+  let fastestLarge = Number.POSITIVE_INFINITY;
+  for (let turn = 0; turn < 15; turn++) {
+    // Each size goes first every other turn: neither always runs on the caches the other leaves.
+    for (const size of turn % 2 ? [large, small] : [small, large]) {
+      const took = time(size);
+      if (size === small) {
+        fastestSmall = Math.min(fastestSmall, took);
+      } else {
+        fastestLarge = Math.min(fastestLarge, took);
+      }
+    }
+  }
+  const ratio = fastestLarge / fastestSmall;
   assert.ok(ratio < limit, `${what}: ${ratio.toFixed(1)} times as long, more than ${limit}`);
 }
 
