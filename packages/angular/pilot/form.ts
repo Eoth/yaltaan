@@ -4,8 +4,9 @@
 // checks of one field that no schema states (checksums, days of the calendar) are the pilot's own, shared with that
 // form (examples/pilot/checks.ts).
 //
-// Two parts, counted apart: the validators, which any form of the pilot needs; and what the product requires that
-// Signal Forms does not give (`PilotForm` below), each requirement under a comment that starts with "Requirement".
+// Three parts: the validators and what the server receives (`toServer`, the derived values with it), which any form of
+// the pilot needs; and, counted apart, what the product requires that Signal Forms does not give (`PilotForm` below),
+// each requirement under a comment that starts with "Requirement".
 import { computed, linkedSignal, resource, signal, type Injector, type Signal } from '@angular/core';
 import {
   applyEach,
@@ -620,6 +621,57 @@ export function pilotSchema(
   };
 }
 
+// What the server receives: the values as entered, the sub-forms a box hides as the catalogue derives them, and the
+// values derived from the rest. An input left empty holds '' or `null`, which the server reads as nothing entered.
+
+/** The values the server receives: the parent company only while its box is checked, and the derived values. */
+export type Sent = Omit<Supplier, 'company' | 'catalogue'> & {
+  readonly company: Omit<Supplier['company'], 'parent'> & { readonly parent?: ParentCompany };
+  readonly catalogue: {
+    readonly currency: string;
+    readonly products: readonly (Product & { readonly priceIncludingVat?: number })[];
+    readonly summary: { readonly productCount: number; readonly highestDiscount: number };
+  };
+};
+
+/** Two digits after the point, half away from zero, on the number as written: 1.005 gives 1.01, not 1. */
+const cents = new Intl.NumberFormat('en-US', {
+  maximumFractionDigits: 2,
+  roundingMode: 'halfExpand',
+  useGrouping: false,
+});
+
+/** The price with tax of `product`, rounded to the cent; its unit price when it is not taxable; none without a rate. */
+export function priceIncludingVat({ unitPrice, taxable, vatRate }: Product): number | undefined {
+  if (unitPrice === null || !taxable) {
+    return unitPrice ?? undefined;
+  }
+  return vatRate === '' ? undefined : Number(cents.format(unitPrice * (1 + vatRate / 100)));
+}
+
+/** What the server receives of `values`. */
+export function toServer(values: Supplier): Sent {
+  const { parent, ...company } = values.company;
+  const { products } = values.catalogue;
+  const discounts = products.flatMap((product) => product.volumeDiscounts.map((tier) => tier.discountPercent ?? 0));
+  return {
+    ...values,
+    company: {
+      ...company,
+      billingAddress: company.billingSameAsHeadOffice ? { ...company.headOffice } : company.billingAddress,
+      ...(company.hasParentCompany ? { parent } : {}),
+    },
+    catalogue: {
+      ...values.catalogue,
+      products: products.map((product) => {
+        const price = priceIncludingVat(product);
+        return price === undefined ? product : { ...product, priceIncludingVat: price };
+      }),
+      summary: { productCount: products.length, highestDiscount: Math.max(0, ...discounts) },
+    },
+  };
+}
+
 // What the product requires that Signal Forms does not give.
 
 type Segment = ServerIssue['path'][number];
@@ -726,8 +778,8 @@ export interface PilotForm {
   remove(path: readonly Segment[]): void;
   /** Moves the list element at `path` to `index`. */
   move(path: readonly Segment[], index: number): void;
-  /** Touches every field and submits; whether the values are sent, nothing holding them back. */
-  submit(): boolean;
+  /** Touches every field and submits; whether the values are sent, nothing holding them back, to `send` if given. */
+  submit(send?: (values: Sent) => void): boolean;
   /** Puts what the server answered the submission with on the fields its paths name, in place of any earlier answer. */
   answer(issues: readonly ServerIssue[]): void;
   /** The server saved the values: they become the ones the form opened with. */
@@ -892,14 +944,15 @@ export function createPilotForm(
         return list.filter((element) => element !== item).toSpliced(index, 0, item);
       });
     },
-    submit: () => {
+    submit: (send) => {
       submitted.set(true);
       touch(tree);
       let sending = false;
       void submit(tree, {
         ignoreValidators: 'none',
-        action: () => {
+        action: (values) => {
           sending = true;
+          send?.(toServer(values().value()));
           return new Promise<undefined>((resolve) => (finish = () => resolve(undefined)));
         },
       });
