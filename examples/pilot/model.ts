@@ -920,37 +920,6 @@ export const derivations: Readonly<Record<string, PilotDerivation>> = {
   },
 };
 
-/** The countries of the European Union, for the VAT requirement. */
-export const euCountries: ReadonlySet<Country> = new Set([
-  'AT',
-  'BE',
-  'BG',
-  'CY',
-  'CZ',
-  'DE',
-  'DK',
-  'EE',
-  'ES',
-  'FI',
-  'FR',
-  'GR',
-  'HR',
-  'HU',
-  'IE',
-  'IT',
-  'LT',
-  'LU',
-  'LV',
-  'MT',
-  'NL',
-  'PL',
-  'PT',
-  'RO',
-  'SE',
-  'SI',
-  'SK',
-]);
-
 /** The pattern of a concrete path: property names joined by dots, every list element written `[*]`. */
 export function pathPattern(path: PilotPath): string {
   let pattern = '';

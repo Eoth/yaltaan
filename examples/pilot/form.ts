@@ -24,8 +24,7 @@ import {
 import * as schemaLibrary from '@yaltaan/schema';
 import { parse, type Schema } from '@yaltaan/schema';
 
-import { dayNumber, frenchVatKey, isIban, isSiren, outsideSepa } from './checks.ts';
-import { euCountries } from './model.ts';
+import { dayNumber, euCountries, frenchVatKey, isIban, isSiren, outsideSepa } from './checks.ts';
 import type { ServerAnswer } from './scenarios.ts';
 
 type Values = Readonly<Record<string, unknown>>;

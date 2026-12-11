@@ -1,8 +1,7 @@
 // The checks of one field that no schema states, as an application writes them whatever builds its form: a checksum,
-// a day of the calendar, the SEPA area. Both forms of the pilot read them, the one written with the library (form.ts)
-// and the one written with Angular Signal Forms alone (packages/angular/pilot/), so that neither counts them against
-// the other. Nothing here imports a library.
-import { euCountries } from './model.ts';
+// a day of the calendar, the European Union and the SEPA area. Both forms of the pilot read them, the one written with
+// the library (form.ts) and the one written with Angular Signal Forms alone (packages/angular/pilot/), so that neither
+// counts them against the other. Nothing here imports a library, nor the catalogue of the scenarios.
 
 /** A SIREN: nine digits whose Luhn sum is a multiple of ten. */
 export function isSiren(text: string): boolean {
@@ -48,6 +47,37 @@ export function dayNumber(text: unknown): number | undefined {
     ? time / 86_400_000
     : undefined;
 }
+
+/** The countries of the European Union, for the VAT requirement. */
+export const euCountries: ReadonlySet<string> = new Set([
+  'AT',
+  'BE',
+  'BG',
+  'CY',
+  'CZ',
+  'DE',
+  'DK',
+  'EE',
+  'ES',
+  'FI',
+  'FR',
+  'GR',
+  'HR',
+  'HU',
+  'IE',
+  'IT',
+  'LT',
+  'LU',
+  'LV',
+  'MT',
+  'NL',
+  'PL',
+  'PT',
+  'RO',
+  'SE',
+  'SI',
+  'SK',
+]);
 
 const SEPA: ReadonlySet<string> = new Set([...euCountries, 'AD', 'CH', 'GB', 'IS', 'LI', 'MC', 'NO', 'SM', 'VA']);
 

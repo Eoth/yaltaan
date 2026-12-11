@@ -30,8 +30,7 @@ import {
   type ValidationError,
 } from '@angular/forms/signals';
 
-import { dayNumber, frenchVatKey, isIban, isSiren, outsideSepa } from '../../../examples/pilot/checks.ts';
-import { euCountries } from '../../../examples/pilot/model.ts';
+import { dayNumber, euCountries, frenchVatKey, isIban, isSiren, outsideSepa } from '../../../examples/pilot/checks.ts';
 
 // The values, every field held whether entered or not: '' in an empty text, date or choice, `null` in an empty number.
 
