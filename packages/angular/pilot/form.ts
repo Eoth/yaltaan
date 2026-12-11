@@ -760,8 +760,11 @@ function kept(current: unknown, given: unknown): unknown {
 /** The pilot form, and what its screen reads beside the states of Signal Forms. */
 export interface PilotForm {
   readonly tree: FieldTree<Supplier>;
-  /** Whether the field at `path` is shown and holds another value than its element opened with, or was added with. */
-  dirty(path: readonly Segment[]): boolean;
+  /**
+   * Whether `field`, at `path`, is shown and holds another value than its element opened with, or was added with; it
+   * reads that field's value alone, so that a template reading it follows no other field.
+   */
+  dirty(field: FieldState<unknown>, path: readonly Segment[]): boolean;
   /** Whether the values shown differ from the ones the form opened with, a list reordered or resized included. */
   unsaved(): boolean;
   /** Whether a field shows touched, touched while a box hid it included. */
@@ -912,14 +915,8 @@ export function createPilotForm(
 
   return {
     tree,
-    dirty: (path) => {
-      const field = fieldAt(tree, model(), path);
-      return (
-        field !== undefined &&
-        !field().hidden() &&
-        JSON.stringify(valueAt(model(), path)) !== JSON.stringify(valueAt(baseline(), path))
-      );
-    },
+    dirty: (field, path) =>
+      !field.hidden() && JSON.stringify(field.value()) !== JSON.stringify(valueAt(baseline(), path)),
     unsaved: () => JSON.stringify(shown(model())) !== JSON.stringify(shown(opening())),
     touched: (field) => field.touched() || (touchedHidden().has(field) && !field.hidden()),
     submitted,

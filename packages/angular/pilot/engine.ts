@@ -114,7 +114,7 @@ export function signalFormsEngine(
               shown.push({
                 path,
                 touched: own ? state.touched() : pilot.touched(state),
-                dirty: own ? state.dirty() : pilot.dirty(path),
+                dirty: own ? state.dirty() : pilot.dirty(state, path),
                 pending: state.pending(),
               });
             }
