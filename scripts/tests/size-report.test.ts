@@ -260,15 +260,16 @@ test('the budget file is a header and one well-formed row per scenario of the li
       'yaltaan/core-omit\t160\thypothesis\n' +
       'references/es-toolkit-omit\t100\thypothesis\n' +
       'yaltaan/rules-five\t1k\thypothesis\n' +
-      'yaltaan/form\t7000\tguess\n',
+      'yaltaan/form\t7000\tguess\n' +
+      'yaltaan/form-array\t10000\tpilot\n',
   );
-  assert.deepEqual([...budgets.keys()], ['yaltaan/core-omit']);
+  assert.deepEqual([...budgets.keys()], ['yaltaan/core-omit', 'yaltaan/form-array']);
   assert.deepEqual(problems, [
     `${BUDGET_FILE}:4: yaltaan/core-omit already has a budget`,
     `${BUDGET_FILE}:5: a row is "yaltaan/<scenario><TAB><bytes><TAB><basis>", ` +
       'not "references/es-toolkit-omit\\t100\\thypothesis"',
     `${BUDGET_FILE}:6: the budget of yaltaan/rules-five must be a whole number of bytes, not "1k"`,
-    `${BUDGET_FILE}:7: the basis of yaltaan/form is a references/ scenario or "hypothesis"`,
+    `${BUDGET_FILE}:7: the basis of yaltaan/form is a references/ scenario, "pilot" or "hypothesis"`,
   ]);
   assert.deepEqual(parseBudgets('yaltaan/a\t1\thypothesis\n').problems, [
     `${BUDGET_FILE}:1: the header must be "scenario<TAB>brotli<TAB>basis"`,
@@ -280,9 +281,16 @@ test('a scenario of the library needs a budget and must hold it under every bund
     BUDGET_HEADER +
       'yaltaan/core-omit\t150\treferences/es-toolkit-omit\n' +
       'yaltaan/core-reactive\t1000\treferences/missing\n' +
-      'yaltaan/schema-login\t1500\thypothesis\n',
+      'yaltaan/schema-login\t1500\thypothesis\n' +
+      'yaltaan/form-array\t10000\tpilot\n',
   );
-  const scenarios = ['references/es-toolkit-omit', 'yaltaan/core-omit', 'yaltaan/core-reactive', 'yaltaan/unbudgeted'];
+  const scenarios = [
+    'references/es-toolkit-omit',
+    'yaltaan/core-omit',
+    'yaltaan/core-reactive',
+    'yaltaan/form-array',
+    'yaltaan/unbudgeted',
+  ];
   const rows = [row('yaltaan/core-omit', 'esbuild', 150), row('yaltaan/core-omit', 'rollup', 151)];
   const { problems, awaiting } = checkBudgets(budgets, scenarios, rows);
   assert.deepEqual(awaiting, ['yaltaan/schema-login']);
@@ -307,7 +315,9 @@ test('the budget file of this repository is well formed and calibrated against e
   const { budgets, problems } = parseBudgets(fs.readFileSync(path.join(repositoryRoot, BUDGET_FILE), 'utf8'));
   assert.deepEqual(problems, []);
   for (const budget of budgets.values()) {
-    if (budget.basis !== 'hypothesis') {
+    if (budget.basis === 'pilot') {
+      assert.ok(fs.existsSync(path.join(repositoryRoot, 'bench/pilot/report.ts')), budget.scenario);
+    } else if (budget.basis !== 'hypothesis') {
       assert.ok(fs.existsSync(path.join(repositoryRoot, 'bench/size', `${budget.basis}.js`)), budget.basis);
     }
   }

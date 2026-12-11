@@ -25,6 +25,13 @@ export const BUDGET_FILE = 'bench/size/budgets.tsv';
 /** Scenario folders: the library's own, which need a budget, and the reference libraries'. */
 export const OWN = 'yaltaan';
 export const REFERENCES = 'references';
+/** The basis of a budget no measurement calibrated yet. */
+export const HYPOTHESIS = 'hypothesis';
+/**
+ * The basis of a budget the pilot form calibrated: the form of the library measured against the same form written with
+ * Angular Signal Forms alone (bench/pilot/report.ts), a whole application, which no scenario of this folder holds.
+ */
+export const PILOT = 'pilot';
 
 export interface Sizes {
   readonly raw: number;
@@ -44,7 +51,7 @@ export interface Budget {
   readonly scenario: string;
   /** Most bytes, minified and brotli-compressed, under every bundler. */
   readonly brotli: number;
-  /** The reference scenario the budget was calibrated against, or `hypothesis`. */
+  /** The reference scenario the budget was calibrated against, `pilot`, or `hypothesis`. */
   readonly basis: string;
 }
 
@@ -182,8 +189,8 @@ export function parseBudgets(text: string): { budgets: Map<string, Budget>; prob
       problems.push(
         `${where}: the budget of ${scenario} must be a whole number of bytes, not ${JSON.stringify(brotli)}`,
       );
-    } else if (basis !== 'hypothesis' && !basis.startsWith(`${REFERENCES}/`)) {
-      problems.push(`${where}: the basis of ${scenario} is a ${REFERENCES}/ scenario or "hypothesis"`);
+    } else if (basis !== HYPOTHESIS && basis !== PILOT && !basis.startsWith(`${REFERENCES}/`)) {
+      problems.push(`${where}: the basis of ${scenario} is a ${REFERENCES}/ scenario, "${PILOT}" or "${HYPOTHESIS}"`);
     } else if (budgets.has(scenario)) {
       problems.push(`${where}: ${scenario} already has a budget`);
     } else {
@@ -205,7 +212,7 @@ export function checkBudgets(
   const problems: string[] = [];
   const awaiting: string[] = [];
   for (const budget of budgets.values()) {
-    if (budget.basis !== 'hypothesis' && !scenarios.includes(budget.basis)) {
+    if (budget.basis.startsWith(`${REFERENCES}/`) && !scenarios.includes(budget.basis)) {
       problems.push(`${BUDGET_FILE}: ${budget.scenario} is calibrated against ${budget.basis}, which is no scenario`);
     }
     if (!scenarios.includes(budget.scenario)) {

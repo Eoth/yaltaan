@@ -110,10 +110,10 @@ step "types"
 # Files outside the packages (examples, recipes) import them by name, through what they publish under dist/: built from
 # nothing first, so that the check never reads a dist/ that a fresh clone lacks or an earlier build left stale.
 # A package whose sources need other options than the repository's, the DOM of Angular's declarations for instance,
-# has a tsconfig.json of its own, checked after the root's.
+# has a tsconfig.json of its own, checked after the root's; so has a bench that runs Angular.
 types_ok=1
 bash scripts/build.sh > /dev/null && npx --no-install tsc -b || types_ok=0
-for config in packages/*/tsconfig.json; do
+for config in packages/*/tsconfig.json bench/*/tsconfig.json; do
   [ -e "$config" ] || continue
   npx --no-install tsc -p "$config" || types_ok=0
 done
