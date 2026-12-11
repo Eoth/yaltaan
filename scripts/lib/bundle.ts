@@ -5,7 +5,7 @@
 // Rollup's output is minified by esbuild with the settings of the esbuild bundle: the Rollup column measures Rollup's
 // tree-shaking, not a second minifier.
 import { rollup, type Plugin } from '@rollup/wasm-node';
-import { build, transform } from 'esbuild-wasm';
+import { build, transform, type Plugin as EsbuildPlugin } from 'esbuild-wasm';
 import path from 'node:path';
 
 import { PackageIndex, relativePosix } from './packages.ts';
@@ -31,7 +31,17 @@ export interface BundleRequest {
   readonly entry: string;
   /** Packages left out of the bundle, as an application leaves out its framework: imports of them stay imports. */
   readonly external: readonly string[];
+  /**
+   * Specifiers left out as written, their subpaths still bundled: the classic module of `@angular/forms`, which
+   * `@angular/forms/signals` imports, so as to measure the second without the first. The scenarios leave none out so.
+   */
+  readonly externalExact?: readonly string[];
   readonly packages: PackageIndex;
+  /**
+   * Global names replaced by a constant before shaking, as an application's production build replaces them (Angular's
+   * `ngDevMode`, for one): code that only runs in development then leaves the bundle. The scenarios set none.
+   */
+  readonly define?: Readonly<Record<string, string>>;
 }
 
 // Output settings shared by both bundlers. Each is written out, defaults included, so that a new esbuild release that
@@ -79,7 +89,9 @@ async function bundleWithEsbuild(request: BundleRequest): Promise<Bundle> {
     bundle: true,
     platform: 'browser',
     treeShaking: true,
+    ...(request.define === undefined ? {} : { define: request.define }),
     external: request.external.flatMap((name) => [name, `${name}/*`]),
+    plugins: request.externalExact === undefined ? [] : [leaveOutExactly(request.externalExact)],
     write: false,
     metafile: true,
     logLevel: 'silent',
@@ -101,12 +113,12 @@ async function bundleWithEsbuild(request: BundleRequest): Promise<Bundle> {
 }
 
 async function bundleWithRollup(request: BundleRequest): Promise<Bundle> {
-  const { root, entry, external, packages } = request;
+  const { root, entry, external, externalExact = [], packages, define } = request;
   const unresolved: string[] = [];
   const bundle = await rollup({
     input: entry,
-    external: (id) => external.some((name) => id === name || id.startsWith(`${name}/`)),
-    plugins: [resolvePackages(packages)],
+    external: (id) => externalExact.includes(id) || external.some((name) => id === name || id.startsWith(`${name}/`)),
+    plugins: [resolvePackages(packages), stripTypes(define)],
     treeshake: { moduleSideEffects: (id, isExternal) => isExternal || packages.hasSideEffects(id) },
     // Rollup keeps an import it cannot resolve as an external one, with a mere warning: the bundle would look smaller.
     onLog: (_level, log) => {
@@ -138,6 +150,38 @@ async function bundleWithRollup(request: BundleRequest): Promise<Bundle> {
   } finally {
     await bundle.close();
   }
+}
+
+// Rollup reads JavaScript only: a TypeScript file of the repository, an application of examples/ measured whole, has
+// its types taken out by esbuild first, as esbuild takes them out when it bundles the same file. With constants to
+// define, every module goes through esbuild, which replaces them and folds the branches they decide, as esbuild does
+// when it bundles: Rollup then shakes the same dead code out.
+function stripTypes(define: BundleRequest['define']): Plugin {
+  return {
+    name: 'size-report-strip-types',
+    async transform(code, id) {
+      const typed = id.endsWith('.ts');
+      if (!typed && define === undefined) {
+        return null;
+      }
+      const options = define === undefined ? {} : { define, minifySyntax: true };
+      return { code: (await transform(code, { loader: typed ? 'ts' : 'js', ...options })).code, map: null };
+    },
+  };
+}
+
+// esbuild leaves a package's subpaths out with the package: the specifiers to leave out alone are matched whole.
+function leaveOutExactly(specifiers: readonly string[]): EsbuildPlugin {
+  return {
+    name: 'size-report-external-exact',
+    setup(build) {
+      const escaped = specifiers.map((specifier) => specifier.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+      build.onResolve({ filter: new RegExp(`^(?:${escaped.join('|')})$`) }, ({ path: specifier }) => ({
+        path: specifier,
+        external: true,
+      }));
+    },
+  };
 }
 
 // Rollup resolves relative imports by itself; bare ones are resolved here, as esbuild would for a browser build.
