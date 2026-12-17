@@ -29,7 +29,7 @@ Outillage de développement (empreinte installée, à ne laisser croître que pa
 
 Une version utilisable d'abord (décision du 2026-10-23, §3) : la 0.1.0 livre `@yaltaan/core`, les utilitaires que les équipes recodent, sur les contrats de §5 d'`ARCHITECTURE.md` ; la 0.2.0 ajoute schéma et règles, validés sur le formulaire pilote ; la 0.3.0 le formulaire et Angular. L'outillage qui reste attend d'être utile. Ces versions sont des jalons de travail : **rien n'est publié avant la v1** (décision du 2026-11-02, §3). Les contrats se gèlent après le pilote (T2.7), pas avant. Une itération peut prendre deux tickets S ou M d'un même domaine.
 
-**Avancement** : 55 étapes closes sur 123 ; prochaine : T2.10.
+**Avancement** : 55 étapes closes sur 126 ; prochaine : T2.10.
 
 | # | Lot | Tickets, dans l'ordre | Avancement | Sortie |
 |---|---|---|---|---|
@@ -37,7 +37,7 @@ Une version utilisable d'abord (décision du 2026-10-23, §3) : la 0.1.0 livre `
 | 2 | 0.1.0 — `@yaltaan/core` utilisable | T1.1, T1.3, T1.2, T1.5, T3.1 a, b, T0.17, T3.2, T0.20 a, T3.3 a, b, T3.5, T3.4, T0.16, T0.10 | 15 / 15 clos, terminé | `Result`, `Issue`, `Path`, `equal`, objets et accès par chemin, collections, nombres, chaînes ; workflow de publication répété à chaque poussée, archive vérifiée, rien de publié. |
 | 3 | Temporal devant (décision du 2026-11-03, §3) | T4.5, T0.20 b, T4.6, T4.1, T4.2, T4.3, T4.7 | 7 / 7 clos, terminé | Juge test262 et comparateur dayjs d'abord, puis `@yaltaan/temporal` et un kit d'archives pour les bêta-testeurs, rien de publié. |
 | 4 | 0.2.0 — Schéma et règles sur le pilote | T2.1 a, b, T2.8, T2.2, T2.9, T2.3, T1.4 | 7 / 7 clos, terminé | Schéma Standard Schema minimal et règles relationnelles, scénarios du pilote verts sans `form`. |
-| 5 | 0.3.0 — Formulaire et Angular | T0.14, T1.6 a, T1.6 b, T2.4 a, b, c, d, e, T2.5, T2.12, T2.10, T2.11 a, b, T2.13, T2.11 c, T2.14 a, b, T2.6, T2.7, T2.15 | 17 / 20 clos ; prochain : T2.10 | Pilote de bout en bout dans Angular, mesures, **ADR go/no-go de `form`**, gel des contrats. |
+| 5 | 0.3.0 — Formulaire et Angular | T0.14, T1.6 a, T1.6 b, T2.4 a, b, c, d, e, T2.5, T2.12, T2.10, T2.11 a, b, T2.13, T2.11 c, T2.14 a, b, T2.6, T2.7 a, T2.16, T2.15, T2.17, T2.7 b | 17 / 23 clos ; prochain : T2.10 | Pilote de bout en bout dans Angular, mesures, **ADR go/no-go de `form`**, gel des contrats. |
 | 6 | Outillage reporté | T1.7, T0.18, T0.19, T0.21, T0.22, T0.24, T0.25, T0.26 a, b, T0.27, T0.28, T0.29, T0.30, T0.31, T0.32, T0.33, T0.34, T0.35, T0.36, T0.8, T0.9, T0.13, T0.15 | 1 / 23 clos ; prochain : T1.7 | Selon le besoin réel des versions précédentes. |
 | 7 | 3 — Données (suite) | T3.13, T3.3 c, T3.10, T3.11, T3.12 a, b, T3.6 a, b, c, T3.7 a, b, T3.8, T3.9 | 0 / 13 clos ; prochain : T3.13 | Modules `@experimental`. |
 | 8 | 4 — Temporal (suite) | T4.4, T4.8 | 0 / 2 clos ; prochain : T4.4 | Codecs des types Temporal, après T5.2 ; second polyfill. |
@@ -100,6 +100,7 @@ Une décision de produit (nom, licence, API publique, contrat transverse, exclus
 | Erreurs du pont par champ (ADR 0049) | Le pont doit-il placer chaque erreur d'une règle par un validateur du champ qu'elle vise, lisant une table calculée une fois par vérification, pour qu'une frappe dans une longue liste coûte une recherche par champ, au prix de 193 o, d'un budget `yaltaan/angular-adapter` porté de 1 500 à 1 700 o (hypothèse) et des erreurs d'une règle listées avant celles des validateurs de l'application sur le même champ ? | **Proposé** : oui ; à 4 000 lignes dont une sur dix en erreur, une frappe passe de 115,8 à 47,2 ms (validateurs écrits à la main : 931 ms) et son coût devient proportionnel aux lignes (rapport 4n/n de 8,95 à 3,82) ; 1 491 → 1 684 o sous Rollup ; T2.6 recalibre ensuite tous les budgets. |
 | Erreurs du serveur après l'envoi (ADR 0050) | Comment le formulaire pose-t-il sur ses nœuds ce que le serveur répond à un envoi, quand ces issues s'effacent-elles, et que retiennent-elles ? | **Décidé le 2026-11-29 (choix de conception)** : `placeIssues(form, issues)`, une fonction d'un module à part (un formulaire qui ne l'importe pas n'en embarque rien ; une méthode coûtait 400 o à chacun) ; chaque issue sur le nœud le plus profond que nomme son chemin depuis la racine, lu dans ce que le formulaire envoie (un élément par son rang parmi les éléments envoyés ou par la clé que tient sa valeur), le reste du chemin gardé, un nœud laissé de côté donnant ses issues au plus proche nœud envoyé au-dessus de lui ; au plus `maxItems` issues ; chaque appel remplace le précédent ; l'issue suit son nœud, tient `parsed` en échec sauf avertissement, ne retient aucune vérification, et s'efface pour de bon la première fois que les issues du nœud sont calculées alors que ce qu'il envoie a changé, comme le `linkedSignal` d'Angular, ou à un `reset` du nœud ou d'un ancêtre ; pas d'option `clearOn` ; les issues d'un nœud construites à leur première lecture (liste à clé : −9,7 % d'instructions). Une réponse à des valeurs changées pendant la requête : recette documentée (comparer `parsed` au résultat de `submit()`), copie de l'envoi laissée à T6.1. Écartés : une revue après chaque écriture (des recalculs en trop dans un lot, vus par les lois), une écoute qui écrit (deux notifications). |
 | Budgets calibrés sur le pilote (ADR 0051) | Quelle base remplace l'hypothèse des budgets des règles, du formulaire, des ponts, de `Result` et d'`Issue`, maintenant que le formulaire pilote est mesuré face au même formulaire écrit avec Angular Signal Forms seul ? | **Décidé le 2026-12-11 (choix technique interne)** : le pilote lui-même, base `pilot`, pour `Result`, `Issue`, les règles, les deux scénarios du formulaire et le pont Angular ; valeurs inchangées : leur référence est le même formulaire écrit avec Signal Forms seul, pris à son minimum (16 133 o sous Rollup, sans le module des formulaires classiques), dont une fois et demie (24 199 o) reste au-dessus des six budgets ensemble (21 850 o), règle de l'ADR 0010 ; un test vérifie à chaque passage de la porte que le pilote embarque les modules de ces budgets et que la règle tient ; le pont React garde son hypothèse jusqu'à T6.4, qui mesure son propre scénario. |
+| Gel des contrats et décision du formulaire (ADR 0052) | Que gèle-t-on des contrats transverses de `ARCHITECTURE.md` §5, dont trois phrases disent ce que le code ne fait pas, et `@yaltaan/form` se décide-t-il sur les mesures du pilote (ADR 0051) ? | **Proposé** : gel de `Result`, `Issue`, `Path`, Standard Schema v1, `ReadableNode`, de ce que §5 en promet, des tags de contrat et des conventions, tels que le code les tient : toute modification par ADR, et majeure dès la v1 ; les tags de stabilité restent à T7.4 ; §5.5 (un cycle ne peut pas se construire), §5.6 (une fonction ne modifie que ce que nomment ses `@mutates`) et §5.7 (trois arguments positionnels au plus) corrigés ; la porte tient le gel (T2.16). Le formulaire se décide après T2.17 : le pilote le compare à Signal Forms seul, pas au produit qu'un no-go laisse (Signal Forms avec le schéma et les règles de la librairie), et ses octets sont à égalité avec ceux de Signal Forms, à quelques centaines près selon ce qu'on compte. |
 
 ## 4. Non-objectifs (exclusions motivées)
 
@@ -236,8 +237,8 @@ Une décision de produit (nom, licence, API publique, contrat transverse, exclus
 - **Taille** S · **Prio** P1 · **Dépend de** —
 
 #### T0.29 — ARCHITECTURE.md : des phrases que le code contredit
-- **Pourquoi** : une relecture du 2026-11-15 contre le code a trouvé des phrases de conception dépassées, que seul un ADR peut changer : §6 liste les sous-chemins de `core` sans `/issue` ; §5.5 dit « cycle detection at construction » alors qu'un cycle ne peut pas se construire et se refuse dans `rewire` ; §7.8 annonce des tests sur deux polyfills et cinq moteurs, quand seuls un Node épinglé et `temporal-polyfill` sont jugés ; §7.9 parle de limites en options de `parse`, qui n'en prend pas ; §8 dit un plafond « per public type » (il est par usage) et un nombre de chemins générés plafonné (ADR 0038 : seule la profondeur l'est) ; §9.1 dit que le formulaire garde son hypothèse de taille, relevée depuis ; §5.7 et le README disent « at most two positional arguments », quand `topK(items, k, compare)` et `set(value, path, next, options)` en prennent trois.
-- **Faire** : vérifier chaque phrase, puis, par ADR, corriger le texte ou le code (pour les trois arguments : dire l'exception ou changer la signature avant le gel des contrats, T2.7).
+- **Pourquoi** : une relecture du 2026-11-15 contre le code a trouvé des phrases de conception dépassées, que seul un ADR peut changer : §6 liste les sous-chemins de `core` sans `/issue` ; §5.5 dit « cycle detection at construction » alors qu'un cycle ne peut pas se construire et se refuse dans `rewire` ; §7.8 annonce des tests sur deux polyfills et cinq moteurs, quand seuls un Node épinglé et `temporal-polyfill` sont jugés ; §7.9 parle de limites en options de `parse`, qui n'en prend pas ; §8 dit un plafond « per public type » (il est par usage) et un nombre de chemins générés plafonné (ADR 0038 : seule la profondeur l'est) ; §9.1 dit que le formulaire garde son hypothèse de taille, relevée depuis ; §5.7 et le README disent « at most two positional arguments », quand sept fonctions exportées en prennent trois (`intersectionBy`, `differenceBy`, `topK`, `approxEqual`, `set`, `update`, `businessDaysBetween`, lues dans les déclarations publiées le 2026-12-17).
+- **Faire** : vérifier chaque phrase, puis, par ADR, corriger le texte ou le code (§5.5, §5.6 et §5.7 : l'ADR 0052, qui gèle les contrats, corrige la phrase du cycle et celle des mutations, et porte la règle à trois arguments).
 - **Où** : `ARCHITECTURE.md`, `README.md`, `docs/adr/`.
 - **Accepté si** : chaque phrase listée est vraie, changée par un ADR, ou suivie par un ticket qui la rend vraie.
 - **Taille** S · **Prio** P1 · **Dépend de** —
@@ -278,7 +279,7 @@ Une décision de produit (nom, licence, API publique, contrat transverse, exclus
 - **Taille** S · **Prio** P2 · **Dépend de** —
 
 #### T0.35 — CI : nommer le test qui rougit, sans le journal du job
-- **Pourquoi** : le job « Tests (Node 26) » de la CI GitHub a rougi deux fois sur des commits que tout le reste juge verts (`409c5e0` le 2026-11-16, vert la veille sur le même commit ; `e688bb7` le 2026-11-29, Node 22 et 24 verts, porte verte), sans reproduction sur le poste (Node 26.12.1 et 26.13.1, en UTC et en anglais, sur deux cœurs seulement) ; le journal d'un job exige un jeton, et ses annotations, lisibles sans jeton, ne disent que « Process completed with exit code 1 ».
+- **Pourquoi** : le job « Tests (Node 26) » de la CI GitHub a rougi deux fois sur des commits que tout le reste juge verts (`409c5e0` le 2026-11-16, vert la veille sur le même commit ; `e688bb7` le 2026-11-29, Node 22 et 24 verts, porte verte), sans reproduction sur le poste (Node 26.12.1 et 26.13.1, en UTC et en anglais, sur deux cœurs seulement) ; le journal d'un job exige un jeton, et ses annotations, lisibles sans jeton, ne disent que « Process completed with exit code 1 » ; une troisième fois le 2026-12-14, au passage planifié sur `6a67639` (vert à sa poussée le 2026-12-11), dont le journal, lu par un jeton en lecture seule, nomme `mergeAll grows like its input: n, 2n, 4n (native)` (`packages/temporal/src/interval.test.ts`, 4n en 11,6 fois n).
 - **Faire** : sous GitHub Actions, faire écrire au reporter des tests (`@yaltaan/testing/reporter`) une annotation `::error` par test rouge (titre, fichier, message tronqué) ; au prochain rouge, corriger le test qu'elle nomme (seuil, charge ou défaut réel).
 - **Où** : `packages/testing/`, `.github/workflows/ci.yml`.
 - **Accepté si** : un test rouge exprès, sur une branche d'essai, se lit par l'API des annotations sans jeton ; le test intermittent nommé et corrigé, ou un ADR qui dit pourquoi pas.
@@ -288,7 +289,7 @@ Une décision de produit (nom, licence, API publique, contrat transverse, exclus
 - **Pourquoi** : T2.6 encadre ce que livre le formulaire écrit avec Signal Forms seul entre 16 272 o (le module des formulaires classiques, qu'il importe, laissé dehors) et 28 877 o (ce qu'esbuild et Rollup gardent sans l'éditeur de liens d'Angular, qui garde toutes les directives déclarées d'`@angular/forms`, celles des formulaires classiques comprises) ; la forme de la librairie, 15 695 o, est sous les deux bornes, mais l'écart réel reste inconnu.
 - **Faire** : passer les déclarations partielles d'`@angular/forms` par l'éditeur de liens d'Angular (`@angular/compiler-cli/linker/babel`) avant le regroupement, ou regrouper le pilote par le build d'Angular (`@angular/build`), avec l'ADR de la dépendance de développement ; un composant qui lie un champ des deux côtés si la directive entre dans la comparaison.
 - **Où** : `bench/pilot/`, `scripts/lib/bundle.ts`, `package.json`.
-- **Accepté si** : le chiffre de Signal Forms entre ses deux bornes, reproduit par `node bench/pilot/report.ts` ; un ADR qui remplace l'ADR 0051 si la règle de la base `pilot` ne tient plus.
+- **Accepté si** : le chiffre de Signal Forms sous le build d'Angular, reproduit par `node bench/pilot/report.ts` (la borne basse n'en est pas une : elle garde quatre appels de `ngDeclareClassMetadata` et la directive inutilisée `form[formRoot]`, 16 038 o sans eux sous esbuild, ADR 0052) ; un ADR qui remplace l'ADR 0051 si la règle de la base `pilot` ne tient plus.
 - **Taille** S · **Prio** P2 · **Dépend de** —
 
 ### Lot 1 — Colonne vertébrale
@@ -311,10 +312,24 @@ Une décision de produit (nom, licence, API publique, contrat transverse, exclus
 
 #### T2.7 — Décision go/no-go de `form` et gel des contrats
 - **Pourquoi** : `form` n'existe que si sa valeur face aux moteurs natifs est démontrée ; les contrats se gèlent après la preuve, pas avant.
-- **Faire** : ADR go/no-go sur les mesures de T2.6 ; gel des contrats transverses (toute modification ultérieure = ADR et majeure) ; si non : plan de retrait (`schema` + `rules` + ponts vers les moteurs natifs) et lot 6 retiré.
-- **Où** : `docs/adr/`, `ARCHITECTURE.md`.
-- **Accepté si** : ADR accepté.
-- **Taille** S · **Prio** P0 · **Dépend de** T2.6
+- **Faire** : (a) gel des contrats transverses (ADR 0052 : toute modification ultérieure = ADR, et majeure dès la v1), `ARCHITECTURE.md` §5 et le README corrigés ; (b) ADR go/no-go sur les mesures de T2.6 et de T2.17, contre le produit qu'un no-go laisse ; si non : plan de retrait (`schema` + `rules` + ponts vers les moteurs natifs) et lot 6 retiré.
+- **Où** : `docs/adr/`, `ARCHITECTURE.md`, `README.md`.
+- **Accepté si** : (a) ADR 0052 accepté, et §5 dit ce que fait le code ; (b) ADR go/no-go accepté.
+- **Taille** S → (a) S, (b) S · **Prio** P0 · **Dépend de** T2.6 ; (b) T2.17
+
+#### T2.16 — La porte tient le gel des contrats
+- **Pourquoi** : un gel qu'aucun test ne vérifie n'est pas tenu (ADR 0052) : rien ne distingue aujourd'hui un changement de `Issue` ou de `Path` d'un autre changement, ni une fonction publique qui prend un argument positionnel de trop.
+- **Faire** : un test de types, sous TypeScript 7 et 6, que chaque déclaration gelée (`Result`, `Ok`, `Err`, `Issue`, `IssueSeverity`, `IssueFormatter`, `ExternalIssue`, `StandardIssue`, `StandardPathSegment`, `PathSegment`, `KeySegment`, `StandardSchema`, `StandardProps`, `StandardTypes`, `StandardResult`, `StandardOptions`, `ReadableNode`) a exactement sa forme gelée, que `Path` sans argument de type est exactement `readonly PathSegment[]` et que tout `Path<T, Depth>` lui est assignable ; un test qui lit les déclarations publiées des fonctions et membres appelables publics (ceux de `docs/reference/`) et refuse plus de trois paramètres positionnels avant les options, ou un `boolean` positionnel ; dans le guide des issues (anglais et français), pourquoi un chemin lu d'un autre validateur passe par `fromStandardIssue` (un `{ key }` de Standard Schema a la forme d'un `KeySegment`).
+- **Où** : `scripts/`, `scripts/tests/`, `packages/core/src/`, `docs/guide/`.
+- **Accepté si** : un membre ajouté à `Issue`, un quatrième argument positionnel à une fonction publique, et `Path` changé en autre chose que `readonly PathSegment[]` rougissent chacun la porte ; leur retrait la remet au vert.
+- **Taille** S · **Prio** P0 · **Dépend de** T2.7 a
+
+#### T2.17 — Pilote : le produit sans formulaire, mesuré
+- **Pourquoi** : le go/no-go de `form` (T2.7 b) se juge contre le produit qu'un no-go laisse, Signal Forms qui lit le schéma et les règles de la librairie par le pont ; le pilote ne compare le formulaire qu'à Signal Forms seul, chaque contrôle un validateur écrit à la main, et ses octets sont à égalité avec les siens à quelques centaines près selon ce qu'on compte (ADR 0052).
+- **Faire** : le formulaire du pilote écrit avec Signal Forms, `validateStandardSchema` sur les schémas du catalogue et `validateRules` sur ses règles, les états que le produit exige écrits à la main comme dans `packages/angular/pilot/form.ts` ; joué par les scénarios d'acceptation et d'interaction ; ses lignes, celles d'un gabarit qui rend chacun des trois formulaires (le formulaire de la librairie câble chaque champ à la main), son coût des types, ses vues redessinées, son temps et ses octets (deux bundlers, avec et sans la directive `[formField]` du côté de Signal Forms) ajoutés à `bench/pilot/report.ts` et `bench/pilot/time.ts`.
+- **Où** : `packages/angular/pilot/`, `bench/pilot/`.
+- **Accepté si** : les scénarios d'acceptation et d'interaction verts sur le troisième formulaire ; ses chiffres reproduits par les deux commandes du pilote.
+- **Taille** M · **Prio** P0 · **Dépend de** T2.6
 
 #### T2.10 — Pont Angular sur de longues listes
 - **Pourquoi** : une frappe coûte 255 ms dans une liste de 4 000 lignes toutes en erreur et 73 ms sans erreur (mesure du relecteur de l'ADR 0048), linéaire, parce qu'Angular filtre les erreurs d'arbre posées par `validateRules` pour chacun des champs en dessous.
@@ -419,7 +434,7 @@ Une décision de produit (nom, licence, API publique, contrat transverse, exclus
 - **Faire** : (a) `record`, `tuple`, `map`, `set`, `union`, `intersect`, `lazy` (récursif et mutuellement récursif), `default` ; (b) raffinements, transformations, `partial`, `deepPartial`, `pick`, `omit`, `extend` ; ordre d'évaluation documenté (structure → enfants → raffinements du parent), `abortEarly` en option.
 - **Où** : `packages/schema/`.
 - **Accepté si** : déterminisme et idempotence de `parse` sur une valeur valide sans transformation (propriétés).
-- **Taille** L → (a) M, (b) M · **Prio** P1 · **Dépend de** T2.7
+- **Taille** L → (a) M, (b) M · **Prio** P1 · **Dépend de** T2.7 a
 
 #### T5.2 — Codecs bidirectionnels
 - **Pourquoi** : un codec est un schéma réversible ; une transformation sans `encode` doit l'être au niveau des types.
@@ -454,7 +469,7 @@ Une décision de produit (nom, licence, API publique, contrat transverse, exclus
 - **Faire** : le reste de `ARCHITECTURE.md` §7.10 (`aggregate`, `when`, `withContext`, et les règles non faites en T2.3) ; explication « pourquoi ce champ est-il requis ? ».
 - **Où** : `packages/rules/`.
 - **Accepté si** : invariants de §7.10 en propriétés ; détection de cycles entre règles.
-- **Taille** M · **Prio** P1 · **Dépend de** T2.7
+- **Taille** M · **Prio** P1 · **Dépend de** T2.7 a
 
 #### T5.7 — Interopérabilité Standard Schema vérifiée
 - **Pourquoi** : « pas de verrouillage » se prouve dans les deux sens.
@@ -484,7 +499,7 @@ Une décision de produit (nom, licence, API publique, contrat transverse, exclus
 - **Faire** : garder à l'envoi ce que le formulaire envoie (un instantané pris par `submit()`), y lire les chemins d'une réponse et la valeur de chaque nœud nommé, et retirer d'emblée une issue dont le nœud a changé depuis ; mesurer ce que l'instantané coûte à un formulaire qui ne pose jamais de réponse ; ou un ADR qui garde la recette.
 - **Où** : `packages/form/`.
 - **Accepté si** : une loi : une réponse posée après des modifications ne marque que les nœuds inchangés depuis l'envoi, un élément nommé par son rang dans la liste envoyée ; budgets tenus, ou ADR.
-- **Taille** S · **Prio** P1 · **Dépend de** T2.7 (go)
+- **Taille** S · **Prio** P1 · **Dépend de** T2.7 b (go)
 
 #### T6.2 — Brouillons
 - **Pourquoi** : reprendre un formulaire après une mise à jour du schéma.
@@ -505,13 +520,13 @@ Une décision de produit (nom, licence, API publique, contrat transverse, exclus
 - **Faire** : pont `useSyncExternalStore` ; `useField(form, path, selector?)` pour limiter les re-rendus ; aucun fournisseur de contexte obligatoire.
 - **Où** : `packages/react/`.
 - **Accepté si** : re-rendus mesurés sur un vrai composant ; budget de l'adapter calibré par un ADR sur son propre scénario (il reste une hypothèse, ADR 0051), et tenu.
-- **Taille** M · **Prio** P1 · **Dépend de** T2.7 (go)
+- **Taille** M · **Prio** P1 · **Dépend de** T2.7 b (go)
 
 #### T6.5 — Second projet pilote
 - **Pourquoi** : un modèle validé sur un seul formulaire n'est pas validé.
-- **Faire** : un second formulaire réel, de préférence sous React.
+- **Faire** : un second formulaire réel, de préférence sous React, écrit aussi avec TanStack Form qui lit le schéma et les règles de la librairie sans pont, comme le pilote d'Angular l'est avec Signal Forms (ADR 0052).
 - **Où** : `examples/`.
-- **Accepté si** : scénarios verts, mesures publiées.
+- **Accepté si** : scénarios verts sur les deux formulaires, leurs lignes, octets et temps mesurés ; un ADR qui garde ou rouvre pour React la décision du formulaire.
 - **Taille** M · **Prio** P1 · **Dépend de** T6.4
 
 #### T6.6 — Pont Vue
@@ -526,14 +541,14 @@ Une décision de produit (nom, licence, API publique, contrat transverse, exclus
 - **Faire** : `dirty` d'un tableau qui compare sa liste à sa liste initiale sans les champs laissés de côté, en gardant la comparaison par valeur d'ADR 0044 (une ligne ajoutée puis retirée laisse le tableau propre) ; mesurer le tas d'une ligne, la piste évidente coûtant un nœud par ligne.
 - **Où** : `packages/form/src/array.ts`.
 - **Accepté si** : loi du modèle naïf où le `dirty` d'un tableau ne voit aucun champ laissé de côté, écrite en règle sur l'état ; tas d'une ligne de cinq champs mesuré avant et après.
-- **Taille** S · **Prio** P2 · **Dépend de** T2.7 (go)
+- **Taille** S · **Prio** P2 · **Dépend de** T2.7 b (go)
 
 #### T6.8 — Pont Angular : câbler un champ du formulaire sans le recopier
 - **Pourquoi** : avec `signalsOf`, chaque champ du formulaire se câble à la main dans le gabarit (valeur, saisie, `required`, issues), et rien ne marque `touched` quand le champ perd le focus, que la directive `[formField]` de Signal Forms fait seule (relecture de l'ADR 0048) : des lignes que chaque application recopie.
 - **Faire** : compter les lignes de gabarit du pilote câblé à la main ; puis une directive facultative, ou une fonction, qui relie un champ de saisie à un nœud (valeur, saisie, perte du focus vers `touch`, `required`, `aria-invalid`, issues liées par `aria-describedby`), sans balisage imposé, ou écrire pourquoi non.
 - **Où** : `packages/angular/`, `examples/pilot/`.
 - **Accepté si** : le pilote rendu par le formulaire avec moins de lignes de gabarit, `touched` exercé par un scénario d'interaction ; budget de l'adapter tenu, ou ADR.
-- **Taille** M · **Prio** P2 · **Dépend de** T2.7 (go)
+- **Taille** M · **Prio** P2 · **Dépend de** T2.7 b (go)
 
 ### Lot 7 — Durcissement vers 1.0
 
