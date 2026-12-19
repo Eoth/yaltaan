@@ -11,11 +11,11 @@
 // submission, neither checked nor read by a rule, whatever it holds.
 //
 // Given a server, the form asks it whether it holds the SIREN while the user types, once nothing else is wrong with
-// the SIREN, through a validator of the field, and, when the server checks emails, whether it holds the email of each
-// contact alike: the interaction scenarios (interactions.ts) play it through the engine at the end of this file
-// (`liveEngine`), which drives the form as the screen of replay.ts asks. What the server answers a submission with is
-// put on the nodes its paths name (`placeIssues`), a contact named by its business key: it follows its node and goes
-// once that node's value changes.
+// the SIREN and it has stood for a pause, through a validator of the field, and, when the server checks emails,
+// whether it holds the email of each contact alike: the interaction scenarios (interactions.ts) play it through the
+// engine at the end of this file (`liveEngine`), which drives the form as the screen of replay.ts asks. What the
+// server answers a submission with is put on the nodes its paths name (`placeIssues`), a contact named by its business
+// key: it follows its node and goes once that node's value changes.
 import type { Issue } from '@yaltaan/core/issue';
 import type { Path } from '@yaltaan/core/path';
 import type { Result } from '@yaltaan/core/result';
@@ -32,10 +32,19 @@ type AnySchema = Schema<unknown, unknown>;
 /** A field read by `schema`, empty until something is entered. */
 const input = (schema?: AnySchema): Spec => field<unknown>(undefined, schema ? { schema } : {});
 
+/** How long, in milliseconds, a value stands before the server is asked about it. */
+const PAUSE_MS = 500;
+
+/** Waits for the pause; throws once `signal` aborted meanwhile, the value replaced or removed: nothing is asked. */
+async function pause(signal: AbortSignal): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, PAUSE_MS));
+  signal.throwIfAborted();
+}
+
 /** The path of the SIREN, where the server's answer about it goes. */
 const SIREN: PilotPath = ['company', 'siren'];
 
-/** The SIREN, read by its schema; asked about to `server`, once entered and nothing else is wrong with it. */
+/** The SIREN, read by its schema; asked about to `server` after a pause, once nothing else is wrong with it. */
 function sirenInput(server: Server | undefined): Spec {
   const schema = company.siren as AnySchema;
   if (server === undefined) {
@@ -47,6 +56,7 @@ function sirenInput(server: Server | undefined): Spec {
       if (typeof siren !== 'string' || siren === '') {
         return [];
       }
+      await pause(signal);
       // A check the server fails to answer holds nothing back: the server checks the SIREN again on submission.
       const answered = await server.siren(siren, signal).catch(() => []);
       return answered.map((issue) => ({ code: issue.code, path: issue.path.slice(SIREN.length) }));
@@ -58,8 +68,9 @@ function sirenInput(server: Server | undefined): Spec {
 const CONTACT_EMAIL_DEPTH = ['contacts', { key: '' }, 'email'].length;
 
 /**
- * The email of a contact, asked about to `server` once entered and nothing else is wrong with it, when the server
- * checks emails while the user types: the form drops the question of an email replaced or of a contact removed.
+ * The email of a contact, asked about to `server` after a pause, once entered and nothing else is wrong with it, when
+ * the server checks emails while the user types: the form drops the question of an email replaced or of a contact
+ * removed.
  */
 function emailInput(server: Server | undefined): Spec {
   const ask = server?.email;
@@ -71,6 +82,7 @@ function emailInput(server: Server | undefined): Spec {
       if (typeof email !== 'string' || email === '') {
         return [];
       }
+      await pause(signal);
       // A check the server fails to answer holds nothing back: the server checks every email again on submission.
       const answered = await ask(email, signal).catch(() => []);
       return answered.map((issue) => ({ code: issue.code, path: issue.path.slice(CONTACT_EMAIL_DEPTH) }));

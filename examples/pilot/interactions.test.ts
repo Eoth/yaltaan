@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { isDeepStrictEqual } from 'node:util';
 
-import { complete, interactions, isInput, type Interaction, type Move } from './interactions.ts';
+import { complete, interactions, isInput, ofThePause, type Interaction, type Move } from './interactions.ts';
 import { liveEngine } from './live.ts';
 import { fields, pathPattern, rules, type PilotPath } from './model.ts';
 import { applied, replay, type Engine, type OpenEngine } from './replay.ts';
@@ -112,6 +112,21 @@ test('the family that plays inputs alone reaches every input of the catalogue', 
     Object.keys(fields).filter((pattern) => isInput(pattern) && !played.has(pattern)),
     [],
   );
+});
+
+test('a form that asks without waiting for the pause fails every scenario of the pause, and no other', async () => {
+  assert.ok(ofThePause.length > 0);
+  for (const interaction of interactions) {
+    const wrong = await replay(interaction, liveEngine, { asksAtOnce: true });
+    if (ofThePause.includes(interaction)) {
+      assert.ok(
+        wrong.some((line) => line.includes(': requests ')),
+        `${interaction.name}: ${wrong.join('; ')}`,
+      );
+    } else {
+      assert.deepEqual(wrong, [], interaction.name);
+    }
+  }
 });
 
 /** An engine that holds the values the actions give and shows nothing: no issue, nothing touched, changed, pending. */

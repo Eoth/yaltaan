@@ -5,7 +5,9 @@
 // touched, the inputs whose value differs from the one the form opened with, whether the form holds unsaved changes,
 // the inputs waiting for the server, and the requests the server received. The screen around the form, which shows the
 // steps, checks one when the user presses Next and decides which issues are shown, is the same for every engine
-// (replay.ts); so is the server, which answers only when a scenario says so, in the order it says.
+// (replay.ts); so is the server, which answers only when a scenario says so, in the order it says, and so is time,
+// which passes only as a scenario says: after each action, the pause after which the server is asked about what was
+// typed, or the `lapse` of the action.
 //
 // Each expected state is whole: every issue shown, every input touched, every request. A category left out of the
 // `then` of an action is the one expected after the action before, so that an input touched, an input changed or an
@@ -19,7 +21,7 @@
 // compare values with the ones the form opened with, so that a value set back is clean again, as an "unsaved changes"
 // warning needs, where an engine may keep a flag set by the first keystroke; and an input touched while its sub-form
 // was hidden, by Next or Submit, shows touched once the sub-form is shown, where an engine may skip hidden inputs.
-import { fields, options, pathPattern, steps, type PilotPath, type Segment, type Step } from './model.ts';
+import { askingPause, fields, options, pathPattern, steps, type PilotPath, type Segment, type Step } from './model.ts';
 import {
   chairs,
   frenchSupplier,
@@ -58,7 +60,9 @@ export type Action =
   | { readonly do: 'answer'; readonly request: number; readonly issues: readonly ExpectedIssue[] }
   // The server fails to answer its request numbered `request`, a check while the user types: the request ends in an
   // error.
-  | { readonly do: 'fail'; readonly request: number };
+  | { readonly do: 'fail'; readonly request: number }
+  // Does nothing: time passes, as `lapse` says.
+  | { readonly do: 'wait' };
 
 /**
  * Where a request stands: `aborted` once the form aborted its signal before the answer came, `answered` once answered
@@ -97,7 +101,15 @@ export interface Visible {
 }
 
 /** An action, and the categories of what the form shows that change with it. */
-export type Move = Action & { readonly then?: Partial<Visible> };
+export type Move = Action & {
+  readonly then?: Partial<Visible>;
+  /**
+   * The time, in milliseconds, that passes after the action and before what the form shows is looked at: the pause
+   * after which the server is asked (`askingPause`) when left out, so that a scenario that says nothing of time plays
+   * a user who stops after each action.
+   */
+  readonly lapse?: number;
+};
 
 export interface Interaction {
   readonly name: string;
@@ -111,6 +123,8 @@ export interface Interaction {
    * server that checks the SIREN alone, and ask nothing about the emails a draft holds.
    */
   readonly checksEmails?: true;
+  /** The time that passes once the form is open, before the first look, as the `lapse` of a move. */
+  readonly lapse?: number;
   /** What the form shows once open, where it differs from `closed`. */
   readonly opened?: Partial<Visible>;
   readonly moves: readonly Move[];
@@ -355,6 +369,9 @@ const [CLAIRE, KARIM] = (german['contacts'] as readonly Values[]).map((contact) 
   string,
   string,
 ];
+/** Both emails of the German supplier asked about, and answered. */
+const bothAnswered = [emailAsked(CLAIRE, 'answered'), emailAsked(KARIM, 'answered')];
+const karimPhone = [...contacts, key('c2'), 'phone'];
 const KARIM_TYPED = 'karim.benali@mueller-praezision.example';
 const CLAIRE_TYPED = 'claire.durand@mueller-praezision.example';
 const KARIM_AGAIN = 'k.benali@mueller-praezision.example';
@@ -1106,6 +1123,191 @@ const written: readonly Interaction[] = [
     ],
   },
   {
+    name: 'an email typed letter by letter, asked about once after a pause',
+    given:
+      'the German supplier, a draft whose emails the server is asked about once the form has stood open for the ' +
+      'pause: an email well formed before its last letter is asked about once, when the typing has stopped for the ' +
+      'pause, which typing in another input does not start again; it waits all along',
+    today,
+    opens: german,
+    checksEmails: true,
+    lapse: askingPause - 1,
+    opened: { pending: [claireEmail, karimEmail] },
+    moves: [
+      {
+        do: 'wait',
+        lapse: 1,
+        then: { requests: [emailAsked(CLAIRE, 'waiting'), emailAsked(KARIM, 'waiting')] },
+      },
+      {
+        do: 'answer',
+        request: 0,
+        issues: [],
+        then: { pending: [karimEmail], requests: [emailAsked(CLAIRE, 'answered'), emailAsked(KARIM, 'waiting')] },
+      },
+      { do: 'answer', request: 1, issues: [], then: { pending: [], requests: bothAnswered } },
+      {
+        do: 'enter',
+        path: karimEmail,
+        value: 'k.benali@mueller.d',
+        lapse: 200,
+        then: { pending: [karimEmail], dirty: [karimEmail], unsaved: true },
+      },
+      { do: 'enter', path: karimEmail, value: 'k.benali@mueller.de', lapse: askingPause - 1 },
+      { do: 'enter', path: karimEmail, value: 'k.benali@mueller.dev', lapse: 200 },
+      {
+        do: 'enter',
+        path: karimPhone,
+        value: '+49 711 555 0199',
+        lapse: askingPause - 201,
+        then: { dirty: [karimEmail, karimPhone] },
+      },
+      {
+        do: 'wait',
+        lapse: 1,
+        then: { requests: [...bothAnswered, emailAsked('k.benali@mueller.dev', 'waiting')] },
+      },
+      {
+        do: 'answer',
+        request: 2,
+        issues: [issue('contact-email-taken', ...karimEmail)],
+        then: { pending: [], requests: [...bothAnswered, emailAsked('k.benali@mueller.dev', 'answered')] },
+      },
+      {
+        do: 'leave',
+        path: karimEmail,
+        then: { touched: [karimEmail], shown: [issue('contact-email-taken', ...karimEmail)] },
+      },
+    ],
+  },
+  {
+    name: 'Next and Submit pressed, then the SIREN typed again, before the pause ends',
+    given:
+      'the French supplier: while the pause of the SIREN it opens with runs, the SIREN waits, Next stays and Submit ' +
+      'sends nothing; replaced within the pause, it is never asked about, nor is a SIREN the form rejects; typed ' +
+      'right again, it stands for a whole pause, and the values go once the server has answered',
+    today,
+    opens: french,
+    lapse: 100,
+    opened: { pending: [siren] },
+    moves: [
+      { do: 'next', lapse: 100, then: { touched: inputsOf(french, 'company') } },
+      { do: 'submit', lapse: 100, then: { touched: inputsOf(french) } },
+      {
+        do: 'enter',
+        path: siren,
+        value: '222222226',
+        lapse: 300,
+        then: { dirty: [siren], unsaved: true, shown: [issue('vat-key', ...companyStep, 'vatNumber')] },
+      },
+      {
+        do: 'enter',
+        path: siren,
+        value: '222222220',
+        then: {
+          pending: [],
+          shown: [issue('siren-checksum', ...siren), issue('vat-key', ...companyStep, 'vatNumber')],
+        },
+      },
+      {
+        do: 'enter',
+        path: siren,
+        value: '123456782',
+        lapse: askingPause - 1,
+        then: { pending: [siren], shown: [], dirty: [], unsaved: false },
+      },
+      { do: 'wait', lapse: 1, then: { requests: [asked('123456782', 'waiting')] } },
+      { do: 'answer', request: 0, issues: [], then: { pending: [], requests: [asked('123456782', 'answered')] } },
+      { do: 'submit', lapse: 0, then: { requests: [asked('123456782', 'answered'), submission('waiting')] } },
+    ],
+  },
+  {
+    name: 'a contact moved, then removed, before the pause ends',
+    given:
+      'the German supplier, whose server checks the emails of the contacts while they are typed: the pause of an ' +
+      'email follows its contact through a move, without starting again; a contact removed within the pause is never ' +
+      'asked about, and added back stands for a whole pause',
+    today,
+    opens: german,
+    checksEmails: true,
+    opened: {
+      pending: [claireEmail, karimEmail],
+      requests: [emailAsked(CLAIRE, 'waiting'), emailAsked(KARIM, 'waiting')],
+    },
+    moves: [
+      {
+        do: 'answer',
+        request: 0,
+        issues: [],
+        then: { pending: [karimEmail], requests: [emailAsked(CLAIRE, 'answered'), emailAsked(KARIM, 'waiting')] },
+      },
+      { do: 'answer', request: 1, issues: [], then: { pending: [], requests: bothAnswered } },
+      {
+        do: 'enter',
+        path: karimEmail,
+        value: KARIM_AGAIN,
+        lapse: 200,
+        then: { pending: [karimEmail], dirty: [karimEmail], unsaved: true },
+      },
+      { do: 'move', path: [...contacts, key('c2')], index: 0, lapse: askingPause - 201 },
+      { do: 'wait', lapse: 1, then: { requests: [...bothAnswered, emailAsked(KARIM_AGAIN, 'waiting')] } },
+      {
+        do: 'enter',
+        path: karimEmail,
+        value: KARIM_TYPED,
+        lapse: 200,
+        then: { requests: [...bothAnswered, emailAsked(KARIM_AGAIN, 'aborted')] },
+      },
+      { do: 'remove', path: [...contacts, key('c2')], then: { pending: [], dirty: [] } },
+      {
+        do: 'insert',
+        path: contacts,
+        index: 1,
+        value: karimTyped,
+        lapse: askingPause - 1,
+        then: { pending: [karimEmail] },
+      },
+      {
+        do: 'wait',
+        lapse: 1,
+        then: {
+          requests: [...bothAnswered, emailAsked(KARIM_AGAIN, 'aborted'), emailAsked(KARIM_TYPED, 'waiting')],
+        },
+      },
+    ],
+  },
+  {
+    name: 'the changes discarded before the pause ends',
+    given:
+      'the German supplier, whose server checks the emails of the contacts while they are typed: the email typed is ' +
+      'never asked about once the changes are discarded, and the one given back stands for a whole pause',
+    today,
+    opens: german,
+    checksEmails: true,
+    opened: {
+      pending: [claireEmail, karimEmail],
+      requests: [emailAsked(CLAIRE, 'waiting'), emailAsked(KARIM, 'waiting')],
+    },
+    moves: [
+      {
+        do: 'answer',
+        request: 0,
+        issues: [],
+        then: { pending: [karimEmail], requests: [emailAsked(CLAIRE, 'answered'), emailAsked(KARIM, 'waiting')] },
+      },
+      { do: 'answer', request: 1, issues: [], then: { pending: [], requests: bothAnswered } },
+      {
+        do: 'enter',
+        path: claireEmail,
+        value: CLAIRE_TYPED,
+        lapse: 300,
+        then: { pending: [claireEmail], dirty: [claireEmail], unsaved: true },
+      },
+      { do: 'discard', lapse: askingPause - 1, then: { dirty: [], unsaved: false } },
+      { do: 'wait', lapse: 1, then: { requests: [...bothAnswered, emailAsked(CLAIRE, 'waiting')] } },
+    ],
+  },
+  {
     name: 'dirty and touched',
     given:
       'the German supplier: a value typed then set back is clean again, a field left stays touched, a sub-form ' +
@@ -1719,3 +1921,11 @@ const alone: readonly Interaction[] = inputsOf(twoOfEach).map((path) => {
 });
 
 export const interactions: readonly Interaction[] = [...written, ...alone];
+
+/**
+ * The scenarios that judge the pause before the server is asked, those that look at the form before it ends: a form
+ * that asks without waiting fails each of them.
+ */
+export const ofThePause: readonly Interaction[] = interactions.filter(({ lapse, moves }) =>
+  [lapse, ...moves.map((move) => move.lapse)].some((ms) => ms !== undefined && ms > 0 && ms < askingPause),
+);

@@ -36,6 +36,8 @@ export const PLACES: Readonly<Record<string, Readonly<Record<string, Place>>>> =
     import: 'application',
     AnySchema: 'application',
     input: 'application',
+    PAUSE_MS: 'application',
+    pause: 'application',
     SIREN: 'application',
     sirenInput: 'application',
     CONTACT_EMAIL_DEPTH: 'application',

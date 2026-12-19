@@ -4,7 +4,8 @@
 // again, add, remove or move a list element, go to a step, Next, Submit, discard) and the server's (an answer to a
 // check of the SIREN, of a contact's email or to a submission, a check it fails to answer), are played on both forms
 // through the same screen and the same server (examples/pilot/replay.ts), which checks the emails of the contacts half
-// the time, on every input or, half the time, on those of one step; after each action, what the two forms show is
+// the time, on every input or, half the time, on those of one step; after the opening and each action, time passes for
+// both at once, the pause after which the server is asked or, half the time, less; what the two forms show is then
 // compared, every category whole, with every issue each holds, shown or not, and the values each holds. A difference
 // fails with the actions played up to it, and fast-check's seed.
 //
@@ -38,8 +39,16 @@ import {
   type Action,
 } from '../../../examples/pilot/interactions.ts';
 import { liveEngine } from '../../../examples/pilot/live.ts';
-import { fields, pathPattern, rules, steps, type PilotPath, type Step } from '../../../examples/pilot/model.ts';
-import { openScreen, sortedLook, type Screen } from '../../../examples/pilot/replay.ts';
+import {
+  askingPause,
+  fields,
+  pathPattern,
+  rules,
+  steps,
+  type PilotPath,
+  type Step,
+} from '../../../examples/pilot/model.ts';
+import { openScreen, passTime, sortedLook, type Screen } from '../../../examples/pilot/replay.ts';
 import { scenarios } from '../../../examples/pilot/scenarios.ts';
 import { signalFormsEngine } from './engine.ts';
 
@@ -217,10 +226,13 @@ type Kind =
   | 'submit'
   | 'discard'
   | 'answer'
-  | 'fail';
+  | 'fail'
+  | 'wait';
 
 interface Drawn {
   readonly kind: Kind;
+  /** The time that passes after the action, as `LAPSES` numbers it. */
+  readonly lapse: number;
   readonly a: number;
   readonly b: number;
   readonly c: number;
@@ -230,7 +242,14 @@ interface Drawn {
 const pick = fc.noBias(fc.nat());
 
 const drawnAction = (kind: Kind): fc.Arbitrary<Drawn> =>
-  fc.record({ kind: fc.constant(kind), a: pick, b: pick, c: pick });
+  fc.record({ kind: fc.constant(kind), lapse: pick, a: pick, b: pick, c: pick });
+
+/**
+ * The times that may pass after an action: half the time the whole pause, so that the server is asked often enough to
+ * answer, otherwise less, down to nothing, the parts adding up to the pause and to a moment before its end.
+ */
+const LAPSES = [askingPause, askingPause, askingPause, askingPause, askingPause - 1, 1, 200, 0] as const;
+const lapseOf = (index: number): number => LAPSES[index % LAPSES.length]!;
 
 const actions = fc.oneof(
   { arbitrary: drawnAction('enter'), weight: 6 },
@@ -248,6 +267,7 @@ const actions = fc.oneof(
   { arbitrary: drawnAction('discard'), weight: 2 },
   { arbitrary: drawnAction('answer'), weight: 4 },
   { arbitrary: drawnAction('fail'), weight: 1 },
+  { arbitrary: drawnAction('wait'), weight: 2 },
 );
 
 /** The answer the server gives a submission, numbered `b`: none, or an issue of one of its rules where it marks. */
@@ -382,6 +402,7 @@ function actionOf(
     case 'next':
     case 'submit':
     case 'discard':
+    case 'wait':
       return { do: drawn.kind };
     case 'answer':
     case 'fail': {
@@ -441,13 +462,15 @@ function seen(screen: Screen): Readonly<Record<string, string>> {
 const openings = [...new Map(interactions.toReversed().map((each) => [JSON.stringify(each.opens), each])).values()];
 
 /**
- * Plays `drawn` on both forms opened as the opening numbered `opening`, on every input and list or, as a user who works
- * on one step, on those of the step numbered `focus` alone; throws at the first difference.
+ * Plays `drawn` on both forms opened as the opening numbered `opening`, the lapse numbered `opened` then past, on every
+ * input and list or, as a user who works on one step, on those of the step numbered `focus` alone; throws at the first
+ * difference.
  */
 async function lockstep(
   opening: number,
   focus: number | undefined,
   checksEmails: boolean,
+  opened: number,
   drawnActions: readonly Drawn[],
 ): Promise<void> {
   const interaction = openings[opening % openings.length]!;
@@ -455,16 +478,35 @@ async function lockstep(
   const step = focus === undefined ? undefined : steps[focus % steps.length];
   const played: string[] = [
     `opens as "${interaction.name}"${step === undefined ? '' : `, works on the step ${step}`}` +
-      (checksEmails ? ', the server checking emails' : ''),
+      (checksEmails ? ', the server checking emails' : '') +
+      `, then ${lapseOf(opened)} ms`,
   ];
   const fail = (what: string): never => {
     throw new Error(`${what}\n  after:\n    ${played.join('\n    ')}`);
+  };
+  const compare = (live: Screen, angular: Screen): void => {
+    const one = seen(live);
+    const other = seen(angular);
+    const differences = Object.keys(one)
+      .filter((category) => one[category] !== other[category])
+      .map((category) => `${category}: the form of the library ${one[category]}, Signal Forms ${other[category]}`);
+    if (!isDeepStrictEqual(live.engine.holds(), angular.engine.holds())) {
+      differences.push('the two forms hold different values');
+    }
+    if (!isDeepStrictEqual(live.engine.holds(), live.values())) {
+      differences.push('the values held differ from the values entered');
+    }
+    if (differences.length > 0) {
+      fail(differences.join('\n'));
+    }
   };
   try {
     const live = await openScreen(interaction.opens, interaction.today, liveEngine, { checksEmails });
     const angular = await openScreen(interaction.opens, interaction.today, signalFormsEngine(injector), {
       checksEmails,
     });
+    await passTime(lapseOf(opened), [live, angular]);
+    compare(live, angular);
     const settled = new Set<number>();
     let made = 0;
     const fresh = (): string => `n${(made += 1)}`;
@@ -479,7 +521,7 @@ async function lockstep(
       if (action === undefined) {
         continue;
       }
-      played.push(described(action));
+      played.push(`${described(action)}, then ${lapseOf(each.lapse)} ms`);
       if (action.do === 'answer' || action.do === 'fail') {
         settled.add(action.request);
       }
@@ -493,20 +535,8 @@ async function lockstep(
           fail(`${name} throws: ${(error as Error).message}`);
         }
       }
-      const one = seen(live);
-      const other = seen(angular);
-      const differences = Object.keys(one)
-        .filter((category) => one[category] !== other[category])
-        .map((category) => `${category}: the form of the library ${one[category]}, Signal Forms ${other[category]}`);
-      if (!isDeepStrictEqual(live.engine.holds(), angular.engine.holds())) {
-        differences.push('the two forms hold different values');
-      }
-      if (!isDeepStrictEqual(live.engine.holds(), live.values())) {
-        differences.push('the values held differ from the values entered');
-      }
-      if (differences.length > 0) {
-        fail(differences.join('\n'));
-      }
+      await passTime(lapseOf(each.lapse), [live, angular]);
+      compare(live, angular);
     }
   } finally {
     injector.destroy();
@@ -527,6 +557,7 @@ test('both forms of the pilot show the same after every action of sequences draw
       pick,
       fc.option(pick, { freq: 2, nil: undefined }),
       fc.boolean(),
+      pick,
       fc.array(actions, { minLength: 1, maxLength: 40, size: 'max' }),
       lockstep,
     ),

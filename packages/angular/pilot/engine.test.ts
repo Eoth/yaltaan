@@ -20,7 +20,7 @@ import { BrowserTestingModule, platformBrowserTesting } from '@angular/platform-
 import { parse } from '@yaltaan/schema';
 
 import { applicationSchema, derivations } from '../../../examples/pilot/form.ts';
-import { complete, interactions } from '../../../examples/pilot/interactions.ts';
+import { complete, interactions, ofThePause } from '../../../examples/pilot/interactions.ts';
 import { submitLive } from '../../../examples/pilot/live.ts';
 import { rules } from '../../../examples/pilot/model.ts';
 import { replay, type OpenEngine } from '../../../examples/pilot/replay.ts';
@@ -49,12 +49,17 @@ TestBed.configureTestingModule({
 const environment = TestBed.inject(EnvironmentInjector);
 
 /** Plays `interaction` on the engine `open` builds in an injector of its own, destroyed afterwards. */
-async function played(name: string, open: (injector: EnvironmentInjector) => OpenEngine): Promise<string[]> {
+async function played(
+  name: string,
+  open: (injector: EnvironmentInjector) => OpenEngine,
+  options?: Parameters<typeof replay>[2],
+): Promise<string[]> {
   const injector = createEnvironmentInjector([], environment);
   try {
     return await replay(
       interactions.find((each) => each.name === name)!,
       open(injector),
+      options,
     );
   } finally {
     injector.destroy();
@@ -66,6 +71,17 @@ for (const interaction of interactions) {
     assert.deepEqual(await played(interaction.name, signalFormsEngine), []);
   });
 }
+
+test('Signal Forms asking the server without waiting for the pause fails every scenario of the pause', async () => {
+  assert.ok(ofThePause.length > 0);
+  for (const { name } of ofThePause) {
+    const wrong = await played(name, signalFormsEngine, { asksAtOnce: true });
+    assert.ok(
+      wrong.some((line) => line.includes(': requests ')),
+      `${name}: ${wrong.join('; ')}`,
+    );
+  }
+});
 
 test("Signal Forms' own dirty and touched fail what needs them by value, and through a hidden sub-form", async () => {
   const failed: string[] = [];

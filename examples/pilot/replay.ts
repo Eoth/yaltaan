@@ -8,10 +8,15 @@
 // all the same: ignoring it is the form's work. The requests one action sends together are numbered in the order of
 // what they ask, whatever order the engine sent them in.
 //
+// Time stands still but for `passTime`: `setTimeout`, which an engine waits with before it asks the server, is the mock
+// of node:test from the import of this file on. One clock for every screen, so that two engines driven side by side
+// live the same time.
+//
 // After each action the replay compares what the engine shows with the scenario, every category whole, and the values
 // the engine holds with the values the actions give from the ones the form opened with. The screen and its server
 // (`openScreen`) stand on their own, so that two engines can be driven side by side by the same actions
 // (packages/angular/pilot/lockstep.test.ts).
+import { mock } from 'node:test';
 import { isDeepStrictEqual } from 'node:util';
 
 import {
@@ -24,7 +29,9 @@ import {
   type Request,
   type Visible,
 } from './interactions.ts';
-import { pathPattern, rules, steps, type PilotPath, type Segment, type Step } from './model.ts';
+import { askingPause, pathPattern, rules, steps, type PilotPath, type Segment, type Step } from './model.ts';
+
+mock.timers.enable({ apis: ['setTimeout'] });
 
 /** An issue an engine shows, or the server answers: its code, and its path, list elements named by their key. */
 export interface Placed {
@@ -171,14 +178,28 @@ const placedKey = (issues: readonly Placed[]): string =>
 export interface Screen {
   /** The engine the screen drives. */
   readonly engine: Engine;
-  /** Plays `action`, through the screen's buttons or the server, then waits for the engine to settle. */
+  /** Plays `action`, through the screen's buttons or the server, then settles: no time passes. */
   act(action: Action): Promise<void>;
+  /**
+   * Waits for the engine to settle, then numbers the requests it sent since the last time in the order of what they
+   * ask: the checks an action or a lapse starts together, as two emails no longer shared, go out at once, in whatever
+   * order an engine sends them.
+   */
+  settle(): Promise<void>;
   /** What the form shows: the step on screen, the issues it shows, the states of its inputs, the requests. */
   look(): Visible;
   /** The values the actions give from the ones the form opened with, or was last saved with. */
   values(): unknown;
   /** The values the form opened with, or was last saved with: what `dirty` and `unsaved` compare with. */
   opening(): unknown;
+}
+
+/** Lets `ms` milliseconds pass for every screen of `screens`, all there are, then waits for each to settle. */
+export async function passTime(ms: number, screens: readonly Screen[]): Promise<void> {
+  mock.timers.tick(ms);
+  for (const screen of screens) {
+    await screen.settle();
+  }
 }
 
 /**
@@ -214,20 +235,15 @@ export async function openScreen(
   let values: unknown = opens;
   let step: Step = steps[0];
   const checked = new Set<Step>();
-  /**
-   * Numbers the requests sent since the first `from` in the order of what they ask: the checks an action starts
-   * together, as two emails no longer shared, go out at once, in whatever order an engine sends them.
-   */
-  const number = (from: number): void => {
-    requests.splice(
-      from,
-      Infinity,
-      ...requests.slice(from).sort((a, b) => (a.ask < b.ask ? -1 : a.ask > b.ask ? 1 : 0)),
-    );
-  };
   const engine = open(opens, today, server);
-  await engine.settle();
-  number(0);
+  let numbered = 0;
+  async function settle(): Promise<void> {
+    await engine.settle();
+    const sent = requests.splice(numbered).sort((a, b) => (a.ask < b.ask ? -1 : a.ask > b.ask ? 1 : 0));
+    requests.push(...sent);
+    numbered = requests.length;
+  }
+  await settle();
 
   function look(): Visible {
     const shownFields = engine.fields().filter((field) => isInput(pathPattern(field.path)));
@@ -249,7 +265,6 @@ export async function openScreen(
   }
 
   async function act(action: Action): Promise<void> {
-    const sent = requests.length;
     switch (action.do) {
       // An input gives a value of its own each time, a list of choices a new list: never the one the form opened with.
       case 'enter':
@@ -328,13 +343,14 @@ export async function openScreen(
         request.fail(new Error('the server could not answer'));
         break;
       }
+      case 'wait':
+        break;
     }
     values = applied(values, action);
-    await engine.settle();
-    number(sent);
+    await settle();
   }
 
-  return { engine, act, look, values: () => values, opening: () => opening };
+  return { engine, act, settle, look, values: () => values, opening: () => opening };
 }
 
 /** What the form shows, each list in one order whatever order the engine lists it in: two looks compare as strings. */
@@ -353,16 +369,25 @@ export function sortedLook(seen: Visible): Readonly<Record<keyof Visible, string
 
 /**
  * Plays `interaction` on the engine `open` builds: what the engine gets wrong after each action, an empty list when it
- * gets nothing wrong. Every engine is driven by the same screen and the same server.
+ * gets nothing wrong. Every engine is driven by the same screen and the same server. With `asksAtOnce`, at least the
+ * pause passes before each look, whatever the scenario says: the engine then shows what one that asks the server
+ * without waiting would, a witness the scenarios that judge the pause must fail.
  */
-export async function replay(interaction: Interaction, open: OpenEngine): Promise<string[]> {
+export async function replay(
+  interaction: Interaction,
+  open: OpenEngine,
+  options: { readonly asksAtOnce?: boolean } = {},
+): Promise<string[]> {
   const wrong: string[] = [];
+  const lapse = (ms = askingPause): Promise<void> =>
+    passTime(options.asksAtOnce ? Math.max(ms, askingPause) : ms, [screen]);
   let expected: Visible = { ...closed, ...interaction.opened };
   let screen: Screen;
   try {
     screen = await openScreen(interaction.opens, interaction.today, open, {
       checksEmails: interaction.checksEmails === true,
     });
+    await lapse(interaction.lapse);
   } catch (error) {
     return [`opening: ${(error as Error).message}`];
   }
@@ -398,6 +423,7 @@ export async function replay(interaction: Interaction, open: OpenEngine): Promis
     const where = `move ${index} (${describe(move)})`;
     try {
       await screen.act(move);
+      await lapse(move.lapse);
     } catch (error) {
       wrong.push(`${where}: ${(error as Error).message}`);
       return wrong;

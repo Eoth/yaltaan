@@ -318,6 +318,13 @@ export const bounds: Readonly<Record<string, Bounds>> = {
   'catalogue.products[*].volumeDiscounts[*].discountPercent': { min: 0.01, max: 50, step: 0.01 },
 };
 
+/**
+ * How long, in milliseconds, a value must stand before the server is asked about it while the user types: half a
+ * second, longer than the gap between two letters of a slow typist (300 ms at 40 words a minute), so that an email
+ * well formed long before its last letter is asked about once, and the server is not told each address on the way.
+ */
+export const askingPause = 500;
+
 /** Who checks a rule: the schema of one field, a rule across fields, or the server after submission. */
 export type RuleSource = 'schema' | 'rule' | 'server';
 
@@ -840,9 +847,11 @@ export const rules: Readonly<Record<string, PilotRule>> = {
     code: 'pilot.siren_taken',
     says:
       'The server already holds a supplier with this SIREN: asked while the user types, once nothing else is wrong ' +
-      'with the SIREN, an answer for a SIREN since replaced ignored, a check the server fails to answer holding ' +
-      'nothing back, and checked again by the server on submission; an issue of the server about the SIREN, as a ' +
-      'refusal of a submission, holds no check back, so that its going asks nothing, the SIREN unchanged.',
+      'with the SIREN and it has stood for a pause (`askingPause`), whether typed, opened with or given back; the ' +
+      'SIREN waits from the start of the pause, which holds a submission back as the question does; an answer for a ' +
+      'SIREN since replaced ignored, a check the server fails to answer holding nothing back, and checked again by ' +
+      'the server on submission; an issue of the server about the SIREN, as a refusal of a submission, holds no ' +
+      'check back, so that its going asks nothing, the SIREN unchanged.',
     reads: ['company.siren'],
     marks: ['company.siren'],
   },
@@ -853,13 +862,15 @@ export const rules: Readonly<Record<string, PilotRule>> = {
       'The server already holds the email of a contact for a contact of another supplier. A server that checks ' +
       'emails while the user types is asked about the email of each contact once nothing else is wrong with it ' +
       '(entered, well formed, shared by no other contact; past five contacts, the form checks none of them one by ' +
-      'one, and an email is asked about as it stands), those a draft opens with included: a contact moved keeps ' +
-      'its question and its answer; an answer for an email since replaced, or for a contact since removed, is ' +
-      'ignored, its question aborted, and that contact added back, or given back by a discard, is asked about ' +
-      'again; two emails no longer shared are both asked about; discarding the changes asks nothing about an email ' +
-      'they leave as it was; a submission waits for the checks in flight, and a check the server fails to answer, ' +
-      'or an issue of the server about the email, holds nothing back. On submission, the server checks every email ' +
-      'again: the issue follows that contact when the list is reordered, and goes once its email changes.',
+      'one, and an email is asked about as it stands), and it has stood for a pause (`askingPause`), which nothing ' +
+      'typed elsewhere starts again and in which it waits as for the answer, those a draft opens with included: a ' +
+      'contact moved keeps its pause, its question and its answer; an answer for an email since replaced, or for a ' +
+      'contact since removed, is ignored, its question aborted, and that contact added back, or given back by a ' +
+      'discard, is asked about again; two emails no longer shared are both asked about; discarding the changes asks ' +
+      'nothing about an email they leave as it was; a submission waits for the checks in flight, and a check the ' +
+      'server fails to answer, or an issue of the server about the email, holds nothing back. On submission, the ' +
+      'server checks every email again: the issue follows that contact when the list is reordered, and goes once its ' +
+      'email changes.',
     reads: ['contacts[*].email'],
     marks: ['contacts[*].email'],
   },

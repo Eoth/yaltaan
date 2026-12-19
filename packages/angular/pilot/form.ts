@@ -310,6 +310,19 @@ function sharedIgnoringCase<T>(list: readonly T[], field: (element: T) => unknow
   return list.filter((element) => String(field(element) ?? '').toLowerCase() === lower).length > 1;
 }
 
+/** How long, in milliseconds, a value stands before the server is asked about it. */
+const PAUSE_MS = 500;
+
+/**
+ * Waits for the pause; throws once `signal` aborted meanwhile, the value replaced or removed: nothing is asked. The
+ * `debounce` of `validateAsync` waits on the parameters Signal Forms gives, which `sirenAsked` and `emailAsked` stand
+ * in for, and lets the first value, the one a draft opens with, through at once.
+ */
+async function pause(signal: AbortSignal): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, PAUSE_MS));
+  signal.throwIfAborted();
+}
+
 /**
  * The schema of the pilot form on the day `today` (YYYY-MM-DD), the SIREN asked about through `askSiren`, the email of
  * each contact through `askEmail`, the form destroyed with `injector`; `sirenAsked` gives the SIREN the server is asked
@@ -410,7 +423,10 @@ export function pilotSchema(
         factory: (params) =>
           resource({
             params: sirenAsked ?? params,
-            loader: ({ params: asked, abortSignal }) => askSiren(asked, abortSignal),
+            loader: async ({ params: asked, abortSignal }) => {
+              await pause(abortSignal);
+              return askSiren(asked, abortSignal);
+            },
             injector,
           }),
         onSuccess: (issues) => issues.map((issue) => error(issue.code)),
@@ -456,7 +472,10 @@ export function pilotSchema(
                 key = given?.key ?? key;
                 return emailAsked === undefined ? given?.email : key === undefined ? undefined : emailAsked(key);
               },
-              loader: ({ params: asked, abortSignal }) => askEmail(asked, abortSignal),
+              loader: async ({ params: asked, abortSignal }) => {
+                await pause(abortSignal);
+                return askEmail(asked, abortSignal);
+              },
               injector,
             });
           },
