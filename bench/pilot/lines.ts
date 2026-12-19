@@ -4,12 +4,13 @@
 //
 // What is counted, and what is not, is a table: every declaration at the top of a file of the library's forms is named
 // below (`PLACES`), the application's or the harness's, the code the tests drive the form with, so that a declaration
-// added to one of those files stops the count until it is placed. The form of Signal Forms alone keeps its harness in
-// a file of its own (engine.ts): its form.ts is counted whole. The checks of one field that no schema states
-// (examples/pilot/checks.ts), which both forms import, are counted on neither side, and given on a line of their own.
-// Within the form of Signal Forms, counted apart: the part that writes what the product requires and Signal Forms does
-// not give (`FIRST_BY_HAND`), and the lines of each statement or member that a comment starting with "Requirement" or
-// "Workaround" leads, the second what goes around a defect of Signal Forms.
+// added to one of those files stops the count until it is placed. The forms of Signal Forms keep their harness in a
+// file of its own (engine.ts): the file both share (form.ts) is counted whole, with the validators of the one written
+// by hand, or the bridge of the other and the schema and the rules it reads. The checks of one field that no schema
+// states (examples/pilot/checks.ts), which every form imports, are counted on no side, and given on a line of their
+// own. Within the forms of Signal Forms, counted apart: the part that writes what the product requires and Signal Forms
+// does not give (`FIRST_BY_HAND`), and the lines of each statement or member that a comment starting with "Requirement"
+// or "Workaround" leads, the second what goes around a defect of Signal Forms.
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -19,16 +20,19 @@ import type * as TypeScript from '@typescript/typescript6';
 const ts = createRequire(import.meta.url)('@typescript/typescript6') as typeof TypeScript;
 
 export const SIGNAL_FORMS = 'packages/angular/pilot/form.ts';
+export const VALIDATORS = 'packages/angular/pilot/validators.ts';
+export const BRIDGE = 'packages/angular/pilot/bridge.ts';
 export const LIVE = 'examples/pilot/live.ts';
 export const FORM = 'examples/pilot/form.ts';
 export const CHECKS = 'examples/pilot/checks.ts';
 
 /** Where a declaration of the library's forms belongs. */
-export type Place = 'application' | 'submission' | 'harness';
+export type Place = 'application' | 'derived' | 'submission' | 'harness';
 
 /**
- * Each declaration at the top of the files of the library's forms: the application's; the submission of the form of
- * the schema and the rules, which the form of live.ts does without; or the harness's, what the tests drive and read the
+ * Each declaration at the top of the files of the library's forms: the application's; its derived values and the
+ * answers of the server, which the forms of Signal Forms write their own way; the submission of the form of the schema
+ * and the rules, which the form of live.ts does without; or the harness's, what the tests drive and read the
  * form with, which Signal Forms has in examples/pilot/interactions.ts and engine.ts.
  */
 export const PLACES: Readonly<Record<string, Readonly<Record<string, Place>>>> = {
@@ -87,14 +91,14 @@ export const PLACES: Readonly<Record<string, Readonly<Record<string, Place>>>> =
     onlyInFrance: 'application',
     KBIS_DAYS: 'application',
     pilotRules: 'application',
-    Derivation: 'application',
-    withCompany: 'application',
-    withProducts: 'application',
-    withSummary: 'application',
-    finite: 'application',
-    derivations: 'application',
-    SERVER_ISSUES: 'application',
-    serverIssue: 'application',
+    Derivation: 'derived',
+    withCompany: 'derived',
+    withProducts: 'derived',
+    withSummary: 'derived',
+    finite: 'derived',
+    derivations: 'derived',
+    SERVER_ISSUES: 'derived',
+    serverIssue: 'derived',
     Submission: 'submission',
     keyedPath: 'submission',
     submitApplication: 'submission',
@@ -206,6 +210,13 @@ export function unplaced(root: string, file: string): { readonly missing: string
 export interface LineCount {
   readonly form: string;
   readonly lines: number;
+  /** Of `lines`, those of the import declarations, which grow with the files a form is cut into. */
+  readonly imports: number;
+  /**
+   * Of `lines`, those of the declarations of types: the forms of Signal Forms hold typed values, the forms of the
+   * library read `unknown`, so that the lines less these and the imports compare what runs.
+   */
+  readonly types: number;
   /** Of the form of Signal Forms, the states and actions it writes by hand, from `FIRST_BY_HAND` to the end. */
   readonly byHand?: number;
   readonly requirement?: number;
@@ -241,21 +252,59 @@ function placed(root: string, file: string, kept: readonly Place[]): number {
     .reduce((sum, [, lines]) => sum + lines, 0);
 }
 
-/** The lines of each form of the pilot, and of the checks both import. */
+/** The lines of the import declarations of `files`. */
+const importsOf = (root: string, ...files: readonly string[]): number =>
+  files.reduce((sum, file) => sum + (declarations(root, file).get('import') ?? 0), 0);
+
+/** The lines of the types `file` declares, those of the harness of the library's forms left out. */
+function typesOf(root: string, ...files: readonly string[]): number {
+  let lines = 0;
+  for (const file of files) {
+    const source = parse(root, file);
+    for (const statement of source.statements) {
+      const typed = ts.isInterfaceDeclaration(statement) || ts.isTypeAliasDeclaration(statement);
+      const place = PLACES[file]?.[typed ? statement.name.text : ''];
+      if (typed && place !== 'harness' && place !== 'submission') {
+        lines += codeLines(source, statement, new Set()).size;
+      }
+    }
+  }
+  return lines;
+}
+
+/** The lines of each form of the pilot, and of the checks every form imports. */
 export function countLines(root: string): LineCount[] {
   return [
     {
       form: 'library: form, schema and rules',
-      lines: placed(root, LIVE, ['application']) + placed(root, FORM, ['application']),
+      lines: placed(root, LIVE, ['application']) + placed(root, FORM, ['application', 'derived']),
+      imports: importsOf(root, LIVE, FORM),
+      types: typesOf(root, LIVE, FORM),
     },
-    { form: 'library: schema and rules alone', lines: placed(root, FORM, ['application', 'submission']) },
+    {
+      form: 'library: schema and rules alone',
+      lines: placed(root, FORM, ['application', 'derived', 'submission']),
+      imports: importsOf(root, FORM),
+      types: typesOf(root, FORM),
+    },
     {
       form: 'Signal Forms alone',
-      lines: linesOf(root, SIGNAL_FORMS),
+      lines: linesOf(root, SIGNAL_FORMS) + linesOf(root, VALIDATORS),
+      imports: importsOf(root, SIGNAL_FORMS, VALIDATORS),
+      types: typesOf(root, SIGNAL_FORMS, VALIDATORS),
       byHand: fromDeclaration(root, SIGNAL_FORMS, FIRST_BY_HAND),
       requirement: ledBy(root, SIGNAL_FORMS, 'Requirement'),
       workaround: ledBy(root, SIGNAL_FORMS, 'Workaround'),
     },
-    { form: 'checks both import, on neither side', lines: linesOf(root, CHECKS) },
+    {
+      form: 'Signal Forms on the schema and rules',
+      lines: linesOf(root, SIGNAL_FORMS) + linesOf(root, BRIDGE) + placed(root, FORM, ['application']),
+      imports: importsOf(root, SIGNAL_FORMS, BRIDGE, FORM),
+      types: typesOf(root, SIGNAL_FORMS, BRIDGE, FORM),
+      byHand: fromDeclaration(root, SIGNAL_FORMS, FIRST_BY_HAND),
+      requirement: ledBy(root, SIGNAL_FORMS, 'Requirement'),
+      workaround: ledBy(root, SIGNAL_FORMS, 'Workaround') + ledBy(root, BRIDGE, 'Workaround'),
+    },
+    { form: 'checks every form imports, on no side', lines: linesOf(root, CHECKS), imports: 0, types: 0 },
   ];
 }

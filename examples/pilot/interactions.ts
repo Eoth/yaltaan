@@ -1556,6 +1556,47 @@ const written: readonly Interaction[] = [
     ],
   },
   {
+    name: 'a parent company started by its name, its address left empty',
+    given:
+      'the German supplier without a parent company: its box checked and its name typed, every other field of the ' +
+      'sub-form is asked for, those of its address included, though nothing is entered in the address itself',
+    today,
+    opens: noParent,
+    moves: [
+      {
+        do: 'enter',
+        path: [...companyStep, 'hasParentCompany'],
+        value: true,
+        then: { dirty: [[...companyStep, 'hasParentCompany']], unsaved: true },
+      },
+      {
+        do: 'enter',
+        path: [...companyStep, 'parent', 'legalName'],
+        value: 'Müller Holding',
+        then: {
+          dirty: [
+            [...companyStep, 'hasParentCompany'],
+            [...companyStep, 'parent', 'legalName'],
+          ],
+        },
+      },
+      {
+        do: 'next',
+        then: {
+          touched: inputsOf(edit(noParent, [...companyStep, 'hasParentCompany'], true), 'company'),
+          shown: [
+            issue('country-code', ...companyStep, 'parent', 'country'),
+            issue('number-entered', ...companyStep, 'parent', 'ownershipPercent'),
+            issue('address-fields', ...companyStep, 'parent', 'address', 'street'),
+            issue('postal-code', ...companyStep, 'parent', 'address', 'postalCode'),
+            issue('address-fields', ...companyStep, 'parent', 'address', 'city'),
+            issue('country-code', ...companyStep, 'parent', 'address', 'country'),
+          ],
+        },
+      },
+    ],
+  },
+  {
     name: 'a server issue dropped with the changes discarded',
     given:
       'the German supplier, submitted: the server holds the email of the second contact for another supplier; ' +

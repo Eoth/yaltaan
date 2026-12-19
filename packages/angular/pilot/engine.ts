@@ -7,7 +7,8 @@ import type { FieldState, FieldTree } from '@angular/forms/signals';
 
 import type { PilotPath } from '../../../examples/pilot/model.ts';
 import type { Engine, FieldState as Shown, OpenEngine, Placed } from '../../../examples/pilot/replay.ts';
-import { createPilotForm, fieldAt, type PilotForm, type Supplier } from './form.ts';
+import { fieldAt, type CreatePilotForm, type PilotForm, type Supplier } from './form.ts';
+import { createPilotForm } from './validators.ts';
 
 type Tree = FieldTree<unknown> & { readonly [key: PropertyKey]: Tree };
 type Values = Readonly<Record<string, unknown>>;
@@ -56,17 +57,19 @@ export function issuesOf(pilot: PilotForm): Placed[] {
 }
 
 /**
- * Opens the pilot form of Signal Forms in `injector`, which the caller destroys once the interaction is played. With
- * `states` at `'signal-forms'`, what a field shows of `dirty` and `touched`, and whether changes are unsaved, are read
- * from Signal Forms' own states in place of what form.ts writes by hand: a witness of what those requirements change.
+ * Opens the pilot form of Signal Forms that `create` builds, the one without Yaltaan by default, in `injector`, which
+ * the caller destroys once the interaction is played. With `states` at `'signal-forms'`, what a field shows of `dirty`
+ * and `touched`, and whether changes are unsaved, are read from Signal Forms' own states in place of what form.ts
+ * writes by hand: a witness of what those requirements change.
  */
 export function signalFormsEngine(
   injector: EnvironmentInjector,
   states: 'product' | 'signal-forms' = 'product',
+  create: CreatePilotForm = createPilotForm,
 ): OpenEngine {
   const own = states === 'signal-forms';
   return (opens, today, server) => {
-    const pilot = createPilotForm(
+    const pilot = create(
       opens as unknown as Supplier,
       today,
       (siren, signal) => server.siren(siren, signal),

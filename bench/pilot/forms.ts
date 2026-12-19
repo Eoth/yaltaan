@@ -1,10 +1,11 @@
-// The two live forms of the pilot as an Angular application shows them, for the measures of this folder: the form of
-// the library (examples/pilot/live.ts), each node read through the Angular bridge, and the form of Signal Forms alone
-// (packages/angular/pilot/form.ts). Each field and each group or list has a view, what its template reads: the issues
-// and whether it is hidden, and for a field its value, whether it is touched, changed and waiting for the server. A
-// view is an Angular `computed`, as a template is a consumer of the signals it reads: it renders again when one of
-// them gives another value, and only then. A state the application computes by hand (`dirty` and `touched` of the
-// Signal Forms pilot) is a `computed` of the field's component, as a component would hold it.
+// The live forms of the pilot as an Angular application shows them, for the measures of this folder: the form of the
+// library (examples/pilot/live.ts), each node read through the Angular bridge, and the form of Signal Forms alone
+// (packages/angular/pilot/validators.ts) or on the schema and the rules of the library (bridge.ts). Each field and each
+// group or list has a view, what its template reads: the issues and whether it is hidden, and for a field its value,
+// whether it is touched, changed and waiting for the server. A view is an Angular `computed`, as a template is a
+// consumer of the signals it reads: it renders again when one of them gives another value, and only then. A state the
+// application computes by hand (`dirty` and `touched` of the Signal Forms pilot) is a `computed` of the field's
+// component, as a component would hold it.
 //
 // Under Node without a DOM: `@angular/compiler` first, no renderer, no state carried over from a server render. Each
 // form in an injector of its own, destroyed with the form. No server: neither form asks anything while the user types.
@@ -28,7 +29,9 @@ import { complete } from '../../examples/pilot/interactions.ts';
 import { holding, liveSpec } from '../../examples/pilot/live.ts';
 import type { PilotPath } from '../../examples/pilot/model.ts';
 import { frenchSupplier } from '../../examples/pilot/scenarios.ts';
-import { createPilotForm, fieldAt, trimmed, type Supplier } from '../../packages/angular/pilot/form.ts';
+import { createBridgeForm } from '../../packages/angular/pilot/bridge.ts';
+import { fieldAt, trimmed, type CreatePilotForm, type Supplier } from '../../packages/angular/pilot/form.ts';
+import { createPilotForm } from '../../packages/angular/pilot/validators.ts';
 
 getTestBed().initTestEnvironment(BrowserTestingModule, platformBrowserTesting());
 TestBed.configureTestingModule({
@@ -156,18 +159,18 @@ export function openLibrary(values: Values): Driven {
   };
 }
 
-// The form of Signal Forms alone.
+// The forms of Signal Forms.
 
 type Tree = FieldTree<unknown> & { readonly [key: PropertyKey]: Tree };
 
 /**
- * Opens the form of Signal Forms alone on `values`, every field, group and list with its view; with `own`, a field's
- * view reads Signal Forms' own `dirty` and `touched` in place of those the product requires: what Signal Forms costs
- * by itself, beside what the application writes by hand.
+ * Opens the form of Signal Forms that `create` builds on `values`, every field, group and list with its view; with
+ * `own`, a field's view reads Signal Forms' own `dirty` and `touched` in place of those the product requires: what
+ * Signal Forms costs by itself, beside what the application writes by hand.
  */
-export function openSignalForms(values: Values, own = false): Driven {
+export function openSignalForms(values: Values, create: CreatePilotForm, own = false): Driven {
   const injector = createEnvironmentInjector([], environment);
-  const pilot = createPilotForm(trimmed(values as unknown as Supplier), TODAY, undefined, injector);
+  const pilot = create(trimmed(values as unknown as Supplier), TODAY, undefined, injector);
   const tree = pilot.tree as unknown as Tree;
   const views: { read(): number }[] = [];
   const states: [FieldState<unknown>, PilotPath][] = [];
@@ -255,6 +258,7 @@ export const WORKLOADS: readonly Workload[] = [
 /** The forms measured, by name. */
 export const FORMS: Readonly<Record<string, (values: Values) => Driven>> = {
   library: openLibrary,
-  'signal-forms': (values) => openSignalForms(values),
-  'signal-forms, own states': (values) => openSignalForms(values, true),
+  'signal-forms': (values) => openSignalForms(values, createPilotForm),
+  'signal-forms, own states': (values) => openSignalForms(values, createPilotForm, true),
+  'signal-forms, schema and rules': (values) => openSignalForms(values, createBridgeForm),
 };

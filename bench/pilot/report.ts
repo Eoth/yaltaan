@@ -1,7 +1,7 @@
 // The measures of the pilot form, the form of the library against the same form written with Angular Signal Forms
-// alone, and the form of the schema and the rules alone beside them: the bytes each ships, the lines an application
-// writes, what its types cost the type check, and the views each draws again after an action. Every figure is
-// deterministic; the times, which are not, are taken apart, alone on the machine (time.ts).
+// alone, then on the schema and the rules of the library, and the form of these two alone beside them: the bytes each
+// ships, the lines an application writes, what its types cost the type check, and the views each draws again after an
+// action. Every figure is deterministic; the times, which are not, are taken apart, alone on the machine (time.ts).
 //
 // Bytes: each entry of entries/ bundled as an application build for production bundles it (scripts/lib/bundle.ts,
 // esbuild and Rollup, minified, brotli, Angular's constants of development set to false), Angular's core and what it
@@ -24,7 +24,7 @@ import { countRenders } from './renders.ts';
 import { measureTypes } from './types.ts';
 
 /** The entries of entries/, as the forms are named in the tables. */
-export const ENTRIES = ['library', 'schema-rules', 'signal-forms'] as const;
+export const ENTRIES = ['library', 'schema-rules', 'signal-forms', 'signal-forms-schema-rules'] as const;
 
 /** What every Angular application ships already. */
 export const FRAMEWORK = ['@angular/core', '@angular/common', '@angular/platform-browser', 'rxjs'];
@@ -62,9 +62,13 @@ export function bundleEntry(
   return bundleScenario(externalExact === undefined ? request : { ...request, externalExact });
 }
 
-/** Signal Forms at its least: the entry of Signal Forms with the classic module of `@angular/forms` left out. */
-export function bundleSignalFormsLeast(root: string, packages: PackageIndex): Promise<Bundle[]> {
-  return bundleEntry(root, 'signal-forms', packages, { externalExact: [CLASSIC_FORMS] });
+/** Signal Forms at its least: an entry of Signal Forms with the classic module of `@angular/forms` left out. */
+export function bundleSignalFormsLeast(
+  root: string,
+  packages: PackageIndex,
+  form: (typeof ENTRIES)[number] = 'signal-forms',
+): Promise<Bundle[]> {
+  return bundleEntry(root, form, packages, { externalExact: [CLASSIC_FORMS] });
 }
 
 const brotli = (bundles: readonly Bundle[]): number[] => bundles.map((bundle) => measure(bundle.code).brotli);
@@ -82,12 +86,14 @@ export async function measureBytes(root: string): Promise<Bytes[]> {
     }
     rows.push({ form, whole: brotli(whole), own: brotli(own) });
   }
-  const least = await bundleSignalFormsLeast(root, packages);
-  const classic = least.flatMap((bundle) => bundle.modules).filter((module) => module.endsWith('/forms.mjs'));
-  if (classic.length > 0) {
-    throw new Error(`signal-forms at its least still holds ${classic.join(', ')}`);
+  for (const form of ['signal-forms', 'signal-forms-schema-rules'] as const) {
+    const least = await bundleSignalFormsLeast(root, packages, form);
+    const classic = least.flatMap((bundle) => bundle.modules).filter((module) => module.endsWith('/forms.mjs'));
+    if (classic.length > 0) {
+      throw new Error(`${form} at its least still holds ${classic.join(', ')}`);
+    }
+    rows.push({ form: `${form}, ${CLASSIC_FORMS} left out`, whole: brotli(least) });
   }
-  rows.push({ form: `signal-forms, ${CLASSIC_FORMS} left out`, whole: brotli(least) });
   return rows;
 }
 

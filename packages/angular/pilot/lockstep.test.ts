@@ -1,16 +1,17 @@
-// The two forms of the pilot judged by each other: the one built with @yaltaan/form (examples/pilot/live.ts) and the
-// one written with Angular Signal Forms alone (form.ts). Sequences of actions drawn by fast-check, the user's (enter a
+// The forms of the pilot judged by each other: the one built with @yaltaan/form (examples/pilot/live.ts), the one
+// written with Angular Signal Forms alone (validators.ts) and the one written with Signal Forms on the schema and the
+// rules of the library (bridge.ts). Sequences of actions drawn by fast-check, the user's (enter a
 // value, set one back, leave an input, check or clear a box that shows a sub-form, show one to type in it then hide it
 // again, add, remove or move a list element, go to a step, Next, Submit, discard) and the server's (an answer to a
-// check of the SIREN, of a contact's email or to a submission, a check it fails to answer), are played on both forms
+// check of the SIREN, of a contact's email or to a submission, a check it fails to answer), are played on every form
 // through the same screen and the same server (examples/pilot/replay.ts), which checks the emails of the contacts half
 // the time, on every input or, half the time, on those of one step; after the opening and each action, time passes for
-// both at once, the pause after which the server is asked or, half the time, less; what the two forms show is then
+// all at once, the pause after which the server is asked or, half the time, less; what the forms show is then
 // compared, every category whole, with every issue each holds, shown or not, and the values each holds. A difference
 // fails with the actions played up to it, and fast-check's seed.
 //
 // The scenarios of interactions.ts judge each form by what a reader wrote; this judge finds what no reader thought of,
-// as long as the other form gets it right: a mistake both forms make alike is not seen here, and a difference that
+// as long as the other form gets it right: a mistake every form makes alike is not seen here, and a difference that
 // needs a long or rare sequence may take more than one run to be seen. The actions are drawn against what the form of
 // the library holds, and every value entered or element added is one a scenario of the pilot holds at that place
 // (interactions.ts, scenarios.ts), the keys of an element added made fresh: values no scenario holds, or a key two
@@ -50,6 +51,7 @@ import {
 } from '../../../examples/pilot/model.ts';
 import { openScreen, passTime, sortedLook, type Screen } from '../../../examples/pilot/replay.ts';
 import { scenarios } from '../../../examples/pilot/scenarios.ts';
+import { createBridgeForm } from './bridge.ts';
 import { signalFormsEngine } from './engine.ts';
 
 getTestBed().initTestEnvironment(BrowserTestingModule, platformBrowserTesting());
@@ -462,7 +464,7 @@ function seen(screen: Screen): Readonly<Record<string, string>> {
 const openings = [...new Map(interactions.toReversed().map((each) => [JSON.stringify(each.opens), each])).values()];
 
 /**
- * Plays `drawn` on both forms opened as the opening numbered `opening`, the lapse numbered `opened` then past, on every
+ * Plays `drawn` on every form opened as the opening numbered `opening`, the lapse numbered `opened` then past, on every
  * input and list or, as a user who works on one step, on those of the step numbered `focus` alone; throws at the first
  * difference.
  */
@@ -484,14 +486,14 @@ async function lockstep(
   const fail = (what: string): never => {
     throw new Error(`${what}\n  after:\n    ${played.join('\n    ')}`);
   };
-  const compare = (live: Screen, angular: Screen): void => {
+  const compare = (live: Screen, name: string, angular: Screen): void => {
     const one = seen(live);
     const other = seen(angular);
     const differences = Object.keys(one)
       .filter((category) => one[category] !== other[category])
-      .map((category) => `${category}: the form of the library ${one[category]}, Signal Forms ${other[category]}`);
+      .map((category) => `${category}: the form of the library ${one[category]}, ${name} ${other[category]}`);
     if (!isDeepStrictEqual(live.engine.holds(), angular.engine.holds())) {
-      differences.push('the two forms hold different values');
+      differences.push(`the form of the library and ${name} hold different values`);
     }
     if (!isDeepStrictEqual(live.engine.holds(), live.values())) {
       differences.push('the values held differ from the values entered');
@@ -505,8 +507,18 @@ async function lockstep(
     const angular = await openScreen(interaction.opens, interaction.today, signalFormsEngine(injector), {
       checksEmails,
     });
-    await passTime(lapseOf(opened), [live, angular]);
-    compare(live, angular);
+    const bridge = await openScreen(
+      interaction.opens,
+      interaction.today,
+      signalFormsEngine(injector, 'product', createBridgeForm),
+      { checksEmails },
+    );
+    const pass = async (ms: number): Promise<void> => {
+      await passTime(ms, [live, angular, bridge]);
+      compare(live, 'Signal Forms', angular);
+      compare(live, 'Signal Forms on the schema and the rules', bridge);
+    };
+    await pass(lapseOf(opened));
     const settled = new Set<number>();
     let made = 0;
     const fresh = (): string => `n${(made += 1)}`;
@@ -528,6 +540,7 @@ async function lockstep(
       for (const [name, screen] of [
         ['the form of the library', live],
         ['Signal Forms', angular],
+        ['Signal Forms on the schema and the rules', bridge],
       ] as const) {
         try {
           await screen.act(action);
@@ -535,8 +548,7 @@ async function lockstep(
           fail(`${name} throws: ${(error as Error).message}`);
         }
       }
-      await passTime(lapseOf(each.lapse), [live, angular]);
-      compare(live, angular);
+      await pass(lapseOf(each.lapse));
     }
   } finally {
     injector.destroy();
@@ -551,7 +563,7 @@ test('the scenarios hold a value for every input and an element for every list, 
   assert.deepEqual(missing, []);
 });
 
-test('both forms of the pilot show the same after every action of sequences drawn at random', async () => {
+test('every form of the pilot shows the same after every action of sequences drawn at random', async () => {
   await fc.assert(
     fc.asyncProperty(
       pick,

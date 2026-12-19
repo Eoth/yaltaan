@@ -2,12 +2,12 @@
 // action of WORKLOADS followed by every view read again, as Angular refreshes the templates after an event. Run alone
 // on the fast cores: `mesure node --expose-gc bench/pilot/time.ts [passes]`.
 //
-// Method. One process, both forms, by passes: each pass plays every workload on each form, the order of the two forms
-// swapped from one pass to the next, so that neither always runs on a heap the other has warmed or filled. In a pass, a
-// form is opened on the values of the workload (timed: the opening), then the action is played `TURNS` times, a value
-// changed then set back, and the whole timed, divided by `TURNS`; the collector runs before each timed part. The
-// figure of a form is its fastest pass, the one the machine disturbed least, the median given beside it: the first
-// passes run code the optimizing compiler has not finished, which only the minimum leaves out.
+// Method. One process, every form, by passes: each pass plays every workload on each form, the order of the forms
+// reversed from one pass to the next, so that neither always runs on a heap the other has warmed or filled. In a pass,
+// a form is opened on the values of the workload (timed: the opening), then the action is played `TURNS` times, a value
+// changed then set back, and the whole timed, divided by `TURNS`; the collector runs before each timed part. The figure
+// of a form is its fastest pass, the one the machine disturbed least, the median given beside it: the first passes run
+// code the optimizing compiler has not finished, which only the minimum leaves out.
 import { FORMS, supplierWith, WORKLOADS, type Driven } from './forms.ts';
 
 const TURNS = 20;
