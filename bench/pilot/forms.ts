@@ -25,7 +25,7 @@ import { BrowserTestingModule, platformBrowserTesting } from '@angular/platform-
 import { signalsOf } from '@yaltaan/angular';
 import { createForm, type Spec } from '@yaltaan/form';
 
-import { complete } from '../../examples/pilot/interactions.ts';
+import { complete, inputsOf } from '../../examples/pilot/interactions.ts';
 import { holding, liveSpec } from '../../examples/pilot/live.ts';
 import type { PilotPath } from '../../examples/pilot/model.ts';
 import { frenchSupplier } from '../../examples/pilot/scenarios.ts';
@@ -140,7 +140,15 @@ export function openLibrary(values: Values): Driven {
     }
   };
   walk(form, []);
-  const nodeAt = (path: PilotPath): Node => nodes.find(([, at]) => JSON.stringify(at) === JSON.stringify(path))![0];
+  // As the fields of Signal Forms are found (`fieldAt`): from one to the next, an item by its business key.
+  const nodeAt = (path: PilotPath): Node =>
+    path.reduce<Node>(
+      (node, segment) =>
+        typeof segment === 'object'
+          ? node.items!.get().find((item) => businessKey(item) === segment.key)!
+          : node.children![segment]!,
+      form,
+    );
   // An issue names its node by the keys the form gives its items; the scenarios name them by their business key.
   const named = new Map(nodes.map(([node, path]) => [JSON.stringify(node.path), path]));
   const rendered: number[] = [];
@@ -211,14 +219,22 @@ export function openSignalForms(values: Values, create: CreatePilotForm, own = f
 export interface Workload {
   readonly name: string;
   readonly products: number;
-  /** The `turn`-th time: an even turn changes a value, an odd one sets it back. */
+  /** The `turn`-th time: an even turn changes a value, an odd one sets it back; each leaves another field, once. */
   act(form: Driven, turn: number): void;
 }
 
 const CLAIRE = 'claire.durand@atelier-durand.example';
 const KARIM = 'karim.benali@atelier-durand.example';
 
-/** The actions measured, each played on both forms. */
+/** How many times a pass plays an action. */
+export const TURNS = 20;
+
+/** Every input shown on the French supplier: as many at least as `TURNS`, so that none is left twice in a pass. */
+export const LEFT: readonly PilotPath[] = inputsOf(supplierWith(2)).filter(
+  ([part, name]) => part !== 'company' || (name !== 'billingAddress' && name !== 'parent'),
+);
+
+/** The actions measured, each played on every form. */
 export const WORKLOADS: readonly Workload[] = [
   {
     name: 'a letter typed in the legal name',
@@ -251,7 +267,7 @@ export const WORKLOADS: readonly Workload[] = [
   {
     name: 'a field left',
     products: 2,
-    act: (form, turn) => form.leave(turn % 2 === 0 ? ['company', 'legalName'] : ['bank', 'iban']),
+    act: (form, turn) => form.leave(LEFT[turn % LEFT.length]!),
   },
 ];
 

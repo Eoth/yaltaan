@@ -28,9 +28,11 @@ import type { Engine, FieldState, Placed, Server } from './replay.ts';
 import type { ServerAnswer } from './scenarios.ts';
 
 type AnySchema = Schema<unknown, unknown>;
+/** What the fields of a group hold until something is entered, those that hold no text. */
+type Empty = Readonly<Record<string, unknown>>;
 
-/** A field read by `schema`, empty until something is entered. */
-const input = (schema?: AnySchema): Spec => field<unknown>(undefined, schema ? { schema } : {});
+/** A field read by `schema`, `empty` until something is entered: '' but in a number, `null`, and a box, unchecked. */
+const input = (schema?: AnySchema, empty: unknown = ''): Spec => field(empty, schema ? { schema } : {});
 
 /** How long, in milliseconds, a value stands before the server is asked about it. */
 const PAUSE_MS = 500;
@@ -50,7 +52,7 @@ function sirenInput(server: Server | undefined): Spec {
   if (server === undefined) {
     return input(schema);
   }
-  return field<unknown>(undefined, {
+  return field<unknown>('', {
     schema,
     validate: async (siren, { signal }): Promise<Issue[]> => {
       if (typeof siren !== 'string' || siren === '') {
@@ -77,7 +79,7 @@ function emailInput(server: Server | undefined): Spec {
   if (ask === undefined) {
     return input();
   }
-  return field<unknown>(undefined, {
+  return field<unknown>('', {
     validate: async (email, { signal }): Promise<Issue[]> => {
       if (typeof email !== 'string' || email === '') {
         return [];
@@ -91,25 +93,29 @@ function emailInput(server: Server | undefined): Spec {
 }
 
 /** The fields of an object schema, one per entry, each read by its entry, a nested object schema a group of its own. */
-function fieldsOf(entries: Readonly<Record<string, unknown>>): Record<string, Spec> {
+function fieldsOf(entries: Readonly<Record<string, unknown>>, empty: Empty = {}): Record<string, Spec> {
   return Object.fromEntries(
     Object.entries(entries).map(([key, entry]) => {
       const nested = (entry as { readonly entries?: Readonly<Record<string, unknown>> }).entries;
-      return [key, nested ? group(fieldsOf(nested)) : input(entry as AnySchema)];
+      return [key, nested ? group(fieldsOf(nested)) : input(entry as AnySchema, empty[key])];
     }),
   );
 }
 
 /** A sub-form the user may leave empty, absent then, and hidden while the box at `box` holds `hiddenWhen`. */
-const subForm = (entries: Readonly<Record<string, unknown>>, box: string, hiddenWhen: boolean): Spec =>
-  group(fieldsOf(entries), {
+const subForm = (entries: Readonly<Record<string, unknown>>, box: string, hiddenWhen: boolean, empty?: Empty): Spec =>
+  group(fieldsOf(entries, empty), {
     optional: true,
     hidden: { reads: [['company', box]], when: (checked) => (checked === true) === hiddenWhen },
   });
 
 /** A group of plain fields, read as a whole by `schema`, an object schema whose issues go to the fields they name. */
-function readAsOne(schema: AnySchema & { readonly entries: Readonly<Record<string, unknown>> }): Spec {
-  return group(Object.fromEntries(Object.keys(schema.entries).map((key) => [key, input()])), { schema });
+function readAsOne(
+  schema: AnySchema & { readonly entries: Readonly<Record<string, unknown>> },
+  empty: Empty = {},
+): Spec {
+  const fields = Object.keys(schema.entries).map((key) => [key, input(undefined, empty[key])]);
+  return group(Object.fromEntries(fields), { schema });
 }
 
 const { entries } = applicationSchema;
@@ -137,7 +143,7 @@ export function liveSpec(today: string, server?: Server): Spec {
         billingSameAsHeadOffice: field(true, { schema: company.billingSameAsHeadOffice }),
         billingAddress: subForm(company.headOffice.entries, 'billingSameAsHeadOffice', true),
         hasParentCompany: field(false, { schema: company.hasParentCompany }),
-        parent: subForm(parent.entries, 'hasParentCompany', false),
+        parent: subForm(parent.entries, 'hasParentCompany', false, { ownershipPercent: null }),
       }),
       contacts: array(
         group({
@@ -152,7 +158,7 @@ export function liveSpec(today: string, server?: Server): Spec {
         { ...keyed, schema: entries.contacts },
       ),
       bank: readAsOne(entries.bank),
-      terms: readAsOne(entries.terms),
+      terms: readAsOne(entries.terms, { depositPercent: null }),
       catalogue: group(
         {
           currency: input(),
@@ -162,11 +168,14 @@ export function liveSpec(today: string, server?: Server): Spec {
               reference: input(),
               label: input(),
               category: input(),
-              unitPrice: input(),
+              unitPrice: input(undefined, null),
               taxable: field(false),
               vatRate: input(),
-              minimumQuantity: input(),
-              volumeDiscounts: array(group({ key: input(), fromQuantity: input(), discountPercent: input() }), keyed),
+              minimumQuantity: input(undefined, null),
+              volumeDiscounts: array(
+                group({ key: input(), fromQuantity: input(undefined, null), discountPercent: input(undefined, null) }),
+                keyed,
+              ),
             }),
             keyed,
           ),
@@ -177,7 +186,7 @@ export function liveSpec(today: string, server?: Server): Spec {
         group({ key: input(), kind: input(), fileName: input(), issuedOn: input(), expiresOn: input() }),
         { ...keyed, schema: entries.documents },
       ),
-      declarations: readAsOne(entries.declarations),
+      declarations: readAsOne(entries.declarations, { accuracy: false, dataProcessing: false }),
     },
     { rules: pilotRules(today) },
   );

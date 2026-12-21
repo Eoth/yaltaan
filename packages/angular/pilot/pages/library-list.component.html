@@ -1,0 +1,12 @@
+<pilot-group [legend]="legend()" [node]="node()">
+  @for (item of state().items(); track item) {
+    <fieldset>
+      <legend>{{ $index + 1 }}</legend>
+      <ng-container [ngTemplateOutlet]="row()" [ngTemplateOutletContext]="{ $implicit: item }" />
+      <button type="button" [disabled]="$first" (click)="node().move(item, $index - 1)">Move up</button>
+      <button type="button" [disabled]="$last" (click)="node().move(item, $index + 1)">Move down</button>
+      <button type="button" (click)="node().remove(item)">Remove</button>
+    </fieldset>
+  }
+  <button type="button" (click)="add()">Add</button>
+</pilot-group>

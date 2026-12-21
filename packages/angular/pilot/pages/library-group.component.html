@@ -1,0 +1,9 @@
+<fieldset [attr.aria-describedby]="id() + '-issues'">
+  <legend>{{ legend() }}</legend>
+  <ul [id]="id() + '-issues'">
+    @for (issue of shown(); track $index) {
+      <li>{{ issue.code }}</li>
+    }
+  </ul>
+  <ng-content />
+</fieldset>

@@ -8,9 +8,8 @@
 // changed then set back, and the whole timed, divided by `TURNS`; the collector runs before each timed part. The figure
 // of a form is its fastest pass, the one the machine disturbed least, the median given beside it: the first passes run
 // code the optimizing compiler has not finished, which only the minimum leaves out.
-import { FORMS, supplierWith, WORKLOADS, type Driven } from './forms.ts';
+import { FORMS, supplierWith, TURNS, WORKLOADS, type Driven } from './forms.ts';
 
-const TURNS = 20;
 const collect = (globalThis as { gc?: () => void }).gc ?? (() => {});
 
 const now = (): number => performance.now();

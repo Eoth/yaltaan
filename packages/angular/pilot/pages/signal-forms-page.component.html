@@ -1,0 +1,148 @@
+@let company = pilot.tree.company;
+@let bank = pilot.tree.bank;
+@let terms = pilot.tree.terms;
+@let catalogue = pilot.tree.catalogue;
+<nav aria-label="Steps">
+  @for (each of steps; track each.name) {
+    <button type="button" [attr.aria-current]="each.name === step() ? 'step' : null" (click)="step.set(each.name)">
+      {{ each.title }}
+    </button>
+  }
+</nav>
+<ul role="alert">
+  @for (error of pilot.tree().errors(); track $index) {
+    <li>{{ error.kind }}</li>
+  }
+  @for (warning of pilot.warnings(); track $index) {
+    <li>{{ warning.code }}</li>
+  }
+</ul>
+<form novalidate [inert]="pilot.tree().submitting()" (submit)="$event.preventDefault(); submit()">
+  <section pageStep="company">
+    <pilot-field label="Legal name" [field]="company.legalName" (focusout)="trimLegalName()" />
+    <pilot-field label="Country" kind="choice" [options]="choices.countries" [field]="company.country" />
+    <pilot-field label="SIREN" [field]="company.siren" />
+    <pilot-field label="Foreign registration" [field]="company.foreignRegistration" />
+    <pilot-field label="VAT number" [field]="company.vatNumber" />
+    <pilot-field label="Legal form" kind="choice" [options]="choices.legalForms" [field]="company.legalForm" />
+    <pilot-field label="Other legal form" [field]="company.legalFormOther" />
+    <pilot-field label="Founded on" kind="date" [field]="company.foundedOn" />
+    <pilot-address legend="Head office" [field]="company.headOffice" />
+    <pilot-field label="Billing address same as head office" kind="boolean" [field]="company.billingSameAsHeadOffice" />
+    @if (!company.billingAddress().hidden()) {
+      <pilot-address legend="Billing address" [field]="company.billingAddress" />
+    }
+    <pilot-field label="Has a parent company" kind="boolean" [field]="company.hasParentCompany" />
+    @if (!company.parent().hidden()) {
+      <pilot-group legend="Parent company" [field]="company.parent">
+        @let parent = company.parent;
+        <pilot-field label="Legal name" [field]="parent.legalName" />
+        <pilot-field label="Country" kind="choice" [options]="choices.countries" [field]="parent.country" />
+        <pilot-field label="SIREN" [field]="parent.siren" />
+        <pilot-field label="Foreign registration" [field]="parent.foreignRegistration" />
+        <pilot-field label="Ownership (%)" kind="number" [field]="parent.ownershipPercent" />
+        <pilot-address legend="Address" [field]="parent.address" />
+      </pilot-group>
+    }
+  </section>
+  <section pageStep="contacts">
+    <pilot-list
+      legend="Contacts"
+      [field]="pilot.tree.contacts"
+      [row]="contact"
+      [blank]="{ firstName: '', lastName: '', email: '', phone: '', roles: [], primary: false }"
+    />
+    <ng-template #contact let-item>
+      <pilot-field label="First name" [field]="item.firstName" />
+      <pilot-field label="Last name" [field]="item.lastName" />
+      <pilot-field label="Email" [field]="item.email" />
+      <pilot-field label="Phone" [field]="item.phone" />
+      <pilot-field label="Roles" kind="choices" [options]="choices.roles" [field]="item.roles" />
+      <pilot-field label="Primary contact" kind="boolean" [field]="item.primary" />
+    </ng-template>
+  </section>
+  <section pageStep="bank">
+    <pilot-field label="IBAN" [field]="bank.iban" />
+    <pilot-field label="BIC" [field]="bank.bic" />
+    <pilot-field label="Account holder" [field]="bank.accountHolder" />
+  </section>
+  <section pageStep="terms">
+    <pilot-field label="Payment term" kind="choice" [options]="choices.paymentTerms" [field]="terms.paymentTerm" />
+    <pilot-field label="Deposit (%)" kind="number" [field]="terms.depositPercent" />
+    <pilot-field label="Contract number" [field]="terms.contractNumber" />
+    <pilot-field label="Contract signed on" kind="date" [field]="terms.contractSignedOn" />
+    <pilot-field label="Valid from" kind="date" [field]="terms.validFrom" />
+    <pilot-field label="Valid to" kind="date" [field]="terms.validTo" />
+  </section>
+  <section pageStep="catalogue">
+    <pilot-field label="Currency" kind="choice" [options]="choices.currencies" [field]="catalogue.currency" />
+    <pilot-list
+      legend="Products"
+      [field]="catalogue.products"
+      [row]="product"
+      [blank]="{
+        reference: '',
+        label: '',
+        category: '',
+        unitPrice: null,
+        taxable: false,
+        vatRate: '',
+        minimumQuantity: null,
+        volumeDiscounts: [],
+      }"
+    />
+    <ng-template #product let-item>
+      <pilot-field label="Reference" [field]="item.reference" />
+      <pilot-field label="Label" [field]="item.label" />
+      <pilot-field label="Category" kind="choice" [options]="choices.categories" [field]="item.category" />
+      <pilot-field label="Unit price" kind="number" [field]="item.unitPrice" />
+      <pilot-field label="Taxable" kind="boolean" [field]="item.taxable" />
+      <pilot-field label="VAT rate (%)" kind="rate" [options]="choices.vatRates" [field]="item.vatRate" />
+      <p>
+        Price with tax: <output>{{ priceIncludingVat(item().value()) }}</output>
+      </p>
+      <pilot-field label="Minimum quantity" kind="number" [field]="item.minimumQuantity" />
+      <pilot-list
+        legend="Volume discounts"
+        [field]="item.volumeDiscounts"
+        [row]="tier"
+        [blank]="{ fromQuantity: null, discountPercent: null }"
+      />
+    </ng-template>
+    <ng-template #tier let-item>
+      <pilot-field label="From quantity" kind="number" [field]="item.fromQuantity" />
+      <pilot-field label="Discount (%)" kind="number" [field]="item.discountPercent" />
+    </ng-template>
+    <p>
+      Products: <output>{{ summary().productCount }}</output>
+    </p>
+    <p>
+      Highest discount (%): <output>{{ summary().highestDiscount }}</output>
+    </p>
+  </section>
+  <section pageStep="documents">
+    <pilot-list
+      legend="Documents"
+      [field]="pilot.tree.documents"
+      [row]="document"
+      [blank]="{ kind: '', fileName: '', issuedOn: '', expiresOn: '' }"
+    />
+    <ng-template #document let-item>
+      <pilot-field label="Kind" kind="choice" [options]="choices.documents" [field]="item.kind" />
+      <pilot-field label="File name" [field]="item.fileName" />
+      <pilot-field label="Issued on" kind="date" [field]="item.issuedOn" />
+      <pilot-field label="Expires on" kind="date" [field]="item.expiresOn" />
+    </ng-template>
+    <pilot-group legend="Declarations" [field]="pilot.tree.declarations">
+      @let declarations = pilot.tree.declarations;
+      <pilot-field label="The information is accurate" kind="boolean" [field]="declarations.accuracy" />
+      <pilot-field label="Data processing accepted" kind="boolean" [field]="declarations.dataProcessing" />
+    </pilot-group>
+  </section>
+  @if (pilot.unsaved()) {
+    <p role="status">Unsaved changes</p>
+  }
+  <button type="button" (click)="next()">Next</button>
+  <button type="submit" [disabled]="pilot.tree().submitting()">Submit</button>
+  <button type="button" (click)="discard()">Discard</button>
+</form>

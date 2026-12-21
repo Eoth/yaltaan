@@ -12,7 +12,8 @@
 //
 // The scenarios of interactions.ts judge each form by what a reader wrote; this judge finds what no reader thought of,
 // as long as the other form gets it right: a mistake every form makes alike is not seen here, and a difference that
-// needs a long or rare sequence may take more than one run to be seen. The actions are drawn against what the form of
+// needs a long or rare sequence may take more than one run to be seen; and while a submission waits, the screen holds
+// back what the user does, which no form is then judged on. The actions are drawn against what the form of
 // the library holds, and every value entered or element added is one a scenario of the pilot holds at that place
 // (interactions.ts, scenarios.ts), the keys of an element added made fresh: values no scenario holds, or a key two
 // elements share, are not drawn. A divergence found here is decided in the catalogue and pinned by a written scenario.

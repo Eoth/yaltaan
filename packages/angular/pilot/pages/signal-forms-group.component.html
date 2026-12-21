@@ -1,0 +1,9 @@
+<fieldset [attr.aria-describedby]="state().name() + '-errors'">
+  <legend>{{ legend() }}</legend>
+  <ul [id]="state().name() + '-errors'">
+    @for (error of shown(); track $index) {
+      <li>{{ error.kind }}</li>
+    }
+  </ul>
+  <ng-content />
+</fieldset>

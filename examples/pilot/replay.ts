@@ -2,11 +2,13 @@
 // and the server, written here once for every engine, and the engine, which builds the pilot form and holds its
 // values and states (live.ts for @yaltaan/form; packages/angular/pilot/engine.ts for Angular Signal Forms alone). The
 // screen shows one step at a time; Next touches the inputs of its step, checks the step alone and goes on when it
-// holds nothing; Submit does nothing while a submission waits for its answer; an issue is shown on a node at or above
-// an input touched, or below one, in a step Next checked, or once the form is submitted. The server records each
+// holds nothing; while a submission waits for its answer, the form takes nothing from the user, neither an entry nor
+// Next, Submit or Discard, the steps alone still shown; an issue is shown on a node at or above an input touched, or
+// below one, in a step Next checked, or once the form is submitted. The server records each
 // request and answers only when a scenario says so, an answer for a request whose signal the form aborted delivered
 // all the same: ignoring it is the form's work. The requests one action sends together are numbered in the order of
-// what they ask, whatever order the engine sent them in.
+// what they ask, whatever order the engine sent them in. A page (`Page`) comes with a screen of its own: its steps, its
+// Next, its Submit and the issues it shows are then its work, judged by the same scenarios (bench/pilot/pages.ts).
 //
 // Time stands still but for `passTime`: `setTimeout`, which an engine waits with before it asks the server, is the mock
 // of node:test from the import of this file on. One clock for every screen, so that two engines driven side by side
@@ -60,17 +62,13 @@ export interface Server {
   readonly email?: (email: string, signal: AbortSignal) => Promise<readonly Placed[]>;
 }
 
-/** The pilot form built by an engine, as the screen drives it: every path names list elements by their key. */
-export interface Engine {
+/** The pilot form as the screen drives it, on a page or without one: every path names list elements by their key. */
+export interface Driven {
   enter(path: PilotPath, value: unknown): void;
   leave(path: PilotPath): void;
   insert(path: PilotPath, index: number, value: unknown): void;
   remove(path: PilotPath): void;
   move(path: PilotPath, index: number): void;
-  /** Touches every input at or below these nodes, those of a hidden sub-form included, which show it once shown. */
-  touch(paths: readonly PilotPath[]): void;
-  /** Whether these nodes, and every node below them, hold no issue but warnings, and wait for no answer. */
-  valid(paths: readonly PilotPath[]): boolean;
   /** Touches every input, hidden ones included, and marks the form submitted; whether nothing holds it back. */
   submit(): boolean;
   /** Places the issues the server answered a submission with, `undefined` while the engine has no way to. */
@@ -83,6 +81,14 @@ export interface Engine {
   settle(): Promise<void>;
   /** The values held, every field of the form. */
   holds(): unknown;
+}
+
+/** The pilot form built by an engine, without a page: the screen is the replay's. */
+export interface Engine extends Driven {
+  /** Touches every input at or below these nodes, those of a hidden sub-form included, which show it once shown. */
+  touch(paths: readonly PilotPath[]): void;
+  /** Whether these nodes, and every node below them, hold no issue but warnings, and wait for no answer. */
+  valid(paths: readonly PilotPath[]): boolean;
   /** Every issue placed on a node of the form. */
   issues(): readonly Placed[];
   /** Every field of the form. */
@@ -93,8 +99,22 @@ export interface Engine {
   submitted(): boolean;
 }
 
+/** The pilot form on a page, which is its own screen: what it shows is read from the page. */
+export interface Page extends Driven {
+  /** Goes to a step through the list of steps. */
+  go(step: Step): void;
+  /** Presses Next. */
+  next(): void;
+  /** What the page shows, every category but the requests, which only the server sees. */
+  look(): Omit<Visible, 'requests'>;
+}
+
 /** Builds the pilot form on `opens`, every field given, the rules of `today`, the server asked through `server`. */
-export type OpenEngine = (opens: Readonly<Record<string, unknown>>, today: string, server: Server) => Engine;
+export type OpenEngine<E extends Driven = Engine> = (
+  opens: Readonly<Record<string, unknown>>,
+  today: string,
+  server: Server,
+) => E;
 
 interface Asked {
   readonly ask: string;
@@ -140,6 +160,18 @@ function rewrite(values: unknown, path: PilotPath, change: (value: unknown) => u
   return { ...object, [segment]: rewrite(object[segment as string], rest, change) };
 }
 
+/** The actions of the user on the form, which a submission that waits holds back; going to a step is on the page. */
+const ON_THE_FORM: ReadonlySet<Action['do']> = new Set([
+  'enter',
+  'leave',
+  'insert',
+  'remove',
+  'move',
+  'next',
+  'submit',
+  'discard',
+]);
+
 /** The values `action` gives from `values`: a value entered, a list element added, removed or moved. */
 export function applied(values: unknown, action: Action): unknown {
   switch (action.do) {
@@ -175,9 +207,9 @@ const placedKey = (issues: readonly Placed[]): string =>
   JSON.stringify(issues.map((issue) => `${issue.code} ${JSON.stringify(issue.path)}`).sort());
 
 /** The screen around a form and the server, driving the engine it opened: one action at a time, what it shows. */
-export interface Screen {
+export interface Screen<E extends Driven = Engine> {
   /** The engine the screen drives. */
-  readonly engine: Engine;
+  readonly engine: E;
   /** Plays `action`, through the screen's buttons or the server, then settles: no time passes. */
   act(action: Action): Promise<void>;
   /**
@@ -195,7 +227,7 @@ export interface Screen {
 }
 
 /** Lets `ms` milliseconds pass for every screen of `screens`, all there are, then waits for each to settle. */
-export async function passTime(ms: number, screens: readonly Screen[]): Promise<void> {
+export async function passTime(ms: number, screens: readonly Pick<Screen, 'settle'>[]): Promise<void> {
   mock.timers.tick(ms);
   for (const screen of screens) {
     await screen.settle();
@@ -208,12 +240,12 @@ export async function passTime(ms: number, screens: readonly Screen[]): Promise<
  * while the user types when `checksEmails` says so. An answer or a failure of the server names its request by its
  * number in `look().requests`.
  */
-export async function openScreen(
+export async function openScreen<E extends Engine | Page>(
   opens: Readonly<Record<string, unknown>>,
   today: string,
-  open: OpenEngine,
+  open: OpenEngine<E>,
   options: { readonly checksEmails?: boolean } = {},
-): Promise<Screen> {
+): Promise<Screen<E>> {
   const requests: Asked[] = [];
   /** A request of a check while the user types, `ask` what the server is asked: answered when a scenario says so. */
   const check = (ask: string, signal: AbortSignal): Promise<readonly Placed[]> =>
@@ -236,6 +268,7 @@ export async function openScreen(
   let step: Step = steps[0];
   const checked = new Set<Step>();
   const engine = open(opens, today, server);
+  const form: Engine | Page = engine;
   let numbered = 0;
   async function settle(): Promise<void> {
     await engine.settle();
@@ -246,10 +279,14 @@ export async function openScreen(
   await settle();
 
   function look(): Visible {
-    const shownFields = engine.fields().filter((field) => isInput(pathPattern(field.path)));
+    const asked = requests.map(({ ask, state }) => ({ ask, state }));
+    if ('look' in form) {
+      return { ...form.look(), requests: asked };
+    }
+    const shownFields = form.fields().filter((field) => isInput(pathPattern(field.path)));
     const touched = shownFields.filter((field) => field.touched).map((field) => field.path);
-    const submitted = engine.submitted();
-    const shown = engine.issues().filter((issue) => {
+    const submitted = form.submitted();
+    const shown = form.issues().filter((issue) => {
       const at = stepOf(issue.path);
       return submitted || (at !== undefined && checked.has(at)) || touched.some((path) => related(path, issue.path));
     });
@@ -258,13 +295,21 @@ export async function openScreen(
       shown: shown.map((issue) => ({ rule: issue.code, path: issue.path })),
       touched,
       dirty: shownFields.filter((field) => field.dirty).map((field) => field.path),
-      unsaved: engine.unsaved(),
+      unsaved: form.unsaved(),
       pending: shownFields.filter((field) => field.pending).map((field) => field.path),
-      requests: requests.map(({ ask, state }) => ({ ask, state })),
+      requests: asked,
     };
   }
 
   async function act(action: Action): Promise<void> {
+    // While a submission waits for its answer, the values sent are the values held: what the server saves is what the
+    // form shows. A page holds its own inputs and buttons back.
+    const waits = requests.some(({ ask, state }) => ask === 'submission' && state === 'waiting');
+    const held = waits && ON_THE_FORM.has(action.do);
+    if (held && !('look' in form)) {
+      await settle();
+      return;
+    }
     switch (action.do) {
       // An input gives a value of its own each time, a list of choices a new list: never the one the form opened with.
       case 'enter':
@@ -283,32 +328,37 @@ export async function openScreen(
         engine.move(action.path, action.index);
         break;
       case 'go':
+        if ('look' in form) {
+          form.go(action.step);
+        }
         step = action.step;
         break;
       case 'next': {
+        if ('look' in form) {
+          form.next();
+          break;
+        }
         checked.add(step);
-        engine.touch(partsOf(step));
-        await engine.settle();
+        form.touch(partsOf(step));
+        await form.settle();
         const at = steps.indexOf(step);
-        if (engine.valid(partsOf(step)) && at < steps.length - 1) {
+        if (form.valid(partsOf(step)) && at < steps.length - 1) {
           step = steps[at + 1]!;
         }
         break;
       }
       case 'submit':
-        // While a submission waits for its answer, the button does nothing: no engine is asked twice.
-        if (requests.some((request) => request.ask === 'submission' && request.state === 'waiting')) {
-          break;
-        }
         if (engine.submit()) {
           requests.push({ ask: 'submission', deliver: () => undefined, fail: () => undefined, state: 'waiting' });
         }
         break;
       case 'discard':
         engine.discard();
-        values = opening;
-        step = steps[0];
-        checked.clear();
+        if (!held) {
+          values = opening;
+          step = steps[0];
+          checked.clear();
+        }
         break;
       case 'answer': {
         const request = requests[action.request];
@@ -346,7 +396,7 @@ export async function openScreen(
       case 'wait':
         break;
     }
-    values = applied(values, action);
+    values = held ? values : applied(values, action);
     await settle();
   }
 
@@ -375,14 +425,14 @@ export function sortedLook(seen: Visible): Readonly<Record<keyof Visible, string
  */
 export async function replay(
   interaction: Interaction,
-  open: OpenEngine,
+  open: OpenEngine<Engine | Page>,
   options: { readonly asksAtOnce?: boolean } = {},
 ): Promise<string[]> {
   const wrong: string[] = [];
   const lapse = (ms = askingPause): Promise<void> =>
     passTime(options.asksAtOnce ? Math.max(ms, askingPause) : ms, [screen]);
   let expected: Visible = { ...closed, ...interaction.opened };
-  let screen: Screen;
+  let screen: Screen<Engine | Page>;
   try {
     screen = await openScreen(interaction.opens, interaction.today, open, {
       checksEmails: interaction.checksEmails === true,

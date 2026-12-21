@@ -213,9 +213,11 @@ for (const [form, create] of Object.entries(FORMS)) {
 }
 
 test('the prices with tax and the summary of the catalogue are those the form of the library derives', () => {
-  // Any number an input holds, a price of a thousandth of a cent included, so that the halves are reached.
+  // Any number an input holds, one whose price with tax no number holds included, and a price of a thousandth, so that
+  // the halves are reached.
   const amount = fc.oneof(
-    fc.double({ min: -1e300, max: 1e300, noNaN: true }),
+    fc.double({ noDefaultInfinity: true, noNaN: true }),
+    fc.constantFrom(Number.MAX_VALUE, 1.7e308),
     fc.integer({ min: -1e9, max: 1e9 }).map((thousandths) => thousandths / 1000),
   );
   const product = fc.record({
@@ -224,9 +226,12 @@ test('the prices with tax and the summary of the catalogue are those the form of
     vatRate: fc.constantFrom<Product['vatRate']>(5.5, 10, 20, ''),
     volumeDiscounts: fc.array(fc.record({ discountPercent: fc.option(amount) }), { maxLength: 3 }),
   });
+  // What a draft holds of the values derived before it was saved.
+  const saved = fc.record({ priceIncludingVat: amount }, { requiredKeys: [] });
   fc.assert(
-    fc.property(fc.array(product, { maxLength: 4 }), (drawn) => {
-      const products = drawn.map((each, index): Product => ({
+    fc.property(fc.array(fc.tuple(product, saved), { maxLength: 4 }), (drawn) => {
+      const products = drawn.map(([each, derived], index): Product => ({
+        ...derived,
         key: `p${index}`,
         reference: '',
         label: '',

@@ -21,7 +21,17 @@
 // compare values with the ones the form opened with, so that a value set back is clean again, as an "unsaved changes"
 // warning needs, where an engine may keep a flag set by the first keystroke; and an input touched while its sub-form
 // was hidden, by Next or Submit, shows touched once the sub-form is shown, where an engine may skip hidden inputs.
-import { askingPause, fields, options, pathPattern, steps, type PilotPath, type Segment, type Step } from './model.ts';
+import {
+  askingPause,
+  fields,
+  lengths,
+  options,
+  pathPattern,
+  steps,
+  type PilotPath,
+  type Segment,
+  type Step,
+} from './model.ts';
 import {
   chairs,
   frenchSupplier,
@@ -51,7 +61,8 @@ export type Action =
   // the changes are discarded or saved.
   | { readonly do: 'next' }
   // Presses Submit: every input is touched, hidden ones included, and the form submitted; sent to the server when
-  // nothing holds it back. While a submission waits for its answer, the button does nothing.
+  // nothing holds it back. While a submission waits for its answer, the form takes nothing: an entry, a list element
+  // added, moved or removed, Next, Submit and Discard change nothing, so that what the server saves is what is shown.
   | { readonly do: 'submit' }
   // Discards the changes: the values the form opened with, nothing touched, checked or submitted, the first step.
   | { readonly do: 'discard' }
@@ -1494,6 +1505,22 @@ const written: readonly Interaction[] = [
     ],
   },
   {
+    name: 'a step checked, then the values saved',
+    given:
+      'the German supplier: Next checks the first step, then the values are saved; the legal name erased afterwards ' +
+      'shows its issue once left, not before, the step no longer checked nor the form submitted',
+    today,
+    opens: german,
+    moves: [
+      { do: 'next', then: { step: 'contacts', touched: inputsOf(german, 'company') } },
+      { do: 'submit', then: { touched: inputsOf(german), requests: [submission('waiting')] } },
+      { do: 'answer', request: 0, issues: [], then: { touched: [], requests: [submission('answered')] } },
+      { do: 'go', step: 'company', then: { step: 'company' } },
+      { do: 'enter', path: legalName, value: '', then: { dirty: [legalName], unsaved: true } },
+      { do: 'leave', path: legalName, then: { shown: [issue('legal-name', ...legalName)], touched: [legalName] } },
+    ],
+  },
+  {
     name: 'an invalid form submitted, then corrected',
     given:
       'the German supplier without any contact, submitted from the last step: nothing reaches the server, the issues ' +
@@ -1807,6 +1834,30 @@ const written: readonly Interaction[] = [
     ],
   },
   {
+    name: 'the form changed, discarded and submitted again while the submission waits',
+    given:
+      'the German supplier, submitted: until the server answers, an entry, a contact added, moved or removed, Next, ' +
+      'Discard and Submit change nothing, so that one submission reaches the server and what it saves is what the ' +
+      'form shows; the steps still show, and the form takes entries again once answered',
+    today,
+    opens: german,
+    moves: [
+      { do: 'submit', then: { touched: inputsOf(german), requests: [submission('waiting')] } },
+      { do: 'enter', path: legalName, value: 'Müller GmbH' },
+      { do: 'enter', path: [...companyStep, 'hasParentCompany'], value: false },
+      { do: 'go', step: 'contacts', then: { step: 'contacts' } },
+      { do: 'insert', path: contacts, index: 0, value: complete(salesContact(3), 'contacts[*]') },
+      { do: 'move', path: [...contacts, key('c2')], index: 0 },
+      { do: 'remove', path: [...contacts, key('c1')] },
+      { do: 'next' },
+      { do: 'discard' },
+      { do: 'submit' },
+      { do: 'answer', request: 0, issues: [], then: { touched: [], requests: [submission('answered')] } },
+      { do: 'enter', path: legalName, value: 'Müller GmbH', then: { dirty: [legalName], unsaved: true } },
+      { do: 'discard', then: { step: 'company', dirty: [], unsaved: false } },
+    ],
+  },
+  {
     name: 'a line put back in its place, the warning of the server kept',
     given:
       'the German supplier, submitted while the server is out of reach: a contact dropped back in its own place ' +
@@ -1926,7 +1977,8 @@ function otherThan(pattern: string, value: unknown): unknown {
     case 'choice':
       return choices ? choices.find((option) => option !== value) : value === 'BE' ? 'NL' : 'BE';
     default:
-      return `${typeof value === 'string' ? value : ''}x`;
+      // Within the length its input takes: the last character of a text of that length gives way.
+      return `${typeof value === 'string' ? value.slice(0, lengths[pattern]! - 1) : ''}x`;
   }
 }
 

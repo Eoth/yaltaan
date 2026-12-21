@@ -75,7 +75,7 @@ form.dirty.get(); // → false
 
 - `set(raw)` writes a field, or every field of a group from the object given, each value read once, in one batch; a group given anything else than an object throws a `TypeError` and writes nothing.
 - `touch()` marks a field, or every field of a group, as touched: call it when an input loses focus.
-- `reset()` gives back the initial values and marks untouched; `reset(raw)` makes `raw` the new initial value first, for instance after a save (`reset(undefined)` is `reset()`). On the root, it also clears `submitted`.
+- `reset()` gives back the initial values and marks untouched; `reset(raw)` makes `raw` the new initial value first, for instance after a save (`reset(undefined)` is `reset()`). Hold the inputs still while the server answers (`inert` on the form): what is entered meanwhile would count as saved. On the root, it also clears `submitted`.
 - `submit()` touches every field, marks the form as submitted, and returns its parsed value: send it when it is `ok`.
 
 ```ts

@@ -21,6 +21,8 @@ import {
 } from '@angular/forms/signals';
 
 import { isSiren } from '../../../examples/pilot/checks.ts';
+import type { PilotPath } from '../../../examples/pilot/model.ts';
+import type { Placed, Server } from '../../../examples/pilot/replay.ts';
 
 // The values, every field held whether entered or not: '' in an empty text, date or choice, `null` in an empty number.
 
@@ -101,20 +103,6 @@ export interface Supplier {
   declarations: { accuracy: boolean; dataProcessing: boolean };
 }
 
-/** An issue of the server: its code, and the path of its field from the root, list elements named by their `key`. */
-export interface ServerIssue {
-  readonly code: string;
-  readonly path: readonly (string | number | { readonly key: string })[];
-  /** A warning holds nothing back: the same values may be sent again. */
-  readonly severity?: 'warning';
-}
-
-/** What the server tells of a SIREN while the user types it. */
-export type AskSiren = (siren: string, signal: AbortSignal) => Promise<readonly ServerIssue[]>;
-
-/** What the server tells of the email of a contact while the user types it. */
-export type AskEmail = (email: string, signal: AbortSignal) => Promise<readonly ServerIssue[]>;
-
 // What any form of the pilot does beside its checks: open empty, trim the legal name, read the server's answers.
 
 const emptyAddress = (): Address => ({ street: '', postalCode: '', city: '', country: '' });
@@ -170,7 +158,7 @@ export type ServerAnswer =
   'accepted' | 'siren-taken' | 'iban-rejected' | 'unavailable' | { readonly emailTaken: string };
 
 /** The issue the server answers with, on the field it concerns; not reached, a warning on the whole form. */
-export function serverIssue(answer: Exclude<ServerAnswer, 'accepted'>): ServerIssue {
+export function serverIssue(answer: Exclude<ServerAnswer, 'accepted'>): Placed {
   if (typeof answer === 'object') {
     return { code: 'pilot.email_taken', path: ['contacts', { key: answer.emailTaken }, 'email'] };
   }
@@ -227,9 +215,9 @@ async function pause(signal: AbortSignal): Promise<void> {
 function serverChecks(
   p: SchemaPathTree<Supplier>,
   injector: Injector,
-  askSiren: AskSiren | undefined,
+  askSiren: Server['siren'] | undefined,
   sirenAsked: () => string | undefined,
-  askEmail: AskEmail | undefined,
+  askEmail: Server['email'] | undefined,
   emailAsked: (key: string) => string | undefined,
 ): void {
   if (askSiren !== undefined) {
@@ -307,19 +295,27 @@ const cents = new Intl.NumberFormat('en-US', {
   useGrouping: false,
 });
 
-/** The price with tax of `product`, rounded to the cent; its unit price when it is not taxable; none without a rate. */
+/**
+ * The price with tax of `product`, rounded to the cent; its unit price when it is not taxable; none without a rate, nor
+ * past the greatest number.
+ */
 export function priceIncludingVat({ unitPrice, taxable, vatRate }: Product): number | undefined {
-  if (unitPrice === null || !taxable) {
-    return unitPrice ?? undefined;
+  if (unitPrice === null || (taxable && vatRate === '')) {
+    return undefined;
   }
-  return vatRate === '' ? undefined : Number(cents.format(unitPrice * (1 + vatRate / 100)));
+  const price = taxable ? Number(cents.format(unitPrice * (1 + Number(vatRate) / 100))) : unitPrice;
+  return Number.isFinite(price) ? price : undefined;
+}
+
+/** What is derived over the whole list of the products. */
+export function summaryOf({ products }: Supplier['catalogue']): Sent['catalogue']['summary'] {
+  const discounts = products.flatMap((product) => product.volumeDiscounts.map((tier) => tier.discountPercent || 0));
+  return { productCount: products.length, highestDiscount: Math.max(0, ...discounts) };
 }
 
 /** What the server receives of `values`. */
 export function toServer(values: Supplier): Sent {
   const { parent, ...company } = values.company;
-  const { products } = values.catalogue;
-  const discounts = products.flatMap((product) => product.volumeDiscounts.map((tier) => tier.discountPercent ?? 0));
   return {
     ...values,
     company: {
@@ -329,18 +325,23 @@ export function toServer(values: Supplier): Sent {
     },
     catalogue: {
       ...values.catalogue,
-      products: products.map((product) => {
+      products: values.catalogue.products.map((product: Sent['catalogue']['products'][number]) => {
         const price = priceIncludingVat(product);
-        return price === undefined ? product : { ...product, priceIncludingVat: price };
+        if (price !== undefined) {
+          return { ...product, priceIncludingVat: price };
+        }
+        // A draft holds the price derived before it was saved.
+        const { priceIncludingVat: before, ...entered } = product;
+        return entered;
       }),
-      summary: { productCount: products.length, highestDiscount: Math.max(0, ...discounts) },
+      summary: summaryOf(values.catalogue),
     },
   };
 }
 
 // What the product requires that Signal Forms does not give.
 
-type Segment = ServerIssue['path'][number];
+type Segment = PilotPath[number];
 type Tree = FieldTree<unknown> & { readonly [key: PropertyKey]: Tree };
 
 /** What `values` hold at `path`, a list element found by its `key`; `undefined` once anything on the way is gone. */
@@ -438,7 +439,7 @@ export interface PilotForm {
   /** Whether the form was submitted since it opened or was saved or discarded. */
   readonly submitted: Signal<boolean>;
   /** The warnings of the server's last answer, each until the value of its field changes. */
-  readonly warnings: Signal<readonly ServerIssue[]>;
+  readonly warnings: Signal<readonly Placed[]>;
   /** Touches every field at or below `tree`, those a box hides included. */
   touch(tree: FieldTree<unknown>): void;
   /** Adds `element` to the list at `path`, at `index`: what its fields compare with. */
@@ -450,7 +451,7 @@ export interface PilotForm {
   /** Touches every field and submits; whether the values are sent, nothing holding them back, to `send` if given. */
   submit(send?: (values: Sent) => void): boolean;
   /** Puts what the server answered the submission with on the fields its paths name, in place of any earlier answer. */
-  answer(issues: readonly ServerIssue[]): void;
+  answer(issues: readonly Placed[]): void;
   /** The server saved the values: they become the ones the form opened with. */
   saved(): void;
   /** Gives back the values the form opened with, nothing touched or submitted. */
@@ -480,9 +481,9 @@ export const SUB_FORMS = ['billingAddress', 'parent'] as const;
 export type CreatePilotForm = (
   opens: Supplier,
   today: string,
-  askSiren: AskSiren | undefined,
+  askSiren: Server['siren'] | undefined,
   injector: Injector,
-  askEmail?: AskEmail,
+  askEmail?: Server['email'],
 ) => PilotForm;
 
 /**
@@ -492,9 +493,9 @@ export type CreatePilotForm = (
 export function openPilotForm(
   opens: Supplier,
   validators: (p: SchemaPathTree<Supplier>) => void,
-  askSiren: AskSiren | undefined,
+  askSiren: Server['siren'] | undefined,
   injector: Injector,
-  askEmail?: AskEmail,
+  askEmail?: Server['email'],
 ): PilotForm {
   // The values the form opened with, or the server saved last: a signal, so that a template reading `unsaved` follows.
   const opening = signal(plain(opens));
@@ -516,7 +517,7 @@ export function openPilotForm(
   // Signal Forms merges them field by field: no submission of this form tells the two apart, since an error holds the
   // values back until its field changes, which drops it.
   // Requirement: a warning of the server holds nothing back; Signal Forms knows only errors, which hold a form invalid.
-  const answered = signal<readonly { readonly issue: ServerIssue; readonly gone: Signal<boolean> }[]>([]);
+  const answered = signal<readonly { readonly issue: Placed; readonly gone: Signal<boolean> }[]>([]);
   const alive = computed(() => answered().filter(({ gone }) => !gone()));
   let finish: (() => void) | undefined;
   // The SIREN the server is asked about: filled, and held by none of its own checks, read again from the values since

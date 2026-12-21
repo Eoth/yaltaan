@@ -489,12 +489,15 @@ export const derivations: Readonly<Record<string, Derivation>> = {
   'price-including-vat': (values) =>
     withProducts(values, (product) => {
       const { unitPrice, taxable, vatRate } = product;
+      delete product['priceIncludingVat'];
       if (finite(unitPrice) && taxable === false) {
         product['priceIncludingVat'] = unitPrice;
       } else if (finite(unitPrice) && taxable === true && finite(vatRate)) {
-        product['priceIncludingVat'] = round(unitPrice * (1 + vatRate / 100), { digits: 2, mode: 'halfExpand' });
-      } else {
-        delete product['priceIncludingVat'];
+        const price = round(unitPrice * (1 + vatRate / 100), { digits: 2, mode: 'halfExpand' });
+        // None past the greatest number.
+        if (finite(price)) {
+          product['priceIncludingVat'] = price;
+        }
       }
     }),
   'product-count': (values) => withSummary(values, 'productCount', listAt(values, 'catalogue', 'products').length),

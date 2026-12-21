@@ -1,0 +1,90 @@
+<label [for]="id()">{{ label() }}</label>
+@switch (kind()) {
+  @case ('text') {
+    <input
+      type="text"
+      [nodeControl]="node()"
+      [id]="id()"
+      [attr.aria-invalid]="shown().length > 0"
+      [attr.aria-describedby]="id() + '-issues'"
+    />
+  }
+  @case ('date') {
+    <input
+      type="date"
+      [nodeControl]="node()"
+      [id]="id()"
+      [attr.aria-invalid]="shown().length > 0"
+      [attr.aria-describedby]="id() + '-issues'"
+    />
+  }
+  @case ('number') {
+    <input
+      type="number"
+      step="any"
+      [nodeControl]="node()"
+      [id]="id()"
+      [attr.aria-invalid]="shown().length > 0"
+      [attr.aria-describedby]="id() + '-issues'"
+    />
+  }
+  @case ('boolean') {
+    <input
+      type="checkbox"
+      [nodeControl]="node()"
+      [id]="id()"
+      [attr.aria-invalid]="shown().length > 0"
+      [attr.aria-describedby]="id() + '-issues'"
+    />
+  }
+  @case ('choice') {
+    <select
+      [nodeControl]="node()"
+      [id]="id()"
+      [attr.aria-invalid]="shown().length > 0"
+      [attr.aria-describedby]="id() + '-issues'"
+    >
+      <option value=""></option>
+      @for (option of offered(); track option) {
+        <option [value]="option">{{ option }}</option>
+      }
+    </select>
+  }
+  @case ('rate') {
+    <select
+      [required]="state().required()"
+      (input)="pick($event)"
+      (blur)="node().touch()"
+      [id]="id()"
+      [attr.aria-invalid]="shown().length > 0"
+      [attr.aria-describedby]="id() + '-issues'"
+    >
+      <option value=""></option>
+      @for (option of offered(); track option) {
+        <option [value]="option" [selected]="option === state().raw()">{{ option }}</option>
+      }
+    </select>
+  }
+  @case ('choices') {
+    <div role="group" [id]="id()" [attr.aria-label]="label()" [attr.aria-describedby]="id() + '-issues'">
+      @for (option of offered(); track option) {
+        <label
+          ><input
+            type="checkbox"
+            [checked]="chosen().includes(option)"
+            (input)="toggle(option)"
+            (blur)="node().touch()"
+          />{{ option }}</label
+        >
+      }
+    </div>
+  }
+}
+@if (state().pending()) {
+  <span role="status">Checking…</span>
+}
+<ul [id]="id() + '-issues'">
+  @for (issue of shown(); track $index) {
+    <li>{{ issue.code }}</li>
+  }
+</ul>

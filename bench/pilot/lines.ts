@@ -11,11 +11,18 @@
 // own. Within the forms of Signal Forms, counted apart: the part that writes what the product requires and Signal Forms
 // does not give (`FIRST_BY_HAND`), and the lines of each statement or member that a comment starting with "Requirement"
 // or "Workaround" leads, the second what goes around a defect of Signal Forms.
+//
+// A page is counted with the form it shows in another way, without a table: every declaration its entry uses, found
+// from one to the next through the names each reads (`usedBy`), its templates with it. What the files of a form hold
+// for their tests, or for a form without a page, is then counted on no side, and what a page takes from a file written
+// for another is counted on its own. An import declaration is counted whole, a name in it that a page does without too.
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 
 import type * as TypeScript from '@typescript/typescript6';
+
+import { wiredByHand } from './by-hand.ts';
 
 const ts = createRequire(import.meta.url)('@typescript/typescript6') as typeof TypeScript;
 
@@ -39,6 +46,7 @@ export const PLACES: Readonly<Record<string, Readonly<Record<string, Place>>>> =
   [LIVE]: {
     import: 'application',
     AnySchema: 'application',
+    Empty: 'application',
     input: 'application',
     PAUSE_MS: 'application',
     pause: 'application',
@@ -256,15 +264,15 @@ function placed(root: string, file: string, kept: readonly Place[]): number {
 const importsOf = (root: string, ...files: readonly string[]): number =>
   files.reduce((sum, file) => sum + (declarations(root, file).get('import') ?? 0), 0);
 
-/** The lines of the types `file` declares, those of the harness of the library's forms left out. */
-function typesOf(root: string, ...files: readonly string[]): number {
+/** The lines of the types `files` declare, those of a file of the library's forms in the places `kept`. */
+function typesOf(root: string, kept: readonly Place[], ...files: readonly string[]): number {
   let lines = 0;
   for (const file of files) {
     const source = parse(root, file);
     for (const statement of source.statements) {
       const typed = ts.isInterfaceDeclaration(statement) || ts.isTypeAliasDeclaration(statement);
-      const place = PLACES[file]?.[typed ? statement.name.text : ''];
-      if (typed && place !== 'harness' && place !== 'submission') {
+      const places = PLACES[file];
+      if (typed && (places === undefined || kept.includes(places[statement.name.text]!))) {
         lines += codeLines(source, statement, new Set()).size;
       }
     }
@@ -279,19 +287,19 @@ export function countLines(root: string): LineCount[] {
       form: 'library: form, schema and rules',
       lines: placed(root, LIVE, ['application']) + placed(root, FORM, ['application', 'derived']),
       imports: importsOf(root, LIVE, FORM),
-      types: typesOf(root, LIVE, FORM),
+      types: typesOf(root, ['application', 'derived'], LIVE, FORM),
     },
     {
       form: 'library: schema and rules alone',
       lines: placed(root, FORM, ['application', 'derived', 'submission']),
       imports: importsOf(root, FORM),
-      types: typesOf(root, FORM),
+      types: typesOf(root, ['application', 'derived', 'submission'], FORM),
     },
     {
       form: 'Signal Forms alone',
       lines: linesOf(root, SIGNAL_FORMS) + linesOf(root, VALIDATORS),
       imports: importsOf(root, SIGNAL_FORMS, VALIDATORS),
-      types: typesOf(root, SIGNAL_FORMS, VALIDATORS),
+      types: typesOf(root, [], SIGNAL_FORMS, VALIDATORS),
       byHand: fromDeclaration(root, SIGNAL_FORMS, FIRST_BY_HAND),
       requirement: ledBy(root, SIGNAL_FORMS, 'Requirement'),
       workaround: ledBy(root, SIGNAL_FORMS, 'Workaround'),
@@ -300,11 +308,189 @@ export function countLines(root: string): LineCount[] {
       form: 'Signal Forms on the schema and rules',
       lines: linesOf(root, SIGNAL_FORMS) + linesOf(root, BRIDGE) + placed(root, FORM, ['application']),
       imports: importsOf(root, SIGNAL_FORMS, BRIDGE, FORM),
-      types: typesOf(root, SIGNAL_FORMS, BRIDGE, FORM),
+      types: typesOf(root, ['application'], SIGNAL_FORMS, BRIDGE, FORM),
       byHand: fromDeclaration(root, SIGNAL_FORMS, FIRST_BY_HAND),
       requirement: ledBy(root, SIGNAL_FORMS, 'Requirement'),
       workaround: ledBy(root, SIGNAL_FORMS, 'Workaround') + ledBy(root, BRIDGE, 'Workaround'),
     },
     { form: 'checks every form imports, on no side', lines: linesOf(root, CHECKS), imports: 0, types: 0 },
+  ];
+}
+
+/** Where the pages of the pilot are written. */
+export const PAGES_DIR = 'packages/angular/pilot/pages';
+
+export interface PageLineCount {
+  readonly page: string;
+  /** The lines of the page, its classes and its templates, and what every page shares. */
+  readonly lines: number;
+  /** Of `lines`, those of the templates: neither blank nor a comment. */
+  readonly templates: number;
+  /** The lines of the application whole: the page, and what it uses of the form it shows. */
+  readonly application: number;
+  /** Of `application`, those of the import declarations, and those of the declarations of types. */
+  readonly imports: number;
+  readonly types: number;
+}
+
+/** The lines of a template that hold more than a comment. */
+function templateLines(root: string, file: string): number {
+  const text = readFileSync(path.join(root, file), 'utf8').replace(/<!--[^]*?-->/g, (comment) =>
+    comment.replace(/[^\n]/g, ''),
+  );
+  return text.split('\n').filter((line) => line.trim() !== '').length;
+}
+
+/** A file read once: its text, and its declarations by the names they give. */
+interface Source {
+  readonly source: TypeScript.SourceFile;
+  /** The statement that declares each name at the top of the file, imports left out. */
+  readonly own: ReadonlyMap<string, TypeScript.Statement>;
+  /** Each name imported, or exported from another file: the statement, the module, and the name it has there. */
+  readonly from: ReadonlyMap<string, readonly [statement: TypeScript.Statement, module: string, name: string]>;
+}
+
+function read(source: TypeScript.SourceFile): Source {
+  const own = new Map<string, TypeScript.Statement>();
+  const from = new Map<string, readonly [TypeScript.Statement, string, string]>();
+  // What a file runs as it loads declares nothing: only the harness of the scenarios does.
+  for (const statement of source.statements.filter((each) => !ts.isExpressionStatement(each))) {
+    const given = ts.isImportDeclaration(statement)
+      ? statement.importClause?.namedBindings
+      : ts.isExportDeclaration(statement)
+        ? statement.exportClause
+        : undefined;
+    if (given === undefined) {
+      namesOf(statement).forEach((name) => own.set(name, statement));
+    } else {
+      const { moduleSpecifier } = statement as TypeScript.ImportDeclaration;
+      const module = (moduleSpecifier as TypeScript.StringLiteral).text;
+      if (ts.isNamespaceImport(given) && !module.startsWith('.')) {
+        from.set(given.name.text, [statement, module, '*']);
+        continue;
+      }
+      if (!ts.isNamedImports(given) && !ts.isNamedExports(given)) {
+        throw new Error(`${source.fileName}: ${statement.getText().slice(0, 80)} names nothing one by one`);
+      }
+      for (const { name, propertyName } of given.elements) {
+        from.set(name.text, [statement, module, (propertyName ?? name).text]);
+      }
+    }
+  }
+  return { source, own, from };
+}
+
+/** Whether `name` only names a part of `node`, a property or what it declares, and reads nothing. */
+const isLabel = (node: TypeScript.Node, name: TypeScript.Identifier): boolean => {
+  const parts = node as { readonly name?: TypeScript.Node; readonly propertyName?: TypeScript.Node };
+  return ts.isQualifiedName(node)
+    ? node.right === name
+    : !ts.isShorthandPropertyAssignment(node) && (parts.name === name || parts.propertyName === name);
+};
+
+/** The names `node` reads. A local name is taken for the one of the file it hides: none does in the pilot's. */
+function readsOf(node: TypeScript.Node, into: Set<string> = new Set()): Set<string> {
+  ts.forEachChild(node, (child) => {
+    if (!ts.isIdentifier(child)) {
+      readsOf(child, into);
+    } else if (!isLabel(node, child)) {
+      into.add(child.text);
+    }
+  });
+  return into;
+}
+
+/** What `change` makes of a file before it is read: a page of Signal Forms with its inputs connected by hand. */
+type Change = (file: string, text: string) => string;
+
+/**
+ * Every declaration of the repository the module `entry` uses, by file, from one to the next through what each reads:
+ * the application whole, and nothing of the files it is written in that it does without, the harness of the tests or
+ * the submission of a form without a page. The checks every form imports stay out, as in `countLines`.
+ */
+export function usedBy(
+  root: string,
+  entry: string,
+  change: Change = (_, text) => text,
+): Map<string, Set<TypeScript.Statement>> {
+  const files = new Map<string, Source>();
+  const used = new Map<string, Set<TypeScript.Statement>>();
+  const open = (file: string): Source => {
+    const known = files.get(file);
+    const text = (): string => change(file, readFileSync(path.join(root, file), 'utf8'));
+    const opened = known ?? read(ts.createSourceFile(file, text(), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS));
+    files.set(file, opened);
+    return opened;
+  };
+  const use = (file: string, name: string): void => {
+    const { own, from } = open(file);
+    const imported = from.get(name);
+    const statement = own.get(name) ?? imported?.[0];
+    if (statement === undefined) {
+      return;
+    }
+    const seen = used.get(file) ?? new Set();
+    used.set(file, seen);
+    if (imported !== undefined && own.get(name) === undefined) {
+      const [, module, given] = imported;
+      const target = path.posix.join(path.posix.dirname(file), module);
+      const counted = !module.startsWith('.') || target !== CHECKS;
+      if (counted) {
+        seen.add(statement);
+      }
+      if (module.startsWith('.') && counted) {
+        use(target, given);
+      }
+      return;
+    }
+    if (!seen.has(statement)) {
+      seen.add(statement);
+      readsOf(statement).forEach((each) => use(file, each));
+    }
+  };
+  [...open(entry).from.keys()].forEach((name) => use(entry, name));
+  used.delete(entry);
+  return used;
+}
+
+/** The templates the components among `statements` name, from the root. */
+function templatesOf(file: string, statements: Iterable<TypeScript.Statement>): string[] {
+  return [...statements].flatMap((statement) =>
+    [...statement.getText().matchAll(/^ {2}templateUrl: '\.\/([\w.-]+)',$/gm)].map(
+      ([, name]) => `${path.posix.dirname(file)}/${name}`,
+    ),
+  );
+}
+
+/** The lines of the application each page makes with its form, whichever of its files hold them. */
+export function countPageLines(root: string): PageLineCount[] {
+  const row = (page: string, entry: string, change?: Change): PageLineCount => {
+    const used = [...usedBy(root, `bench/pilot/entries/${entry}.ts`, change)];
+    const sum = (kept: (file: string, statement: TypeScript.Statement) => boolean): number =>
+      used.reduce((total, [file, statements]) => {
+        const lines = new Set<number>();
+        const own = [...statements].filter((statement) => kept(file, statement));
+        own.forEach((statement) => codeLines(statement.getSourceFile(), statement, lines));
+        return total + lines.size;
+      }, 0);
+    const templates = used
+      .flatMap(([file, statements]) => templatesOf(file, statements))
+      .reduce((total, file) => total + templateLines(root, file), 0);
+    const ofPage = sum((file) => file.startsWith(PAGES_DIR));
+    return {
+      page,
+      lines: ofPage + templates,
+      templates,
+      application: sum(() => true) + templates,
+      imports: sum((_, statement) => ts.isImportDeclaration(statement)),
+      types: sum((_, statement) => ts.isInterfaceDeclaration(statement) || ts.isTypeAliasDeclaration(statement)),
+    };
+  };
+  return [
+    row('library', 'library-page'),
+    row('Signal Forms alone', 'signal-forms-page'),
+    row('Signal Forms alone, without [formField]', 'signal-forms-page', wiredByHand),
+    row('Signal Forms on the schema and rules', 'signal-forms-schema-rules-page'),
+    row('Signal Forms on the schema and rules, without [formField]', 'signal-forms-schema-rules-page', wiredByHand),
   ];
 }

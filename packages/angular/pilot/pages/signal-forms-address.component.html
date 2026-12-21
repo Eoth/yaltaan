@@ -1,0 +1,7 @@
+<pilot-group [legend]="legend()" [field]="field()">
+  @let address = field();
+  <pilot-field label="Street" [field]="address.street" />
+  <pilot-field label="Postal code" [field]="address.postalCode" />
+  <pilot-field label="City" [field]="address.city" />
+  <pilot-field label="Country" kind="choice" [options]="countries" [field]="address.country" />
+</pilot-group>
