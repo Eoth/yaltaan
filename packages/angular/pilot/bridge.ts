@@ -40,8 +40,9 @@ function schemaAndRules(today: string): (p: SchemaPathTree<Supplier>) => void {
   return (p) => {
     hidden(p.company.billingAddress, { when: ({ valueOf }) => valueOf(p.company.billingSameAsHeadOffice) === true });
     hidden(p.company.parent, { when: ({ valueOf }) => valueOf(p.company.hasParentCompany) !== true });
-    // Workaround: `validateStandardSchema` (22.3) makes a resource, even for a schema that answers at once, that lives
-    // until its field goes, so that every form destroyed stayed in memory: the schema is read here.
+    // Workaround: `validateStandardSchema` (22.3) makes a resource, even for a schema that answers at once, that keeps
+    // in memory a form destroyed with an injector of its own, not one destroyed with its component: the schema is read
+    // here, wherever the form is made.
     validateTree(p, ({ value, fieldTree }) => {
       const { issues = [] } = applicationSchema['~standard'].validate(withoutUnstarted(value()));
       return issues.map(({ message, path = [] }) => ({

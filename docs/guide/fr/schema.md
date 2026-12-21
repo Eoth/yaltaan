@@ -131,6 +131,35 @@ order['~standard'].validate({ quantity: 0 }); // → { issues: [{ message: 'sche
 worded['~standard'].validate({ quantity: 0 }); // → { issues: [{ message: 'Order at least one.', path: ['quantity'] }] }
 ```
 
+Dans Angular 22.3, `validateStandardSchema` garde un formulaire en mémoire après sa destruction quand il a été créé dans un injecteur d'environnement que vous détruisez vous-même, comme le fait un service qui ouvre un formulaire après l'autre. Un formulaire créé dans un composant part avec lui, et n'a besoin de rien. Pour les autres, lisez le schéma par `validateTree` : les erreurs sont les mêmes, sur les mêmes champs, sauf celle d'une valeur que le modèle ne tient pas : elle va au dernier champ sur son chemin, et non au formulaire entier. Le schéma doit répondre aussitôt, comme tous ceux de cette librairie.
+
+```ts angular
+import { standardSchemaError, validateTree, type FieldTree, type SchemaPath } from '@angular/forms/signals';
+import type { StandardSchema } from '@yaltaan/schema';
+
+export function validateBySchema<T>(path: SchemaPath<T>, schema: StandardSchema): void {
+  validateTree(path, ({ value, fieldTree }) => {
+    const result = schema['~standard'].validate(value());
+    if (result instanceof Promise) {
+      throw new TypeError('validateBySchema: a schema that answers later is for validateStandardSchema');
+    }
+    return (result.issues ?? []).map((issue) => {
+      // Le champ que nomme l'issue, ou le dernier sur le chemin quand le modèle n'y tient aucune valeur.
+      let field = fieldTree as FieldTree<unknown>;
+      for (const segment of issue.path ?? []) {
+        const key = typeof segment === 'object' ? segment.key : segment;
+        const next = (field as unknown as Record<PropertyKey, FieldTree<unknown> | undefined>)[key];
+        if (next === undefined) {
+          break;
+        }
+        field = next;
+      }
+      return standardSchemaError(issue, { message: issue.message, fieldTree: field });
+    });
+  });
+}
+```
+
 ## Ce qu'il ne fait pas encore
 
 Les raffinements, les transformations, `record`, `tuple`, `union`, la récursion et les options pour les limites viendront dans des versions suivantes ; une lecture prend un temps linéaire dans l'entrée qu'elle parcourt. La [feuille de route](../../../ROADMAP.md) a leurs tickets.
