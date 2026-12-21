@@ -32,6 +32,7 @@ import type { AllocResult } from '../bench/perf/alloc.ts';
 import type { TimeResult } from '../bench/perf/time.ts';
 import { toJavaScript } from './lib/perf-count.ts';
 import { formatHeader, formatPasses, formatTable, type TimeEnvironment, type TimeRow } from './lib/perf-time.ts';
+import { allowedProcessors } from './lib/processors.ts';
 
 const repo = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const allocFlags = ['--expose-gc', '--single-threaded', '--min-semi-space-size=64', '--max-semi-space-size=64'];
@@ -80,8 +81,9 @@ function parseOptions(args: readonly string[]): Options {
       passes = positive(arg, args[++i]);
     } else if (arg === '--cpu') {
       cpu = Number(args[++i]);
-      if (!Number.isInteger(cpu) || cpu < 0 || cpu >= os.availableParallelism()) {
-        throw new UsageError(`--cpu needs a logical processor of this machine, 0 to ${os.availableParallelism() - 1}`);
+      const allowed = allowedProcessors();
+      if (!allowed.includes(cpu)) {
+        throw new UsageError(`--cpu needs a logical processor this process may run on: ${allowed.join(', ')}`);
       }
     } else if (arg === '--folder') {
       folder = path.normalize(args[++i] ?? '');
