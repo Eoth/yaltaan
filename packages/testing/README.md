@@ -77,7 +77,7 @@ fc.assert(fc.property(adversarial.unicode.arbitrary, ({ value }) => value.length
 
 ## The reporter
 
-`npm test` runs `node:test` with the reporter of this package (`@yaltaan/testing/reporter`): Node's `spec` report and, when the gate sets `YALTAAN_ADVERSARIAL_RECORDS=1`, one record line per adversarial category test that finished. `scripts/check-adversarial.ts` reads those lines.
+`npm test` runs `node:test` with the reporter of this package (`@yaltaan/testing/reporter`): Node's `spec` report and, when the gate sets `YALTAAN_ADVERSARIAL_RECORDS=1`, one record line per adversarial category test that finished. `scripts/check-adversarial.ts` reads those lines. On GitHub Actions, it also writes one annotation per test that fails (file, line, name, message), which the job shows without its log.
 
 ## The time a cost takes
 
