@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { declareAdversarial, fc, HostileError } from '@yaltaan/testing';
+import { assertScales, declareAdversarial, fc, HostileError, midway } from '@yaltaan/testing';
 
 import { findHidden, graphemeLength, normalizeWhitespace, slugify, truncate, type TruncateOptions } from './index.ts';
 
@@ -331,18 +331,6 @@ test('slugify spells every letter of U+00C0 to U+017F in ASCII letters', () => {
   }
 });
 
-// The time of `run` on `value`, the fastest of five: a pause of the machine or of the collector lengthens one run,
-// rarely all five.
-function fastest(run: (value: string) => unknown, value: string): number {
-  let best = Number.POSITIVE_INFINITY;
-  for (let attempt = 0; attempt < 5; attempt += 1) {
-    const start = process.hrtime.bigint();
-    run(value);
-    best = Math.min(best, Number(process.hrtime.bigint() - start) / 1e6);
-  }
-  return best;
-}
-
 test('every function takes a time proportional to the text, on the texts that would make it backtrack', () => {
   const cases: readonly [string, (value: string) => unknown, (n: number) => string][] = [
     ['normalizeWhitespace', normalizeWhitespace, (n) => ' '.repeat(n) + 'x'],
@@ -357,10 +345,14 @@ test('every function takes a time proportional to the text, on the texts that wo
     ['findHidden', findHidden, (n) => ('a'.repeat(63) + '\u200b').repeat(n / 64)],
   ];
   for (const [name, run, make] of cases) {
-    const times = [10_000, 80_000].map((n) => fastest(run, make(n)));
-    // Eight times the text: a linear cost takes eight times the time, backtracking 64 times; 24 times and 2 ms leave
-    // room for a loaded machine, where a run of a tenth of a millisecond can take ten times longer.
-    assert.ok(times[1]! <= 24 * times[0]! + 2, `${name}: ${times.map((time) => time.toFixed(2)).join(', ')} ms`);
+    // Eight times the text: a linear cost takes eight times the time, backtracking 64 times.
+    const [small, large] = [make(10_000), make(80_000)];
+    assertScales(
+      name,
+      () => run(small),
+      () => run(large),
+      midway(8, 64),
+    );
   }
 });
 
@@ -414,11 +406,14 @@ test('truncate keeps a grapheme whose last character a window cuts in two', () =
 test('truncate walks the graphemes it keeps, not the rest of the text', () => {
   // Cyrillic leaves the walk by code unit at once: the segmenter takes over from the first grapheme.
   for (const unit of ['a', '\u0436', '\u{1F600}']) {
-    const value = unit.repeat(8_000_000);
-    const time = fastest((text) => truncate(text, { maxGraphemes: 5 }), value);
-    // Segmenting the 8 million code units would take about 10 ms.
-    assert.ok(time < 2, `${JSON.stringify(unit)}: ${time.toFixed(3)} ms`);
-    assert.equal(truncate(value, { maxGraphemes: 5 }), unit.repeat(4) + '\u2026');
+    const [short, long] = [unit.repeat(80_000), unit.repeat(8_000_000)];
+    assertScales(
+      `${JSON.stringify(unit)}, a hundred times the text`,
+      () => truncate(short, { maxGraphemes: 5 }),
+      () => truncate(long, { maxGraphemes: 5 }),
+      midway(1, 100),
+    );
+    assert.equal(truncate(long, { maxGraphemes: 5 }), unit.repeat(4) + '\u2026');
   }
 });
 

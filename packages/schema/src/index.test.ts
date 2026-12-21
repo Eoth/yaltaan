@@ -6,7 +6,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { runInNewContext } from 'node:vm';
 
 import { fromStandardIssue } from '@yaltaan/core/issue';
-import { declareAdversarial, fc, HostileError, type Callback } from '@yaltaan/testing';
+import { assertScales, type Callback, declareAdversarial, fc, HostileError, midway } from '@yaltaan/testing';
 import {
   fromShape,
   placesOf,
@@ -582,20 +582,8 @@ test('a read keeps 1,000 issues, then says so once at the root, and stops walkin
   assert.equal(many.at(-1)?.code, 'schema.too_many_issues');
 });
 
-// A read of n elements against one of 32n: a linear cost takes 32 times the time, a quadratic one 1,024 times. The time
-// of `read` is the fastest of five: a pause of the machine or of the collector lengthens one run, rarely all five.
-// 200 times and 2 ms leave room for a loaded machine, where an array's growth and the collector cost several times what
-// they cost at rest: six copies of this test on two cores read up to 40 times for 8n.
+// Eight times the elements: a linear cost takes eight times the time, a quadratic one 64.
 test('a read takes time proportional to its input', () => {
-  const fastest = (read: Schema, input: unknown): number => {
-    let best = Infinity;
-    for (let attempt = 0; attempt < 5; attempt += 1) {
-      const start = performance.now();
-      parse(read, input);
-      best = Math.min(best, performance.now() - start);
-    }
-    return best;
-  };
   const record = (n: number): Record<string, number> =>
     Object.fromEntries(Array.from({ length: n }, (_, index) => [`k${index}`, index]));
   const cases: readonly [string, Schema, (n: number) => unknown][] = [
@@ -606,8 +594,13 @@ test('a read takes time proportional to its input', () => {
     ['reject', object({ k1: number() }, { unknownKeys: 'reject' }), record],
   ];
   for (const [name, read, make] of cases) {
-    const times = [5_000, 160_000].map((n) => fastest(read, make(n)));
-    assert.ok(times[1]! <= 200 * times[0]! + 2, `${name}: ${times.map((time) => time.toFixed(2)).join(', ')} ms`);
+    const [small, large] = [make(5_000), make(40_000)];
+    assertScales(
+      name,
+      () => parse(read, small),
+      () => parse(read, large),
+      midway(8, 64),
+    );
   }
 });
 

@@ -22,6 +22,7 @@ import {
   type Rule,
 } from '@yaltaan/rules';
 import { string } from '@yaltaan/schema';
+import { assertScales, midway } from '@yaltaan/testing';
 
 import { array, createForm, field, group, type FormNode, type Validation } from './index.ts';
 
@@ -619,8 +620,8 @@ test('a form refuses a rule that reads a path naming none of its nodes, when it 
 });
 
 test('a write into one item of a long list checks the rules of that item only, and those through the list once', () => {
-  const time = (count: number): { readonly calls: number; readonly ms: number } => {
-    let calls = 0;
+  let calls = 0;
+  const writes = (count: number): (() => void) => {
     const element = group(
       { a: field(0), b: field(0) },
       {
@@ -643,20 +644,25 @@ test('a write into one item of a long list checks the rules of that item only, a
       ),
       { maxItems: count },
     );
-    form.parsed.subscribe(() => undefined);
-    calls = 0;
     const rows = form.children.rows.items.get();
-    const started = performance.now();
-    for (let index = 0; index < 200; index++) {
-      rows[index % count]!.children.b.set(index + 1);
-    }
-    return { calls, ms: performance.now() - started };
+    // The issues of the form and of each row, not the values read: those are a new list after each write.
+    form.issues.subscribe(() => undefined);
+    rows.forEach((row) => row.children.b.issues.subscribe(() => undefined));
+    let value = 0;
+    return () => {
+      for (let index = 0; index < 200; index++) {
+        rows[index]!.children.b.set((value += 1));
+      }
+    };
   };
-  const small = time(250);
-  const large = time(2000);
-  assert.deepEqual([small.calls, large.calls], [200, 200]);
+  const [small, large] = [writes(250), writes(4_000)];
+  for (const each of [small, large]) {
+    calls = 0;
+    each();
+    assert.equal(calls, 200);
+  }
   // Writing `b` reads no field of the list's rule: its view is not computed again, whatever the length.
-  assert.ok(large.ms < small.ms * 4 + 50, `${large.ms} ms at 2,000 rows against ${small.ms} ms at 250`);
+  assertScales('200 writes, sixteen times the rows', small, large, midway(1, 16));
 });
 
 test('a key that names no item of the list a rule read leaves the issue on the list, and the item once there', () => {
@@ -705,8 +711,7 @@ test('a rule that reads nothing is checked once, and is handed nothing', () => {
 });
 
 test('placing issues that name items by key costs a pass over the list, not one per issue', () => {
-  // The best of five rounds of 20 writes, at 125 rows and at 1,000: linear, it grows eight times, quadratic, 64.
-  const time = (count: number): number => {
+  const writes = (count: number): (() => void) => {
     const form = createForm(
       group(
         {
@@ -733,21 +738,19 @@ test('placing issues that name items by key costs a pass over the list, not one 
     );
     form.parsed.subscribe(() => undefined);
     const rows = form.children.products.items.get();
-    let best = Infinity;
-    for (let round = 0; round < 5; round++) {
-      const started = performance.now();
+    let round = 0;
+    return () => {
       for (let index = 0; index < 20; index++) {
-        rows[(round * 20 + index) % count]!.children.rate.set(round * 20 + index);
-        rows[(round * 20 + index) % count]!.children.rate.set(undefined);
+        const { rate } = rows[(round + index) % count]!.children;
+        rate.set(round + index);
+        rate.set(undefined);
       }
-      best = Math.min(best, performance.now() - started);
-    }
-    assert.equal(form.children.products.issues.get().length, 0);
-    return best;
+      round += 20;
+      assert.equal(form.children.products.issues.get().length, 0);
+    };
   };
-  const small = time(125);
-  const large = time(1000);
-  assert.ok(large < small * 24 + 20, `${large.toFixed(1)} ms at 1,000 rows against ${small.toFixed(1)} ms at 125`);
+  // Eight times the rows: eight times as long when linear, 64 when quadratic.
+  assertScales('20 writes, eight times the rows', writes(125), writes(1_000), midway(8, 64));
 });
 
 test('a key two items hold, once one was edited to the other, names the first, as for a schema', () => {

@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import type { Issue } from '@yaltaan/core/issue';
 import type { Result } from '@yaltaan/core/result';
 import type { StandardResult, StandardSchema } from '@yaltaan/schema';
-import { assertType, declareAdversarial, HostileError, type Equal } from '@yaltaan/testing';
+import { assertScales, assertType, declareAdversarial, type Equal, HostileError, midway } from '@yaltaan/testing';
 
 import { array, createForm, field, group, type ArrayNode, type FieldNode, type ItemOf } from './index.ts';
 
@@ -567,17 +567,6 @@ test('keys read in a batch compose no item anew: an item given its raw value bac
   assert.equal(told, 1, 'a field written: told once');
 });
 
-/** The fastest of five runs, in nanoseconds: the least disturbed by the rest of the machine. */
-function fastest(run: () => void): number {
-  let best = Number.POSITIVE_INFINITY;
-  for (let attempt = 0; attempt < 5; attempt++) {
-    const started = process.hrtime.bigint();
-    run();
-    best = Math.min(best, Number(process.hrtime.bigint() - started));
-  }
-  return best;
-}
-
 test('scale: inserting, moving and removing in an array of n watched items costs O(n) each', () => {
   const steps = (count: number) => {
     const form = createForm(
@@ -601,11 +590,8 @@ test('scale: inserting, moving and removing in an array of n watched items costs
       }
     };
   };
-  const [small, large] = [steps(250), steps(2_000)];
-  fastest(small);
   // Eight times the items: about 8 times as long when linear, 64 when quadratic.
-  const ratio = fastest(large) / fastest(small);
-  assert.ok(ratio < 24, `${ratio.toFixed(1)} times as long for 8 times the items`);
+  assertScales('eight times the items', steps(250), steps(2_000), midway(8, 64));
 });
 
 test('types: raw and parsed values of arrays, items with their key, insert typed by the element', () => {

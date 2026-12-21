@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { declareAdversarial, fc } from '@yaltaan/testing';
+import { assertScales, declareAdversarial, fc, midway } from '@yaltaan/testing';
 import { testOnEach } from '@yaltaan/testing/temporal';
 import { runInNewContext } from 'node:vm';
 import {
@@ -448,22 +448,14 @@ testOnEach('limits of business days: a huge number, a week without a working day
   assert.equal(inOtherCalendar.value.calendarId, 'gregory');
 });
 
-testOnEach('business days grow like their input: n, 2n, 4n', (T) => {
+testOnEach('business days grow like their input', (T) => {
   const date = T.PlainDate.from('2024-01-01');
   const calendar = { weekend: [6, 7], holidays: [] };
-  const timeOf = (days: number): number => {
-    let best = Infinity;
-    for (let pass = 0; pass < 5; pass += 1) {
-      const started = performance.now();
-      addBusinessDays(date, { ...calendar, days });
-      businessDaysBetween(date, date.add({ days }), calendar);
-      best = Math.min(best, performance.now() - started);
-    }
-    return best;
+  const count = (days: number) => (): void => {
+    addBusinessDays(date, { ...calendar, days });
+    businessDaysBetween(date, date.add({ days }), calendar);
   };
-  timeOf(1000);
-  const [one, four] = [timeOf(200_000), timeOf(800_000)];
-  assert.ok(four / one < 12, `4n took ${String(four / one)} times n`);
+  assertScales('eight times the days', count(25_000), count(200_000), midway(8, 64));
 });
 
 function declareTotal(name: string, run: (value: unknown) => unknown): void {

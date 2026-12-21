@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { assertType, declareAdversarial, fc, type Equal } from '@yaltaan/testing';
+import { assertScales, assertType, declareAdversarial, type Equal, fc, midway } from '@yaltaan/testing';
 import { OTHER_IMPLEMENTATION, testOnEach } from '@yaltaan/testing/temporal';
 import type { Result } from '@yaltaan/core/result';
 import {
@@ -267,26 +267,21 @@ testOnEach('a million intervals merge, in order and out of order, within a bound
   assert.equal(holes.value.length, 0);
 });
 
-testOnEach('mergeAll grows like its input: n, 2n, 4n', (T) => {
+testOnEach('mergeAll grows like its input, out of order', (T) => {
   const origin = T.PlainDate.from('2024-01-01');
-  const spans = Array.from({ length: 16000 }, (_, i) => ({
-    start: origin.add({ days: (i * 7919) % 16000 }),
-    end: origin.add({ days: ((i * 7919) % 16000) + 2 }),
-  }));
-  const timeOf = (n: number): number => {
-    const part = spans.slice(0, n);
-    let best = Infinity;
-    for (let pass = 0; pass < 5; pass += 1) {
-      const started = performance.now();
-      assert.ok(mergeAll(part).ok);
-      best = Math.min(best, performance.now() - started);
-    }
-    return best;
-  };
-  timeOf(1000);
-  const [one, four] = [timeOf(4000), timeOf(16000)];
-  // A quadratic sort would read 16; n log n reads about 4.7; the margin is for a machine under load.
-  assert.ok(four / one < 10, `4n took ${four / one} times n`);
+  const spans = (n: number): Interval<Temporal.PlainDate>[] =>
+    Array.from({ length: n }, (_, i) => ({
+      start: origin.add({ days: (i * 7919) % n }),
+      end: origin.add({ days: ((i * 7919) % n) + 2 }),
+    }));
+  const [small, large] = [spans(1000), spans(8000)];
+  // Eight times the intervals: n log n takes about ten times as long, a quadratic sort 64.
+  assertScales(
+    'eight times the intervals',
+    () => mergeAll(small),
+    () => mergeAll(large),
+    midway(10, 64),
+  );
 });
 
 test('the types: a mix of kinds does not compile, and a function that can refuse says so', () => {

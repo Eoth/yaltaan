@@ -4,12 +4,14 @@ import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 
 import {
+  assertScales,
   assertType,
+  type Callback,
   CallbackError,
   declareAdversarial,
-  HostileError,
-  type Callback,
   type Equal,
+  HostileError,
+  midway,
 } from '@yaltaan/testing';
 
 import { createGraph, rewire, type Graph, type NodeValues, type ReadableNode, type SourceNode } from './index.ts';
@@ -763,42 +765,6 @@ test('rewire: a node given dependencies created after it keeps its values, its l
   assert.deepEqual(order, ['early 20', 'late 20']);
 });
 
-/** The time of one run, in nanoseconds. */
-function time(run: () => void): number {
-  const started = process.hrtime.bigint();
-  run();
-  return Number(process.hrtime.bigint() - started);
-}
-
-/**
- * Throws when `large` takes more than `limit` times as long as `small`: the same work at another size, compared by
- * the fastest run of each, the least disturbed by the rest of the machine. The two sizes run by turns, fifteen times
- * each: a disturbance as long as several runs, which slowed every run of one size when each ran in a block of five,
- * now slows runs of both. Blocks read 8.1 and 8.3 for a ratio of about 2 on a shared machine; a median of the
- * ratios of pairs gave 3 false reds in 400 verdicts under a steady load, these minima none in 700.
- */
-function assertScales(what: string, small: () => void, large: () => void, limit: number): void {
-  for (let warm = 0; warm < 2; warm++) {
-    small();
-    large();
-  }
-  let fastestSmall = Number.POSITIVE_INFINITY;
-  let fastestLarge = Number.POSITIVE_INFINITY;
-  for (let turn = 0; turn < 15; turn++) {
-    // Each size goes first every other turn: neither always runs on the caches the other leaves.
-    for (const size of turn % 2 ? [large, small] : [small, large]) {
-      const took = time(size);
-      if (size === small) {
-        fastestSmall = Math.min(fastestSmall, took);
-      } else {
-        fastestLarge = Math.min(fastestLarge, took);
-      }
-    }
-  }
-  const ratio = fastestLarge / fastestSmall;
-  assert.ok(ratio < limit, `${what}: ${ratio.toFixed(1)} times as long, more than ${limit}`);
-}
-
 /** A ladder of `rungs` diamonds over one source, each rung reading both nodes of the rung below. */
 function ladder(rungs: number): { source: SourceNode<number>; top: ReadableNode<number> } {
   const graph = createGraph();
@@ -846,9 +812,10 @@ test('scale: a ladder of diamonds reads, and writes when watched, in time linear
       }
     };
   };
-  // Small enough that an exponential walk fails in about a second instead of never ending: 2^16 paths a read.
-  assertScales('unwatched ladder, 8 then 16 rungs', steps(8, false), steps(16, false), 8);
-  assertScales('watched ladder, 8 then 16 rungs', steps(8, true), steps(16, true), 8);
+  // Small enough that an exponential walk fails in about a second instead of never ending: 2^16 paths a read, 2^8
+  // times those of 8 rungs.
+  assertScales('unwatched ladder, 8 then 16 rungs', steps(8, false), steps(16, false), midway(2, 2 ** 8));
+  assertScales('watched ladder, 8 then 16 rungs', steps(8, true), steps(16, true), midway(2, 2 ** 8));
 });
 
 test('scale: reading a watched node after an unrelated write costs the same, whatever its depth', () => {
@@ -865,7 +832,7 @@ test('scale: reading a watched node after an unrelated write costs the same, wha
       }
     };
   };
-  assertScales('watched chain end, 100 then 1,600 levels', steps(100), steps(1600), 4);
+  assertScales('watched chain end, 100 then 1,600 levels', steps(100), steps(1600), midway(1, 16));
 });
 
 test('scale: subscribing and unsubscribing a chain whose nodes name their dependency twice is linear', () => {
@@ -878,7 +845,7 @@ test('scale: subscribing and unsubscribing a chain whose nodes name their depend
       }
     };
   };
-  assertScales('doubled chain, 8 then 16 levels', steps(8), steps(16), 8);
+  assertScales('doubled chain, 8 then 16 levels', steps(8), steps(16), midway(2, 2 ** 8));
 });
 
 test('scale: a rewire walks the new dependencies in time linear in their nodes, and refuses a cycle as fast', () => {
@@ -897,7 +864,7 @@ test('scale: a rewire walks the new dependencies in time linear in their nodes, 
     };
   };
   // Without the nodes already walked, 2^16 paths a rewire.
-  assertScales('a ladder walked by rewire, 8 then 16 rungs', steps(8), steps(16), 8);
+  assertScales('a ladder walked by rewire, 8 then 16 rungs', steps(8), steps(16), midway(2, 2 ** 8));
 });
 
 test('a chain of 1,000 nodes reads and recomputes', () => {

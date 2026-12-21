@@ -8,6 +8,7 @@ import { test } from 'node:test';
 
 import { atLeast, mutuallyExclusive, requiredIf, type Condition } from '@yaltaan/rules';
 import { number, object, optional, string } from '@yaltaan/schema';
+import { assertScales, midway } from '@yaltaan/testing';
 
 import {
   array,
@@ -251,8 +252,8 @@ test('none of the three shows touched; dirty follows what is submitted, so a rea
   assert.deepEqual([c.dirty.get(), c.touched.get()], [true, true]);
 });
 
-test('scale: with a node that may be left out, a write costs the same in a form of 500 fields as of 4,000', () => {
-  const time = (n: number): number => {
+test('scale: with a node that may be left out, a write costs the same in a form of 250 fields as of 4,000', () => {
+  const writes = (n: number): (() => void) => {
     const form = createForm(
       group({
         box: field(false),
@@ -263,22 +264,15 @@ test('scale: with a node that may be left out, a write costs the same in a form 
       }),
     );
     const fields = Object.values(form.children.fields.children);
-    const stops = fields.map((node) => node.issues.subscribe(() => undefined));
-    let best = Infinity;
-    for (let round = 0; round < 5; round++) {
-      const start = performance.now();
+    fields.forEach((node) => node.issues.subscribe(() => undefined));
+    let value = 0;
+    return () => {
       for (let i = 0; i < 200; i++) {
-        fields[i % 50]!.set(String(i));
+        fields[i % 50]!.set(String((value += 1)));
       }
-      best = Math.min(best, performance.now() - start);
-    }
-    stops.forEach((stop) => stop());
-    return best;
+    };
   };
-  time(500);
-  const small = time(500);
-  const large = time(4000);
-  assert.ok(large < small * 4 + 5, `200 writes: ${small.toFixed(2)} ms at 500 fields, ${large.toFixed(2)} ms at 4,000`);
+  assertScales('200 writes, sixteen times the fields', writes(250), writes(4_000), midway(1, 16));
 });
 
 test('what a condition throws is thrown by its node, those below it and what reads them, nothing else', () => {

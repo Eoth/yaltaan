@@ -78,3 +78,7 @@ fc.assert(fc.property(adversarial.unicode.arbitrary, ({ value }) => value.length
 ## The reporter
 
 `npm test` runs `node:test` with the reporter of this package (`@yaltaan/testing/reporter`): Node's `spec` report and, when the gate sets `YALTAAN_ADVERSARIAL_RECORDS=1`, one record line per adversarial category test that finished. `scripts/check-adversarial.ts` reads those lines.
+
+## The time a cost takes
+
+`assertScales(what, small, large, limit)` judges how a time grows, by a clock a loaded machine disturbs: the same work at two sizes, run by turns until the ratio of their fastest runs settles. `midway(8, 64)` is the limit between a linear and a quadratic cost for eight times the size. A test that times its work by itself goes red under load: use this one.

@@ -7,7 +7,7 @@ import type { Issue } from '@yaltaan/core/issue';
 import { createGraph } from '@yaltaan/core/reactive';
 import type { Result } from '@yaltaan/core/result';
 import { number, object, picklist, string, type StandardResult, type StandardSchema } from '@yaltaan/schema';
-import { CallbackError, declareAdversarial, HostileError, type Callback } from '@yaltaan/testing';
+import { assertScales, type Callback, CallbackError, declareAdversarial, HostileError, midway } from '@yaltaan/testing';
 import * as v from 'valibot';
 
 import { createForm, field, group, type FormNode } from './index.ts';
@@ -629,17 +629,6 @@ test('reset(undefined) gives back the initial value, as reset() does', () => {
   assert.deepEqual(form.raw.get(), { name: 'Ada' });
 });
 
-/** The fastest of five runs, in nanoseconds: the least disturbed by the rest of the machine. */
-function fastest(run: () => void): number {
-  let best = Number.POSITIVE_INFINITY;
-  for (let attempt = 0; attempt < 5; attempt++) {
-    const started = process.hrtime.bigint();
-    run();
-    best = Math.min(best, Number(process.hrtime.bigint() - started));
-  }
-  return best;
-}
-
 test('scale: the issues of one field are placed in time linear in their number', () => {
   const placing = (count: number) => () => {
     const schema: StandardSchema = {
@@ -653,10 +642,8 @@ test('scale: the issues of one field are placed in time linear in their number',
     };
     assert.equal(createForm(group({ a: field(0) }, { schema })).children.a.issues.get().length, count);
   };
-  fastest(placing(4_000));
   // Eight times the issues: about 8 times as long when linear, 64 when each issue copies the list before it.
-  const ratio = fastest(placing(32_000)) / fastest(placing(4_000));
-  assert.ok(ratio < 24, `${ratio.toFixed(1)} times as long for eight times the issues`);
+  assertScales('eight times the issues', placing(2_000), placing(16_000), midway(8, 64));
 });
 
 test('two forms on one graph batch together; listeners may write, computations may not', () => {

@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import type { Issue } from '@yaltaan/core/issue';
-import { declareAdversarial, HostileError } from '@yaltaan/testing';
+import { assertScales, declareAdversarial, HostileError, midway } from '@yaltaan/testing';
 import { requiredIf } from '@yaltaan/rules';
 import { object, string } from '@yaltaan/schema';
 
@@ -293,8 +293,8 @@ test('a write and a write back in one batch, or before any read, change nothing 
   assert.deepEqual(codes(name), []);
 });
 
-test('scale: once an issue of the root goes, a write costs the same in a list of 500 rows as of 4,000', async () => {
-  const time = async (n: number): Promise<number> => {
+test('scale: once an issue of the root goes, a write costs the same in a list of 250 rows as of 4,000', async () => {
+  const writes = async (n: number): Promise<() => void> => {
     const form = createForm(
       group({
         rows: array(group({ key: field(''), email: field('') }), {
@@ -306,26 +306,20 @@ test('scale: once an issue of the root goes, a write costs the same in a list of
       { maxItems: n },
     );
     const emails = form.children.rows.items.get().map((row) => row.children.email);
-    const stops = [form.issues.subscribe(() => undefined), emails[0]!.issues.subscribe(() => undefined)];
+    form.issues.subscribe(() => undefined);
+    emails[0]!.issues.subscribe(() => undefined);
     placeIssues(form, [{ code: 'app.refused', path: [] }]);
     emails[0]!.set('changed');
     assert.deepEqual(codes(form), []);
     await Promise.resolve();
-    let best = Infinity;
-    for (let round = 0; round < 5; round++) {
-      const start = performance.now();
+    let value = 0;
+    return () => {
       for (let i = 0; i < 200; i++) {
-        emails[0]!.set(String(i));
+        emails[0]!.set(String((value += 1)));
       }
-      best = Math.min(best, performance.now() - start);
-    }
-    stops.forEach((stop) => stop());
-    return best;
+    };
   };
-  await time(500);
-  const small = await time(500);
-  const large = await time(4000);
-  assert.ok(large < small * 4 + 5, `200 writes: ${small.toFixed(2)} ms at 500 rows, ${large.toFixed(2)} ms at 4,000`);
+  assertScales('200 writes, sixteen times the rows', await writes(250), await writes(4_000), midway(1, 16));
 });
 
 test('an issue put again on a node whose issue just went, before the next microtask, stays', async () => {

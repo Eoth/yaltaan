@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { declareAdversarial, fc } from '@yaltaan/testing';
+import { assertScales, declareAdversarial, fc, midway } from '@yaltaan/testing';
 import { OTHER_IMPLEMENTATION, testOnEach } from '@yaltaan/testing/temporal';
 import { isPlausibleName } from './shared.ts';
 import { parsePlainDate, parsePlainDateTime, parsePlainTime, parseZonedDateTime, type TemporalIssue } from './index.ts';
@@ -611,29 +611,18 @@ testOnEach('oracle: the ISO reader accepts what a regular expression of the form
 
 testOnEach('the reader grows with nothing: 64 code units, and 16 million, cost the same order', (T) => {
   assert.ok(T.PlainDate !== undefined);
-  const timeOf = (text: string, format: string): number => {
-    let best = Infinity;
-    for (let pass = 0; pass < 5; pass += 1) {
-      const started = performance.now();
-      for (let i = 0; i < 2000; i += 1) {
-        parsePlainDate(text, { format });
-      }
-      best = Math.min(best, performance.now() - started);
-    }
-    return best;
-  };
-  timeOf('2024-03-04', 'yyyy-MM-dd');
-  const base = timeOf('2024-03-04', 'yyyy-MM-dd');
   for (const [text, format] of [
     ['1'.repeat(4_000_000), 'yyyy-MM-dd'],
     ['1'.repeat(16_000_000), 'yyyy-MM-dd'],
     ['2024-03-04', 'y'.repeat(16_000_000)],
     ['2'.repeat(64), `${'-'.repeat(54)}yyyy-MM-dd`],
   ] as const) {
-    const time = timeOf(text, format);
-    assert.ok(
-      time < base * 4 + 20,
-      `${String(text.length)} and ${String(format.length)}: ${String(time)} ms, base ${String(base)}`,
+    // Reading the longest once takes thousands of times as long as reading a date.
+    assertScales(
+      `${text.length} and ${format.length} code units`,
+      () => parsePlainDate('2024-03-04', { format: 'yyyy-MM-dd' }),
+      () => parsePlainDate(text, { format }),
+      midway(1, 64),
     );
   }
 });
