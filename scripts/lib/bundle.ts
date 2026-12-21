@@ -6,6 +6,7 @@
 // tree-shaking, not a second minifier.
 import { rollup, type Plugin } from '@rollup/wasm-node';
 import { build, transform, type Plugin as EsbuildPlugin } from 'esbuild-wasm';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { PackageIndex, relativePosix } from './packages.ts';
@@ -42,6 +43,11 @@ export interface BundleRequest {
    * `ngDevMode`, for one): code that only runs in development then leaves the bundle. The scenarios set none.
    */
   readonly define?: Readonly<Record<string, string>>;
+  /**
+   * What an application's build makes of a module before the bundler reads it, `file` from the root with forward
+   * slashes, as Angular's compiles templates; `undefined` leaves the module as it is. The scenarios change none.
+   */
+  readonly source?: (file: string, text: string) => string | undefined;
 }
 
 // Output settings shared by both bundlers. Each is written out, defaults included, so that a new esbuild release that
@@ -91,7 +97,10 @@ async function bundleWithEsbuild(request: BundleRequest): Promise<Bundle> {
     treeShaking: true,
     ...(request.define === undefined ? {} : { define: request.define }),
     external: request.external.flatMap((name) => [name, `${name}/*`]),
-    plugins: request.externalExact === undefined ? [] : [leaveOutExactly(request.externalExact)],
+    plugins: [
+      ...(request.externalExact === undefined ? [] : [leaveOutExactly(request.externalExact)]),
+      ...(request.source === undefined ? [] : [changeSources(request.root, request.source)]),
+    ],
     write: false,
     metafile: true,
     logLevel: 'silent',
@@ -113,12 +122,26 @@ async function bundleWithEsbuild(request: BundleRequest): Promise<Bundle> {
 }
 
 async function bundleWithRollup(request: BundleRequest): Promise<Bundle> {
-  const { root, entry, external, externalExact = [], packages, define } = request;
+  const { root, entry, external, externalExact = [], packages, define, source } = request;
   const unresolved: string[] = [];
   const bundle = await rollup({
     input: entry,
     external: (id) => externalExact.includes(id) || external.some((name) => id === name || id.startsWith(`${name}/`)),
-    plugins: [resolvePackages(packages), stripTypes(define)],
+    plugins: [
+      resolvePackages(packages),
+      ...(source === undefined
+        ? []
+        : [
+            {
+              name: 'size-report-source',
+              transform: (text: string, id: string) => {
+                const code = source(relativePosix(root, id), text);
+                return code === undefined ? null : { code, map: null };
+              },
+            },
+          ]),
+      stripTypes(define),
+    ],
     treeshake: { moduleSideEffects: (id, isExternal) => isExternal || packages.hasSideEffects(id) },
     // Rollup keeps an import it cannot resolve as an external one, with a mere warning: the bundle would look smaller.
     onLog: (_level, log) => {
@@ -180,6 +203,19 @@ function leaveOutExactly(specifiers: readonly string[]): EsbuildPlugin {
         path: specifier,
         external: true,
       }));
+    },
+  };
+}
+
+// Gives esbuild each module as an application's build makes it, the modules it leaves alone read by esbuild itself.
+function changeSources(root: string, source: NonNullable<BundleRequest['source']>): EsbuildPlugin {
+  return {
+    name: 'size-report-source',
+    setup(build) {
+      build.onLoad({ filter: /\.(?:ts|m?js)$/ }, async ({ path: file }) => {
+        const contents = source(relativePosix(root, file), await readFile(file, 'utf8'));
+        return contents === undefined ? null : { contents, loader: file.endsWith('.ts') ? 'ts' : 'js' };
+      });
     },
   };
 }

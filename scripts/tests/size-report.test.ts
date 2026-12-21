@@ -140,6 +140,10 @@ test('both bundlers honour "sideEffects" and the export conditions of a browser 
     esbuild: kept,
     rollup: ['node_modules/fx-lib/picked.js'],
   });
+  // A path under any folder, the package's own included; `*` stands for a part of one name.
+  assert.deepEqual(await bundledPackageModules(['**/brow*.js', '**/ef*ct.*']), { esbuild: kept, rollup: kept });
+  const none = ['node_modules/fx-lib/picked.js'];
+  assert.deepEqual(await bundledPackageModules(['**/lib/effect.js', '**/ffect.js']), { esbuild: none, rollup: none });
 });
 
 test("a peer dependency stays out of the bundle, as an application's framework does", async () => {

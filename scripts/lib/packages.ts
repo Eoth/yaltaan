@@ -4,8 +4,8 @@
 // that both bundlers read the same files.
 //
 // Only the forms the measured packages use are implemented. Any other form (a subpath pattern, a glob in
-// "sideEffects", an object "browser" field) throws: a resolution guessed wrong would measure another file than the
-// one an application ships, and nothing would say so.
+// "sideEffects" but a path under any folder, as `**/global/*.js`, an object "browser" field) throws: a resolution
+// guessed wrong would measure another file than the one an application ships, and nothing would say so.
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 
@@ -112,7 +112,12 @@ export class PackageIndex {
     }
     const relative = relativePosix(info.dir, file);
     return field.some((entry) => {
-      // A glob, or a name without a slash (which bundlers match against the base name anywhere), is not implemented.
+      const [, below] = /^\*\*\/((?:[^*?[\]{}!]|\*(?!\*))+)$/.exec(String(entry)) ?? [];
+      if (below !== undefined) {
+        const pattern = below.replace(/[.+^$()|\\]/g, '\\$&').replaceAll('*', '[^/]*');
+        return new RegExp(`(?:^|/)${pattern}$`).test(relative);
+      }
+      // Another glob, or a name without a slash (which bundlers match against the base name anywhere), is not.
       if (typeof entry !== 'string' || /[*?[\]{}!]/.test(entry) || !entry.includes('/')) {
         throw new Error(`${info.name}: "sideEffects" entry ${JSON.stringify(entry)} is not a plain file path`);
       }
