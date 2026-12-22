@@ -94,6 +94,33 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm test
 
+  mutation:
+    name: Faults no test catches (@yaltaan/core)
+    runs-on: ubuntu-24.04
+    # The whole core, once a week, is about 3,000 runs of a test file.
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # What changed is told from the commit a push or a pull request starts from.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts
+      # Every module when there is nothing to compare with: once a week, by hand, or on a branch that was replaced.
+      - name: Judge the modules changed
+        env:
+          BEFORE: ${{ github.event.before || github.event.pull_request.base.sha }}
+        run: |
+          if [ -n "$BEFORE" ] && git cat-file -e "$BEFORE^{commit}" 2> /dev/null; then
+            node scripts/mutate.ts --since "$BEFORE"
+          else
+            node scripts/mutate.ts
+          fi
+
   secrets:
     name: Secret scan (gitleaks, full history)
     runs-on: ubuntu-24.04
@@ -126,7 +153,7 @@ jobs:
 
   ci-passed:
     name: CI passed
-    needs: [verify, test, secrets]
+    needs: [verify, test, mutation, secrets]
     # Branch protection takes a skipped required check as passed: this job runs whatever became of the others, and
     # anything but a success (failure, cancellation, skip) fails it.
     if: always()

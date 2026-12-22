@@ -8,8 +8,10 @@
 // until its first failing test. What a run may take is counted in seconds of processor, so that a loaded machine does
 // not catch a fault that the tests miss.
 //
-// With --since, the modules whose code or tests changed since a commit, in the working tree as well, are judged whole.
-// Without a filter, a line of tests/mutation/ whose fault is caught, or is no longer in the code, is refused too.
+// With --since, the modules whose code, tests or lines of tests/mutation/ changed since a commit, in the working tree
+// as well, are judged whole. A module judged green is remembered by what its verdict depends on, and passed over the
+// next time. Without a filter, a line of tests/mutation/ whose fault is caught, or is no longer in the code, is
+// refused too.
 //
 // Not seen: what scripts/lib/mutants.ts leaves alone; a fault of two changes; whether a reason given is true.
 //
@@ -17,7 +19,8 @@
 // [--all-faults] [--lines] [regex of `<file>:<line>`]; --lines prints, for each fault missed, its line of
 // tests/mutation/, the reason left to write.
 import { spawn, spawnSync } from 'node:child_process';
-import { readdirSync, readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, globSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -37,6 +40,8 @@ const HEAP = 512;
 const TOOLS = pathToFileURL(import.meta.dirname).href;
 /** What Node keeps of the code it compiled, most of it the same from one fault to the next. */
 const COMPILED = 'node_modules/.cache/yaltaan-mutation';
+/** The content of each module judged green the last time. */
+const REMEMBERED = 'node_modules/.cache/yaltaan-mutation-green.json';
 
 export interface Fault extends Mutant {
   /** Path of the file from the root, with forward slashes. */
@@ -236,9 +241,32 @@ const show = (text: string): string => {
   return short.length > 70 ? `${short.slice(0, 69)}…` : short;
 };
 
+/** The file of tests/mutation/ for a module: `packages/core/src/path` has `core-path.tsv`. */
+const registerOf = (dir: string): string =>
+  `${EQUIVALENTS}/${dir.replace(/^packages\//, '').replace('/src/', '-')}.tsv`;
+
+/** What the verdicts on a module depend on: its files, the code they import from the repository, and this script. */
+function contentOf(root: string, dir: string): string {
+  const hash = createHash('sha256').update(`${process.version} ${process.arch}`);
+  const imported = globSync(
+    ['packages/{core,testing}/src/**/*.ts', 'scripts/{mutate,test-env}.ts', 'scripts/lib/mut*.ts'],
+    {
+      cwd: root,
+    },
+  );
+  const files = imported.filter((file) => !file.endsWith('.test.ts') || file.startsWith(`${dir}/`));
+  for (const file of [...files, registerOf(dir), 'package-lock.json'].sort()) {
+    const full = path.join(root, file);
+    hash.update(`\n${file}\n`).update(existsSync(full) ? readFileSync(full) : '');
+  }
+  return hash.digest('hex');
+}
+
 export interface Judged {
   /** One line for each module: its faults, by what caught them. */
   readonly modules: readonly string[];
+  /** The modules without a fault missed nor a line too many. */
+  readonly green: readonly string[];
   readonly faults: number;
   readonly problems: readonly string[];
 }
@@ -249,6 +277,8 @@ export interface Judging {
   readonly equivalents: Equivalents;
   /** The files changed: only their modules are judged; every one without it. */
   readonly changed?: readonly string[] | undefined;
+  /** Whether a module is known to be green, and passed over. */
+  readonly known?: ((dir: string) => boolean) | undefined;
   /** Only the faults whose `<file>:<line>` it matches: tests/mutation/ is then not searched for lines too many. */
   readonly wanted?: RegExp | undefined;
   /** Told of each fault as it is judged. */
@@ -261,7 +291,8 @@ export async function judgeAll(root: string, judging: Judging): Promise<Judged> 
   const { reasons, problems: unread } = judging.equivalents;
   const problems = [...unread];
   const modules = modulesOf(root, packages).filter(
-    ({ dir }) => changed === undefined || changed.some((file) => file.startsWith(`${dir}/`)),
+    ({ dir }) =>
+      changed === undefined || changed.some((file) => file.startsWith(`${dir}/`) || file === registerOf(dir)),
   );
   const faults = modules.flatMap(({ dir, sources }) =>
     sources.flatMap((file) =>
@@ -270,11 +301,15 @@ export async function judgeAll(root: string, judging: Judging): Promise<Judged> 
   );
   // Every key before any filter, so that the rank of a fault does not depend on it.
   const keys = keysOf(faults);
-  const asked = faults.filter((fault) => wanted === undefined || wanted.test(`${fault.file}:${fault.line}`));
+  const over = new Set(modules.flatMap(({ dir }) => (judging.known?.(dir) === true ? [dir] : [])));
+  const asked = faults.filter(
+    (fault) => !over.has(fault.dir) && (wanted === undefined || wanted.test(`${fault.file}:${fault.line}`)),
+  );
   const judged = modules.filter(({ dir }) => asked.some((fault) => fault.dir === dir));
   const tests = await runWithout(root, judged);
   const counts = new Map(judged.map(({ dir }) => [dir, { planted: 0, caught: 0, slow: 0, equivalent: 0, missed: 0 }]));
   const missed: string[] = [];
+  const wrong = new Set<string>();
   await each(asked, async (fault) => {
     const verdict = await judge(root, fault, tests.get(fault.dir)!);
     const count = counts.get(fault.dir)!;
@@ -287,21 +322,26 @@ export async function judgeAll(root: string, judging: Judging): Promise<Judged> 
     if (verdict.kind === 'caught' || verdict.kind === 'slow') {
       count[verdict.kind] += 1;
       if (equivalent) {
+        wrong.add(fault.dir);
         problems.push(`${EQUIVALENTS} says that no test can catch it, and ${verdict.by} does: ${at}`);
       }
     } else if (verdict.kind === 'missed' && equivalent) {
       count.equivalent += 1;
     } else {
       count.missed += 1;
+      wrong.add(fault.dir);
       missed.push(verdict.kind === 'broken' ? `${at}: the run says nothing (${verdict.why})` : `no test catches ${at}`);
     }
   });
-  const known = new Set(keys.values());
+  const planted = new Set(keys.values());
   for (const key of wanted === undefined ? reasons.keys() : []) {
-    if (!known.has(key) && modules.some(({ dir }) => key.startsWith(`${dir}/`))) {
+    const module = modules.find(({ dir }) => key.startsWith(`${dir}/`));
+    if (!planted.has(key) && (module !== undefined || changed === undefined)) {
+      wrong.add(module?.dir ?? '');
       problems.push(`${EQUIVALENTS}: no longer in the code: ${key.replaceAll('\t', ' | ')}`);
     }
   }
+  const whole = wanted === undefined && unread.length === 0;
   const collator = new Intl.Collator('en', { numeric: true });
   return {
     modules: [...counts].map(
@@ -309,22 +349,35 @@ export async function judgeAll(root: string, judging: Judging): Promise<Judged> 
         `${dir}: ${planted} faults, ${caught} caught by a test, ${slow} by their cost, ` +
         `${equivalent} equivalent, ${left} missed`,
     ),
+    green: whole ? judged.map(({ dir }) => dir).filter((dir) => !wrong.has(dir)) : [],
     faults: asked.length,
     problems: [...problems, ...missed.sort(collator.compare)],
   };
 }
 
 async function main(args: readonly string[]): Promise<void> {
+  const root = repositoryRoot;
   const since = args.includes('--since') ? args[args.indexOf('--since') + 1] : undefined;
   const filter = args.find((arg, index) => !arg.startsWith('--') && args[index - 1] !== '--since');
-  const { modules, faults, problems } = await judgeAll(repositoryRoot, {
+  const memory = path.join(root, REMEMBERED);
+  const greens = new Map(
+    existsSync(memory) ? Object.entries(JSON.parse(readFileSync(memory, 'utf8')) as Record<string, string>) : [],
+  );
+  const over: string[] = [];
+  const before = new Map(modulesOf(root, PACKAGES).map(({ dir }) => [dir, contentOf(root, dir)]));
+  const { modules, green, faults, problems } = await judgeAll(root, {
     packages: PACKAGES,
     equivalents: parseEquivalents(
-      readdirSync(path.join(repositoryRoot, EQUIVALENTS)).map((file) =>
-        readFileSync(path.join(repositoryRoot, EQUIVALENTS, file), 'utf8'),
-      ),
+      readdirSync(path.join(root, EQUIVALENTS)).map((file) => readFileSync(path.join(root, EQUIVALENTS, file), 'utf8')),
     ),
-    changed: since === undefined ? undefined : changedSince(repositoryRoot, since),
+    changed: since === undefined ? undefined : changedSince(root, since),
+    known: (dir) => {
+      const known = filter === undefined && greens.get(dir) === before.get(dir);
+      if (known) {
+        over.push(dir);
+      }
+      return known;
+    },
     wanted: filter === undefined ? undefined : new RegExp(filter),
     tell: (fault, verdict, key) => {
       if (args.includes('--all-faults')) {
@@ -334,12 +387,23 @@ async function main(args: readonly string[]): Promise<void> {
       }
     },
   });
-  process.stdout.write(modules.map((line) => `${line}\n`).join(''));
+  for (const dir of green) {
+    // A module edited while it was judged is judged again.
+    if (contentOf(root, dir) === before.get(dir)) {
+      greens.set(dir, before.get(dir)!);
+    }
+  }
+  mkdirSync(path.dirname(memory), { recursive: true });
+  writeFileSync(memory, JSON.stringify(Object.fromEntries(greens)));
+  process.stdout.write([...modules, ...over.map((dir) => `${dir}: green before, on the same content`)].join('\n'));
+  process.stdout.write(modules.length + over.length === 0 ? '' : '\n');
   if (faults === 0 && filter !== undefined) {
     report([...problems, `no fault matches ${filter}`], '');
-    return;
+  } else if (faults === 0 && over.length === 0) {
+    report(problems, `no module changed since ${since}`);
+  } else {
+    report(problems, `${faults} faults planted, none missed; ${over.length} module(s) green before`);
   }
-  report(problems, faults === 0 ? `no module changed since ${since}` : `${faults} faults, none missed`);
 }
 
 if (import.meta.main) {

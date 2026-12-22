@@ -189,6 +189,15 @@ case $? in
 esac
 rm -f "$scales_log"
 
+step "faults no test catches"
+# In the modules of the core changed since what is pushed: each fault planted in their code turns a test red, or is
+# written in tests/mutation/ with the reason why none can. On what is pushed already, a job of CI judges them.
+if pushed=$(git rev-parse -q --verify origin/main 2> /dev/null); then
+  node --disable-warning=ExperimentalWarning scripts/mutate.ts --since "$pushed" || failed
+else
+  skip "no origin/main to tell what changed"
+fi
+
 step "issue codes"
 # After the build: the check reads the codes the published declarations hold, and every committed version of each
 # registry under docs/issue-codes/.

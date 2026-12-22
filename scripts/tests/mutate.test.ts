@@ -69,6 +69,7 @@ test('an equivalent fault is written with its reason; one caught, or gone from t
   ]);
   assert.deepEqual(await judgeAll(root, { packages, equivalents }), {
     modules: ['equivalent/src/module: 4 faults, 1 caught by a test, 0 by their cost, 3 equivalent, 0 missed'],
+    green: ['equivalent/src/module'],
     faults: 4,
     problems: [],
   });
@@ -78,6 +79,7 @@ test('an equivalent fault is written with its reason; one caught, or gone from t
     [key('«value > 0»', 'true'), 'b'],
   ]);
   const refused = await judgeAll(root, { packages, equivalents: { reasons: wrong, problems: [] } });
+  assert.deepEqual(refused.green, []);
   assert.deepEqual(refused.problems, [
     `${EQUIVALENTS} says that no test can catch it, and a law does: equivalent/${at} condition: value >= 0 → false`,
     `${EQUIVALENTS}: no longer in the code: ${key('«value > 0»', 'true').replaceAll('\t', ' | ')}`,
@@ -126,9 +128,19 @@ test('nothing', () => {});
 test('a test file that fails without a fault is refused, and only what changed is judged', async () => {
   const red = [write('red', { 'index.ts': isIndex, 'index.test.ts': law('assert.fail();') })];
   await assert.rejects(judgeAll(root, { packages: red, equivalents: none }), /index\.test\.ts does not pass without/);
-  const changed = ['red/src/other/index.ts', 'red/package.json'];
-  const { faults } = await judgeAll(root, { packages: red, equivalents: none, changed });
-  assert.equal(faults, 0);
+  for (const over of [
+    { changed: ['red/src/other/index.ts', 'red/package.json', 'tests/mutation/red-other.tsv'] },
+    { known: (dir: string) => dir === 'red/src/module' },
+  ]) {
+    const { faults, green } = await judgeAll(root, { packages: red, equivalents: none, ...over });
+    assert.deepEqual([faults, green], [0, []]);
+  }
+  for (const file of ['red/src/module/index.test.ts', 'tests/mutation/red-module.tsv']) {
+    await assert.rejects(
+      judgeAll(root, { packages: red, equivalents: none, changed: [file] }),
+      /does not pass without/,
+    );
+  }
 });
 
 test('a run that says nothing of the fault is neither caught nor missed', () => {
