@@ -711,46 +711,37 @@ test('a rule that reads nothing is checked once, and is handed nothing', () => {
 });
 
 test('placing issues that name items by key costs a pass over the list, not one per issue', () => {
+  // Little beside the search for a key: one rule, which names every item in issues made beforehand. The keys differ by
+  // their end alone, so that a search through a list of them reads each one whole.
+  const start = 'k'.repeat(200);
   const writes = (count: number): (() => void) => {
+    const keys = Array.from({ length: count }, (_, index) => `${start}${String(index).padStart(4, '0')}`);
+    const named = keys.map((key): Issue => ({ code: 'app.line', path: ['lines', { key }, 'amount'] }));
     const form = createForm(
       group(
         {
-          products: array(group({ key: text(), taxable: field(true), rate: field<number | undefined>(undefined) }), {
+          lines: array(group({ key: text(), amount: field(0) }), {
             identity: ['key'],
-            initial: Array.from({ length: count }, (_, index) => ({
-              key: `p${index}`,
-              taxable: true,
-              rate: undefined,
-            })),
+            initial: keys.map((key) => ({ key, amount: 0 })),
             maxLength: count,
           }),
         },
-        {
-          rules: [
-            each(['products'], [requiredIf({ reads: [['taxable']], when: (on) => on === true }, [['rate']])], {
-              identity: ['key'],
-            }),
-            unique(['products'], ['taxable'], { identity: ['key'] }),
-          ],
-        },
+        { rules: [{ reads: [['lines', anyElement]], targets: [], check: () => named }] },
       ),
       { maxItems: count },
     );
-    form.parsed.subscribe(() => undefined);
-    const rows = form.children.products.items.get();
-    let round = 0;
+    const rows = form.children.lines.items.get();
+    const [first, last] = [rows[0]!, rows[count - 1]!];
+    last.children.amount.issues.subscribe(() => undefined);
+    let value = 0;
     return () => {
       for (let index = 0; index < 5; index++) {
-        const { rate } = rows[(round + index) % count]!.children;
-        rate.set(round + index);
-        rate.set(undefined);
+        first.children.amount.set((value += 1));
+        assert.equal(last.children.amount.issues.get().length, 1);
       }
-      round += 5;
-      assert.equal(form.children.products.issues.get().length, 0);
     };
   };
-  // Eight times the rows: eight times as long when linear, 64 when quadratic. No more than 1,000: past the issues a
-  // read keeps, none is placed.
+  // No more than 1,000 rows: past the issues a read keeps, none is placed.
   assertScales('5 writes, eight times the rows', writes(125), writes(1_000), { expected: 8, refused: 64 });
 });
 

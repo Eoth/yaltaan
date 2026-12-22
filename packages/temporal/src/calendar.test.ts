@@ -451,11 +451,14 @@ testOnEach('limits of business days: a huge number, a week without a working day
 testOnEach('business days grow like their input', (T) => {
   const date = T.PlainDate.from('2024-01-01');
   const calendar = { weekend: [6, 7], holidays: [] };
-  const count = (days: number) => (): void => {
-    addBusinessDays(date, { ...calendar, days });
-    businessDaysBetween(date, date.add({ days }), calendar);
+  // One judgement each: together, one function that refuses the work at once hides behind the time of the other.
+  const add = (days: number) => (): unknown => addBusinessDays(date, { ...calendar, days });
+  assertScales('add, eight times the days', add(25_000), add(200_000), { expected: 8, refused: 64 });
+  const between = (days: number): (() => unknown) => {
+    const end = date.add({ days });
+    return () => businessDaysBetween(date, end, calendar);
   };
-  assertScales('eight times the days', count(25_000), count(200_000), { expected: 8, refused: 64 });
+  assertScales('between, eight times the days', between(25_000), between(200_000), { expected: 8, refused: 64 });
 });
 
 function declareTotal(name: string, run: (value: unknown) => unknown): void {
