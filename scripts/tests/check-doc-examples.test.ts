@@ -9,15 +9,25 @@ import { repositoryRoot } from '../lib/workspace.ts';
 
 const FENCE = '```';
 
-test('only ts blocks are read, with the line of their first code line', () => {
-  const markdown = ['# Title', '', `${FENCE}ts`, 'const a = 1;', FENCE, '', `${FENCE}text`, 'not code', FENCE].join(
-    '\n',
-  );
-  assert.deepEqual(extractBlocks(markdown, 'a.md'), [{ where: 'a.md:3', line: 4, code: 'const a = 1;' }]);
+test('only ts blocks are read, with the line of their first code line and their framework', () => {
+  const block = (fence: string, code: string): string[] => [`${FENCE}${fence}`, code, FENCE, ''];
+  const markdown = [
+    '# Title',
+    '',
+    ...block('ts', 'const a = 1;'),
+    ...block('text', 'not code'),
+    ...block('tsx', 'not read'),
+    ...block('ts angular', 'const b = 1;'),
+  ].join('\n');
+  assert.deepEqual(extractBlocks(markdown, 'a.md'), [
+    { where: 'a.md:3', line: 4, code: 'const a = 1;', framework: '' },
+    { where: 'a.md:15', line: 16, code: 'const b = 1;', framework: 'angular' },
+  ]);
 });
 
 test('an arrow comment becomes an assertion, a declaration keeps its binding', () => {
-  const block = { where: 'a.md:1', line: 2, code: 'f(1); // → 2\nconst b = g(); // → { ok: true }\nh(); // a remark' };
+  const code = 'f(1); // → 2\nconst b = g(); // → { ok: true }\nh(); // a remark';
+  const block = { where: 'a.md:1', line: 2, code, framework: '' };
   const lines = toRunnable(block, 'a.md').split('\n');
   assert.equal(lines.length, 4);
   assert.equal(lines[1], '__expectExample(f(1), 2, "a.md:2");');
@@ -37,6 +47,18 @@ test('a translation holds the same pages and the same code, comment lines aside'
     ),
     [],
   );
+  // A block of a framework is held to its translation too, and a comment on one line may be translated.
+  const component = (comment: string, code: string): Map<string, string> =>
+    new Map([['a.md', `# A\n\n${FENCE}ts angular\n/** ${comment} */\n${code}\n${FENCE}\n`]]);
+  const translated = (code: string): string[] =>
+    checkParity(
+      new Map([
+        ['en', component('The place.', 'f(1);')],
+        ['fr', component('La place.', code)],
+      ]),
+    );
+  assert.deepEqual(translated('f(1);'), []);
+  assert.equal(translated('f(2);').length, 1);
   const drifted = fr.replace('ok(1)', 'ok(2)');
   const problems = checkParity(
     new Map([
@@ -60,7 +82,7 @@ test('a translation holds the same pages and the same code, comment lines aside'
 });
 
 // A repository with a guide page per case, sharing the real repository's dependencies and built packages.
-async function verdictOf(pages: Readonly<Record<string, string>>): Promise<readonly string[]> {
+async function verdictOf(pages: Readonly<Record<string, string>>, framework = ''): Promise<readonly string[]> {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yaltaan-doc-test-'));
   try {
     fs.copyFileSync(path.join(repositoryRoot, 'tsconfig.base.json'), path.join(root, 'tsconfig.base.json'));
@@ -69,7 +91,10 @@ async function verdictOf(pages: Readonly<Record<string, string>>): Promise<reado
     for (const language of ['en', 'fr']) {
       fs.mkdirSync(path.join(root, 'docs', 'guide', language), { recursive: true });
       for (const [name, code] of Object.entries(pages)) {
-        fs.writeFileSync(path.join(root, 'docs', 'guide', language, name), `# Page\n\n${FENCE}ts\n${code}\n${FENCE}\n`);
+        fs.writeFileSync(
+          path.join(root, 'docs', 'guide', language, name),
+          `# Page\n\n${FENCE}ts${framework}\n${code}\n${FENCE}\n`,
+        );
       }
     }
     return (await checkDocExamples(root)).problems;
@@ -91,4 +116,19 @@ test('an example that compiles, runs and gives what it claims passes; any other 
   );
   const throwing = await verdictOf({ 'a.md': "throw new Error('broken');" });
   assert.match(throwing.join('\n'), /the example fails: broken/);
+});
+
+test('an example for Angular is compiled with its decorators, and never run', async () => {
+  const component = [
+    "import { Component, signal } from '@angular/core';",
+    "@Component({ selector: 'app-a', template: '{{ count() }}' })",
+    'export class A {',
+    '  readonly count = signal(0);',
+    '  readonly width = document.body.clientWidth;',
+    '}',
+    "throw new Error('run');",
+  ].join('\n');
+  assert.deepEqual(await verdictOf({ 'a.md': component }, ' angular'), []);
+  const wrong = await verdictOf({ 'a.md': component.replace('signal(0)', 'signal(0).nothing') }, ' angular');
+  assert.match(wrong.join('\n'), /docs\/guide\/en\/a\.md:7: error TS2339/);
 });

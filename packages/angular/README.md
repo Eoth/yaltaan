@@ -44,7 +44,7 @@ export class Supplier {
 
 Here the SIREN input is required, marked invalid and shows `rules.required_if`, announced to a screen reader, and the date of signature shows `rules.all_or_none`; typing a SIREN clears the first, and only the rule that reads the SIREN is checked again. Pass `format` to build each message from its issue, with the application's words; pass `resolveKey` when a rule names list elements by a business key (`unique` with `identity`), so that each error lands on its element as the list moves.
 
-- [Reference](../../docs/reference/angular.md).
+- [Guide](../../docs/guide/en/angular.md), in English and in [French](../../docs/guide/fr/angular.md), and [reference](../../docs/reference/angular.md).
 - Why it is built this way: [the bridge, and Angular installed to build and test it](../../docs/adr/0048-angular-bridge.md).
 
 Peer dependencies: `@angular/core` and `@angular/forms` 22. No other third-party runtime dependency: `@yaltaan/core`, `@yaltaan/rules`, `@yaltaan/form`, and the types of `@yaltaan/schema`. ESM only, `"sideEffects": false`.

@@ -1,8 +1,10 @@
 // Runs the examples of the documentation a user reads, so that none shows code that no longer compiles, no longer
 // runs, or no longer gives the result it claims. Read: every fenced `ts` block of docs/guide/**/*.md and of each
 // published packages/*/README.md. Each block is checked by the compiler with the repository's options, as a module of
-// its own that imports the packages as an application does (their built output); then it runs. A line that ends in
-// `// → <expression>` asserts that what it computes deep-equals the expression:
+// its own that imports the packages as an application does (their built output); then it runs. A block fenced
+// `ts angular` is compiled, with the DOM and the decorators of Angular, not run here: a test of packages/angular
+// renders it. One fenced for a framework the repository does not install (`ts vue`) is read for the translation only.
+// A line that ends in `// → <expression>` asserts that what it computes deep-equals the expression:
 //   parsePath('a[0]'); // → { ok: true, value: ['a', 0] }
 //   const next = mapResult(ok(1), (n) => n + 1); // → { ok: true, value: 2 }
 // The guide is written in English and in French (docs/guide/en/, docs/guide/fr/): both hold the same pages, and the
@@ -28,23 +30,34 @@ export interface CodeBlock {
   /** Line of the block's first code line in its document, 1-based. */
   readonly line: number;
   readonly code: string;
+  /** What the fence says after `ts`: the framework the block is written for, or nothing. */
+  readonly framework: string;
 }
 
-/** The fenced `ts` blocks of a Markdown document; `file` names it in each block's location. */
+/** The blocks of a Markdown document fenced `ts`, for a framework or not; `file` names it in their location. */
 export function extractBlocks(markdown: string, file: string): CodeBlock[] {
   const blocks: CodeBlock[] = [];
   const lines = markdown.split('\n');
   for (let index = 0; index < lines.length; index += 1) {
-    if (lines[index]?.trimEnd() !== '```ts') {
+    const framework = /^```ts(?: (\w+))?\s*$/.exec(lines[index] ?? '');
+    if (framework === null) {
       continue;
     }
     const end = lines.findIndex((line, at) => at > index && line.trimEnd() === '```');
     const stop = end === -1 ? lines.length : end;
-    blocks.push({ where: `${file}:${index + 1}`, line: index + 2, code: lines.slice(index + 1, stop).join('\n') });
+    blocks.push({
+      where: `${file}:${index + 1}`,
+      line: index + 2,
+      code: lines.slice(index + 1, stop).join('\n'),
+      framework: framework[1] ?? '',
+    });
     index = stop;
   }
   return blocks;
 }
+
+/** A line that is a comment and nothing else: the one thing a translation may change in a block. */
+const COMMENT_LINE = /^\s*(?:\/\/|\/\*.*\*\/\s*$)/;
 
 const ARROW = /^(\s*)(?:(const|let) ([A-Za-z_$][\w$]*) = )?(.+?);?\s*\/\/ → (.+)$/;
 export const EXPECT = '__expectExample';
@@ -80,7 +93,7 @@ export function checkParity(pages: ReadonlyMap<string, ReadonlyMap<string, strin
     extractBlocks(markdown, '').map((block) =>
       block.code
         .split('\n')
-        .filter((line) => !/^\s*\/\//.test(line))
+        .filter((line) => !COMMENT_LINE.test(line))
         .join('\n'),
     );
   for (const [language, translated] of pages) {
@@ -144,7 +157,9 @@ function readGuidePages(root: string): Map<string, Map<string, string>> {
 
 export interface DocExamplesVerdict {
   readonly problems: readonly string[];
+  /** The blocks that run, and those compiled only. */
   readonly blocks: number;
+  readonly compiled: number;
   readonly assertions: number;
   readonly documents: number;
 }
@@ -153,9 +168,11 @@ export interface DocExamplesVerdict {
 export async function checkDocExamples(root: string): Promise<DocExamplesVerdict> {
   const problems = checkParity(readGuidePages(root));
   const documents = listDocuments(root);
-  const blocks = documents.flatMap((file) => extractBlocks(fs.readFileSync(path.join(root, file), 'utf8'), file));
-  if (blocks.length === 0) {
-    return { problems, blocks: 0, assertions: 0, documents: documents.length };
+  const read = documents.flatMap((file) => extractBlocks(fs.readFileSync(path.join(root, file), 'utf8'), file));
+  const blocks = read.filter(({ framework }) => framework === '');
+  const angular = read.filter(({ framework }) => framework === 'angular');
+  if (blocks.length + angular.length === 0) {
+    return { problems, blocks: 0, compiled: 0, assertions: 0, documents: documents.length };
   }
   // The examples import the packages by name, as an application does: a node_modules of their own links the
   // workspace's scope, outside the repository, so that neither the repository's sources nor its settings leak in.
@@ -175,37 +192,53 @@ export async function checkDocExamples(root: string): Promise<DocExamplesVerdict
       path.join(folder, 'node_modules', 'temporal-polyfill'),
       'junction',
     );
-    const names = blocks.map((_, index) => `example-${index}.ts`);
-    blocks.forEach((block, index) => {
-      fs.writeFileSync(path.join(folder, names[index] ?? ''), `${block.code}\n`);
-    });
-    fs.writeFileSync(
-      path.join(folder, 'tsconfig.json'),
-      JSON.stringify({
-        extends: path.join(root, 'tsconfig.base.json'),
-        // An example shows a binding without always using it; each block is a module, never a global script.
-        compilerOptions: { noEmit: true, noUnusedLocals: false, moduleDetection: 'force', types: [] },
-        files: names,
-      }),
-    );
     const require = createRequire(path.join(root, 'package.json'));
     const tsc = path.join(path.dirname(require.resolve('typescript/package.json')), 'bin', 'tsc');
-    const compiled = spawnSync(process.execPath, [tsc, '-p', 'tsconfig.json', '--pretty', 'false'], {
-      cwd: folder,
-      encoding: 'utf8',
-    });
-    for (const line of `${compiled.stdout}${compiled.stderr}`.split('\n').filter((text) => text.includes('error TS'))) {
-      // `example-3.ts(2,7): error TS2322: …` names the block and its line: written back as the document's line.
-      const match = /^example-(\d+)\.ts\((\d+),\d+\): (.*)$/.exec(line);
-      const block = match === null ? undefined : blocks[Number(match[1])];
-      problems.push(
-        block === undefined || match === null
-          ? line
-          : `${block.where.replace(/:\d+$/, '')}:${block.line + Number(match[2]) - 1}: ${match[3]}`,
+    // Compiles `compiled` in one project; each file is named after its block, `<name>-<index>.ts`.
+    const compile = (compiled: readonly CodeBlock[], name: string, options: object): void => {
+      const names = compiled.map((_, index) => `${name}-${index}.ts`);
+      compiled.forEach((block, index) => {
+        fs.writeFileSync(path.join(folder, names[index] ?? ''), `${block.code}\n`);
+      });
+      const config = `tsconfig.${name}.json`;
+      fs.writeFileSync(
+        path.join(folder, config),
+        JSON.stringify({
+          extends: path.join(root, 'tsconfig.base.json'),
+          // An example shows a binding without always using it; each block is a module, never a global script.
+          compilerOptions: { noEmit: true, noUnusedLocals: false, moduleDetection: 'force', types: [], ...options },
+          files: names,
+        }),
       );
+      const run = spawnSync(process.execPath, [tsc, '-p', config, '--pretty', 'false'], {
+        cwd: folder,
+        encoding: 'utf8',
+      });
+      const errors = `${run.stdout}${run.stderr}`.split('\n').filter((text) => text.includes('error TS'));
+      for (const line of errors) {
+        // `example-3.ts(2,7): error TS2322: …` names the block and its line: written back as the document's line.
+        const match = /^[a-z]+-(\d+)\.ts\((\d+),\d+\): (.*)$/.exec(line);
+        const block = match === null ? undefined : compiled[Number(match[1])];
+        problems.push(
+          block === undefined || match === null
+            ? line
+            : `${block.where.replace(/:\d+$/, '')}:${block.line + Number(match[2]) - 1}: ${match[3]}`,
+        );
+      }
+      if (run.status !== 0 && errors.length === 0) {
+        problems.push(`the compiler exited with ${String(run.status)}: ${run.stderr.trim()}`);
+      }
+    };
+    if (blocks.length > 0) {
+      compile(blocks, 'example', {});
     }
-    if (compiled.status !== 0 && problems.length === 0) {
-      problems.push(`the compiler exited with ${String(compiled.status)}: ${compiled.stderr.trim()}`);
+    if (angular.length > 0) {
+      fs.symlinkSync(
+        path.join(root, 'node_modules', '@angular'),
+        path.join(folder, 'node_modules', '@angular'),
+        'junction',
+      );
+      compile(angular, 'angular', { lib: ['es2023', 'dom'], experimentalDecorators: true });
     }
     for (const [index, block] of blocks.entries()) {
       const file = block.where.replace(/:\d+$/, '');
@@ -222,7 +255,7 @@ export async function checkDocExamples(root: string): Promise<DocExamplesVerdict
   } finally {
     fs.rmSync(folder, { recursive: true, force: true });
   }
-  return { problems, blocks: blocks.length, assertions, documents: documents.length };
+  return { problems, blocks: blocks.length, compiled: angular.length, assertions, documents: documents.length };
 }
 
 if (import.meta.main) {
@@ -230,6 +263,7 @@ if (import.meta.main) {
   const counts = `${verdict.blocks} example(s) of ${verdict.documents} document(s)`;
   report(
     verdict.problems,
-    `${counts} compile and run; ${verdict.assertions} result(s) asserted; the guide in each language matches.`,
+    `${counts} compile and run, ${verdict.compiled} for Angular compile; ${verdict.assertions} result(s) asserted; ` +
+      'the guide in each language matches.',
   );
 }

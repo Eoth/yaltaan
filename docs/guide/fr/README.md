@@ -51,6 +51,12 @@ flowchart LR
 |---|---|---|---|
 | [Formulaires](form.md) | `@yaltaan/form` | Des champs, des groupes et des listes dont la valeur brute, la valeur lue, les issues et les états (`dirty`, `touched`, `pending`, `submitted`, `disabled`, `hidden`, `readonly`, `required`) sont des nœuds qu'on lit et qu'on écoute, tous déduits des valeurs sauf `touched` et `submitted`, chaque issue sur son champ, sur la ligne qu'elle nomme même une fois la ligne déplacée ; des règles entre les champs, chacune revérifiée seulement quand une valeur qu'elle lit a changé, et des vérifications que seul le serveur peut faire, dont la réponse pour une valeur remplacée depuis n'est jamais montrée. | Des drapeaux mis à jour à la main après chaque changement, une erreur restée à l'ancienne position d'une ligne, la réponse périmée d'une vérification du serveur montrée pour la mauvaise valeur. |
 
+## Disponible dans `@yaltaan/angular`
+
+| Page | Import | Ce que vous obtenez | Au lieu de |
+|---|---|---|---|
+| [Angular](angular.md) | `@yaltaan/angular` | Vos règles dans Signal Forms, leurs erreurs sur le bon champ et les champs requis marqués ; un formulaire ou un nœud de la librairie lu en signaux. | Des validateurs qui lisent plusieurs champs, une erreur envoyée à chacun à la main, un `required` écrit deux fois. |
+
 Chaque export reste `@experimental` jusqu'au gel des contrats : il peut changer dans une version mineure, et le [journal des changements](../../../CHANGELOG.md) le signale en gras.
 
 ## Ce sur quoi vous pouvez compter

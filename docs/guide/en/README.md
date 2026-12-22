@@ -51,6 +51,12 @@ flowchart LR
 |---|---|---|---|
 | [Forms](form.md) | `@yaltaan/form` | Fields, groups and lists whose raw value, parsed value, issues and states (`dirty`, `touched`, `pending`, `submitted`, `disabled`, `hidden`, `readonly`, `required`) are nodes you read and watch, all but `touched` and `submitted` derived from values, each issue on its field, on the row it names even once the row has moved; rules across fields, each checked again only once a value it reads changes, and checks only the server can make, whose answer for a value since replaced is never shown. | Flags updated by hand after each change, an error left on the old position of a row, a stale answer of a server check shown for the wrong value. |
 
+## Available in `@yaltaan/angular`
+
+| Page | Import | What you get | Instead of |
+|---|---|---|---|
+| [Angular](angular.md) | `@yaltaan/angular` | Your rules in Signal Forms, their errors on the right field and the required ones marked; a form or a node of the library read as signals. | Validators that read several fields, an error sent to each by hand, a `required` written twice. |
+
 Every export is `@experimental` until the contracts are frozen: it may change in a minor version, and the [changelog](../../../CHANGELOG.md) says so in bold.
 
 ## Principles you can rely on
