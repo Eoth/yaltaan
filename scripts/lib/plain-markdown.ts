@@ -24,5 +24,6 @@ const CODE = /^ *(`{3,}|~{3,})[^\n]*\n([\s\S]*?)(?:^ *\1[`~]*[ \t]*$|(?![\s\S]))
 const CONSTRUCTS: readonly (readonly [string, RegExp])[] = [
   ['HTML', /<[a-z!/?]/i],
   ['an HTML entity', /&#?[a-z0-9]+;/i],
-  ['the definition of a link', /^ {0,3}\[[^\]\n]+\]:/m],
+  // At the start of a line, or of what a quote or a list holds; its label may take several lines.
+  ['the definition of a link', /^[ \t]*(?:(?:>|[-+*]|\d+[.)])[ \t]*)*\[(?:[^[\]\\]|\\.)+\]:/m],
 ];

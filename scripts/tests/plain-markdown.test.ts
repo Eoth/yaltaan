@@ -35,6 +35,9 @@ for (const [name, hidden, what] of [
   ['a space written as an entity', '- **Done when**: &nbsp;', 'an HTML entity'],
   ['a character written by its number', '&#8203;', 'an HTML entity'],
   ['the definition of a link no text uses', "[unused]: https://x.org 'import { equal }'", 'the definition of a link'],
+  ['the definition of a link in a quote', '> [ref]: /x "`picklist`"', 'the definition of a link'],
+  ['the definition of a link in a list', '1. - [ref]: /x "`picklist`"', 'the definition of a link'],
+  ['the definition of a link over two lines', '[re\nf]: /x "`picklist`"', 'the definition of a link'],
 ] as const) {
   test(`${name} is refused`, () => {
     assert.deepEqual(unseenIn(`${PAGE}\n${hidden}\n`), [
