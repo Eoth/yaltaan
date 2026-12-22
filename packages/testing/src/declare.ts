@@ -5,6 +5,7 @@ import { test } from 'node:test';
 
 import fc from 'fast-check';
 
+import { assertEnded } from './callbacks.ts';
 import { adversarial, type CategoryValues } from './catalogue.ts';
 import { CATEGORY_NAMES, type Category, type CategoryName } from './category.ts';
 import { DEFERRED_PREFIX, isExportName, isSpecifier, NOT_APPLICABLE_PREFIX, testName } from './record.ts';
@@ -67,15 +68,20 @@ function register<T>(name: string, plan: Plan<T>, numRuns: number): void {
     return;
   }
   const { category, check } = plan;
+  // A check may take any error the code under test throws: a callback called without end is told apart from it.
+  const run = async (value: T): Promise<void> => {
+    await check(value);
+    assertEnded(value);
+  };
   test(name, async (context) => {
     for (const { label, make } of category.cases) {
       await context.test(label, async () => {
-        await check(make());
+        await run(make());
       });
     }
     await context.test('random', async () => {
       const property = fc.asyncProperty(category.random, async (value) => {
-        await check(value);
+        await run(value);
       });
       await fc.assert(property, { seed: seedOf(name), numRuns });
     });

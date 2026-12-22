@@ -558,13 +558,9 @@ for (const [name, call] of Object.entries(CALLS)) {
     callbacks: (callback) => {
       // A key is called once per element and criterion, a comparator O(n log k) times; what either throws comes out
       // as it is.
-      // Bounded, so that a loop fails the check instead of never returning.
       let calls = 0;
       const counted: Callback = (...args) => {
         calls += 1;
-        if (calls > 50) {
-          throw new TooManyCalls(`${String(calls)} calls`);
-        }
         return callback(...args);
       };
       try {

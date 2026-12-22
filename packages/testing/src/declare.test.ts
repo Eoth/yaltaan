@@ -98,6 +98,25 @@ test('a declaration runs its checks on every case, and the reporter records each
   assert.ok(recordsOf(stdout).every((record) => record.specifier === '@yaltaan/demo/object'));
 });
 
+test('a callback called without end stops the code that calls it, and fails a check that takes any error', () => {
+  const na = ['boundary', 'structures', 'hostile', 'unicode', 'async'].map((name) => `${name}: { na: 'x' }`).join(', ');
+  const { status, stdout } = runFixture(
+    `import { declareAdversarial } from '${INDEX}';
+const loop = (callback) => { for (;;) callback(1); };
+declareAdversarial('@yaltaan/demo/object', 'loops', {
+  callbacks: (callback) => { try { loop(callback); } catch { /* any error will do */ } }, ${na},
+}, { numRuns: 2 });
+`,
+    { records: true },
+  );
+  assert.equal(status, 1);
+  assert.match(stdout, /EndlessCallsError\]: the callback was called more than 1000 times/);
+  // A callback that throws ends the loop by itself; one that always answers does not.
+  assert.match(stdout, /✔ throws an Error \(/u);
+  assert.match(stdout, /✖ returns a promise \(/u);
+  assert.equal(recordsOf(stdout).find((record) => record.category === 'callbacks')?.outcome, 'failed');
+});
+
 test('the example of the README runs, and declares its six categories', () => {
   const readme = fs.readFileSync(path.join(PACKAGE, 'README.md'), 'utf8');
   const example = /```ts\n(import assert[^]*?)```/u.exec(readme)?.[1];
