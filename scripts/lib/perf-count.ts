@@ -2,7 +2,9 @@
 // the flags of that process, reading Callgrind's total, turning two process counts into the work of one call, judging
 // A against B, and printing the table a commit message carries. The process side lives in scripts/perf-count.ts.
 import { spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
+import path from 'node:path';
 
 /**
  * How many placements a move is counted under before it is believed. V8 keeps small caches whose slot is taken from the
@@ -46,34 +48,6 @@ export function toJavaScript(source: string): string {
   );
 }
 
-const ESCAPE = /\\(?:u\{([\da-f]+)\}|u([\da-f]{4})|x([\da-f]{2})|(.))/gis;
-const ESCAPED: Readonly<Record<string, string>> = { n: '\n', t: '\t', r: '\r', b: '\b', f: '\f', v: '\v', 0: '\0' };
-
-const IN_ORDER = /\/\/.*|\/\*[\s\S]*?\*\/|'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)"|`((?:[^`\\]|\\[\s\S])*)`/g;
-const ALONE = [/'((?:[^'\\\n]|\\.)*)'/g, /"((?:[^"\\\n]|\\.)*)"/g, /`((?:[^`\\\n]|\\.)*)`/g];
-
-/** The value of a string as its source writes it. */
-function decoded(text: string): string {
-  return text.replace(ESCAPE, (_, point?: string, unit?: string, byte?: string, one = '') => {
-    const code = point ?? unit ?? byte;
-    return code === undefined ? (ESCAPED[one] ?? one) : String.fromCodePoint(Number.parseInt(code, 16));
-  });
-}
-
-/**
- * The names a module can write on an object: its identifiers, and its strings. More than its property names, so that
- * none is missed; those it builds as it runs are not seen.
- */
-export function namesIn(source: string): readonly string[] {
-  const identifiers = source.match(/[\p{ID_Start}$_][\p{ID_Continue}$\u200c\u200d]*/gu) ?? [];
-  // Read twice: comments and strings in their order, then each kind of quote alone, line by line. A quote inside a
-  // regular expression misleads the first reading, and one inside another string the second.
-  const strings = [IN_ORDER, ...ALONE].flatMap((pattern) =>
-    [...source.matchAll(pattern)].map((match) => decoded(match.slice(1).find((text) => text !== undefined) ?? '')),
-  );
-  return [...new Set([...identifiers, ...strings])];
-}
-
 /** A variant name, `<side>/<dataset>`, split; `undefined` for a name that does not follow the rule. */
 export function parseVariant(name: string): { readonly side: string; readonly dataset: string } | undefined {
   const match = /^([a-z][a-z0-9-]*)\/([a-z]+)$/.exec(name);
@@ -88,6 +62,10 @@ export function callgrindTotal(profile: string): number {
   const match = /^summary:\s+(\d+)/m.exec(profile) ?? /^totals:\s+(\d+)/m.exec(profile);
   if (match === null) {
     throw new Error('the Callgrind profile has neither a summary nor a totals line');
+  }
+  if (Number(match[1]) === 0) {
+    // Nothing takes no instruction: the count was off, and a verdict on zeros would be one on nothing.
+    throw new Error('the Callgrind profile counted nothing');
   }
   return Number(match[1]);
 }
@@ -266,7 +244,10 @@ export function formatTsv(rows: readonly CountRow[]): string {
  */
 export function valgrindVersion(command = 'valgrind'): string | undefined {
   const { error, status, stdout, stderr } = spawnSync(command, ['--version'], { encoding: 'utf8' });
-  if (error !== undefined && 'code' in error && error.code === 'ENOENT') {
+  // A file that is there and names an interpreter that is not gives the same code as no file at all.
+  const folders = path.isAbsolute(command) ? [''] : (process.env['PATH'] ?? '').split(path.delimiter);
+  const isThere = folders.some((folder) => existsSync(path.join(folder, command)));
+  if (!isThere && error !== undefined && 'code' in error && error.code === 'ENOENT') {
     return undefined;
   }
   if (status !== 0) {

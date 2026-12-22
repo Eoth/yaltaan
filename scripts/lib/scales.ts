@@ -130,8 +130,7 @@ export function unmatched(promised: readonly Growth[], written: readonly Pick<Gr
     ...[...given].filter((name) => !asked.has(name)).map((name) => `${name}: no @complexity promises this growth`),
     ...promised
       .filter((growth) => {
-        const size = named(growth).replace(/ of O\(.*$/, ' of ');
-        return growth.nested && written.filter((work) => named(work).startsWith(size)).length < 2;
+        return growth.nested && written.filter((work) => growthOf(named(work)) === named(growth)).length < 2;
       })
       .map((growth) => `${named(growth)}: one shape alone, where what it counts can be side by side or nested`),
   ];
@@ -145,7 +144,7 @@ function argumentsOf(call: string, open: number): { readonly end: number; readon
   let depth = 0;
   let calls = false;
   for (let index = open; index < call.length; index += 1) {
-    calls ||= call[index] === '(' && index > open && /[\w$\])]/.test(call[index - 1]!);
+    calls ||= call[index] === '(' && index > open && /[\w$\]).]/.test(call[index - 1]!);
     depth += call[index] === '(' ? 1 : call[index] === ')' ? -1 : 0;
     if (depth === 0) {
       return { end: index + 1, calls };

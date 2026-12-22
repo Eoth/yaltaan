@@ -7,7 +7,8 @@ import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 
-import { namesIn, parseVariant, perfDatasets, placements, v8Flags } from '../../scripts/lib/perf-count.ts';
+import { namesIn } from '../../scripts/lib/names.ts';
+import { parseVariant, perfDatasets, placements, v8Flags } from '../../scripts/lib/perf-count.ts';
 import type { PerfScenario } from './scenario.ts';
 
 const folder = fileURLToPath(new URL('scenarios/', import.meta.url));

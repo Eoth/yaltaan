@@ -49,6 +49,9 @@ test('a size that counts the parts of something nested asks for two shapes, unle
   assert.equal(growthOf(chain.key), growth.key);
   assert.equal(growthOf(growth.key), growth.key);
   assert.deepEqual(unmatched(promised, [growth, chain]), []);
+  // The shapes of another expression are not its own.
+  const other = { ...promised[0]!, key: 'walk: n of O(n × m)', nested: false };
+  assert.equal(unmatched([...promised, other], [growth, other]).length, 1);
   assert.deepEqual(unmatched(promised, [chain]), [
     '@yaltaan/demo walk: n of O(n): one shape alone, where what it counts can be side by side or nested',
   ]);
@@ -102,6 +105,7 @@ test('a work counts one call, or one on what this call gives, and nothing beside
   }
   assert.match(besideCall(String(() => other(form.reset()))) ?? '', /^calls another function in an argument/);
   assert.match(besideCall(String(() => (kept = other(other(1))))) ?? '', /^calls another function in an argument/);
+  assert.match(besideCall('() => use(larger?.())') ?? '', /^calls another function in an argument/);
   const both = (): void => {
     form.reset();
     form.touch();

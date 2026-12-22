@@ -37,6 +37,7 @@ for (const [name, hidden, what] of [
   ['the definition of a link no text uses', "[unused]: https://x.org 'import { equal }'", 'the definition of a link'],
   ['the definition of a link in a quote', '> [ref]: /x "`picklist`"', 'the definition of a link'],
   ['the definition of a link in a list', '1. - [ref]: /x "`picklist`"', 'the definition of a link'],
+  ['the definition of a link named by code', '[`ref`]: /x "`picklist`"', 'the definition of a link'],
   ['the definition of a link over two lines', '[re\nf]: /x "`picklist`"', 'the definition of a link'],
 ] as const) {
   test(`${name} is refused`, () => {

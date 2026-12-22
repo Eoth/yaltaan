@@ -127,6 +127,9 @@ export function parseDiagnostics(output: string): Diagnostics | undefined {
 
 /** The instructions of one file, from the counts of two projects that differ by their number of files. */
 export function workOf([small, large]: readonly [number, number], [few, many]: readonly [number, number]): number {
+  if (!(small > 0 && large > small)) {
+    throw new Error(`${small} instructions for ${few} files and ${large} for ${many}: the compiler was not counted`);
+  }
   return (large - small) / (many - few);
 }
 

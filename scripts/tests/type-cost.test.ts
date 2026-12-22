@@ -80,6 +80,14 @@ test('the figures of an --extendedDiagnostics output are read from both compiler
 test('the work of a file is what two sizes of a project differ by, judged by the ceiling of its usage', () => {
   // A fixed part, however large, stays out of it.
   assert.equal(workOf([1_000_300, 1_000_900], [10, 30]), 30);
+  for (const counts of [
+    [0, 0],
+    [0, 600],
+    [900, 900],
+    [900, 300],
+  ] as const) {
+    assert.throws(() => workOf(counts, [10, 30]), /the compiler was not counted/, counts.join());
+  }
   const works = [
     { usage: 'path', instructions: 12e6, files: 7.83 },
     { usage: 'form', instructions: 9e6, files: 6.04 },

@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-  namesIn,
   callgrindTotal,
   changePercent,
   conclude,
@@ -19,6 +18,7 @@ import {
   workPerCall,
   type CountRow,
 } from '../lib/perf-count.ts';
+import { namesIn } from '../lib/names.ts';
 
 test('a variant name is a side and a known dataset', () => {
   assert.deepEqual(parseVariant('native/micro'), { side: 'native', dataset: 'micro' });
@@ -32,6 +32,7 @@ test("Callgrind's total is its summary line, or its totals line without one", ()
   assert.equal(callgrindTotal('version: 1\nevents: Ir\nfn=main\n1 5\nsummary: 422081923\ntotals: 1\n'), 422081923);
   assert.equal(callgrindTotal('events: Ir\ntotals: 1234\n'), 1234);
   assert.throws(() => callgrindTotal('events: Ir\n'), /neither a summary nor a totals line/);
+  assert.throws(() => callgrindTotal('events: Ir\ntotals: 0\n'), /counted nothing/);
 });
 
 test('a valgrind that cannot run is an error, and is not taken for one that is not installed', () => {
@@ -224,6 +225,7 @@ test('the names a module can write are its identifiers and its strings, whatever
     const row = { firstName: 1, "first'name": 2, 'last"name': 3, 'été': 4 };
     const other = { [${'`by tick`'}]: 5, "\u0061b\x63\u{1F600}": 6 };
     const long = { ${'x'.repeat(80)}: 1, 'don\'t': 2 };
+    const beside = [{ \u0061bcd: 1 }, { quote: /'/, 'a-b': 0 }, { 'a\nb': 0 }];
   `;
   const names = namesIn(source);
   for (const name of [
@@ -235,6 +237,9 @@ test('the names a module can write are its identifiers and its strings, whatever
     'abc\u{1F600}',
     'x'.repeat(80),
     "don't",
+    'abcd',
+    'a-b',
+    'a\nb',
   ]) {
     assert.ok(names.includes(name), `${name}, in ${names.join(' | ')}`);
   }

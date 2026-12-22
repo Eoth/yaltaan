@@ -56,7 +56,6 @@ import {
   judge,
   movedRows,
   movedWitnesses,
-  namesIn,
   placements,
   spreadPercent,
   toJavaScript,
@@ -65,6 +64,7 @@ import {
   type CountRow,
   valgrindVersion,
 } from './lib/perf-count.ts';
+import { namesIn } from './lib/names.ts';
 
 const repo = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const root = process.env['PERF_COUNT_ROOT'] ?? path.join(os.homedir(), '.cache', 'yaltaan-perf-count');

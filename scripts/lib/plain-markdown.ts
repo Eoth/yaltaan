@@ -12,9 +12,10 @@ export function codeOf(markdown: string): readonly string[] {
 
 /** What the page holds that a reader does not see, or that a check cannot tell from what is seen: none is allowed. */
 export function unseenIn(markdown: string): string[] {
-  const text = markdown.replace(CODE, '');
-  return CONSTRUCTS.filter(([, pattern]) => pattern.test(text)).map(
-    ([what]) => `${what} can hold what a check counts and no reader sees: remove it`,
+  const unfenced = markdown.replace(CODE, (code, fence?: string) => (fence === undefined ? code : ''));
+  const found = CONSTRUCTS.filter(([, pattern]) => pattern.test(markdown.replace(CODE, ''))).map(([what]) => what);
+  return [...found, ...(DEFINITION.test(unfenced) ? ['the definition of a link'] : [])].map(
+    (what) => `${what} can hold what a check counts and no reader sees: remove it`,
   );
 }
 
@@ -24,6 +25,8 @@ const CODE = /^ *(`{3,}|~{3,})[^\n]*\n([\s\S]*?)(?:^ *\1[`~]*[ \t]*$|(?![\s\S]))
 const CONSTRUCTS: readonly (readonly [string, RegExp])[] = [
   ['HTML', /<[a-z!/?]/i],
   ['an HTML entity', /&#?[a-z0-9]+;/i],
-  // At the start of a line, or of what a quote or a list holds; its label may take several lines.
-  ['the definition of a link', /^[ \t]*(?:(?:>|[-+*]|\d+[.)])[ \t]*)*\[(?:[^[\]\\]|\\.)+\]:/m],
 ];
+
+// At the start of a line, or of what a quote or a list holds; its label may take several lines. It is looked for with
+// the code spans in place: a definition is read before them, and one in its label or its title makes no code.
+const DEFINITION = /^[ \t]*(?:(?:>|[-+*]|\d+[.)])[ \t]*)*\[(?:[^[\]\\]|\\.)+\]:/m;
