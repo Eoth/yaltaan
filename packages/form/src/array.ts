@@ -61,7 +61,7 @@ let indexes: WeakMap<object, Map<unknown, number>> | undefined;
  * or options of a wider type, its read value may be `undefined` in its group's.
  * @pure
  * @sharing structural
- * @complexity O(1)
+ * @complexity O(r) (r = rules of the options)
  * @throws TypeError when `element` is not a spec, or an option is not of its kind: `schema` a Standard Schema,
  *   `disabled`, `hidden` and `readonly` conditions, `validate` a function, `rules` rules, `initial` an array,
  *   `identity` a path, `maxLength` a whole number from 0; when given `optional`

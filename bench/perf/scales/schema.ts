@@ -73,6 +73,10 @@ const scales: Scales = {
       const options = names(n).map((kind) => object({ kind: literal(kind) }));
       return () => discriminatedUnion('kind', options);
     },
+    'object: k of O(k): built': onRecord((k) => {
+      const entries = record<Schema>(k, number());
+      return () => object(entries);
+    }),
     'object: k of O(k)': onRecord((k) => {
       const schema = object(record<Schema>(k, number()));
       const input = record(k, 1);

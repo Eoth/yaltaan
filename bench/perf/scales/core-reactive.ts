@@ -91,6 +91,14 @@ const scales: Scales = {
       const total = graph.derived([last], add);
       return { before: () => rewire(total, [other]), call: () => rewire(total, [last]) };
     },
+    // The node is watched, and so is the chain, until it is let go.
+    'rewire: r of O(d + r): a chain let go': (r) => {
+      const { graph, last } = chain(r);
+      const other = graph.source(0);
+      const total = graph.derived([last], add);
+      total.subscribe(() => {});
+      return { before: () => rewire(total, [last]), call: () => rewire(total, [other]) };
+    },
     // Each new dependency reads the end of one chain, which is walked once for all of them.
     'rewire: d, r of O(d + r)': (size) => {
       const { graph, last } = chain(size);

@@ -634,7 +634,8 @@ function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
  * `schema.missing` unless its schema is `optional`; the output holds the keys the input held, in a new object.
  * @pure
  * @sharing structural
- * @complexity O(k) (k = number of declared keys), plus the fields' cost and, unless `strip`, the keys of the input
+ * @complexity O(k) to build and to read (k = number of declared keys), plus, to read, the fields' cost and, unless
+ *   `strip`, the keys of the input
  * @throws TypeError when `entries` is not a plain object (`{ __proto__: string() }` sets its prototype), an entry is
  *   not a schema, or its key is `__proto__`, `constructor` or `prototype`
  * @throws what a getter or a Proxy trap of the input throws, unchanged, when reading

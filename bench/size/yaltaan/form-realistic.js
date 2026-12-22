@@ -22,7 +22,7 @@ export const form = createForm(
     {
       schema: object({
         legalName: string(),
-        siren: optional(string({ pattern: /^\d{9}$/ })),
+        siren: optional(string({ maxLength: 9, pattern: /^\d{9}$/ })),
         headOffice: addressSchema,
         billingSameAsHeadOffice: boolean(),
         billingAddress: optional(object({ street: string(), postalCode: string(), city: string(), country: string() })),

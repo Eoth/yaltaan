@@ -1,15 +1,15 @@
 import { equal } from '@yaltaan/core/equal';
 import { names, nested, onRecord, record, type Scales } from '../scale.ts';
 
-interface Link {
-  next?: Link;
-}
+type Link = Record<string, unknown>;
 
-/** `length` objects, each naming the next one, the last one the first. */
-function ring(length: number): Link {
+/** `length` objects, each naming the `ahead` ones after it, the last one going back to the first. */
+function ring(length: number, ahead = 1): Link {
   const links = Array.from({ length }, (): Link => ({}));
   links.forEach((link, index) => {
-    link.next = links[(index + 1) % length]!;
+    for (let step = 1; step <= ahead; step += 1) {
+      link[`next${step}`] = links[(index + step) % length];
+    }
   });
   return links[0]!;
 }
@@ -34,6 +34,13 @@ const scales: Scales = {
       from: 32,
       at: (n) => {
         const [a, b] = [ring(n), ring(9)];
+        return () => equal(a, b);
+      },
+    },
+    'equal: n of O(n × m): each object naming three': {
+      from: 32,
+      at: (n) => {
+        const [a, b] = [ring(n, 3), ring(9, 3)];
         return () => equal(a, b);
       },
     },

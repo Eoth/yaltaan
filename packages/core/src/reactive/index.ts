@@ -452,7 +452,8 @@ function flush(graph: ReactiveGraph, errors?: unknown[]): void {
  * @mutates node
  * @sharing structural
  * @complexity O(d + r) (d = number of dependencies, old and new; r = nodes and edges the new dependencies depend on,
- *   walked to refuse a cycle), plus the notifications of the graph; it computes nothing itself
+ *   walked to refuse a cycle, and those that only the old ones made watched), plus the notifications of the graph; it
+ *   computes nothing itself
  * @throws TypeError when `node` is not a derived node, a dependency is not a node of its graph, or depends on `node`
  *   or is `node`; when called by a computation of the graph; nothing changed
  * @throws RangeError when the new dependencies are nested deeper than the call stack allows; nothing changed, unless

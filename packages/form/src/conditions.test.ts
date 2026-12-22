@@ -44,6 +44,12 @@ test('a condition given to the options of an item before the form starts counts,
   }
 });
 
+test('a spec that holds a property of the application builds the same form', () => {
+  // `type` is what the spec of a list carries for the form.
+  const spec = { ...field('Ada'), type: 'text' };
+  assert.deepEqual(createForm(group({ name: spec })).submit(), { ok: true, value: { name: 'Ada' } });
+});
+
 test('a disabled or hidden node keeps its raw value and is left out of the submission; a read-only one is not', () => {
   const form = createForm(
     group({

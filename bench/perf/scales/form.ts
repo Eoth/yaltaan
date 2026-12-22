@@ -1,7 +1,18 @@
 import type { Issue } from '@yaltaan/core/issue';
 import type { Path } from '@yaltaan/core/path';
+import type { Rule } from '@yaltaan/rules';
 import type { StandardSchema } from '@yaltaan/schema';
-import { array, createForm, field, group, placeIssues, type ArrayNode, type FormNode, type Spec } from '@yaltaan/form';
+import {
+  array,
+  createForm,
+  field,
+  group,
+  placeIssues,
+  type ArrayNode,
+  type Form,
+  type FormNode,
+  type Spec,
+} from '@yaltaan/form';
 import { names, onRecord, record, type Prepared, type Scales, type SizedWork, type WorkAt } from '../scale.ts';
 
 const fields = (count: number): Record<string, Spec> => record<Spec>(count, field(0));
@@ -145,6 +156,23 @@ function removed(children: Record<string, Spec>, count: number, raw: unknown = {
 
 const issueAt = (path: Path): Issue => ({ code: 'server.refused', path });
 
+/** Options that hold `count` rules, each accepting every value. */
+const ruled = (count: number) => ({
+  rules: names(count).map((): Rule => ({ reads: [[]], targets: [], check: () => [] })),
+});
+
+/** `call` on a list of `items`, `depth` groups deep, whose items each hold an issue of a server. */
+function answered(items: number, depth: number, call: (form: FormNode<unknown, unknown>) => void): Prepared {
+  let spec: Spec = list(items);
+  for (let level = 0; level < depth; level += 1) {
+    spec = group({ x: spec });
+  }
+  const form = createForm(spec);
+  const above = Array.from({ length: depth }, () => 'x');
+  const issues = names(items).map((_, index) => issueAt([...above, index]));
+  return { before: () => placeIssues(form, issues), call: () => call(form as FormNode<unknown, unknown>) };
+}
+
 /** Eight issues at a path of `length` segments that goes down lists `depth` deep, in a form of `items` other nodes. */
 function besideItems(items: number, depth: number, length: number) {
   const { spec, path } = lists(depth);
@@ -252,10 +280,32 @@ const scales: Scales = {
         return () => createForm(spec);
       },
     },
-    'group: c of O(c)': onRecord((c) => {
+    'createForm: n of O(n × d): rules': (n) => {
+      const spec = field('', ruled(n));
+      return () => createForm(spec);
+    },
+    'array: r of O(r)': (r) => {
+      const [element, options] = [field(''), ruled(r)];
+      return () => array(element, options);
+    },
+    'field: r of O(r)': (r) => {
+      const options = ruled(r);
+      return () => field('', options);
+    },
+    'group: c of O(c + r)': onRecord((c) => {
       const children = fields(c);
       return () => group(children);
     }),
+    'group: r of O(c + r)': (r) => {
+      const [children, options] = [fields(1), ruled(r)];
+      return () => group(children, options);
+    },
+    'group: c, r of O(c + r)': onRecord((size) => {
+      const [children, options] = [fields(size), ruled(size)];
+      return () => group(children, options);
+    }),
+    'FormNode.reset: i of O(i × d)': (i) => answered(i, 1, (form) => form.reset()),
+    'FormNode.reset: d of O(i × d)': deeper((d) => answered(64, d, (form) => form.reset())),
     'placeIssues: n of O(n + i × d × p + i × r)': (n) => {
       const [form, issues] = [listOf(n), [issueAt([0])]];
       return () => placeIssues(form, issues);
@@ -265,6 +315,8 @@ const scales: Scales = {
       const issues = Array.from({ length: i }, (_, index) => issueAt([index % 8]));
       return () => placeIssues(form, issues);
     },
+    'placeIssues: i of O(n + i × d × p + i × r): dropped': (i) =>
+      answered(i, 1, (form) => placeIssues(form as unknown as Form<Spec>, [])),
     // One form, 64 lists deep, whatever the size: the issues alone go deeper.
     'placeIssues: d of O(n + i × d × p + i × r)': {
       from: 16,

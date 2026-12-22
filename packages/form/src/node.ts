@@ -125,7 +125,7 @@ export function checkOptions(options: unknown, kind?: Spec['kind']): void {
  * its read value may be `undefined` in its group's.
  * @pure
  * @sharing structural
- * @complexity O(1)
+ * @complexity O(r) (r = rules of the options)
  * @throws TypeError when an option is not of its kind: `schema` a Standard Schema, `disabled`, `hidden` and
  *   `readonly` conditions, `equals` and `validate` functions, `rules` rules; when given `optional`
  * @since 0.3
@@ -157,7 +157,7 @@ export function field<Raw, Output = Raw>(
  * `optional`, or options of a wider type, its read value may be `undefined` in its parent's.
  * @pure
  * @sharing structural
- * @complexity O(c) (c = number of children)
+ * @complexity O(c + r) (c = number of children, r = rules of the options)
  * @throws TypeError when `children` is not an object of specs, a key is `__proto__`, `constructor` or `prototype`, or
  *   an option is not of its kind
  * @since 0.3
@@ -838,7 +838,7 @@ function prepare(node: Node, shared: Shared): void {
   if (
     node.off === no &&
     !(options as GroupOptions<unknown>).optional &&
-    !(spec as ArrayInternal).type?.loose(spec as ArrayInternal, shared) &&
+    !(spec.kind === 'array' && (spec as ArrayInternal).type.loose(spec as ArrayInternal, shared)) &&
     children.every((child) => child.sent === child.raw)
   ) {
     node.sent = node.raw;
@@ -1054,8 +1054,8 @@ function dirtyOf(node: Node): ReadableNode<boolean> {
  * of it that computes when read, and again only once what it reads has changed.
  * @pure
  * @sharing structural
- * @complexity O(n × d) (n = fields, groups, arrays, items and the paths their conditions read, d = depth of the tree),
- *   each node holding its path
+ * @complexity O(n × d) (n = fields, groups, arrays, items, their rules and the paths their conditions read, d = depth
+ *   of the tree), each node holding its path
  * @throws TypeError when `spec` is not a spec of `field`, `group` or `array`, an initial item does not fit its
  *   element, two initial items of an array with `identity` hold the same key or a blank one, or a condition reads a
  *   path that names no node of the form
