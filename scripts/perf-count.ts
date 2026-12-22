@@ -18,42 +18,73 @@
 //
 // Determinism. V8 runs with --predictable --random-seed=1 --hash-seed=1 --single-threaded --v8-pool-size=0 (no
 // background compilation or collection, fixed seeds), every process with the same environment, the same runner path
-// and the same arguments; both commits run under the same Node, the one that runs this script.
+// and the same arguments; both commits run under the same Node, the one that runs this script. The runner empties the
+// heap before the counted calls (--expose-gc), and the young generation keeps one size, 16 MB: a collection then falls
+// at the same call whatever the modules loaded before weigh.
+//
+// Placement. The addresses of what a commit loads still move with the length of its code, and V8's small caches with
+// them: a function added and never called moved a variant by up to 9 %. The names both commits can write are therefore
+// written before the modules load, in one order, so that each has one address on both sides. The shapes of the objects
+// keep theirs, which no list gives: a variant that moves is counted again on both sides under other placements (another
+// order of the names, another hash seed, other shapes built first), eight in all, and stops at the first one that does
+// not move it the same way.
 //
 // Dependencies. A commit whose package-lock.json is the working tree's links the working tree's node_modules, its own
 // packages in place of the workspace links; another runs `npm ci --ignore-scripts` in its extracted tree.
 //
 // Verdict. A variant does more or less work when its instructions per call move by more than PERF_COUNT_THRESHOLD
-// percent (default 0.10). Exit status 3 when some variant does more work in B, 0 otherwise, 1 on an error, 2 on a
-// usage error.
+// percent (default 0.10), in one direction, under all eight placements; one that moves under some of them only is said
+// to move by its placement. The native variants run none of the packages: when one moves under all of them, the count
+// is inconclusive and judges no other. Exit status 3 when some variant does more work in B, 4 when the count is
+// inconclusive, 0 otherwise, 1 on an error, 2 on a usage error.
 //
 // Results go to PERF_COUNT_ROOT/results/<A>-<B>/ (summary.txt, the Markdown table for the commit message, and
 // summary.tsv). PERF_COUNT_ROOT (default ~/.cache/yaltaan-perf-count, outside node_modules, where Node refuses to
 // strip types) also holds the extracted trees until --clean. PERF_COUNT_JOBS (default 8, at most the processors)
 // processes run side by side. Needs git, tar and valgrind.
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   callgrindTotal,
+  conclude,
   formatTable,
   formatTsv,
   judge,
+  movedRows,
+  movedWitnesses,
+  namesIn,
+  placements,
   spreadPercent,
   toJavaScript,
+  v8Flags,
   workPerCall,
+  type CountRow,
 } from './lib/perf-count.ts';
 
 const repo = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const root = process.env['PERF_COUNT_ROOT'] ?? path.join(os.homedir(), '.cache', 'yaltaan-perf-count');
-const threshold = Number(process.env['PERF_COUNT_THRESHOLD'] ?? '0.10');
-const jobs = Math.max(1, Math.min(Number(process.env['PERF_COUNT_JOBS'] ?? '8'), os.availableParallelism()));
-const v8Flags = ['--predictable', '--random-seed=1', '--hash-seed=1', '--single-threaded', '--v8-pool-size=0'];
 const runner = path.join(root, 'perf-runner.js');
 
 class UsageError extends Error {}
+
+/** A setting of the environment, a number from `least`; anything else is refused, never read as no limit or no work. */
+function setting(name: string, fallback: number, least: number): number {
+  const text = process.env[name];
+  const value = text === undefined ? fallback : Number(text);
+  if (text?.trim() === '' || !Number.isFinite(value) || value < least) {
+    throw new UsageError(`${name} is a number from ${least}, got ${JSON.stringify(text)}`);
+  }
+  return value;
+}
+
+/** The change past which a variant is said to do more or less work, in percent; set by `main`, as `jobs` is. */
+let threshold = 0.1;
+/** The processes run side by side. */
+let jobs = 8;
 
 interface Side {
   readonly label: string;
@@ -66,6 +97,8 @@ interface Job {
   readonly file: string;
   readonly variant: string;
   readonly calls: number;
+  /** The file of the names written before the modules load, the same one on both sides of a comparison. */
+  readonly names: string;
 }
 
 function git(args: readonly string[], env?: NodeJS.ProcessEnv): string {
@@ -202,8 +235,27 @@ function linkDependencies(dir: string): void {
   }
 }
 
+/**
+ * The file of every name the scenarios and the packages of these trees can write, one per line. The two sides of a
+ * comparison read the same one: a name that one of them alone holds moves no other.
+ */
+function namesFile(dirs: readonly string[]): string {
+  const names = new Set<string>();
+  for (const dir of dirs) {
+    const dists = fs.globSync('packages/*/dist/**/*.js', { cwd: dir });
+    for (const file of [...fs.globSync('bench/perf/**/*.js', { cwd: dir }), ...dists]) {
+      namesIn(fs.readFileSync(path.join(dir, file), 'utf8')).forEach((name) => names.add(name));
+    }
+  }
+  const text = [...names].sort().join('\n');
+  const file = path.join(root, 'names', `${createHash('sha256').update(text).digest('hex').slice(0, 16)}.txt`);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, text);
+  return file;
+}
+
 /** Every variant of the tree's scenarios that matches the filter, with its call count. */
-function listJobs(dir: string, filter: RegExp): Job[] {
+function listJobs(dir: string, filter: RegExp, names: string): Job[] {
   const scenarios = path.join(dir, 'bench', 'perf', 'scenarios');
   const files = fs.existsSync(scenarios) ? fs.readdirSync(scenarios).filter((name) => name.endsWith('.ts')) : [];
   const found: Job[] = [];
@@ -213,7 +265,7 @@ function listJobs(dir: string, filter: RegExp): Job[] {
     for (const { name: variant, calls } of JSON.parse(listed) as { name: string; calls: number }[]) {
       const key = `${name.replace(/\.ts$/, '')} ${variant}`;
       if (filter.test(key)) {
-        found.push({ dir, key, file, variant, calls });
+        found.push({ dir, key, file, variant, calls, names });
       }
     }
   }
@@ -228,18 +280,20 @@ const environment = {
   LC_ALL: 'C',
 };
 
-/** The instructions of one process of the runner making `calls` calls. */
-function countProcess(job: Job, calls: number): Promise<number> {
+/** The instructions of one process of the runner making `calls` calls under a placement. */
+function countProcess(job: Job, calls: number, placement: number): Promise<number> {
   const profile = path.join(root, 'profiles', `${process.pid}-${Math.random().toString(36).slice(2)}.out`);
   const args = [
     '--tool=callgrind',
     `--callgrind-out-file=${profile}`,
     process.execPath,
-    ...v8Flags,
+    ...v8Flags(placement),
     runner,
     job.file,
     job.variant,
     String(calls),
+    String(placement),
+    job.names,
   ];
   return new Promise((resolve, reject) => {
     const child = spawn('valgrind', args, { cwd: job.dir, env: environment, stdio: ['ignore', 'ignore', 'pipe'] });
@@ -280,13 +334,13 @@ async function pool<T, R>(items: readonly T[], work: (item: T) => Promise<R>): P
   return results;
 }
 
-/** Instructions per call of every job, keyed by `<scenario> <variant>`. */
-async function count(list: readonly Job[]): Promise<Map<string, number>> {
+/** Instructions per call of every job under a placement, keyed by `<scenario> <variant>`. */
+async function count(list: readonly Job[], placement: number): Promise<Map<string, number>> {
   const processes = list.flatMap((job) => [
     { job, calls: job.calls },
     { job, calls: 2 * job.calls },
   ]);
-  const totals = await pool(processes, ({ job, calls }) => countProcess(job, calls));
+  const totals = await pool(processes, ({ job, calls }) => countProcess(job, calls, placement));
   const result = new Map<string, number>();
   list.forEach((job, i) => {
     result.set(job.key, workPerCall(totals[2 * i] ?? 0, totals[2 * i + 1] ?? 0, job.calls));
@@ -296,7 +350,7 @@ async function count(list: readonly Job[]): Promise<Map<string, number>> {
 
 function header(lines: readonly string[]): string {
   const valgrind = execFileSync('valgrind', ['--version'], { encoding: 'utf8' }).trim();
-  return [...lines, `Node ${process.version}, ${valgrind}, V8 flags ${v8Flags.join(' ')}`].join('\n');
+  return [...lines, `Node ${process.version}, ${valgrind}, V8 flags ${v8Flags(0).join(' ')}`].join('\n');
 }
 
 function setUp(): void {
@@ -307,36 +361,70 @@ function setUp(): void {
   fs.writeFileSync(runner, toJavaScript(fs.readFileSync(path.join(repo, 'scripts', 'lib', 'perf-runner.ts'), 'utf8')));
 }
 
+/** Counts both sides under the first placement, then, under each of the others, the variants that moved so far. */
+async function countPlacements(listA: readonly Job[], listB: readonly Job[]): Promise<readonly CountRow[]> {
+  const a = new Map<string, number[]>();
+  const b = new Map<string, number[]>();
+  let rows: readonly CountRow[] = [];
+  let left = new Set([...listA, ...listB].map((job) => job.key));
+  for (let placement = 0; placement < placements && left.size > 0; placement++) {
+    if (placement > 0) {
+      process.stderr.write(`placement ${placement + 1} of ${placements}: ${[...left].join(', ')}\n`);
+    }
+    for (const [list, counts] of [
+      [listA, a],
+      [listB, b],
+    ] as const) {
+      const jobsLeft = list.filter((job) => left.has(job.key));
+      for (const [key, value] of await count(jobsLeft, placement)) {
+        counts.set(key, [...(counts.get(key) ?? []), value]);
+      }
+    }
+    rows = judge(a, b, threshold);
+    left = new Set(movedRows(rows).map((row) => row.name));
+  }
+  return rows;
+}
+
 async function compare(a: Side, b: Side, filter: RegExp): Promise<number> {
   setUp();
-  const listA = listJobs(prepare(a), filter);
-  const listB = listJobs(prepare(b), filter);
+  const [dirA, dirB] = [prepare(a), prepare(b)];
+  const names = namesFile([dirA, dirB]);
+  const listA = listJobs(dirA, filter, names);
+  const listB = listJobs(dirB, filter, names);
   process.stderr.write(
     `${a.label}: ${listA.length} variants, ${b.label}: ${listB.length}, ${jobs} processes at a time\n`,
   );
-  const [countsA, countsB] = [await count(listA), await count(listB)];
-  const rows = judge(countsA, countsB, threshold);
+  const rows = conclude(await countPlacements(listA, listB));
+  const moved = movedWitnesses(rows).map((row) => row.name);
   const summary = [
     header([`A ${a.label}, B ${b.label}; more or less work past ${threshold} % of the instructions per call`]),
     '',
     formatTable(rows),
     '',
+    ...(moved.length === 0
+      ? []
+      : [`inconclusive: ${moved.join(', ')} moved without running any package, so nothing else is judged`, '']),
   ].join('\n');
   const out = path.join(root, 'results', `${a.label}-${b.label}`);
   fs.mkdirSync(out, { recursive: true });
   fs.writeFileSync(path.join(out, 'summary.txt'), summary);
   fs.writeFileSync(path.join(out, 'summary.tsv'), formatTsv(rows));
   process.stdout.write(`${summary}\nwritten to ${out}\n`);
+  if (moved.length > 0) {
+    return 4;
+  }
   return rows.some((row) => row.verdict === 'MORE work') ? 3 : 0;
 }
 
 async function repeat(side: Side, runs: number, filter: RegExp): Promise<number> {
   setUp();
-  const list = listJobs(prepare(side), filter);
+  const dir = prepare(side);
+  const list = listJobs(dir, filter, namesFile([dir]));
   const counts: Map<string, number>[] = [];
   for (let i = 0; i < runs; i++) {
     process.stderr.write(`run ${i + 1} of ${runs}\n`);
-    counts.push(await count(list));
+    counts.push(await count(list, 0));
   }
   const lines = ['| Scenario | Variant | Min, instructions per call | Max | Spread |', '|---|---|---:|---:|---:|'];
   let widest = 0;
@@ -364,6 +452,8 @@ async function repeat(side: Side, runs: number, filter: RegExp): Promise<number>
 }
 
 async function main(args: readonly string[]): Promise<number> {
+  threshold = setting('PERF_COUNT_THRESHOLD', threshold, 0);
+  jobs = Math.floor(Math.min(setting('PERF_COUNT_JOBS', jobs, 1), os.availableParallelism()));
   if (args[0] === '--clean') {
     fs.rmSync(root, { recursive: true, force: true });
     process.stdout.write(`removed ${root}\n`);

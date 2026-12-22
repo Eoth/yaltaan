@@ -4,13 +4,18 @@ import { test } from 'node:test';
 import {
   callgrindTotal,
   changePercent,
+  conclude,
   formatTable,
   formatTsv,
   judge,
+  movedRows,
+  movedWitnesses,
   parseVariant,
+  placements,
   spreadPercent,
   toJavaScript,
   workPerCall,
+  type CountRow,
 } from '../lib/perf-count.ts';
 
 test('a variant name is a side and a known dataset', () => {
@@ -39,57 +44,150 @@ test('the spread of repeated counts is relative to the smallest', () => {
   assert.equal(changePercent(200, 210), 5);
 });
 
+/** Counts under one placement. */
+const once = (counts: Readonly<Record<string, number>>): Map<string, readonly number[]> =>
+  new Map(Object.entries(counts).map(([name, count]) => [name, [count]]));
+
+const verdicts = (rows: readonly CountRow[]): readonly string[] => rows.map((row) => `${row.name}: ${row.verdict}`);
+
 test('a change past the threshold is more or less work, within it the same work', () => {
-  const a = new Map([
-    ['omit native/micro', 1000],
-    ['omit native/realistic', 1000],
-    ['omit native/pathological', 1000],
-    ['login native/micro', 1000],
-  ]);
-  const b = new Map([
-    ['omit native/micro', 1050],
-    ['omit native/realistic', 1000.9],
-    ['omit native/pathological', 990],
-    ['omit yaltaan/micro', 10],
-  ]);
-  const verdicts = judge(a, b, 0.1).map((row) => `${row.name}: ${row.verdict}`);
-  assert.deepEqual(verdicts, [
+  const rows = judge(
+    once({
+      'omit yaltaan/micro': 1000,
+      'omit yaltaan/realistic': 1000,
+      'omit yaltaan/pathological': 1000,
+      'omit native/micro': 1000,
+      'login native/micro': 1000,
+    }),
+    once({
+      'omit yaltaan/micro': 1050,
+      'omit yaltaan/realistic': 1000.9,
+      'omit yaltaan/pathological': 990,
+      'omit native/micro': 999.1,
+      'omit es-toolkit/micro': 10,
+    }),
+    0.1,
+  );
+  assert.deepEqual(verdicts(rows), [
     'login native/micro: only in A',
-    'omit native/micro: MORE work',
-    'omit yaltaan/micro: only in B',
-    'omit native/realistic: same work',
-    'omit native/pathological: less work',
+    'omit es-toolkit/micro: only in B',
+    'omit native/micro: same work',
+    'omit yaltaan/micro: MORE work',
+    'omit yaltaan/realistic: same work',
+    'omit yaltaan/pathological: less work',
   ]);
+  assert.deepEqual(
+    movedRows(rows).map((row) => row.name),
+    ['omit yaltaan/micro', 'omit yaltaan/pathological'],
+  );
+  assert.equal(conclude(rows), rows, 'no native variant moved: every verdict stands');
 });
 
 test('a regression of one tenth of a percent and a hair is caught, one of a tenth is not', () => {
-  const a = new Map([['s native/micro', 1_000_000]]);
-  assert.equal(judge(a, new Map([['s native/micro', 1_001_001]]), 0.1)[0]?.verdict, 'MORE work');
-  assert.equal(judge(a, new Map([['s native/micro', 1_001_000]]), 0.1)[0]?.verdict, 'same work');
+  const a = once({ 's yaltaan/micro': 1_000_000 });
+  assert.equal(judge(a, once({ 's yaltaan/micro': 1_001_001 }), 0.1)[0]?.verdict, 'MORE work');
+  assert.equal(judge(a, once({ 's yaltaan/micro': 1_001_000 }), 0.1)[0]?.verdict, 'same work');
 });
 
-test('the table carries both counts, the signed change and the verdict', () => {
+test('a move is believed when every placement shows it in one direction, and is of the placement otherwise', () => {
+  const judged = (changes: readonly number[]): string | undefined =>
+    judge(
+      new Map([['s yaltaan/micro', changes.map(() => 1000)]]),
+      new Map([['s yaltaan/micro', changes.map((change) => 1000 + 10 * change)]]),
+      0.1,
+    )[0]?.verdict;
+  assert.equal(judged([3, 2.9, 0.2]), 'MORE work');
+  assert.equal(judged([-3, -2.9, -0.2]), 'less work');
+  assert.equal(judged([3, 2.9, 0.1]), 'placement', 'a placement that does not move it');
+  assert.equal(judged([3, 2.9, -3]), 'placement', 'a placement that moves it the other way');
+  assert.equal(judged([-3, 0]), 'placement');
+  // Every way eight placements can cost less, the same or more, the code being the same.
+  let believed = 0;
+  for (let draw = 0; draw < 3 ** placements; draw++) {
+    const changes = Array.from({ length: placements }, (_, i) => (Math.floor(draw / 3 ** i) % 3) - 1);
+    believed += ['MORE work', 'less work'].includes(judged(changes) ?? '') ? 1 : 0;
+  }
+  assert.equal(believed, 2, `of ${3 ** placements} draws, the two where every placement agrees`);
+});
+
+test('a native variant that moves leaves every other unjudged, on every scenario, whichever way it moves', () => {
+  for (const [count, verdict] of [
+    [1002, 'MORE work'],
+    [998, 'less work'],
+  ] as const) {
+    const rows = conclude(
+      judge(
+        once({
+          'equal native/micro': 1000,
+          'equal yaltaan/micro': 1000,
+          'login yaltaan/micro': 1000,
+          'omit native/micro': 1000,
+        }),
+        once({
+          'equal native/micro': count,
+          'equal yaltaan/micro': 2000,
+          'login yaltaan/micro': 500,
+          'login es-toolkit/micro': 500,
+          'omit native/micro': 1000,
+        }),
+        0.1,
+      ),
+    );
+    assert.deepEqual(verdicts(rows), [
+      `equal native/micro: ${verdict}`,
+      'equal yaltaan/micro: not judged',
+      'login es-toolkit/micro: only in B',
+      'login yaltaan/micro: not judged',
+      'omit native/micro: not judged',
+    ]);
+    assert.deepEqual(
+      movedWitnesses(rows).map((row) => row.name),
+      ['equal native/micro'],
+    );
+    assert.deepEqual(rows[1]?.changes, [100], 'the change is still written, for who reads the table');
+  }
+});
+
+test('a native variant moved by its placement alone leaves the others judged', () => {
   const rows = judge(
     new Map([
-      ['omit native/micro', 12851.04],
-      ['omit es-toolkit/micro', 5026.9],
+      ['equal native/micro', [1000, 1000]],
+      ['equal yaltaan/micro', [1000, 1000]],
     ]),
     new Map([
-      ['omit native/micro', 12851.04],
-      ['omit es-toolkit/micro', 5278.25],
+      ['equal native/micro', [1090, 1000]],
+      ['equal yaltaan/micro', [1020, 1030]],
+    ]),
+    0.1,
+  );
+  assert.deepEqual(verdicts(conclude(rows)), ['equal native/micro: placement', 'equal yaltaan/micro: MORE work']);
+});
+
+test('the table carries both counts, the signed changes and the verdict', () => {
+  const rows = judge(
+    new Map([
+      ['omit native/micro', [12851.04]],
+      ['omit yaltaan/micro', [5026.9, 5000, 5000]],
+    ]),
+    new Map([
+      ['omit native/micro', [12851.04]],
+      ['omit yaltaan/micro', [5278.25, 5100, 4950]],
     ]),
     0.1,
   );
   assert.equal(
     formatTable(rows),
     [
-      '| Scenario | Variant | A, instructions per call | B, instructions per call | Change | Verdict |',
-      '|---|---|---:|---:|---:|---|',
-      '| omit | es-toolkit/micro | 5,026.9 | 5,278.3 | +5.000 % | MORE work |',
-      '| omit | native/micro | 12,851.0 | 12,851.0 | 0.000 % | same work |',
+      '| Scenario | Variant | A, instructions per call | B | Change | Other placements | Verdict |',
+      '|---|---|---:|---:|---:|---:|---|',
+      '| omit | native/micro | 12,851.0 | 12,851.0 | 0.000 % | - | same work |',
+      '| omit | yaltaan/micro | 5,026.9 | 5,278.3 | +5.000 % | -1.000 % to +2.000 % (2) | placement |',
     ].join('\n'),
   );
-  assert.equal(formatTsv(rows).split('\n')[1], 'omit\tes-toolkit/micro\t5026.9\t5278.25\t5.000099\tMORE work');
+  assert.equal(
+    formatTsv(rows).split('\n')[2],
+    'omit\tyaltaan/micro\t5026.9\t5278.25\t5.000099\t2.000000,-1.000000\tplacement',
+  );
 });
 
 test('a module becomes JavaScript: types erased, relative .ts imports pointed at .js', () => {

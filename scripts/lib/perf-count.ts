@@ -1,8 +1,33 @@
 // The pure part of the instruction count: turning a TypeScript module into the JavaScript the counted process loads,
-// reading Callgrind's total, turning two process counts into the work of one
-// call, judging A against B, and printing the table a commit message carries. The process side lives in
-// scripts/perf-count.ts.
+// the flags of that process, reading Callgrind's total, turning two process counts into the work of one call, judging
+// A against B, and printing the table a commit message carries. The process side lives in scripts/perf-count.ts.
 import { stripTypeScriptTypes } from 'node:module';
+
+/**
+ * How many placements a move is counted under before it is believed. V8 keeps small caches whose slot is taken from the
+ * address of a string or of an object's shape, or from the hash of a name: two of them share a slot, or not, with
+ * whatever was loaded before, and a call of the same code costs up to 9 % more. A placement draws those addresses and
+ * those hashes again, on both sides alike (`place` in perf-runner.ts).
+ */
+export const placements = 8;
+
+/**
+ * The flags of a counted process: fixed seeds, the one of the hashes taken from the placement; no background
+ * compilation or collection; a heap the runner can empty before the counted calls, and a young generation of one size,
+ * so that a collection falls at the same call whatever was loaded before.
+ */
+export function v8Flags(placement: number): readonly string[] {
+  return [
+    '--predictable',
+    '--random-seed=1',
+    `--hash-seed=${placement + 1}`,
+    '--single-threaded',
+    '--v8-pool-size=0',
+    '--expose-gc',
+    '--min-semi-space-size=16',
+    '--max-semi-space-size=16',
+  ];
+}
 
 /** The datasets a scenario measures, in the order the table prints them. */
 export const perfDatasets: readonly string[] = ['micro', 'realistic', 'pathological'];
@@ -18,6 +43,16 @@ export function toJavaScript(source: string): string {
     /(\bfrom\s*|\bimport\s*\(\s*)(['"])(\.{1,2}\/[^'"]*)\.ts\2/g,
     '$1$2$3.js$2',
   );
+}
+
+/**
+ * The names a module can write on an object: its identifiers, and its short strings that hold one word or several.
+ * More than its property names, so that none is missed; those it builds as it runs are not seen.
+ */
+export function namesIn(source: string): readonly string[] {
+  const identifiers = source.match(/[\p{ID_Start}$_][\p{ID_Continue}$]{0,63}/gu) ?? [];
+  const strings = [...source.matchAll(/(['"])([^'"`\\\n]{1,64})\1/g)].map((match) => match[2] ?? '');
+  return [...new Set([...identifiers, ...strings])];
 }
 
 /** A variant name, `<side>/<dataset>`, split; `undefined` for a name that does not follow the rule. */
@@ -64,43 +99,77 @@ export function spreadPercent(counts: readonly number[]): number {
   return ((Math.max(...counts) - min) / min) * 100;
 }
 
-export type Verdict = 'same work' | 'MORE work' | 'less work' | 'only in A' | 'only in B';
+export type Verdict = 'same work' | 'MORE work' | 'less work' | 'placement' | 'only in A' | 'only in B' | 'not judged';
+
+/** The instructions per call of each variant, one count per placement, the first one always there. */
+export type Counts = ReadonlyMap<string, readonly number[]>;
 
 export interface CountRow {
   /** `<scenario> <side>/<dataset>`. */
   readonly name: string;
+  /** The counts under the first placement. */
   readonly a: number | undefined;
   readonly b: number | undefined;
-  readonly change: number | undefined;
+  /** The change under each placement counted, in percent; empty for a variant of one side only. */
+  readonly changes: readonly number[];
   readonly verdict: Verdict;
+}
+
+/** More or less work when every change goes past `threshold` percent in one direction. */
+function verdictOf(changes: readonly number[], threshold: number): Verdict {
+  if (changes.every((change) => change > threshold)) {
+    return 'MORE work';
+  }
+  if (changes.every((change) => change < -threshold)) {
+    return 'less work';
+  }
+  return Math.abs(changes[0] ?? 0) > threshold ? 'placement' : 'same work';
+}
+
+/** The rows whose work moved under every placement counted so far. */
+export function movedRows(rows: readonly CountRow[]): readonly CountRow[] {
+  return rows.filter(({ verdict }) => verdict === 'MORE work' || verdict === 'less work');
+}
+
+/**
+ * The native variants that do more or less work in B. They run the platform alone, none of the packages: one that
+ * moves under every placement shows that something other than the packages moves the counts, so that no other variant
+ * can be judged by them.
+ */
+export function movedWitnesses(rows: readonly CountRow[]): readonly CountRow[] {
+  return movedRows(rows).filter(({ name }) => parseVariant(name.split(' ')[1] ?? '')?.side === 'native');
 }
 
 /**
  * Judges each variant counted at A and at B: more or less work when the instructions per call move by more than
- * `threshold` percent. A variant counted on one side only is reported, never judged.
+ * `threshold` percent, in one direction, under every placement counted; `placement` when the first one alone, or not
+ * all of them, say so. A variant counted on one side only is reported, never judged.
  */
-export function judge(
-  a: ReadonlyMap<string, number>,
-  b: ReadonlyMap<string, number>,
-  threshold: number,
-): readonly CountRow[] {
+export function judge(a: Counts, b: Counts, threshold: number): readonly CountRow[] {
   const names = [...new Set([...a.keys(), ...b.keys()])].sort(compareNames);
   return names.map((name): CountRow => {
-    const countA = a.get(name);
-    const countB = b.get(name);
-    if (countA === undefined || countB === undefined) {
+    const countsA = a.get(name);
+    const countsB = b.get(name);
+    if (countsA === undefined || countsB === undefined) {
       return {
         name,
-        a: countA,
-        b: countB,
-        change: undefined,
-        verdict: countA === undefined ? 'only in B' : 'only in A',
+        a: countsA?.[0],
+        b: countsB?.[0],
+        changes: [],
+        verdict: countsA === undefined ? 'only in B' : 'only in A',
       };
     }
-    const change = changePercent(countA, countB);
-    const verdict: Verdict = change > threshold ? 'MORE work' : change < -threshold ? 'less work' : 'same work';
-    return { name, a: countA, b: countB, change, verdict };
+    const changes = countsA.map((count, placement) => changePercent(count, countsB[placement] ?? Number.NaN));
+    return { name, a: countsA[0], b: countsB[0], changes, verdict: verdictOf(changes, threshold) };
   });
+}
+
+/** The rows of a finished count: when a native variant moved, no other is judged (see `movedWitnesses`). */
+export function conclude(rows: readonly CountRow[]): readonly CountRow[] {
+  const moved = new Set(movedWitnesses(rows));
+  return moved.size === 0
+    ? rows
+    : rows.map((row) => (moved.has(row) || row.changes.length === 0 ? row : { ...row, verdict: 'not judged' }));
 }
 
 /** Scenario, then dataset in the order of `perfDatasets`, then side. */
@@ -130,35 +199,44 @@ function formatChange(change: number | undefined): string {
   return change > 0 ? `+${text} %` : `${text === '-0.000' ? '0.000' : text} %`;
 }
 
+/** The changes under the placements after the first, as a range and how many there are. */
+function formatElsewhere(changes: readonly number[]): string {
+  const others = changes.slice(1);
+  if (others.length === 0) {
+    return '-';
+  }
+  return `${formatChange(Math.min(...others))} to ${formatChange(Math.max(...others))} (${others.length})`;
+}
+
 /** The rows as a Markdown table, instructions per call of A and B, ready for a commit message. */
 export function formatTable(rows: readonly CountRow[]): string {
   const lines = [
-    '| Scenario | Variant | A, instructions per call | B, instructions per call | Change | Verdict |',
-    '|---|---|---:|---:|---:|---|',
+    '| Scenario | Variant | A, instructions per call | B | Change | Other placements | Verdict |',
+    '|---|---|---:|---:|---:|---:|---|',
   ];
   for (const row of rows) {
     const [scenario = '', variant = ''] = row.name.split(' ');
-    const cells = [scenario, variant, formatCount(row.a), formatCount(row.b), formatChange(row.change), row.verdict];
+    const cells = [
+      scenario,
+      variant,
+      formatCount(row.a),
+      formatCount(row.b),
+      formatChange(row.changes[0]),
+      formatElsewhere(row.changes),
+      row.verdict,
+    ];
     lines.push(`| ${cells.join(' | ')} |`);
   }
   return lines.join('\n');
 }
 
-/** The same rows as tab-separated values, raw numbers, for a script to read. */
+/** The same rows as tab-separated values, raw numbers, for a script to read; the placements' changes by commas. */
 export function formatTsv(rows: readonly CountRow[]): string {
-  const lines = ['scenario\tvariant\ta\tb\tchange_percent\tverdict'];
+  const lines = ['scenario\tvariant\ta\tb\tchange_percent\tother_placements\tverdict'];
   for (const row of rows) {
     const [scenario = '', variant = ''] = row.name.split(' ');
-    lines.push(
-      [
-        scenario,
-        variant,
-        row.a ?? '',
-        row.b ?? '',
-        row.change === undefined ? '' : row.change.toFixed(6),
-        row.verdict,
-      ].join('\t'),
-    );
+    const [first = '', ...others] = row.changes.map((change) => change.toFixed(6));
+    lines.push([scenario, variant, row.a ?? '', row.b ?? '', first, others.join(','), row.verdict].join('\t'));
   }
   return `${lines.join('\n')}\n`;
 }
