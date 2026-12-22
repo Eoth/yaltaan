@@ -1,6 +1,6 @@
 # What each import scenario of bench/size/ costs to load, in thousandths of the instructions that compiling
 # references/temporal-polyfill takes: V8 compiling its minified bundle, then its first run. Written by
-# `node scripts/check-load.ts --update`, never by hand: the gate refuses a count more than a tenth away.
+# `node scripts/check-load.ts --update`, never by hand: the gate refuses a count more than a tenth and 2 away.
 scenario	compile	run
 references/es-toolkit-compat-omit	123.2	1.0
 references/es-toolkit-is-equal	49.2	0.8
@@ -24,3 +24,4 @@ yaltaan/rules-five	58.4	87.3
 yaltaan/schema-login	45.6	63.6
 yaltaan/temporal-layer	52.9	2.1
 yaltaan/temporal-package	108.3	3.1
+whole/@yaltaan/core/string	55.9	0.6

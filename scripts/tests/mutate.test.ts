@@ -1,11 +1,22 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 
+import { REGISTRY_DIR } from '../check-issue-codes.ts';
 import { LOADED, OUTSIDE, secondsOf, verdictOf, type Ending } from '../lib/mutation.ts';
-import { EQUIVALENTS, judgeAll, keysOf, parseEquivalents, type Equivalents, type Fault } from '../mutate.ts';
+import {
+  changedSince,
+  contentOf,
+  EQUIVALENTS,
+  judgeAll,
+  keysOf,
+  parseEquivalents,
+  type Equivalents,
+  type Fault,
+} from '../mutate.ts';
 
 const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'yaltaan-mutate-'));
 after(() => {
@@ -17,6 +28,7 @@ function write(name: string, files: Record<string, string>): string {
   const dir = path.join(root, name, 'src/module');
   fs.mkdirSync(dir, { recursive: true });
   for (const [file, source] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
     fs.writeFileSync(path.join(dir, file), source);
   }
   return name;
@@ -143,6 +155,73 @@ test('a test file that fails without a fault is refused, and only what changed i
   }
 });
 
+test('a file in a folder of the module is judged, one without a test refused, a reason without one too', async () => {
+  const inner = write('inner', {
+    'index.ts': "export { isIndex } from './deep/is-index.ts';\n",
+    'deep/is-index.ts': isIndex,
+    'index.test.ts': law('assert.equal(isIndex(2), true);'),
+  });
+  const { faults, problems } = await judgeAll(root, { packages: [inner], equivalents: none });
+  assert.equal(faults, 4);
+  assert.match(problems[0]!, /^no test catches inner\/src\/module\/deep\/is-index\.ts:1:52 /);
+
+  const alone = write('alone', { 'index.ts': isIndex });
+  const untested = await judgeAll(root, { packages: [alone], equivalents: none });
+  assert.deepEqual([untested.problems[0], untested.green], ['alone/src/module: no test beside it', []]);
+
+  const reasons = new Map([['inner/src/gone/index.ts\tf\t«a»;\t', 'why']]);
+  const gone = await judgeAll(root, { packages: [inner], equivalents: { reasons, problems: [] }, changed: [] });
+  assert.deepEqual(gone.problems, [`${EQUIVALENTS}: no longer in the code: inner/src/gone/index.ts | f | «a»; | `]);
+});
+
+test('a fault in a file that no test loads is refused, whatever its reason', async () => {
+  const unread = write('unread', {
+    'index.ts': isIndex,
+    'other.ts': 'export const isFirst = (value: number): boolean => value === 0;\n',
+    'index.test.ts': law('assert.deepEqual([-1, 0, 1].map(isIndex), [false, true, true]);'),
+  });
+  const keys: string[] = [];
+  const tell = (_fault: string, _verdict: unknown, key: string): void => void keys.push(key);
+  const { problems, green } = await judgeAll(root, { packages: [unread], equivalents: none, tell });
+  assert.match(problems[0]!, /^unread\/src\/module\/other\.ts:1:52 .*: no test beside it loads the file$/);
+  const reasons = new Map(keys.filter((key) => key.includes('other.ts')).map((key) => [key, 'why']));
+  const excused = await judgeAll(root, { packages: [unread], equivalents: { reasons, problems: [] } });
+  assert.deepEqual([excused.problems, green, excused.green], [problems, [], []]);
+});
+
+test('a name outside ASCII is among what changed since a commit, untracked or not', () => {
+  const repository = path.join(root, 'repository');
+  const git = (...args: readonly string[]): string =>
+    execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: repository, encoding: 'utf8' });
+  fs.mkdirSync(repository);
+  git('init', '--quiet');
+  fs.writeFileSync(path.join(repository, 'été.ts'), '');
+  git('add', '.');
+  git('commit', '--quiet', '--no-gpg-sign', '--message', 'one');
+  fs.writeFileSync(path.join(repository, 'été.ts'), '1;');
+  fs.writeFileSync(path.join(repository, 'a "quoted"\nname.ts'), '');
+  assert.deepEqual(changedSince(repository, 'HEAD'), ['été.ts', 'a "quoted"\nname.ts']);
+  assert.throws(() => changedSince(repository, 'nowhere'), /git cannot compare with nowhere/);
+});
+
+test('what a module is remembered by changes with each file its tests can read', () => {
+  const dir = `${write('read', { 'index.ts': isIndex, 'index.test.ts': law(''), 'deep/table.tsv': 'a' })}/src/module`;
+  const first = contentOf(root, dir);
+  assert.equal(contentOf(root, dir), first);
+  const seen = new Set([first]);
+  for (const file of [
+    `${dir}/deep/table.tsv`,
+    `${dir}/index.test.ts`,
+    `${REGISTRY_DIR}/core.md`,
+    `${EQUIVALENTS}/read-module.tsv`,
+  ]) {
+    fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    fs.appendFileSync(path.join(root, file), 'more');
+    seen.add(contentOf(root, dir));
+  }
+  assert.equal(seen.size, 5);
+});
+
 test('a run that says nothing of the fault is neither caught nor missed', () => {
   const ended = (ending: Partial<Ending>): Ending => ({ status: 0, signal: null, stdout: '', stderr: '', ...ending });
   const loaded = `${LOADED}0.5\n`;
@@ -156,6 +235,7 @@ test('a run that says nothing of the fault is neither caught nor missed', () => 
       { status: 1, stderr: 'Error: a module not found' },
       { status: OUTSIDE },
       { status: null, signal: 'SIGXCPU' },
+      { status: null, signal: 'SIGKILL', stderr: loaded },
       { status: null, signal: 'SIGSEGV', stderr: loaded },
       { status: null, signal: 'SIGABRT', stderr: 'FATAL ERROR: Reached heap limit' },
     ] satisfies Partial<Ending>[]
@@ -169,6 +249,7 @@ test('a run that says nothing of the fault is neither caught nor missed', () => 
     'broken',
     'outside',
     'slow',
+    'broken',
     'broken',
     'slow',
   ]);

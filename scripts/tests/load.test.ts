@@ -6,10 +6,13 @@ import { test } from 'node:test';
 import {
   BASELINE_FILE,
   UNIT,
+  WHOLE,
   countLoads,
   formatBaseline,
   movedLoads,
   parseBaseline,
+  publishedSubpaths,
+  recordOf,
   type Load,
 } from '../check-load.ts';
 import { valgrindVersion } from '../lib/perf-count.ts';
@@ -21,13 +24,22 @@ const recorded: ReadonlyMap<string, Load> = new Map([
   ['yaltaan/a', { compile: 30, run: 0.5 }],
 ]);
 
-test('the record is read as it was written, and holds every scenario', () => {
+test('the record is read as it was written, and holds every scenario and every sub-path published', () => {
   assert.deepEqual(parseBaseline(formatBaseline(recorded)), recorded);
   const text = readFileSync(path.join(repositoryRoot, BASELINE_FILE), 'utf8');
   assert.equal(formatBaseline(parseBaseline(text)), text);
+  const names = [...parseBaseline(text).keys()];
+  const scenarios = listScenarios(repositoryRoot);
   assert.deepEqual(
-    [...parseBaseline(text).keys()],
-    listScenarios(repositoryRoot).map(({ name }) => name),
+    names.filter((name) => !name.startsWith(WHOLE)),
+    scenarios.map(({ name }) => name),
+  );
+  const entries = scenarios.map(({ file }) => readFileSync(file, 'utf8')).join('\n');
+  const subpaths = publishedSubpaths(repositoryRoot);
+  assert.ok(subpaths.includes('@yaltaan/core/path') && subpaths.includes('@yaltaan/schema'), subpaths.join());
+  assert.deepEqual(
+    names.filter((name) => name.startsWith(WHOLE)),
+    subpaths.filter((subpath) => !entries.includes(`'${subpath}'`)).map((subpath) => `${WHOLE}${subpath}`),
   );
 });
 
@@ -43,6 +55,17 @@ test('a count over a tenth and two units away is refused, up or down, and so is 
     'yaltaan/a: recorded, and no longer a scenario',
   ]);
   assert.match(movedLoads(new Map(), recorded).join(), /yaltaan\/a: not recorded, compile 30\.0, run 0\.5/);
+});
+
+test('a count recorded again leaves the other as it was, so that no rise is taken in by steps', () => {
+  const at = (compile: number, run: number): ReadonlyMap<string, Load> => new Map([['yaltaan/a', { compile, run }]]);
+  let record: ReadonlyMap<string, Load> = recorded;
+  for (const counted of [at(36, 2.4), at(30, 2.4)]) {
+    record = recordOf(record, counted);
+  }
+  assert.deepEqual(record, at(30, 0.5));
+  assert.deepEqual(recordOf(record, at(30, 4.4)), at(30, 4.4));
+  assert.deepEqual(recordOf(new Map(), at(1, 2)), at(1, 2));
 });
 
 const skip = valgrindVersion() === undefined ? 'valgrind is not installed' : false;

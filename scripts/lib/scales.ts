@@ -3,6 +3,8 @@
 //
 // Three sizes, n, 2n and 4n, give two increases, and their ratio does not depend on what a call costs whatever the
 // size: 2 for `n`, 2.2 for `n log n` from 128, 4 for `n × n`.
+import ts from '@typescript/typescript6';
+
 import type { SubpathSurface } from '../check-contract-tags.ts';
 import type { PublicExport } from './contract-tags.ts';
 
@@ -136,21 +138,24 @@ export function unmatched(promised: readonly Growth[], written: readonly Pick<Gr
   ];
 }
 
-// What stands before the arguments of a call: a name, then the members that lead to the function.
-const CALLEE = /^[\w$]*(?:[!?]?\.[\w$]+|!?\['[^']*'\]|!)*\s*$/;
+/** The expression without the parentheses and the `!` around it. */
+function bare(node: ts.Expression): ts.Expression {
+  return ts.isParenthesizedExpression(node) || ts.isNonNullExpression(node) ? bare(node.expression) : node;
+}
 
-/** The index past the parenthesis that closes the one at `open`, and whether a call stands between them. */
-function argumentsOf(call: string, open: number): { readonly end: number; readonly calls: boolean } {
-  let depth = 0;
-  let calls = false;
-  for (let index = open; index < call.length; index += 1) {
-    calls ||= call[index] === '(' && index > open && /[\w$\]).]/.test(call[index - 1]!);
-    depth += call[index] === '(' ? 1 : call[index] === ')' ? -1 : 0;
-    if (depth === 0) {
-      return { end: index + 1, calls };
-    }
-  }
-  return { end: call.length, calls: true };
+/** What leads to a function by names alone, down to the call it is read from, if any. */
+function originOf(node: ts.Expression): ts.Expression {
+  const at = bare(node);
+  const read =
+    ts.isPropertyAccessExpression(at) ||
+    (ts.isElementAccessExpression(at) && ts.isStringLiteralLike(at.argumentExpression));
+  return read ? originOf(at.expression) : at;
+}
+
+/** Whether something in `node` runs a function: a call, `new`, a template with a tag. */
+function runs(node: ts.Node): boolean {
+  const called = ts.isCallExpression(node) || ts.isNewExpression(node) || ts.isTaggedTemplateExpression(node);
+  return called || (ts.forEachChild(node, (child) => runs(child) || undefined) ?? false);
 }
 
 /**
@@ -158,21 +163,30 @@ function argumentsOf(call: string, open: number): { readonly end: number; readon
  * is one call, or a call on what this one gives. Anything else would grow in its place, were it to do nothing.
  */
 export function besideCall(source: string): string | undefined {
-  const [, body = ''] = /^\(\) =>\s*(.*)$/s.exec(source.trim()) ?? [];
+  const file = ts.createSourceFile('work.ts', `(${source.trim()})`, ts.ScriptTarget.ESNext, true);
+  const [statement] = file.statements;
+  const work = statement && ts.isExpressionStatement(statement) ? bare(statement.expression) : undefined;
+  const body = work && ts.isArrowFunction(work) && !ts.isBlock(work.body) ? bare(work.body) : undefined;
+  if (body === undefined) {
+    return `is not one call: ${source}`;
+  }
+  if ((work as ts.ArrowFunction).parameters.length > 0) {
+    return `takes a parameter, whose default value can call another function: ${source}`;
+  }
   // `(kept = call(…))` keeps what the call gives, for the work done before the next one.
-  const [, call = body] = /^\(\w+ = (.*)\)$/s.exec(body) ?? [];
-  let rest = call;
+  const keeps =
+    ts.isBinaryExpression(body) && body.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isIdentifier(body.left);
+  let at = keeps ? bare(body.right) : body;
+  const call = at.getText(file);
   do {
-    const open = rest.indexOf('(');
-    if (open === -1 || (open === 0 && rest === call) || !CALLEE.test(rest.slice(0, open))) {
+    if (!ts.isCallExpression(at)) {
       return `is not one call: ${call}`;
     }
-    const { end, calls } = argumentsOf(rest, open);
-    if (calls) {
+    if (at.arguments.some(runs)) {
       return `calls another function in an argument: ${call}`;
     }
-    rest = rest.slice(end);
-  } while (!/^!?$/.test(rest));
+    at = originOf(at.expression);
+  } while (!ts.isIdentifier(at));
   return undefined;
 }
 

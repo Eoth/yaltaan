@@ -151,15 +151,72 @@ function namesOf(declaration: ts.Node): string {
   return names.join('.');
 }
 
-/** What a node names: `at` in `list.at(0)` and in `list['at'](0)`, `floor` in `const { floor } = Math`. */
-function symbolAt(checker: ts.TypeChecker, node: ts.Node): ts.Symbol | undefined {
-  if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)) {
-    const name = node.propertyName ?? node.name;
-    const read = ts.isIdentifier(name) || ts.isStringLiteral(name);
-    return read ? checker.getTypeAtLocation(node.parent).getProperty(name.text) : undefined;
+/**
+ * The type a literal written to the left of an assignment takes apart, `undefined` for any other literal: the checker
+ * gives the type of a pattern only in a declaration.
+ */
+function assignedTo(checker: ts.TypeChecker, literal: ts.Node): ts.Type | undefined {
+  const { parent } = literal;
+  if (ts.isParenthesizedExpression(parent)) {
+    return assignedTo(checker, parent);
   }
-  const isKey = ts.isStringLiteral(node) && ts.isElementAccessExpression(node.parent);
-  return ts.isIdentifier(node) || isKey ? checker.getSymbolAtLocation(node) : undefined;
+  if (ts.isBinaryExpression(parent) && parent.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+    // In a pattern, `[key]: { … } = {}` gives a default: what the pattern takes apart is what the key names.
+    return parent.left === literal
+      ? (assignedTo(checker, parent) ?? checker.getTypeAtLocation(parent.right))
+      : undefined;
+  }
+  if (ts.isForOfStatement(parent) && parent.initializer === literal) {
+    return checker.getIndexTypeOfType(checker.getTypeAtLocation(parent.expression), ts.IndexKind.Number);
+  }
+  if (ts.isArrayLiteralExpression(parent)) {
+    const list = assignedTo(checker, parent);
+    return list && checker.getIndexTypeOfType(list, ts.IndexKind.Number);
+  }
+  if (ts.isPropertyAssignment(parent) && parent.initializer === literal) {
+    const outer = assignedTo(checker, parent.parent);
+    const [one] = outer === undefined ? [] : readBy(checker, outer, parent.name);
+    return one && checker.getTypeOfSymbol(one);
+  }
+  return undefined;
+}
+
+/** What the type of `key` names in a value of type `object`: each of the names it can be. */
+function namedBy(checker: ts.TypeChecker, object: ts.Type, key: ts.Expression): readonly (ts.Symbol | undefined)[] {
+  const known = checker.getTypeAtLocation(key);
+  // A type parameter can be what it extends; and `object?.[key]` reads an object that may not be there.
+  const type = checker.getBaseConstraintOfType(known) ?? known;
+  const held = checker.getApparentType(checker.getNonNullableType(object));
+  return (type.isUnion() ? type.types : [type]).map((one) =>
+    one.isStringLiteral() ? checker.getPropertyOfType(held, one.value) : undefined,
+  );
+}
+
+/** What the name of a property in a pattern names in a value of type `object`. */
+function readBy(checker: ts.TypeChecker, object: ts.Type, name: ts.Node): readonly (ts.Symbol | undefined)[] {
+  if (ts.isComputedPropertyName(name)) {
+    return namedBy(checker, object, name.expression);
+  }
+  const written = ts.isIdentifier(name) || ts.isStringLiteral(name);
+  return [written ? checker.getPropertyOfType(checker.getApparentType(object), name.text) : undefined];
+}
+
+/**
+ * What a node names: `at` in `list.at(0)` or in `list[key](0)`, by the type of `key`, and in `const { at } = list` or
+ * `({ [key]: at } = list)`.
+ */
+function symbolsAt(checker: ts.TypeChecker, node: ts.Node): readonly (ts.Symbol | undefined)[] {
+  if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)) {
+    return readBy(checker, checker.getTypeAtLocation(node.parent), node.propertyName ?? node.name);
+  }
+  if (ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node)) {
+    const object = assignedTo(checker, node.parent);
+    return object === undefined ? [] : readBy(checker, object, node.name);
+  }
+  if (ts.isElementAccessExpression(node)) {
+    return namedBy(checker, checker.getTypeAtLocation(node.expression), node.argumentExpression);
+  }
+  return [ts.isIdentifier(node) ? checker.getSymbolAtLocation(node) : undefined];
 }
 
 /** Every interface of the platform that `files` use, types left out. Throws when an import is not found. */
@@ -191,10 +248,12 @@ export function usesIn(root: string, files: readonly string[]): readonly Use[] {
         // What it gives would be `any`, whose uses are not seen.
         throw new Error(`${file}: ${node.moduleSpecifier.getText()} is not found: build the packages first`);
       }
-      const declaration = symbolAt(checker, node)?.declarations?.find(isDeclaredByPlatform);
-      if (declaration !== undefined) {
-        const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
-        uses.push({ name: namesOf(declaration), file, line });
+      for (const symbol of symbolsAt(checker, node)) {
+        const declaration = symbol?.declarations?.find(isDeclaredByPlatform);
+        if (declaration !== undefined) {
+          const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
+          uses.push({ name: namesOf(declaration), file, line });
+        }
       }
       ts.forEachChild(node, visit);
     };

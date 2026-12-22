@@ -42,7 +42,8 @@ const ABORTED = 134;
 
 export function verdictOf(ending: Ending, passing: number): Verdict {
   const { status, signal, stdout, stderr } = ending;
-  if (signal === 'SIGXCPU' || signal === 'SIGKILL') {
+  // The limit ends a run by this signal alone: any other says that something else did.
+  if (signal === 'SIGXCPU') {
     return { kind: 'slow', by: 'the processor' };
   }
   if (status === OUTSIDE) {

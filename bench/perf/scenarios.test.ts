@@ -144,7 +144,7 @@ test('each name has one address whatever a commit declares, and each placement d
       };`,
   );
   const shared = path.join(scratch, 'both.txt');
-  fs.writeFileSync(shared, [...new Set(sources.flatMap(namesIn))].sort().join('\n'));
+  fs.writeFileSync(shared, [...new Set(sources.flatMap(namesIn))].sort().join('\0'));
   const slotsOf = (source: string, side: number, placement: number, namesFile: string): readonly number[] => {
     const file = path.join(scratch, `scenario${String(side)}.js`);
     fs.writeFileSync(file, source);

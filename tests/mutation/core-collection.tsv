@@ -1,6 +1,6 @@
 # The faults of scripts/mutate.ts in packages/core/src/collection/ that no test can catch, since the code gives the same
 # answers with them, each with its reason. A fault that a test catches, or that is gone from the code, is refused.
-# Taken as given: what is read twice gives the same value, and a list, or its prototype, holds nothing past its length.
+# Taken as given: what is read twice gives the same value, and nothing is added to the prototypes of the platform.
 file	function	line	planted	reason
 packages/core/src/collection/index.ts	keyOf	return equality === 'SameValue' ? (key) => (Object.is(key, «-0») ? NEGATIVE_ZERO : key) : (key) => key;	0	the stand-in then takes the place of 0 instead of -0: the two keys stay apart, on both sides of each comparison
 packages/core/src/collection/index.ts		const MISSING = «2»;	3	MISSING is only compared for equality, and never subtracted: any rank but those of numbers and texts does

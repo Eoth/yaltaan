@@ -237,8 +237,8 @@ function linkDependencies(dir: string): void {
 }
 
 /**
- * The file of every name the scenarios and the packages of these trees can write, one per line. The two sides of a
- * comparison read the same one: a name that one of them alone holds moves no other.
+ * The file of every name the scenarios and the packages of these trees can write, a NUL between them. The two sides of
+ * a comparison read the same one: a name that one of them alone holds moves no other.
  */
 function namesFile(dirs: readonly string[]): string {
   const names = new Set<string>();
@@ -248,7 +248,7 @@ function namesFile(dirs: readonly string[]): string {
       namesIn(fs.readFileSync(path.join(dir, file), 'utf8')).forEach((name) => names.add(name));
     }
   }
-  const text = [...names].sort().join('\n');
+  const text = [...names].sort().join('\0');
   const file = path.join(root, 'names', `${createHash('sha256').update(text).digest('hex').slice(0, 16)}.txt`);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, text);

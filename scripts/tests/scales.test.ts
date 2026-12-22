@@ -105,7 +105,9 @@ test('a work counts one call, or one on what this call gives, and nothing beside
   }
   assert.match(besideCall(String(() => other(form.reset()))) ?? '', /^calls another function in an argument/);
   assert.match(besideCall(String(() => (kept = other(other(1))))) ?? '', /^calls another function in an argument/);
-  assert.match(besideCall('() => use(larger?.())') ?? '', /^calls another function in an argument/);
+  for (const argument of ['larger?.()', 'larger        ()', 'larger<number>()', 'carré()', 'new Larger()', 'tag`a`']) {
+    assert.match(besideCall(`() => use(${argument})`) ?? '', /^calls another function in an argument/, argument);
+  }
   const both = (): void => {
     form.reset();
     form.touch();
@@ -114,6 +116,7 @@ test('a work counts one call, or one on what this call gives, and nothing beside
   assert.match(besideCall(String(() => form.reset() ?? form.touch())) ?? '', /^is not one call/);
   assert.match(besideCall(String(() => (turn > 0 ? form.reset() : form.touch()))) ?? '', /^is not one call/);
   assert.match(besideCall(String(() => turn)) ?? '', /^is not one call/);
+  assert.match(besideCall('(unused = other(1)) => use()') ?? '', /^takes a parameter/);
   assert.equal(kept, undefined);
 });
 

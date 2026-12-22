@@ -13,10 +13,13 @@ export function codeOf(markdown: string): readonly string[] {
 /** What the page holds that a reader does not see, or that a check cannot tell from what is seen: none is allowed. */
 export function unseenIn(markdown: string): string[] {
   const unfenced = markdown.replace(CODE, (code, fence?: string) => (fence === undefined ? code : ''));
-  const found = CONSTRUCTS.filter(([, pattern]) => pattern.test(markdown.replace(CODE, ''))).map(([what]) => what);
-  return [...found, ...(DEFINITION.test(unfenced) ? ['the definition of a link'] : [])].map(
-    (what) => `${what} can hold what a check counts and no reader sees: remove it`,
-  );
+  const text = markdown.replace(CODE, '');
+  const found = CONSTRUCTS.filter(([, pattern]) => pattern.test(text)).map(([what]) => what);
+  return [
+    ...found,
+    ...(DEFINITION.test(unfenced) ? ['the definition of a link'] : []),
+    ...(DESTINATION.test(unfenced) ? ['the destination of a link'] : []),
+  ].map((what) => `${what} can hold what a check counts and no reader sees: remove it`);
 }
 
 // A fence closes by itself at the end of the text, as in CommonMark; a code span closes on its line.
@@ -25,7 +28,12 @@ const CODE = /^ *(`{3,}|~{3,})[^\n]*\n([\s\S]*?)(?:^ *\1[`~]*[ \t]*$|(?![\s\S]))
 const CONSTRUCTS: readonly (readonly [string, RegExp])[] = [
   ['HTML', /<[a-z!/?]/i],
   ['an HTML entity', /&#?[a-z0-9]+;/i],
+  // All that follows the address, up to the end of the link; an address that holds a parenthesis writes it `%28`.
+  ['the title of a link', /\]\((?![^\s()<]*\))/],
 ];
+
+// Where a link leads: what is between backquotes there is no code.
+const DESTINATION = /\]\([^()`]*`/;
 
 // At the start of a line, or of what a quote or a list holds; its label may take several lines. It is looked for with
 // the code spans in place: a definition is read before them, and one in its label or its title makes no code.

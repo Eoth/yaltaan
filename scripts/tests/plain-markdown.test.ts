@@ -38,6 +38,11 @@ for (const [name, hidden, what] of [
   ['the definition of a link in a quote', '> [ref]: /x "`picklist`"', 'the definition of a link'],
   ['the definition of a link in a list', '1. - [ref]: /x "`picklist`"', 'the definition of a link'],
   ['the definition of a link named by code', '[`ref`]: /x "`picklist`"', 'the definition of a link'],
+  ['the destination of a link', '[doc](/`picklist`)', 'the destination of a link'],
+  ['the title of a link', '[doc](/x "picklist")', 'the title of a link'],
+  ['a title that holds a parenthesis', '[doc](/x "(see) `picklist`")', 'the title of a link'],
+  ['a title on the next line', "[doc](/x\n'picklist')", 'the title of a link'],
+  ['a title between parentheses', '[doc](/x (picklist))', 'the title of a link'],
   ['the definition of a link over two lines', '[re\nf]: /x "`picklist`"', 'the definition of a link'],
 ] as const) {
   test(`${name} is refused`, () => {

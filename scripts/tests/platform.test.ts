@@ -51,6 +51,34 @@ test('an interface out of the baseline is refused, wherever it comes from', () =
   }
 });
 
+test('a name read by its type is refused as one written is, and so is each name it can be', () => {
+  const key = "const key = 'startViewTransition';";
+  for (const [index, source] of [
+    'export const show = (page: Document) => page[`startViewTransition`](() => {});',
+    `${key} export const show = (page: Document) => page[key](() => {});`,
+    `${key} export const show = ({ [key]: found }: Document) => found;`,
+    "export const show = (page: Document, name: 'title' | 'startViewTransition') => page[name];",
+    "export const show = (page: Document | undefined) => page?.['startViewTransition'];",
+    "export const show = <K extends 'startViewTransition'>(page: Document, name: K) => page[name];",
+    "export const show = <P extends Document>(page: P) => page['startViewTransition'];",
+    ...[
+      "(page: Document) => { ({ ['startViewTransition']: found } = page); };",
+      "(page: Document) => { ({ 'startViewTransition': found } = page); };",
+      '(page: Document) => { ({ startViewTransition: found } = page); };',
+      '(page: Document) => { ({ [key]: found = 1 } = page); };',
+      "(pages: Document[]) => { for ({ ['startViewTransition']: found } of pages); };",
+      "(pages: Document[]) => { [{ ['startViewTransition']: found }] = pages; };",
+      "(page: { of: Document }) => { ({ of: { ['startViewTransition']: found } } = page); };",
+    ].map((show) => `let found: unknown; ${key} export const show = ${show}`),
+    'let startViewTransition: unknown; export const show = (page: Document) => { ({ startViewTransition } = page); };',
+    "export const show = (pages: Document[]) => { for (const { ['startViewTransition']: it } of pages) { it; } };",
+  ].entries()) {
+    const [problem = '', ...others] = judge({ [`packages/core/src/named-${index}.ts`]: source });
+    assert.match(problem, /: Document\.startViewTransition is not in the baseline: /, source);
+    assert.deepEqual(others, []);
+  }
+});
+
 test('what is Widely available, the types, and the fields of what the platform gives are accepted', () => {
   const accepted = [
     'export const sorted = (list: readonly number[]) => list.toSorted().at(0);',
@@ -59,6 +87,7 @@ test('what is Widely available, the types, and the fields of what the platform g
     "export const first = (text: string) => [...new Intl.Segmenter('en').segment(text)][0]?.segment;",
     'export const own = (value: { map: () => number }) => value.map();',
     'export const signal = () => AbortSignal.any([AbortSignal.timeout(1)]);',
+    "export const own = { ['startViewTransition']: 1, 'try': 2 };",
   ];
   const files = Object.fromEntries(accepted.map((source, index) => [`packages/core/src/plain-${index}.ts`, source]));
   const peer = { 'packages/temporal/src/planted.ts': 'export const today = () => Temporal.Now.plainDateISO();' };

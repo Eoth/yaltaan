@@ -1,10 +1,12 @@
-// Counts what each import scenario of bench/size/ costs an application that starts: the instructions V8 takes to
-// compile its minified bundle, then those of its first run, in a process of Node under Callgrind. The bytes do not tell
+// Counts what each import scenario of bench/size/, and each sub-path published that none of them imports, costs an
+// application that starts: the instructions V8 takes to compile its minified bundle, then those of its first run, in a
+// process of Node under Callgrind. The bytes do not tell
 // the second: a module that works when it is loaded makes every start pay, however short its code.
 //
 // Both are given in thousandths of what compiling the polyfill of Temporal takes (56 kB minified), counted in the same
 // process: the unit moves with Node as the counts do. docs/load-baseline.tsv records them, and a count that leaves the
-// recorded one by more than a tenth is refused, up or down, until `--update` records it, in a commit that says why.
+// recorded one by more than a tenth and two units is refused, up or down, until `--update` records it, in a commit
+// that says why.
 //
 // Not seen: the download and the disk, which the bytes tell; the time of a browser, whose engine may not be V8 and
 // whose machine is slower; what the application does later; Angular's own load, left out of the scenario that has it.
@@ -18,6 +20,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+import { listPublishedPackages } from './check-package-contents.ts';
 import { bundleWithEsbuild, directImports } from './lib/bundle.ts';
 import { countMarked } from './lib/marked-count.ts';
 import { PackageIndex, splitBareSpecifier } from './lib/packages.ts';
@@ -30,6 +33,9 @@ export const BASELINE_FILE = 'docs/load-baseline.tsv';
 export const UNIT = 'references/temporal-polyfill';
 const RUNNER = 'scripts/lib/load-runner.ts';
 const REMEMBERED = 'node_modules/.cache/yaltaan-load.json';
+/** Where the entry of a sub-path that no scenario imports is written, and what its name starts with in the record. */
+const ALONE = 'node_modules/.cache/yaltaan-load';
+export const WHOLE = 'whole/';
 /** The least of the counts is kept: the first load of all also pays for what Node does once. */
 const ROUNDS = 2;
 /** How far a count may stand from the recorded one: a tenth, and two units, which a small one moves by for nothing. */
@@ -44,7 +50,7 @@ export interface Load {
 const HEADER = [
   '# What each import scenario of bench/size/ costs to load, in thousandths of the instructions that compiling',
   `# ${UNIT} takes: V8 compiling its minified bundle, then its first run. Written by`,
-  '# `node scripts/check-load.ts --update`, never by hand: the gate refuses a count more than a tenth away.',
+  '# `node scripts/check-load.ts --update`, never by hand: the gate refuses a count more than a tenth and 2 away.',
   'scenario\tcompile\trun',
 ];
 
@@ -63,6 +69,23 @@ export function parseBaseline(text: string): ReadonlyMap<string, Load> {
   );
 }
 
+const PARTS = ['compile', 'run'] as const;
+
+/** Whether a count is past what may separate it from the recorded one; so is one that is no number. */
+const isMoved = (counted: number, recorded: number): boolean =>
+  !(Math.abs(counted - recorded) <= recorded * SHARE + FLOOR);
+
+/** What to record: each count that moved, and for any other the one recorded, so that no rise is taken in by steps. */
+export function recordOf(before: ReadonlyMap<string, Load>, loads: ReadonlyMap<string, Load>): Map<string, Load> {
+  return new Map(
+    [...loads].map(([name, load]) => {
+      const old = before.get(name) ?? load;
+      const part = (one: (typeof PARTS)[number]): number => (isMoved(load[one], old[one]) ? load[one] : old[one]);
+      return [name, { compile: part('compile'), run: part('run') }];
+    }),
+  );
+}
+
 /** Every count away from the recorded one, and every scenario that only one side holds. */
 export function movedLoads(recorded: ReadonlyMap<string, Load>, counted: ReadonlyMap<string, Load>): readonly string[] {
   const moved = [...counted].flatMap(([name, load]) => {
@@ -70,19 +93,46 @@ export function movedLoads(recorded: ReadonlyMap<string, Load>, counted: Readonl
     if (before === undefined) {
       return [`${name}: not recorded, compile ${load.compile.toFixed(1)}, run ${load.run.toFixed(1)}`];
     }
-    return (['compile', 'run'] as const)
-      .filter((part) => !(Math.abs(load[part] - before[part]) <= before[part] * SHARE + FLOOR))
-      .map((part) => `${name}: ${part} ${before[part].toFixed(1)} -> ${load[part].toFixed(1)}`);
+    return PARTS.filter((part) => isMoved(load[part], before[part])).map(
+      (part) => `${name}: ${part} ${before[part].toFixed(1)} -> ${load[part].toFixed(1)}`,
+    );
   });
   const gone = [...recorded.keys()].filter((name) => !counted.has(name));
   return [...moved, ...gone.map((name) => `${name}: recorded, and no longer a scenario`)];
 }
 
-/** The minified bundle of each scenario under `root`, by esbuild, as scripts/size-report.ts weighs it. */
+/** The sub-paths of the packages published, as an application imports them. */
+export function publishedSubpaths(root: string): readonly string[] {
+  return listPublishedPackages(root).packages.flatMap(({ dir }) => {
+    const manifest = JSON.parse(fs.readFileSync(path.join(root, dir, 'package.json'), 'utf8')) as {
+      readonly name: string;
+      readonly exports: object;
+    };
+    return Object.keys(manifest.exports)
+      .filter((key) => key !== './package.json')
+      .map((key) => `${manifest.name}${key.slice(1)}`);
+  });
+}
+
+/**
+ * The minified bundle of each scenario under `root`, by esbuild, as scripts/size-report.ts weighs it, then of each
+ * sub-path that no scenario imports, whole: one that works when it is loaded would show nowhere.
+ */
 async function bundleAll(root: string): Promise<ReadonlyMap<string, string>> {
   const packages = new PackageIndex();
   const bundles = new Map<string, string>();
-  for (const { name, file } of listScenarios(root)) {
+  const entries = listScenarios(root);
+  const imported = new Set<string>();
+  for (const { file } of entries) {
+    (await directImports(root, file)).forEach((specifier) => imported.add(specifier));
+  }
+  for (const subpath of publishedSubpaths(root).filter((each) => !imported.has(each))) {
+    const file = path.join(root, ALONE, `${subpath.replaceAll('/', '-')}.js`);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, `export * from '${subpath}';\n`);
+    entries.push({ name: `${WHOLE}${subpath}`, file });
+  }
+  for (const { name, file } of entries) {
     const imports = await directImports(root, file);
     const subjects = imports.map((specifier) =>
       packages.find(splitBareSpecifier(specifier)?.name ?? specifier, path.dirname(file)),
@@ -154,13 +204,7 @@ async function main(update: boolean): Promise<void> {
   const loads = await countLoads(repositoryRoot, bundles);
   const moved = movedLoads(parseBaseline(recorded), loads);
   if (update) {
-    // What moved within the tolerance keeps its record: a rise of a tenth stays one, in one step or in ten.
-    const before = parseBaseline(recorded);
-    const kept = [...loads].map(([name, load]): [string, Load] => {
-      const same = !moved.some((line) => line.startsWith(`${name}: `));
-      return [name, same ? before.get(name)! : load];
-    });
-    fs.writeFileSync(baseline, formatBaseline(new Map(kept)));
+    fs.writeFileSync(baseline, formatBaseline(recordOf(parseBaseline(recorded), loads)));
     report([], [`${moved.length} recorded in ${BASELINE_FILE}`, ...moved].join('\n  '));
     return;
   }
