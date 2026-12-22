@@ -45,6 +45,7 @@ declareAdversarial('@yaltaan/core/object', 'countKeys', {
 - `{ na: reason }`: the category does not concern the export.
 - `{ deferred: reason }`: it does, and its tests wait. Allowed while the export is `@experimental`; the gate refuses it once the export is `@stable`.
 - The example above runs as a test of this package, so it stays true.
+- A callback of the catalogue may be called 1,000 times: code that calls it more fails its check, so a check hands it to work on a few elements, not on thousands.
 - An interface, a type alias or a constant that cannot be called declares nothing.
 
 The gate fails on an export that runs without a declaration, a declaration that names no export, a check that failed or did not run, and a `@stable` export that defers a category.

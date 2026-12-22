@@ -6,7 +6,8 @@
 // late, and its test fails on the result instead of never returning. Any callback stops the code that calls it more
 // than `CALL_LIMIT` times, by an error no check expects: a loop that waits for an answer the callback never gives
 // fails the check instead of holding the whole run. The declaration asks `assertEnded` as well, for a check that
-// takes any error.
+// takes any error. Code that takes the error and calls again, a retry without end, is stopped by nothing but the end
+// of the process: past as many refusals, the callback ends it, and the runner fails the file with what it printed.
 import fc from 'fast-check';
 
 import { defineCategory, named, type Category, type NamedCase } from './category.ts';
@@ -20,7 +21,10 @@ export class CallbackError extends Error {
 
 export const GROWTH_LIMIT = 3;
 
-/** Over a hundred times what the checks of the packages call one callback, eight times at most. */
+/**
+ * Over a hundred times what the checks of the packages call one callback, eight times at most. A check hands a callback
+ * of the catalogue to work on a few elements: a sound walk of more elements than this would be refused too.
+ */
 export const CALL_LIMIT = 1_000;
 
 /** What a callback of the catalogue throws once called more than `CALL_LIMIT` times. */
@@ -35,6 +39,17 @@ function bounded(callback: Callback): Callback {
   let calls = 0;
   const counted: Callback = (...args) => {
     calls += 1;
+    if (calls > 2 * CALL_LIMIT) {
+      try {
+        process.stderr.write(
+          `EndlessCallsError: a callback refused ${String(CALL_LIMIT)} times is called again, by\n` +
+            `${new Error().stack}\n`,
+        );
+      } finally {
+        // Whatever the code under test made of errors or of the output, the process ends: this is what stops the loop.
+        process.exit(1);
+      }
+    }
     if (calls > CALL_LIMIT) {
       endless.add(counted);
       throw new EndlessCallsError(`called more than ${String(CALL_LIMIT)} times`);

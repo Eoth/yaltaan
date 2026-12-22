@@ -117,6 +117,28 @@ declareAdversarial('@yaltaan/demo/object', 'loops', {
   assert.equal(recordsOf(stdout).find((record) => record.category === 'callbacks')?.outcome, 'failed');
 });
 
+test('code that takes the refusal of a callback and calls it again, without end, ends its file and is named', () => {
+  const na = ['boundary', 'structures', 'hostile', 'unicode', 'async'].map((name) => `${name}: { na: 'x' }`).join(', ');
+  const retrying = (before: string) =>
+    runFixture(
+      `import { declareAdversarial } from '${INDEX}';
+${before}
+function retry(callback) { for (;;) { try { return callback(1); } catch { /* again */ } } }
+declareAdversarial('@yaltaan/demo/object', 'retry', {
+  callbacks: (callback) => retry(callback), ${na},
+}, { numRuns: 2 });
+`,
+      { records: true },
+    );
+  const { status, stdout } = retrying('');
+  assert.equal(status, 1);
+  assert.match(stdout, /EndlessCallsError: a callback refused 1000 times is called again, by/);
+  assert.match(stdout, /at retry \(/);
+  // Code that makes the stack of an error throw loses the name of the loop, not its end.
+  const unnamed = retrying("Error.prepareStackTrace = () => { throw new TypeError('no stack'); };");
+  assert.equal(unnamed.status, 1);
+});
+
 test('the example of the README runs, and declares its six categories', () => {
   const readme = fs.readFileSync(path.join(PACKAGE, 'README.md'), 'utf8');
   const example = /```ts\n(import assert[^]*?)```/u.exec(readme)?.[1];
