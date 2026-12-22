@@ -6,6 +6,11 @@ Yaltaan is a native-first TypeScript standard library for applications. Its valu
 
 **Status: pre-release. `@yaltaan/core`, `@yaltaan/temporal`, `@yaltaan/schema`, `@yaltaan/rules` and `@yaltaan/form` have their first, `@experimental` API; nothing is published yet.**
 
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/demo/registration-still.webp">
+  <img src="docs/demo/registration.webp" width="960" alt="An event registration in five frames, each showing code that runs and what it gives. A schema refuses a name and an email with a code and a path each. Two rules across fields report a missing company and a departure before the arrival, in the same shape. A form built from that schema and those rules shows each issue under the field its path names. Once the values are fixed the issues go and the submission is accepted. The server then answers that the email is already registered, and that issue lands under the same email field.">
+</picture>
+
 ## Packages
 
 Dependencies flow one way and never back: `core ← temporal`, and `core ← schema ← rules ← form ← angular | react | vue`. No adapter depends on another.
@@ -51,6 +56,8 @@ git config core.hooksPath githooks    # once per clone: pre-commit, commit-msg a
 bash scripts/verify.sh                # the gate: prints OK, or the steps that failed
 npm test                              # the tests alone
 ```
+
+The animation above runs [an example](scripts/readme-demo/registration.ts) against the built packages: `bash scripts/build.sh && node scripts/readme-demo/render.ts` draws it again, with Chrome, Python's Pillow and the DejaVu fonts.
 
 On Windows, run the bash scripts from Git Bash. [CONTRIBUTING.md](CONTRIBUTING.md) gives the definition of done, and [SECURITY.md](SECURITY.md) how to report a vulnerability privately.
 
