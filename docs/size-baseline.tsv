@@ -24,7 +24,7 @@ yaltaan/core-equal	esbuild	3587	1415	1288	bb4348a5b6a31378
 yaltaan/core-equal	rollup	3641	1424	1303	f421810fc28eecd6
 yaltaan/core-issue	esbuild	1072	580	487	4e3e828ba9784eb9
 yaltaan/core-issue	rollup	1096	592	498	7879e301a9213d01
-yaltaan/core-omit	esbuild	1248	590	531	f0252adca68e2d22
+yaltaan/core-omit	esbuild	1248	590	531	b33f1f404a061fc5
 yaltaan/core-omit	rollup	1239	588	528	8e29ecfdd10b562f
 yaltaan/core-parse-path	esbuild	1260	718	639	b908885c6f439a46
 yaltaan/core-parse-path	rollup	1272	720	637	32a8c9059a48d577
@@ -32,8 +32,8 @@ yaltaan/core-reactive	esbuild	2382	1075	985	9ecfafbc5544ef1f
 yaltaan/core-reactive	rollup	2419	1080	992	7d88684b3393085e
 yaltaan/core-result	esbuild	209	144	122	bc01613afe908f27
 yaltaan/core-result	rollup	209	145	121	c9a07d6a9aeb4b45
-yaltaan/core-ten-primitives	esbuild	4052	1623	1472	7c196514ca1f4ee6
-yaltaan/core-ten-primitives	rollup	4123	1617	1466	b0bbf62702f77937
+yaltaan/core-ten-primitives	esbuild	4041	1619	1468	c8787bea1e45a3fd
+yaltaan/core-ten-primitives	rollup	4112	1611	1462	a95fb3500089161a
 yaltaan/form-array	esbuild	28477	10528	9586	a4f5426ea7eccb61
 yaltaan/form-array	rollup	28926	10596	9644	bef9462ab0ed5af5
 yaltaan/form-realistic	esbuild	21959	8335	7595	04def1d0948a19e7

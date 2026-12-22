@@ -78,6 +78,13 @@ function nested(depth: number, leaf: unknown): object {
   return node;
 }
 
+// The three ways records are compared: whole, all but what a mask names, only what a mask names.
+const WAYS: readonly EqualMasks<unknown>[] = [{}, { omit: { absent: true } }, { pick: { value: true } }];
+
+// More pairs of objects than a comparison goes through before it remembers the pairs it met. Put on both sides of what
+// a test looks at, so that it holds whichever end the walk takes first.
+const padding = (): object[] => Array.from({ length: 70 }, (_, index) => ({ index }));
+
 test('primitives compare by SameValueZero, or by Object.is', () => {
   assert.equal(equal(1, 1), true);
   assert.equal(equal('a', 'a'), true);
@@ -92,6 +99,24 @@ test('primitives compare by SameValueZero, or by Object.is', () => {
   assert.equal(equal(Symbol('a'), Symbol('a')), false);
   assert.equal(equal({}, null), false);
   assert.equal(equal([], ''), false);
+});
+
+test('two values compare in a record, an array or a Map as they do by themselves, under a mask or not', () => {
+  const values = [undefined, null, 0, 1, '', Number.NaN, {}, []];
+  const holders: ((value: unknown) => unknown)[] = [
+    (value) => ({ held: value }),
+    (value) => [value],
+    (value) => new Map([['held', value]]),
+  ];
+  for (const options of [{}, { omit: { other: true } }] as EqualMasks<unknown>[]) {
+    for (const hold of holders) {
+      for (const [row, x] of values.entries()) {
+        for (const [column, y] of values.entries()) {
+          assert.equal(equal(hold(x), hold(y), options), row === column, `${String(x)} and ${String(y)}`);
+        }
+      }
+    }
+  }
 });
 
 test('records compare by their own enumerable string keys, in any order', () => {
@@ -132,11 +157,36 @@ test('arrays compare by length and index, and a hole differs from undefined', ()
   assert.equal(equal({ length: 0 }, []), false);
 });
 
+test('two arrays that differ at one index differ, whichever index it is', () => {
+  for (let length = 1; length <= 5; length += 1) {
+    const list = Array.from({ length }, (_, index) => index);
+    for (let index = 0; index < length; index += 1) {
+      const other = list.with(index, -1);
+      assert.equal(equal(list, other), false, `index ${index} of ${length}`);
+      assert.equal(equal<unknown>(list, other, { omit: {} }), false, `index ${index} of ${length}, under a mask`);
+      assert.equal(equal(Int8Array.from(list), Int8Array.from(other)), false, `index ${index} of ${length}, typed`);
+    }
+  }
+});
+
+test('an array is asked for no index past its end', () => {
+  const asked: PropertyKey[] = [];
+  const watched = new Proxy([1, , 3], {
+    get: (list, key) => (asked.push(key), Reflect.get(list, key) as unknown),
+    has: (list, key) => (asked.push(key), Reflect.has(list, key)),
+  });
+  assert.equal(equal(watched, [1, , 3]), true);
+  assert.deepEqual([...new Set(asked)].sort(), ['0', '1', '2', 'length']);
+});
+
 test('Map values compare deeply, Map keys and Set elements by identity', () => {
   assert.equal(equal(new Map([['a', { b: 1 }]]), new Map([['a', { b: 1 }]])), true);
   assert.equal(equal(new Map([['a', 1]]), new Map([['a', 2]])), false);
   assert.equal(equal(new Map([['a', 1]]), new Map([['b', 1]])), false);
   assert.equal(equal(new Map([['a', 1]]), new Map()), false);
+  assert.equal(equal(new Map(), new Map([['a', 1]])), false);
+  // A key holding undefined is still a key.
+  assert.equal(equal(new Map([['a', undefined]]), new Map([['b', undefined]])), false);
   assert.equal(equal(new Map([[Number.NaN, 1]]), new Map([[Number.NaN, 1]])), true);
   assert.equal(equal(new Map([[{ k: 1 }, 1]]), new Map([[{ k: 1 }, 1]])), false);
   const key = { k: 1 };
@@ -195,6 +245,17 @@ test('class instances, functions and unlisted built-ins compare by identity', ()
   // A subclass of Map is not a Map of the support table.
   class Registry extends Map<string, number> {}
   assert.equal(equal(new Registry([['a', 1]]), new Registry([['a', 1]])), false);
+  // An `equals` method is called on Temporal objects only, told by their tag.
+  class Money {
+    equals(): boolean {
+      return true;
+    }
+  }
+  class Tagged extends Money {
+    readonly [Symbol.toStringTag] = 'Money';
+  }
+  assert.equal(equal(new Money(), new Money()), false);
+  assert.equal(equal(new Tagged(), new Tagged()), false);
   // An object posing as a Temporal object without an equals method.
   const tagged = (): object => Object.create({ [Symbol.toStringTag]: 'Temporal.Fake' }) as object;
   const fake = tagged();
@@ -217,6 +278,27 @@ test('Temporal objects compare by their equals, durations field by field', () =>
     equal(Temporal.Duration.from({ seconds: 1, milliseconds: 500 }), Temporal.Duration.from({ milliseconds: 1500 })),
     false,
   );
+});
+
+test('two durations that differ by one unit differ, whichever unit it is', () => {
+  const units = [
+    'years',
+    'months',
+    'weeks',
+    'days',
+    'hours',
+    'minutes',
+    'seconds',
+    'milliseconds',
+    'microseconds',
+    'nanoseconds',
+  ] as const;
+  const fields = Object.fromEntries(units.map((unit, index) => [unit, index + 1]));
+  const duration = Temporal.Duration.from(fields);
+  assert.equal(equal(duration, Temporal.Duration.from(fields)), true);
+  for (const unit of units) {
+    assert.equal(equal(duration, duration.with({ [unit]: 99 })), false, unit);
+  }
 });
 
 test('cycles end, and two cycles that no walk tells apart are equal', () => {
@@ -254,6 +336,89 @@ test('cycles end, and two cycles that no walk tells apart are equal', () => {
   };
   assert.equal(equal(ring(500, 499), ring(500, 499)), true);
   assert.equal(equal(ring(500, 499), ring(500, -1)), false);
+});
+
+test('the walk of a cycle ends, wherever it is entered, and finds the one value that differs in it', () => {
+  // A node reads its successor through `budget`: a walk that goes round for ever throws instead of never ending.
+  let budget = 0;
+  const chain = (values: readonly string[], back: number): object => {
+    const nodes: object[] = values.map((value, index) =>
+      Object.defineProperty({ value }, 'next', {
+        enumerable: true,
+        get: () => {
+          budget -= 1;
+          assert.ok(budget > 0, 'the walk does not end');
+          return nodes[index + 1] ?? nodes[back];
+        },
+      }),
+    );
+    return nodes[0]!;
+  };
+  const omitted: Record<string, unknown> = { absent: true };
+  omitted['next'] = omitted;
+  const picked: Record<string, unknown> = { value: true };
+  picked['next'] = picked;
+  for (const options of [{}, { omit: omitted as UntypedMask }, { pick: picked as UntypedMask }]) {
+    // A cycle of one to four nodes, all alike, against another one at the end of a chain: every pair of nodes is met.
+    for (const before of [0, 1, 70]) {
+      for (const [one, two] of [1, 2, 3, 4].flatMap((left) => [1, 2, 3, 4].map((right) => [left, right] as const))) {
+        const ring = chain(new Array<string>(one).fill('v'), 0);
+        const values = new Array<string>(before + two).fill('v');
+        budget = 1000;
+        assert.equal(equal(ring, chain(values, before), options), true, `${one}, then ${two} after ${before}`);
+        for (let index = before; index < values.length; index += 1) {
+          budget = 1000;
+          const other = chain(values.with(index, 'w'), before);
+          assert.equal(
+            equal(ring, other, options),
+            false,
+            `${one}, then ${two} after ${before}, not alike at ${index}`,
+          );
+        }
+      }
+    }
+  }
+});
+
+test('an object reached beside several others is compared with each of them', () => {
+  for (const options of WAYS) {
+    const one = { value: 1 };
+    for (let count = 1; count <= 4; count += 1) {
+      const others = Array.from({ length: count }, () => ({ value: 1 }));
+      const compared = (against: readonly object[]): boolean =>
+        equal<unknown>(
+          [...padding(), ...against.map(() => one), ...padding()],
+          [...padding(), ...against, ...padding()],
+          options,
+        );
+      assert.equal(compared(others), true);
+      for (let index = 0; index < count; index += 1) {
+        assert.equal(compared(others.with(index, { value: 2 })), false, `the one that differs is ${index} of ${count}`);
+      }
+    }
+  }
+});
+
+test('once pairs are remembered, a pair is compared once, however many places hold it', () => {
+  for (const options of WAYS) {
+    let reads = 0;
+    const counted = (): object =>
+      Object.defineProperty({}, 'value', {
+        enumerable: true,
+        get: () => {
+          reads += 1;
+          return 1;
+        },
+      });
+    const one = counted();
+    const others = [counted(), counted(), counted()];
+    const places = [...others, ...others, ...others];
+    const left = [...padding(), ...places.map(() => one), ...padding()];
+    const right = [...padding(), ...places, ...padding()];
+    assert.equal(equal<unknown>(left, right, options), true);
+    // Three pairs, each read on both sides.
+    assert.equal(reads, 6);
+  }
 });
 
 test('an aliased subtree is compared once, not once per path that reaches it', () => {
@@ -294,6 +459,19 @@ test('options outside their type are a bug of the caller', () => {
   assert.throws(() => equal(1, 1, { equality: 'loose' as unknown as 'SameValue' }), TypeError);
   assert.throws(() => equal(1, 1, { symbols: 'yes' as unknown as boolean }), TypeError);
   assert.equal(equal(1, 1, { equality: 'SameValueZero', symbols: false }), true);
+});
+
+test('a refusal names the option it refuses, or the entry of its mask', () => {
+  for (const [options, message] of [
+    [{ equality: 'loose' }, 'equality: loose'],
+    [{ symbols: 'yes' }, 'symbols: yes'],
+    [{ pick: 1 }, 'not a mask: pick'],
+    [{ omit: 1 }, 'not a mask: omit'],
+    [{ pick: { a: 1 } }, 'not a mask: a'],
+    [{ omit: { a: 1 } }, 'not a mask: a'],
+  ] as const) {
+    assert.throws(() => equal({ a: {} }, { a: {} }, options as never), { name: 'TypeError', message });
+  }
 });
 
 const primitive = fc.oneof(fc.double(), fc.integer(), fc.bigInt(), fc.string(), fc.boolean(), fc.constant(undefined));
@@ -374,6 +552,30 @@ test('pick compares only the fields a mask names; a field both lack is equal, on
   assert.equal(equal([saved], [current, current], { pick: { id: true } }), false);
 });
 
+test('a mask that names no field of two records, or all of them, leaves the answer as it is', () => {
+  const records: object[] = [
+    {},
+    { a: undefined },
+    { b: undefined },
+    { a: 1 },
+    { b: 1 },
+    { a: 1, b: undefined },
+    { a: 1, b: 1 },
+  ];
+  for (const [row, x] of records.entries()) {
+    for (const [column, y] of [...records, ...records.map(twin)].entries()) {
+      const expected = row === column % records.length;
+      const pair = `${row} and ${column}`;
+      assert.equal(equal(x, y), expected, pair);
+      assert.equal(equal(x, y, { omit: { other: true } as UntypedMask }), expected, `omit, ${pair}`);
+      assert.equal(equal(x, y, { pick: { a: true, b: true, other: true } as UntypedMask }), expected, `pick, ${pair}`);
+      // An entry that holds undefined names no field.
+      assert.equal(equal(x, y, { omit: { a: undefined } as never }), expected, `omit of undefined, ${pair}`);
+      assert.equal(equal(x, y, { pick: { a: undefined } as never }), true, `pick of undefined, ${pair}`);
+    }
+  }
+});
+
 test('a mask walks into records and arrays only: under any other value, it compares the value whole', () => {
   const left = { map: new Map([['k', { a: 1, b: 1 }]]), at: new Date(0) };
   const right = { map: new Map([['k', { a: 1, b: 2 }]]), at: new Date(0) };
@@ -385,7 +587,6 @@ test('a mask walks into records and arrays only: under any other value, it compa
 test('the memory of pairs is kept per mask: a pair equal under one mask is compared again under another', () => {
   // Past 64 pairs, pairs are remembered. `shared` is reached first under the mask that omits `x`, where it equals
   // `other`, then under no mask at all, where it differs; one memory for both would answer true.
-  const padding = (): object[] => Array.from({ length: 70 }, (_, index) => ({ index }));
   const shared = { x: 1, y: 1 };
   const other = { x: 2, y: 1 };
   const left = { whole: shared, masked: shared, padding: padding() };

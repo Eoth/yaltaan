@@ -3,6 +3,7 @@
 // significant digits (`maximumSignificantDigits`).
 // Blind spots: Intl.NumberFormat cannot judge a rounding to more than 100 fractional digits, nor to a place above
 // the 21st significant digit; there the laws of order and idempotence hold alone.
+// The table of what each function of the module refuses is here too, parseNumber and the bigint conversions included.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
@@ -11,8 +12,11 @@ import { declareAdversarial, fc, HostileError } from '@yaltaan/testing';
 import { liveCodes } from '../../../../scripts/check-issue-codes.ts';
 import {
   approxEqual,
+  bigIntToNumber,
   clamp,
   inRange,
+  numberToBigInt,
+  parseNumber,
   round,
   type Bounds,
   type NumberIssue,
@@ -39,6 +43,48 @@ const same = (actual: number, expected: number, message?: string): void => {
   assert.ok(Object.is(actual, expected), message ?? `${String(actual)} is not ${String(expected)}`);
 };
 
+test('a refusal says which argument it refuses, by its name first', () => {
+  // What a caller without types may pass.
+  const text = '1' as unknown as number;
+  const one = 1 as unknown as string;
+  const cases: readonly [call: () => unknown, error: typeof TypeError | typeof RangeError, start: string][] = [
+    [() => parseNumber(one), TypeError, 'parseNumber reads a string'],
+    [() => parseNumber('1', { decimal: one }), TypeError, 'decimal must be a string'],
+    [() => parseNumber('1', { decimal: '..' }), RangeError, 'decimal must be one code unit'],
+    [() => parseNumber('1', { grouping: one }), TypeError, 'grouping must be a string'],
+    [() => parseNumber('1', { grouping: '' }), RangeError, 'grouping must be one code unit'],
+    [() => parseNumber('1', { grouping: '.' }), RangeError, 'decimal and grouping must differ'],
+    [() => parseNumber('1', { exponent: one as unknown as boolean }), TypeError, 'exponent must be a boolean'],
+    [() => parseNumber('1', { maxLength: -1 }), RangeError, 'maxLength must be a non-negative integer'],
+    [() => clamp(text, {}), TypeError, 'value must be a number'],
+    [() => clamp(1, { min: text }), TypeError, 'a bound must be a number'],
+    [() => clamp(1, { max: text }), TypeError, 'a bound must be a number'],
+    [() => clamp(1, { max: Number.NaN }), RangeError, 'a bound must not be NaN'],
+    [() => clamp(1, { min: 2, max: 1 }), RangeError, 'min must not be above max'],
+    [() => inRange(text, {}), TypeError, 'value must be a number'],
+    [() => inRange(1, { min: text }), TypeError, 'a bound must be a number'],
+    [() => inRange(1, { max: text }), TypeError, 'a bound must be a number'],
+    [() => inRange(1, { min: Number.NaN }), RangeError, 'a bound must not be NaN'],
+    [() => inRange(1, { min: 2, max: 1 }), RangeError, 'min must not be above max'],
+    [() => inRange(1, { exclusive: 'neither' as 'min' }), TypeError, 'exclusive: neither'],
+    [() => approxEqual(text, 1, { absolute: 1 }), TypeError, 'a must be a number'],
+    [() => approxEqual(1, text, { absolute: 1 }), TypeError, 'b must be a number'],
+    [() => approxEqual(1, 1, {} as Tolerance), TypeError, 'approxEqual needs an absolute or a relative tolerance'],
+    [() => approxEqual(1, 1, { absolute: text }), TypeError, 'absolute must be a number, not string'],
+    [() => approxEqual(1, 1, { absolute: -1 }), RangeError, 'absolute must be a number from 0 to Infinity'],
+    [() => approxEqual(1, 1, { relative: text }), TypeError, 'relative must be a number, not string'],
+    [() => approxEqual(1, 1, { relative: 1.5 }), RangeError, 'relative must be a number from 0 to 1'],
+    [() => round(text, { mode: 'ceil' }), TypeError, 'value must be a number'],
+    [() => round(1, { digits: 0.5, mode: 'ceil' }), RangeError, 'digits must be a safe integer'],
+    [() => round(1, { mode: 'up' as RoundingMode }), TypeError, 'mode: up'],
+    [() => bigIntToNumber(1 as unknown as bigint), TypeError, 'bigIntToNumber reads a bigint'],
+    [() => numberToBigInt(text), TypeError, 'value must be a number'],
+  ];
+  for (const [call, error, start] of cases) {
+    assert.throws(call, { name: error.name, message: new RegExp(`^${start}`) }, String(call));
+  }
+});
+
 test('clamp brings a value within its bounds, and leaves one within them as it is', () => {
   assert.equal(clamp(12, { min: 0, max: 10 }), 10);
   assert.equal(clamp(-3, { min: 0, max: 10 }), 0);
@@ -53,6 +99,15 @@ test('clamp brings a value within its bounds, and leaves one within them as it i
   assert.throws(() => clamp(1, { min: Number.NaN }), RangeError);
   assert.throws(() => clamp('1' as unknown as number, {}), TypeError);
   assert.throws(() => clamp(1, { max: '2' as unknown as number }), TypeError);
+});
+
+test('clamp keeps the sign of a zero, whichever zero the bound is', () => {
+  for (const zero of [0, -0]) {
+    for (const limit of [0, -0]) {
+      same(clamp(zero, { min: limit }), zero);
+      same(clamp(zero, { max: limit }), zero);
+    }
+  }
 });
 
 test('inRange is closed by default and leaves out the bounds exclusive names', () => {
@@ -266,6 +321,18 @@ test('round to fractional digits gives what Intl.NumberFormat writes', () => {
     }),
     PROPERTIES,
   );
+});
+
+test('round gives what Intl.NumberFormat writes for every hundredth from -1.5 to 1.5, ties below 1 included', () => {
+  for (let hundredths = -150; hundredths <= 150; hundredths += 1) {
+    const x = hundredths / 100;
+    for (const digits of [0, 1]) {
+      for (const mode of MODES) {
+        const written = intl({ maximumFractionDigits: digits, roundingMode: mode }).format(x);
+        same(round(x, { digits, mode }), Number(written), `${String(x)} to ${String(digits)} by ${mode}: ${written}`);
+      }
+    }
+  }
 });
 
 test('round to tens and above gives what Intl.NumberFormat writes at the same significant digits', () => {

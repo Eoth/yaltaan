@@ -46,7 +46,10 @@ test('format receives the issue itself and must return a string', () => {
     },
   });
   assert.equal(seen, issue);
-  assert.throws(() => toStandardIssue(issue, { format: () => 3 as unknown as string }), TypeError);
+  assert.throws(() => toStandardIssue(issue, { format: () => 3 as unknown as string }), {
+    name: 'TypeError',
+    message: /^format returned a number/,
+  });
   assert.throws(() => toStandardIssue(issue, { format: undefined as unknown as IssueFormatter }), TypeError);
 });
 
@@ -64,6 +67,39 @@ test('a { key } segment becomes the current index of its element', () => {
   assert.deepEqual(toStandardIssue(issue, { format: byCode, resolveKey: byId }).path, ['lines', 1, 'quantity']);
 });
 
+test('each { key } segment becomes the index resolveKey answers, and the first without one cuts the path', () => {
+  const answer = fc.oneof({ arbitrary: fc.nat(3), weight: 4 }, fc.constantFrom(-1, undefined, Number.MAX_SAFE_INTEGER));
+  // The key of a segment is the answer it gets.
+  const segment = fc.oneof(
+    fc.string(),
+    fc.nat(),
+    answer.map((key) => ({ key })),
+  );
+  fc.assert(
+    fc.property(fc.array(segment), (path) => {
+      const parents: Path[] = [];
+      const resolveKey = (held: KeySegment, parent: Path): number | undefined => {
+        parents.push(parent);
+        return held.key as number | undefined;
+      };
+      const standard = toStandardIssue({ code: 'a.b', path }, { format: byCode, resolveKey });
+      const cut = path.findIndex((held) => typeof held === 'object' && (held.key === undefined || held.key === -1));
+      const kept = cut === -1 ? path : path.slice(0, cut);
+      assert.deepEqual(
+        standard.path ?? [],
+        kept.map((held) => (typeof held === 'object' ? held.key : held)),
+      );
+      // Each segment is asked with the path above it as the issue holds it, identities included, and none past the cut.
+      const asked = [...path.keys()].filter((index) => typeof path[index] === 'object' && (cut === -1 || index <= cut));
+      assert.deepEqual(
+        parents,
+        asked.map((index) => path.slice(0, index)),
+      );
+    }),
+    { seed: 19, numRuns: 200 },
+  );
+});
+
 test('a { key } segment that cannot be resolved cuts the path before it, on the array', () => {
   const gone: Issue = { code: 'schema.too_small', path: ['lines', { key: 'zz' }, 'quantity'] };
   assert.deepEqual(toStandardIssue(gone, { format: byCode, resolveKey: byId }).path, ['lines']);
@@ -79,7 +115,7 @@ test('resolveKey must answer an index, -1 or undefined', () => {
   for (const answer of [1.5, -2, Number.NaN, Number.MAX_SAFE_INTEGER + 1, '0', null]) {
     assert.throws(
       () => toStandardIssue(issue, { format: byCode, resolveKey: () => answer as number }),
-      TypeError,
+      { name: 'TypeError', message: /^resolveKey returned / },
       String(answer),
     );
   }
@@ -118,7 +154,11 @@ test('a Standard Schema issue that breaks the interface is a bug of its validato
     { message: 'm', path: [{ key: {} }] },
     { message: 'm', path: [{ key: undefined }] },
   ]) {
-    assert.throws(() => fromStandardIssue(issue as unknown as StandardIssue), TypeError, JSON.stringify(issue));
+    assert.throws(
+      () => fromStandardIssue(issue as unknown as StandardIssue),
+      { name: 'TypeError', message: /^not a Standard Schema issue: / },
+      JSON.stringify(issue),
+    );
   }
 });
 

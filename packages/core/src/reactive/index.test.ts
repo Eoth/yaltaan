@@ -247,6 +247,7 @@ test('a listener that throws does not stop the others; one error is thrown as it
   const both = caught(() => a.set(2));
   assert.ok(both instanceof AggregateError);
   assert.deepEqual(both.errors, [first, second]);
+  assert.match(both.message, /listeners of this graph/);
   assert.equal(a.get(), 2);
 
   const failure = new Error('run');
@@ -570,6 +571,56 @@ test('a dependency must be a node of the same graph; the list is copied', () => 
   deps[0] = b;
   assert.equal(first.get(), 1);
   assert.equal(one.derived([], () => 'constant').get(), 'constant');
+});
+
+test('an object that only looks like a node of the graph is refused, as a dependency and as the node to rewire', () => {
+  const graph = createGraph();
+  const node = graph.derived([graph.source(1)], (...values: number[]) => values.length);
+  const alike = { graph, compute: () => 1, deps: [], get: () => 1, subscribe: () => () => {} };
+  for (const forged of [alike, {}, null, undefined] as ReadableNode<number>[]) {
+    assert.throws(() => graph.derived([forged], (value) => value), {
+      name: 'TypeError',
+      message: 'a dependency is not a node of this graph',
+    });
+    assert.throws(
+      () => {
+        rewire(node, [forged]);
+      },
+      { name: 'TypeError', message: 'a dependency is not a node of this graph' },
+    );
+    assert.throws(
+      () => {
+        rewire(forged, []);
+      },
+      { name: 'TypeError', message: 'only a derived node is rewired' },
+    );
+  }
+  assert.equal(node.get(), 1);
+});
+
+test('an error returned and the same error thrown are two outcomes, for dependents and for listeners', () => {
+  const graph = createGraph();
+  const error = new Error('returned, then thrown');
+  const fails = graph.source(false);
+  const inner = graph.derived([fails], (thrown) => {
+    if (thrown) {
+      throw error;
+    }
+    return error;
+  });
+  const outer = graph.derived([inner], (value) => [value]);
+  let calls = 0;
+  inner.subscribe(() => (calls += 1));
+  assert.deepEqual(outer.get(), [error]);
+  fails.set(true);
+  assert.equal(calls, 1);
+  assert.equal(
+    caught(() => outer.get()),
+    error,
+  );
+  fails.set(false);
+  assert.equal(calls, 2);
+  assert.deepEqual(outer.get(), [error]);
 });
 
 test('values compare by Object.is: NaN stays NaN without a notification, -0 replaces 0', () => {

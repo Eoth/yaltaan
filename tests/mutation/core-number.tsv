@@ -1,0 +1,47 @@
+# The faults of scripts/mutate.ts in packages/core/src/number/ that no test can catch, since the code gives the same
+# answers with them, each with its reason. A fault that a test catches, or that is gone from the code, is refused.
+file	function	line	planted	reason
+packages/core/src/number/index.ts		const SMALLEST_NORMAL = «2.2250738585072014e-308»;	1	speed only: from the smallest normal number to 1, the exact comparison accepts every text of at most 15 digits (DBL_DIG)
+packages/core/src/number/index.ts		const MAX_SAFE = «9_007_199_254_740_991n»;	9007199254740992n	2 ** 53 and its opposite are numbers too: the comparison with BigInt(number) accepts them
+packages/core/src/number/index.ts	parseNumber	const groupCode = grouping === undefined ? -«1» : separator('grouping', grouping);	2	charCodeAt gives 0 to 65,535 or NaN: -2 is no more a code unit than -1, and no group is read
+packages/core/src/number/index.ts	parseNumber	let canonical = «true»;	false	speed only: plainText copies a text already written as Number reads it, and gives the same one
+packages/core/src/number/index.ts	parseNumber	canonical = «text[0] === '-'»;	false	speed only: plainText copies a text already written as Number reads it, and gives the same one
+packages/core/src/number/index.ts	parseNumber	canonical = text[«0»] === '-';	1	a text whose second code unit is `-` after a sign is refused below; for any other, speed only: plainText copies it
+packages/core/src/number/index.ts	parseNumber	canonical = text[0] === «'-'»;	''	speed only: plainText copies a text already written as Number reads it, and gives the same one
+packages/core/src/number/index.ts	parseNumber	canonical &&= «decimal === '.'»;	false	speed only: plainText copies a text already written as Number reads it, and gives the same one
+packages/core/src/number/index.ts	parseNumber	canonical &&= decimal === «'.'»;	''	speed only: plainText copies a text already written as Number reads it, and gives the same one
+packages/core/src/number/index.ts	parseNumber	const plain = «canonical» ? text : plainText(text, negative, mantissaEnd, decimalCode);	false	speed only: plainText copies a text already written as Number reads it, and gives the same one
+packages/core/src/number/index.ts	parseNumber	if («digits <= ALWAYS_EXACT_DIGITS» && Math.abs(value) >= SMALLEST_NORMAL) {	false	speed only: the exact comparison below accepts every text of at most 15 digits read as a normal number (DBL_DIG)
+packages/core/src/number/index.ts	parseNumber	if (digits «<=» ALWAYS_EXACT_DIGITS && Math.abs(value) >= SMALLEST_NORMAL) {	<	speed only: the exact comparison below accepts every text of at most 15 digits read as a normal number (DBL_DIG)
+packages/core/src/number/index.ts	parseNumber	if (digits <= ALWAYS_EXACT_DIGITS && «Math.abs(value) >= SMALLEST_NORMAL») {	false	speed only: the exact comparison below accepts every text of at most 15 digits read as a normal number (DBL_DIG)
+packages/core/src/number/index.ts	parseNumber	if (digits <= ALWAYS_EXACT_DIGITS && Math.abs(value) «>=» SMALLEST_NORMAL) {	>	no text of at most 15 digits reads as the smallest normal number: 2.22507385850720e-308 is below it, 2.22507385850721e-308 above
+packages/core/src/number/index.ts	parseNumber#2	«return ok(value);»		speed only: the exact comparison below accepts every text of at most 15 digits read as a normal number (DBL_DIG)
+packages/core/src/number/index.ts	parseNumber	(«digits > MOST_PRECISE_DIGITS» || significant(magnitude.toPrecision(digits)) !== significant(plain)) &&	true	speed only: toPrecision gives the decimal nearest to the number, so a text equal to it is within half a unit, and isWithinHalfUnit says so
+packages/core/src/number/index.ts	parseNumber	(digits «>» MOST_PRECISE_DIGITS || significant(magnitude.toPrecision(digits)) !== significant(plain)) &&	>=	speed only: toPrecision gives the decimal nearest to the number, so a text equal to it is within half a unit, and isWithinHalfUnit says so
+packages/core/src/number/index.ts	parseNumber	(digits > MOST_PRECISE_DIGITS || «significant(magnitude.toPrecision(digits)) !== significant(plain)») &&	true	speed only: toPrecision gives the decimal nearest to the number, so a text equal to it is within half a unit, and isWithinHalfUnit says so
+packages/core/src/number/index.ts	significantDigits	let digit = «0»;	1	only the distance between two positions is read: both move by one, and none is still -1
+packages/core/src/number/index.ts	significantDigits	let last = «-1»;	1	last is set with first, and not read while first is -1
+packages/core/src/number/index.ts	significantDigits	let last = -«1»;	2	last is set with first, and not read while first is -1
+packages/core/src/number/index.ts	significantDigits	for (let index = 0; index «<» mantissaEnd; index += 1) {	<=	the code unit at mantissaEnd is an exponent mark, or past the end: no digit
+packages/core/src/number/index.ts	plainText	for (let index = 0; index «<» mantissaEnd; index += 1) {	<=	the code unit at mantissaEnd is an exponent mark, or past the end: no digit, nor the decimal separator, which cannot be `e` or `E`
+packages/core/src/number/index.ts	significant	const mantissa = («end === -1» ? written : written.slice(0, end)).replace(/^-|\./g, '');	true	speed only: texts equal with their exponents have equal digits, and the exact comparison decides on the others; a bigint has no exponent
+packages/core/src/number/index.ts	isWithinHalfUnit	const difference = exponent «>=» 0 ? BigInt(digits) * power - BigInt(y) : BigInt(digits) * scale - BigInt(y) * power;	>	at an exponent of 0, power is 1: both branches give the same value
+packages/core/src/number/index.ts	isWithinHalfUnit	const difference = exponent >= «0» ? BigInt(digits) * power - BigInt(y) : BigInt(digits) * scale - BigInt(y) * power;	1	at an exponent of 0, power is 1: both branches give the same value
+packages/core/src/number/index.ts	isWithinHalfUnit	return 2n * (difference «<» 0n ? -difference : difference) <= (exponent >= 0 ? power : scale);	<=	a difference of 0n is its own opposite
+packages/core/src/number/index.ts	isWithinHalfUnit	return 2n * (difference < «0n» ? -difference : difference) <= (exponent >= 0 ? power : scale);	1n	the only bigint below 1n and not below 0n is 0n, its own opposite
+packages/core/src/number/index.ts	isWithinHalfUnit	return 2n * (difference < 0n ? -difference : difference) <= (exponent «>=» 0 ? power : scale);	>	at an exponent of 0, power is 1: both branches give the same value
+packages/core/src/number/index.ts	isWithinHalfUnit	return 2n * (difference < 0n ? -difference : difference) <= (exponent >= «0» ? power : scale);	1	at an exponent of 0, power is 1: both branches give the same value
+packages/core/src/number/index.ts	roundsAway	«break;»		the last clause of its switch: what follows the switch runs with or without it
+packages/core/src/number/index.ts	round	const negative = value «<» 0;	<=	value is not 0 there: a zero is returned above
+packages/core/src/number/index.ts	round	const head = kept «>» 0 ? mantissa.slice(0, kept) : '';	>=	with kept at 0, slice(0, 0) is '' too
+packages/core/src/number/index.ts	round	const dropped = «kept >= 0» ? mantissa.charCodeAt(kept) - ZERO : 0;	true	with kept below 0, rest is true: roundsAway only asks whether dropped is 5 or more, and neither 0, 1 nor NaN is
+packages/core/src/number/index.ts	round	const dropped = kept >= 0 ? mantissa.charCodeAt(kept) - ZERO : «0»;	1	with kept below 0, rest is true: roundsAway only asks whether dropped is 5 or more, and neither 0, 1 nor NaN is
+packages/core/src/number/index.ts	round	const lastKept = «head === ''» ? 0 : head.charCodeAt(head.length - 1) - ZERO;	false	lastKept is only read for its parity: the NaN that an empty head gives is not odd, as 0 is not
+packages/core/src/number/index.ts	round	const lastKept = head === «''» ? 0 : head.charCodeAt(head.length - 1) - ZERO;	'mutant'	lastKept is only read for its parity: the NaN that an empty head gives is not odd, as 0 is not
+packages/core/src/number/index.ts	round	const lastKept = head === '' ? 0 : head.charCodeAt(head.length - 1) «-» ZERO;	+	lastKept is only read for its parity, and twice ZERO is even
+packages/core/src/number/index.ts	bigIntToNumber	if («value >= -MAX_SAFE» && value <= MAX_SAFE) {	false	speed only: the comparison with BigInt(number) below accepts every safe integer
+packages/core/src/number/index.ts	bigIntToNumber	if (value «>=» -MAX_SAFE && value <= MAX_SAFE) {	>	speed only: the comparison with BigInt(number) below accepts every safe integer
+packages/core/src/number/index.ts	bigIntToNumber	if (value >= «-MAX_SAFE» && value <= MAX_SAFE) {	MAX_SAFE	speed only: the comparison with BigInt(number) below accepts every safe integer
+packages/core/src/number/index.ts	bigIntToNumber	if (value >= -MAX_SAFE && «value <= MAX_SAFE») {	false	speed only: the comparison with BigInt(number) below accepts every safe integer
+packages/core/src/number/index.ts	bigIntToNumber	if (value >= -MAX_SAFE && value «<=» MAX_SAFE) {	<	speed only: the comparison with BigInt(number) below accepts every safe integer
+packages/core/src/number/index.ts	bigIntToNumber	«return ok(number);»		speed only: the comparison with BigInt(number) below accepts every safe integer

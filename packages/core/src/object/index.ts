@@ -253,7 +253,7 @@ function strip(value: unknown, mask: object, symbols: boolean, redacting: boolea
  * @pure
  * @sharing structural
  * @complexity O(m) (m = mask entries reached, over every element of the arrays walked)
- * @throws TypeError when `mask` or one of its entries is neither `true` nor a plain object
+ * @throws TypeError when `mask` or one of its entries is neither `true` nor a plain object; `undefined` names no field
  * @throws TypeError when `symbols` is not a boolean
  * @throws what a getter or a Proxy trap throws, unchanged
  * @throws RangeError when the mask refers to itself and the value is cyclic or deeper than the call stack
@@ -276,7 +276,7 @@ export function pick<T, const M extends Mask<T>>(
  * @pure
  * @sharing structural
  * @complexity O(n) (n = keys of the records walked)
- * @throws TypeError when `mask` or one of the entries read is neither `true` nor a plain object
+ * @throws TypeError when `mask` or an entry read is neither `true` nor a plain object; `undefined` names no field
  * @throws TypeError when `symbols` is not a boolean
  * @throws what a getter or a Proxy trap throws, unchanged
  * @throws RangeError when the mask refers to itself and the value is cyclic or deeper than the call stack
@@ -299,7 +299,7 @@ export function omit<T, const M extends Mask<T>>(
  * @pure
  * @sharing structural
  * @complexity O(n) (n = keys of the records walked)
- * @throws TypeError when `mask` or one of the entries read is neither `true` nor a plain object
+ * @throws TypeError when `mask` or an entry read is neither `true` nor a plain object; `undefined` names no field
  * @throws TypeError when `symbols` is not a boolean
  * @throws what a getter or a Proxy trap throws, unchanged
  * @throws RangeError when the mask refers to itself and the value is cyclic or deeper than the call stack
@@ -520,7 +520,7 @@ function combine(base: unknown, overrides: unknown, concat: boolean, symbols: bo
  * @example merge({ retry: { count: 3, delay: 100 } }, { retry: { delay: 500 } }, { arrays: 'replace' })
  */
 export function merge<A, B, S extends ArrayStrategy>(base: A, overrides: B, options: MergeOptions<S>): Merged<A, B, S> {
-  const arrays: unknown = isRecord(options) ? options.arrays : undefined;
+  const arrays: unknown = (options as MergeOptions<S> | undefined)?.arrays;
   if (arrays !== 'replace' && arrays !== 'concat') {
     throw new TypeError(`arrays: ${String(arrays)}`);
   }

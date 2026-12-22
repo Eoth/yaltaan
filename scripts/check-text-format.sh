@@ -3,7 +3,8 @@
 # every editor and terminal:
 # - indentation in spaces, never a tab, by an even number of them; a line whose first non-space character is `*` is
 #   let through, since the continuation lines of a block comment (` * @param`) sit one space in;
-# - at most 120 characters per line outside Markdown, counted in characters, not bytes;
+# - at most 120 characters per line, counted in characters, not bytes, but in Markdown and in tables (`.tsv`), whose
+#   line is a record that nothing can wrap;
 # - no trailing white space outside Markdown, where two trailing spaces are a hard line break;
 # - in Markdown, outside fenced code, no paragraph or list item wrapped over several lines: with one line per
 #   paragraph, a diff names the sentence that changed and the reader's editor does the wrapping;
@@ -112,7 +113,7 @@ LC_ALL=C awk -v limit=120 '
       } else {
         rest = line
         k = gsub(/[\200-\277]/, "", rest)
-        if (length(line) - k > limit) {
+        if (length(line) - k > limit && file !~ /\.tsv$/) {
           report(file, i, sprintf("%d characters (maximum %d)", length(line) - k, limit))
         }
         if (line ~ /[ \t]$/) report(file, i, "trailing white space")

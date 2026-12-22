@@ -174,6 +174,17 @@ test('merge is associative on values laid out alike, for both array strategies',
   );
 });
 
+test('merge joins two arrays with their holes, each at its place', () => {
+  const joined = merge([, 1, ,], [2, , 3], { arrays: 'concat' });
+  assert.equal(joined.length, 6);
+  // The indexes held, a hole apart from an undefined element.
+  assert.deepEqual(Object.entries(joined), [
+    ['1', 1],
+    ['3', 2],
+    ['5', 3],
+  ]);
+});
+
 test('defaults: a value missing or undefined takes the fallback, at every depth where both are records', () => {
   fc.assert(
     fc.property(data, data, (value, fallback) => {
@@ -232,6 +243,14 @@ test('mapKeys: when fields get the same name, the last in the order of the recor
       assert.deepEqual(Object.values(mapKeys(record, () => 'one')), values.slice(-1));
     }),
   );
+});
+
+test('mapKeys: a string, a number and a symbol are names of fields', () => {
+  const name = Symbol('name');
+  for (const key of ['b', '', 1, -1, name]) {
+    const renamed: Partial<Record<PropertyKey, number>> = mapKeys({ a: 5 }, () => key);
+    assert.deepEqual([Reflect.ownKeys(renamed).length, renamed[key]], [1, 5], String(key));
+  }
 });
 
 test('mapValues and mapKeys call back once per field, in the order of the record, with the value and the key', () => {

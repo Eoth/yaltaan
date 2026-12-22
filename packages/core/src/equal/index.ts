@@ -342,7 +342,7 @@ function metUnder(mask: object, x: object, y: object, masked: Map<object, Memory
  * @complexity O(n) (n = values reached), O(n × m) at worst between two cyclic graphs (m = objects of `b`)
  * @throws TypeError when `equality` is neither 'SameValueZero' nor 'SameValue', or `symbols` is not a boolean
  * @throws TypeError when both `pick` and `omit` are given
- * @throws TypeError when a mask or one of the entries read is neither `true` nor a plain object
+ * @throws TypeError when a mask or an entry read is neither `true` nor a plain object; `undefined` names no field
  * @throws what a getter, a Proxy trap or the `equals` method of a Temporal object throws, unchanged
  * @throws TypeError when an object borrows the prototype of `Map`, `Set` or `Date` without being one
  * @since 0.1

@@ -57,7 +57,7 @@ A verdict from an in-house checker counts only once a second, independent method
 
 ## Code style
 
-- [Prettier](https://prettier.io), pinned to an exact version, with `.prettierrc.json`: 2-space indentation, 120 columns, single quotes. `.editorconfig` sets the same for every editor. No line exceeds 120 characters in any file but Markdown, comments and strings included.
+- [Prettier](https://prettier.io), pinned to an exact version, with `.prettierrc.json`: 2-space indentation, 120 columns, single quotes. `.editorconfig` sets the same for every editor. No line exceeds 120 characters in any file but Markdown and tables (`.tsv`), comments and strings included.
 - LF line endings and UTF-8 everywhere (`.gitattributes`), never a tab.
 - TypeScript: `strict`, `exactOptionalPropertyTypes`, `noUncheckedIndexedAccess`; only syntax that types can be erased from (no `enum`, `namespace` or parameter properties); `import type` for types; relative imports with their `.ts` extension; the `node:` prefix for built-in modules. Public functions declare their return types.
 - Comments say why the code is the way it is today: an invariant, a pitfall, a specification reference such as "ECMA-262 §7.2.10 SameValueZero". No dates, no ticket numbers, no account of how something was found: history lives in git.

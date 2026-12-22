@@ -243,6 +243,20 @@ test('paginate numbers pages from 0 and counts the whole collection', () => {
   assert.deepEqual(paginate(letters, event).items, ['a', 'b']);
 });
 
+test('paginate reads no element of an array outside the page', () => {
+  const read: string[] = [];
+  const letters = new Proxy(['a', 'b', 'c', 'd', 'e'], {
+    get(target, name, receiver) {
+      if (typeof name === 'string' && /^\d+$/.test(name)) {
+        read.push(name);
+      }
+      return Reflect.get(target, name, receiver) as unknown;
+    },
+  });
+  assert.deepEqual(paginate(letters, { pageIndex: 1, pageSize: 2 }).items, ['c', 'd']);
+  assert.deepEqual(read, ['2', '3']);
+});
+
 test('paginate refuses a page index or size out of range', () => {
   for (const request of [
     { pageIndex: -1, pageSize: 2 },
@@ -331,6 +345,53 @@ test('sortBy: numeric keys as toSorted orders them, missing keys after, in input
         ...items.filter((item) => !isPresent(item)),
       ];
       assert.deepEqual(ids(sortBy(items, { key: keyOf, order: descending ? 'desc' : 'asc' })), ids(expected));
+    }),
+    PROPERTIES,
+  );
+});
+
+test('sortBy: missing keys, NaN included, come last in both orders with a compare as without one', () => {
+  fc.assert(
+    fc.property(
+      elementsOf(fc.oneof(numericKey, missingKey)),
+      fc.constantFrom<'asc' | 'desc'>('asc', 'desc'),
+      (items, order) => {
+        const compare = (a: number, b: number): number => {
+          assert.ok(!Number.isNaN(a) && !Number.isNaN(b), 'a missing key never reaches compare');
+          return a - b;
+        };
+        assert.deepEqual(
+          ids(sortBy(items, { key: (item) => item.key as number, order, compare })),
+          ids(sortBy(items, { key: keyOf, order })),
+        );
+      },
+    ),
+    PROPERTIES,
+  );
+});
+
+test('sortBy: the same order where the sort of the platform asks whether a result is positive', () => {
+  // V8 only asks whether it is negative: a positive result for two equal elements would not show there.
+  const byPositive = function <T>(this: T[], compare: (a: T, b: T) => number): T[] {
+    for (let end = 1; end < this.length; end += 1) {
+      for (let at = end; at > 0 && compare(this[at - 1]!, this[at]!) > 0; at -= 1) {
+        [this[at - 1], this[at]] = [this[at]!, this[at - 1]!];
+      }
+    }
+    return this;
+  };
+  const { sort } = Array.prototype;
+  fc.assert(
+    fc.property(elementsOf(anyKey), (items) => {
+      const expected = sortBy(items, keyOf);
+      let sorted: readonly Element[];
+      Array.prototype.sort = byPositive as typeof sort;
+      try {
+        sorted = sortBy(items, keyOf);
+      } finally {
+        Array.prototype.sort = sort;
+      }
+      assert.deepEqual(ids(sorted), ids(expected));
     }),
     PROPERTIES,
   );

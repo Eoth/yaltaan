@@ -65,6 +65,25 @@ test('truncate keeps whole graphemes within both bounds, the omission included',
   assert.equal(truncate('abc', { maxGraphemes: Number.POSITIVE_INFINITY }), 'abc');
 });
 
+test('a refusal starts with the name of the argument it refuses', () => {
+  const notText = 1 as unknown as string;
+  const refusals: readonly (readonly [name: string, call: () => unknown])[] = [
+    ['text', () => graphemeLength(notText)],
+    ['text', () => truncate(notText, { maxGraphemes: 3 })],
+    ['maxGraphemes', () => truncate('abc', { maxGraphemes: '2' as unknown as number })],
+    ['maxGraphemes', () => truncate('abc', { maxGraphemes: 1.5, maxLength: 2 })],
+    ['maxLength', () => truncate('abc', { maxLength: '2' as unknown as number })],
+    ['maxLength', () => truncate('abc', { maxGraphemes: 2, maxLength: 1.5 })],
+    ['omission', () => truncate('abc', { maxLength: 2, omission: notText })],
+    ['text', () => slugify(notText)],
+    ['text', () => normalizeWhitespace(notText)],
+    ['text', () => findHidden(notText)],
+  ];
+  for (const [name, call] of refusals) {
+    assert.throws(call, { message: new RegExp(`^${name} must be `) });
+  }
+});
+
 test('slugify follows its written rules', () => {
   assert.equal(slugify('Cr\u00e8me br\u00fbl\u00e9e : 2 \u0153ufs'), 'creme-brulee-2-oeufs');
   assert.equal(slugify('\ufb01\u00b2 Stra\u00dfe \u0141\u00f3d\u017a'), 'fi2-strasse-lodz');
@@ -181,6 +200,50 @@ test('each ordered pair of simple code units is a grapheme boundary for Intl.Seg
   const crLf = all.split('\r\n').length - 1;
   assert.equal(endsOf(all).length, all.length - crLf);
   assert.equal(graphemeLength(all), all.length - crLf);
+});
+
+test('the segmenter reads nothing of a text of simple code units, nor of one that holds by its length', (t) => {
+  const segment = t.mock.method(Intl.Segmenter.prototype, 'segment');
+  const read = (run: () => unknown): unknown[] => {
+    segment.mock.resetCalls();
+    run();
+    return segment.mock.calls.map((call) => call.arguments[0]);
+  };
+  const units = SIMPLE.flatMap(([first, last]) => Array.from({ length: last - first + 1 }, (_, at) => first + at));
+  const simple = `\r\n${String.fromCharCode(...units)}`;
+  for (const value of [simple, ...units.map((unit) => String.fromCharCode(unit))]) {
+    assert.deepEqual(
+      read(() => graphemeLength(value)),
+      [],
+      JSON.stringify(value),
+    );
+  }
+  assert.deepEqual(
+    read(() => truncate(simple, { maxGraphemes: units.length })),
+    [],
+  );
+  // It takes over from the last simple code unit before the first that is not, which may join it.
+  for (const run of [graphemeLength, (value: string) => truncate(value, { maxGraphemes: 4, maxLength: 5 })]) {
+    assert.deepEqual(
+      read(() => run('a\r\nbe\u0301cd')),
+      ['e\u0301cd'],
+    );
+  }
+  // A text has no more graphemes than code units: as long as both bounds, it holds without a walk.
+  const held = 'e\u0301'.repeat(5);
+  assert.deepEqual(
+    read(() => truncate(held, { maxGraphemes: held.length, maxLength: held.length })),
+    [],
+  );
+});
+
+test('one segmenter is built, for the first text that needs it', (t) => {
+  const built = t.mock.method(Intl, 'Segmenter');
+  for (let count = 0; count < 3; count += 1) {
+    assert.equal(graphemeLength(ACCENTED), 1);
+    assert.equal(truncate(ACCENTED.repeat(3), { maxGraphemes: 2 }), `${ACCENTED}\u2026`);
+  }
+  assert.ok(built.mock.callCount() <= 1, `${built.mock.callCount()} segmenters`);
 });
 
 const omissions = fc.oneof(
@@ -401,6 +464,19 @@ test('truncate keeps a grapheme whose last character a window cuts in two', () =
   }
   const modifier = '\u0436'.repeat(445) + '\u{1F3FD}';
   assert.equal(truncate(modifier, { maxGraphemes: 445 }), modifier);
+});
+
+test('truncate keeps each pair of characters that join, wherever the edge of a window falls among them', () => {
+  // Surrogate pairs in a row, each second one joining the first, then a lone half on either side of a pair: the edge
+  // falls before, between and after the halves of each, in the first window and in the second.
+  const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+  for (const run of ['\u{1F469}\u{1F3FD}', '\ud800' + '\u{1F3FD}', '\u{1F3FD}' + '\udc00']) {
+    for (let padding = 0; padding <= 200; padding += 1) {
+      const value = '\u0436'.repeat(padding) + run.repeat(4);
+      const maxGraphemes = [...segmenter.segment(value)].length;
+      assert.equal(truncate(value, { maxGraphemes }), value, `after ${padding} letters`);
+    }
+  }
 });
 
 test('truncate walks the graphemes it keeps, not the rest of the text', () => {

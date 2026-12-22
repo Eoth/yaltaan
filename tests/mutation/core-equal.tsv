@@ -1,0 +1,13 @@
+# The faults of scripts/mutate.ts in packages/core/src/equal/ that no test can catch, since the code gives the same
+# answers with them, each with its reason. A fault that a test catches, or that is gone from the code, is refused.
+file	function	line	planted	reason
+packages/core/src/equal/index.ts		const REMEMBER_AFTER = «64»;	65	when the walk starts to remember pairs changes the work, not the answer: a pair not remembered is compared again, and gives the same
+packages/core/src/equal/index.ts	typedArray	for (let index = 0; index «<» x.length; index += 1) {	<=	one element more is read past the end of both: a typed array has none there, and undefined is the same as undefined
+packages/core/src/equal/index.ts	met	if («partner === undefined») {	false	the pair is then kept in `more`, where the next look finds it: `first` only spares a set for each object
+packages/core/src/equal/index.ts	met	«first.set(x, y); return false;»		the pair is then kept in `more`, where the next look finds it: `first` only spares a set for each object
+packages/core/src/equal/index.ts	equal	let pairs = «0»;	1	when the walk starts to remember pairs changes the work, not the answer: a pair not remembered is compared again, and gives the same
+packages/core/src/equal/index.ts	equal	while (pending.length > «0») {	1	the stack holds whole entries, of two items or of three: its length is never 1
+packages/core/src/equal/index.ts	equal	if («pairs < REMEMBER_AFTER») {	false	when the walk starts to remember pairs changes the work, not the answer: a pair not remembered is compared again, and gives the same; remembering from the first pair is only slower
+packages/core/src/equal/index.ts	equal	if (pairs «<» REMEMBER_AFTER) {	<=	when the walk starts to remember pairs changes the work, not the answer: a pair not remembered is compared again, and gives the same
+packages/core/src/equal/index.ts	equal	pairs += «1»;	2	when the walk starts to remember pairs changes the work, not the answer: a pair not remembered is compared again, and gives the same
+packages/core/src/equal/index.ts	equal	«mask === undefined»	false	the pairs without a mask then get a memory of their own under the key undefined, which a Map takes: the branch only spares that lookup

@@ -1,0 +1,16 @@
+# The faults of scripts/mutate.ts in packages/core/src/collection/ that no test can catch, since the code gives the same
+# answers with them, each with its reason. A fault that a test catches, or that is gone from the code, is refused.
+file	function	line	planted	reason
+packages/core/src/collection/index.ts	keyOf	return equality === 'SameValue' ? (key) => (Object.is(key, «-0») ? NEGATIVE_ZERO : key) : (key) => key;	0	the stand-in then takes the place of 0 instead of -0: the two keys stay apart, on both sides of each comparison
+packages/core/src/collection/index.ts		const MISSING = «2»;	3	MISSING is only compared for equality, and never subtracted: any rank but those of numbers and texts does
+packages/core/src/collection/index.ts	compareRanked	return (a as number) < (b as number) ? -«1» : (a as number) > (b as number) ? 1 : 0;	2	only the sign is read, by extremeBy and by compareColumns
+packages/core/src/collection/index.ts	compareRanked	return (a as number) < (b as number) ? -1 : (a as number) > (b as number) ? «1» : 0;	2	only the sign is read, by extremeBy and by compareColumns
+packages/core/src/collection/index.ts	minBy	return extremeBy(items, key, «1»);	2	only the sign of direction * compareRanked is read
+packages/core/src/collection/index.ts	maxBy	return extremeBy(items, key, -«1»);	2	only the sign of direction * compareRanked is read
+packages/core/src/collection/index.ts	columnOf	return { key: key as Column['key'], direction: order === 'asc' ? «1» : -1, compare, keys: [], ranks: [] };	2	compareColumns returns it, or its opposite, to sort, which reads only the sign
+packages/core/src/collection/index.ts	columnOf	return { key: key as Column['key'], direction: order === 'asc' ? 1 : -«1», compare, keys: [], ranks: [] };	2	compareColumns returns it, or its opposite, to sort, which reads only the sign
+packages/core/src/collection/index.ts	compareColumns	return rankI === MISSING ? «1» : -1;	2	sort reads only the sign
+packages/core/src/collection/index.ts	compareColumns	return rankI === MISSING ? 1 : -«1»;	2	sort reads only the sign
+packages/core/src/collection/index.ts	sortsAfter	return result > 0 || (!(result < 0) && positionA «>» positionB);	>=	the two positions are those of two entries of the heap: each has its own, so they are never equal
+packages/core/src/collection/index.ts	topK	let position = «0»;	1	positions are only compared with each other: where they start changes no order
+packages/core/src/collection/index.ts	topK	position += «1»;	2	positions are only compared with each other: the step between them changes no order

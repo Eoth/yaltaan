@@ -102,8 +102,9 @@ function* ends(text: string): Generator<number, void> {
   for (let size = 64; index < text.length; size *= 2) {
     let stop = Math.min(text.length, index + size);
     // Never between the halves of a surrogate pair: the segmenter would read a lone half, which joins nothing, and the
-    // character before it would end a grapheme that the other half, an accent or a skin tone, goes on.
-    if (stop < text.length && (text.charCodeAt(stop - 1) & 0xfc00) === 0xd800) {
+    // character before it would end a grapheme that the other half, an accent or a skin tone, goes on. The second half
+    // tells the pair: a first half may stand alone, before a pair that must not be parted either.
+    if ((text.charCodeAt(stop) & 0xfc00) === 0xdc00) {
       stop += 1;
     }
     const from = index;
@@ -230,7 +231,7 @@ export function slugify(text: string): string {
     const isAscii = (unit >= 0x61 && unit <= 0x7a) || (unit >= 0x30 && unit <= 0x39);
     // Every letter of the table lies in U+00DF–U+017F: a text of another script never looks it up. FOLDED[-1] would be
     // a named property looked up on the array, 17 times slower.
-    const at = isAscii || unit < 0xdf || unit > 0x17f ? -1 : FOLDABLE.indexOf(folded.charAt(index));
+    const at = unit < 0xdf || unit > 0x17f ? -1 : FOLDABLE.indexOf(folded.charAt(index));
     const kept = isAscii ? folded.charAt(index) : at === -1 ? undefined : FOLDED[at];
     if (kept === undefined) {
       separated = slug !== '';
@@ -257,7 +258,7 @@ export function normalizeWhitespace(text: string): string {
   checkText('text', text);
   const collapsed = text.replace(/\p{White_Space}+/gu, ' ');
   const start = collapsed.charCodeAt(0) === SPACE ? 1 : 0;
-  const end = collapsed.length > start && collapsed.charCodeAt(collapsed.length - 1) === SPACE ? -1 : undefined;
+  const end = collapsed.charCodeAt(collapsed.length - 1) === SPACE ? -1 : undefined;
   return collapsed.slice(start, end);
 }
 
@@ -284,7 +285,7 @@ export function findHidden(text: string): HiddenCharacter[] {
   // Bidi_Control is a part of Default_Ignorable_Code_Point: one class finds both.
   for (const match of text.matchAll(/[\p{Default_Ignorable_Code_Point}\x00-\x08\x0e-\x1f\x7f-\x84\x86-\x9f]/gu)) {
     const character = match[0];
-    const codePoint = character.codePointAt(0) ?? 0;
+    const codePoint = character.codePointAt(0)!;
     const kind = codePoint < 0xa0 ? 'control' : /\p{Bidi_Control}/u.test(character) ? 'bidi' : 'invisible';
     found.push({ index: match.index, codePoint, kind });
   }

@@ -3,7 +3,7 @@
 // grammar admits; a regular expression written from the grammar says which texts it admits, and a decimal expansion
 // in `bigint` arithmetic says which of them a number holds exactly.
 // Blind spots: the locales are the ones listed; the regular expression and the scanner were written from the same
-// grammar, so a reading both get wrong passes; texts of more than 100 significant digits are only drawn by example.
+// grammar, so a reading both get wrong passes; texts of more than 320 significant digits are only read by example.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
@@ -81,6 +81,34 @@ test('parseNumber reads groups of three only where they belong', () => {
   syntax('000,123', 3, en);
   syntax('-0,123', 2, en);
   assert.deepEqual(parseNumber('0123', en), { ok: true, value: 123 });
+});
+
+// The code units up to U+22FF: ASCII, the digits of other scripts, the spaces and the minus sign locales write.
+const UNITS: readonly string[] = Array.from({ length: 0x2300 }, (_, code) => String.fromCharCode(code));
+
+test('of the code units, only a digit, the decimal separator and an exponent mark are read inside a number', () => {
+  for (const unit of UNITS) {
+    const result = parseNumber(`1${unit}234`);
+    if (/[0-9.eE]/.test(unit)) {
+      assert.equal(unwrap(result), Number(`1${unit}234`));
+    } else {
+      assert.ok(!result.ok && result.error.code === 'number.syntax', escape(unit));
+      assert.equal(result.error.params.index, 1);
+    }
+  }
+});
+
+test('every code unit but a digit, a sign and an exponent mark can be the decimal or the group separator', () => {
+  for (const unit of UNITS) {
+    const text = `1${unit}234`;
+    if (/[0-9eE+\-\u2212]/.test(unit)) {
+      assert.throws(() => parseNumber(text, { decimal: unit }), RangeError, escape(unit));
+      assert.throws(() => parseNumber(text, { grouping: unit }), RangeError, escape(unit));
+    } else {
+      assert.equal(unwrap(parseNumber(text, { decimal: unit })), 1.234);
+      assert.equal(unwrap(parseNumber(text, { decimal: unit === '.' ? ',' : '.', grouping: unit })), 1234);
+    }
+  }
 });
 
 test('parseNumber refuses a text that says more than the number read keeps', () => {
@@ -282,6 +310,39 @@ test('a text of the grammar reads as Number reads it, when the number keeps ever
     fc.property(grammarText, (text) => {
       const plain = text.replace('\u2212', '-');
       assert.deepEqual(parseNumber(text), expected(text, plain));
+    }),
+    PROPERTIES,
+  );
+});
+
+test('next to zero, where a number keeps few digits, a text reads as its exact value says', () => {
+  for (let units = 1; units <= 200; units += 1) {
+    const text = `${String(units)}e-324`;
+    assert.deepEqual(parseNumber(text), expected(text, text), text);
+  }
+});
+
+// The exact value of a number far from 1, which has more than 100 digits, cut to 101 or more: rounded down or up, or
+// one unit further on either side.
+const longText = fc
+  .tuple(
+    fc.oneof(
+      fc.double({ min: 1e120, noDefaultInfinity: true, noNaN: true }),
+      fc.double({ min: 1e-320, max: 1e-40, noNaN: true }),
+    ),
+    fc.integer({ min: 101, max: 320 }),
+    fc.integer({ min: -1, max: 2 }),
+  )
+  .map(([x, length, step]) => {
+    const { digits, exponent } = exactDecimal(x);
+    const kept = digits.slice(0, length);
+    return `${String(BigInt(kept) + BigInt(step))}e${String(exponent + digits.length - kept.length)}`;
+  });
+
+test('a text of more than 100 digits reads when it is the exact value of the number, rounded to that length', () => {
+  fc.assert(
+    fc.property(longText, (text) => {
+      assert.deepEqual(parseNumber(text), expected(text, text));
     }),
     PROPERTIES,
   );

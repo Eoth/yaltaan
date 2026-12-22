@@ -4,7 +4,26 @@ import { test } from 'node:test';
 import { assertType, declareAdversarial, fc, HostileError, type Equal } from '@yaltaan/testing';
 
 import { equal } from '../equal/index.ts';
-import { omit, pick, redact, type Mask, type Omitted, type Picked, type Redacted, type UntypedMask } from './index.ts';
+import type { Path } from '../path/index.ts';
+import {
+  defaults,
+  get,
+  has,
+  mapKeys,
+  mapValues,
+  merge,
+  omit,
+  pick,
+  redact,
+  remove,
+  set,
+  update,
+  type Mask,
+  type Omitted,
+  type Picked,
+  type Redacted,
+  type UntypedMask,
+} from './index.ts';
 
 const SUBPATH = '@yaltaan/core/object';
 
@@ -143,6 +162,9 @@ test('symbol keys count only when asked, in the value and in the mask', () => {
   assert.deepEqual(Reflect.ownKeys(pick(value, { [secret]: true })), []);
   assert.deepEqual(Reflect.ownKeys(pick(value, { [secret]: true }, { symbols: true })), [secret]);
   assert.equal(redact(value, { [secret]: true }, { symbols: true })[secret], '***');
+  // As a string key does, a symbol counts only when it is enumerable.
+  const hidden = Object.defineProperty({ a: 1 }, secret, { value: 2, enumerable: false });
+  assert.deepEqual(Reflect.ownKeys(omit(hidden, {}, { symbols: true })), ['a']);
 });
 
 test('a mask that refers to itself walks a tree to any depth, and ends with a RangeError on a cyclic value', () => {
@@ -160,6 +182,14 @@ test('a mask that refers to itself walks a tree to any depth, and ends with a Ra
   assert.throws(() => omit(cyclic, mask as UntypedMask), RangeError);
 });
 
+test('a mask entry that holds undefined names no field', () => {
+  const value = { a: { b: 1 }, c: 2 };
+  const mask = { a: undefined, c: true } as never;
+  assert.deepEqual(pick(value, mask), { c: 2 });
+  assert.deepEqual(omit(value, mask), { a: { b: 1 } });
+  assert.deepEqual(redact(value, mask), { a: { b: 1 }, c: '***' });
+});
+
 test('a mask that is not one, or an option of the wrong type, is a TypeError', () => {
   for (const mask of [null, undefined, 1, 'a', [], new Map(), true]) {
     assert.throws(() => omit({ a: 1 }, mask as never), TypeError, String(mask));
@@ -172,6 +202,112 @@ test('a mask that is not one, or an option of the wrong type, is a TypeError', (
   // omit reads only the entries of the keys the value has.
   assert.deepEqual(omit({ a: 1 }, { b: false } as never), { a: 1 });
   assert.throws(() => omit({}, {}, { symbols: 'yes' as never }), TypeError);
+});
+
+test('a refusal names the argument, the option or the mask entry it refuses, in every function of the module', () => {
+  const symbols = 'yes' as never;
+  const path = 'a' as unknown as Path;
+  const keyOf = 1 as never;
+  const createMissing = 'array' as never;
+  const same = (value: unknown): unknown => value;
+  const refusals: readonly (readonly [message: string, ...calls: (() => unknown)[]])[] = [
+    ['not a mask: mask', () => pick({}, 1 as never), () => omit({}, 1 as never), () => redact({}, 1 as never)],
+    [
+      'not a mask: a',
+      () => pick({ a: 1 }, { a: 1 } as never),
+      () => omit({ a: 1 }, { a: 1 } as never),
+      () => redact({ a: 1 }, { a: 1 } as never),
+    ],
+    [
+      'symbols: yes',
+      () => pick({}, {}, { symbols }),
+      () => omit({}, {}, { symbols }),
+      () => redact({}, {}, { symbols }),
+      () => merge({}, {}, { arrays: 'replace', symbols }),
+      () => defaults({}, {}, { symbols }),
+      () => mapValues({}, same, { symbols }),
+      () => mapKeys({}, String, { symbols }),
+    ],
+    ['record: not a plain object', () => mapValues([], same), () => mapKeys([], String)],
+    ['not a property key: true', () => mapKeys({ a: 1 }, () => true as never)],
+    ['arrays: append', () => merge({}, {}, { arrays: 'append' as never })],
+    ['arrays: undefined', () => merge({}, {}, {} as never), () => merge({}, {}, undefined as never)],
+    [
+      'not a path: a',
+      () => get({}, path),
+      () => has({}, path),
+      () => set({}, path, 1),
+      () => update({}, path, same),
+      () => remove({}, path),
+    ],
+    [
+      'keyOf: 1',
+      () => get({}, [], { keyOf }),
+      () => has({}, [], { keyOf }),
+      () => set({}, [], 1, { keyOf }),
+      () => update({}, [], same, { keyOf }),
+      () => remove({}, [], { keyOf }),
+    ],
+    ['createMissing: array', () => set({}, [], 1, { createMissing }), () => update({}, [], same, { createMissing })],
+  ];
+  for (const [message, ...calls] of refusals) {
+    for (const call of calls) {
+      assert.throws(call, { name: 'TypeError', message }, String(call));
+    }
+  }
+});
+
+test('a "__proto__" field is copied as any other one: writable, enumerable and configurable', () => {
+  const own = JSON.parse('{ "__proto__": 1, "a": 2 }') as Record<string, unknown>;
+  const named = { ['__proto__']: true, a: true } as const;
+  for (const copy of [
+    pick(own, named),
+    omit(own, {}),
+    redact(own, named, { replacement: 1 }),
+    merge(own, {}, { arrays: 'replace' }),
+    merge({}, own, { arrays: 'replace' }),
+    defaults(own, {}),
+    defaults({}, own),
+    mapValues(own, () => 1),
+    mapKeys(own, (key) => key),
+    ...[set(own, ['a'], 3), update(own, ['a'], () => 3), remove(own, ['a'])].map((written) => {
+      assert.ok(written.ok);
+      return written.value;
+    }),
+  ]) {
+    assert.deepEqual(Object.getOwnPropertyDescriptor(copy, '__proto__'), {
+      value: 1,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+  }
+});
+
+test('an array is asked for no index past its end', () => {
+  const asked: PropertyKey[] = [];
+  const watched: unknown = new Proxy([1, , 3], {
+    get: (list, key) => (asked.push(key), Reflect.get(list, key) as unknown),
+    has: (list, key) => (asked.push(key), Reflect.has(list, key)),
+  });
+  const keyOf = (element: unknown): unknown => element;
+  for (const [call, expected] of [
+    [() => pick(watched, {}), [1, , 3]],
+    [() => omit(watched, {}), [1, , 3]],
+    [() => redact(watched, {}), [1, , 3]],
+    [() => merge(watched, [4], { arrays: 'concat' }), [1, , 3, 4]],
+    [() => merge([4], watched, { arrays: 'concat' }), [4, 1, , 3]],
+    [() => set(watched, [0], 2), { ok: true, value: [2, , 3] }],
+    [() => set(watched, [3], 4), { ok: true, value: [1, , 3, 4] }],
+    [() => remove(watched, [0]), { ok: true, value: [, 3] }],
+    [() => has(watched, [3]), false],
+    [() => has(watched, [{ key: 4 }], { keyOf }), false],
+  ] as const) {
+    asked.length = 0;
+    assert.deepEqual(call(), expected, String(call));
+    const past = asked.filter((key) => typeof key === 'string' && Number(key) >= 3);
+    assert.deepEqual(past, [], String(call));
+  }
 });
 
 test('the types: a mask names only fields of the value, at every depth, and the result has the fields it keeps', () => {
@@ -327,3 +463,10 @@ for (const name of ['pick', 'omit', 'redact']) {
     async: { na: `${name} is synchronous and takes no signal` },
   });
 }
+
+test('merge reads its options wherever they are held, as the functions beside it do', () => {
+  class Settings {
+    readonly arrays = 'concat';
+  }
+  assert.deepEqual(merge([1], [2], new Settings()), [1, 2]);
+});

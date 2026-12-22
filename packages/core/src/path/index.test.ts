@@ -110,14 +110,14 @@ test('parsePath bounds the length before reading, and the number of segments', (
   assert.equal(parsed('x'.repeat(5000), { maxLength: Number.POSITIVE_INFINITY }).length, 1);
 });
 
-test('parsePath refuses limits that are no count, and a text that is no string', () => {
+test('parsePath refuses limits that are no count, by their names, and a text that is no string', () => {
   for (const maxLength of [-1, 1.5, Number.NaN, Number.NEGATIVE_INFINITY]) {
-    assert.throws(() => parsePath('a', { maxLength }), RangeError);
-    assert.throws(() => parsePath('a', { maxDepth: maxLength }), RangeError);
+    assert.throws(() => parsePath('a', { maxLength }), { name: 'RangeError', message: /^maxLength must be / });
+    assert.throws(() => parsePath('a', { maxDepth: maxLength }), { name: 'RangeError', message: /^maxDepth must be / });
   }
   for (const text of [undefined, null, 42, ['a'], { toString: () => 'a' }]) {
     // @ts-expect-error parsePath reads a string only
-    assert.throws(() => parsePath(text), TypeError);
+    assert.throws(() => parsePath(text), { name: 'TypeError', message: /^parsePath reads a string/ });
   }
 });
 

@@ -17,7 +17,12 @@ import {
   differenceBy,
   indexBy,
   intersectionBy,
+  maxBy,
+  minBy,
+  paginate,
   partition,
+  sortBy,
+  topK,
   uniqueBy,
   type CollectionIssue,
   type KeyOptions,
@@ -200,6 +205,64 @@ test('a callback that is not a function, or an unknown equality, is a TypeError'
     () => partition(1 as never, () => true),
   ]) {
     assert.throws(call, TypeError);
+  }
+});
+
+test('a refusal starts with the name of the argument it refuses, even on an empty collection', () => {
+  const loose: KeyOptions = { equality: 'loose' as never };
+  const refusals: readonly (readonly [name: string, call: () => unknown])[] = [
+    ['predicate', () => partition([], undefined as never)],
+    ['key', () => indexBy([], undefined as never)],
+    ['key', () => countBy([], undefined as never)],
+    ['key', () => uniqueBy([], undefined as never)],
+    ['equality', () => uniqueBy([], (n) => n, loose)],
+    ['key', () => intersectionBy([], [], undefined as never)],
+    ['equality', () => intersectionBy([], [], (n) => n, loose)],
+    ['key', () => differenceBy([], [], undefined as never)],
+    ['equality', () => differenceBy([], [], (n) => n, loose)],
+    ['key', () => minBy([], undefined as never)],
+    ['key', () => maxBy([], undefined as never)],
+    ['key', () => sortBy([], 'age' as never)],
+    ['key', () => sortBy([], {} as never)],
+    ['order', () => sortBy([], { key: (n) => n, order: 'up' as never })],
+    ['compare', () => sortBy([], { key: (n) => n, compare: 'locale' as never })],
+    ['compare', () => topK([], 1, undefined as never)],
+    ['k', () => topK([], -1, () => 0)],
+    ['pageIndex', () => paginate([], { pageIndex: -1, pageSize: 1 })],
+    ['pageSize', () => paginate([], { pageIndex: 0, pageSize: 0 })],
+  ];
+  for (const [name, call] of refusals) {
+    assert.throws(call, { message: new RegExp(`^${name}: `) }, `${name}, ${call.toString()}`);
+  }
+});
+
+test('a predicate or a key receives each element and its position, from 0', () => {
+  const items = ['a', 'b', 'c'];
+  type Position = (item: string, index: number) => number;
+  const calls: { readonly [name: string]: (key: Position) => unknown } = {
+    partition: (key) => partition(items, key),
+    indexBy: (key) => indexBy(items, key),
+    countBy: (key) => countBy(items, key),
+    uniqueBy: (key) => uniqueBy(items, key),
+    minBy: (key) => minBy(items, key),
+    maxBy: (key) => maxBy(items, key),
+    sortBy: (key) => sortBy(items, key),
+  };
+  for (const [name, call] of Object.entries(calls)) {
+    const received: unknown[][] = [];
+    call((...args) => {
+      received.push(args);
+      return args[1];
+    });
+    assert.deepEqual(
+      received,
+      [
+        ['a', 0],
+        ['b', 1],
+        ['c', 2],
+      ],
+      name,
+    );
   }
 });
 

@@ -1,0 +1,5 @@
+# The faults of scripts/mutate.ts in packages/core/src/reactive/ that no test can catch, since the code gives the same
+# answers with them, each with its reason. A fault that a test catches, or that is gone from the code, is refused.
+file	function	line	planted	reason
+packages/core/src/reactive/index.ts	ReactiveGraph	epoch = «1»;	2	an epoch is only compared for equality and with STALE, 0: any number above 0 starts the count
+packages/core/src/reactive/index.ts	ReactiveGraph	ids = «0»;	1	ids are only compared with each other, to sort the nodes by creation: where they start changes no order

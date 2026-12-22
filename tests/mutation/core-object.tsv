@@ -1,0 +1,16 @@
+# The faults of scripts/mutate.ts in packages/core/src/object/ that no test can catch, since the code gives the same
+# answers with them, each with its reason. A fault that a test catches, or that is gone from the code, is refused.
+file	function	line	planted	reason
+packages/core/src/object/access.ts	put	if («key === '__proto__'») {	true	defineProperty writes on a new record the same property as an assignment does: the condition only spares it for the other keys
+packages/core/src/object/access.ts		const REMOVE = «'remove'»;	''	the constant is only compared with itself, and with changes that are objects: its text is never read
+packages/core/src/object/access.ts	replaced	const length = change === REMOVE ? container.length - 1 : Math.max(container.length, index «+» 1);	-	the array is then made one element shorter for an append, and the write at its end below gives it its length
+packages/core/src/object/access.ts	replaced	if («change !== REMOVE» && index === container.length) {	true	only a slot that is present is removed, so its index is never the length of the array
+packages/core/src/object/access.ts	replaced	if (change !== REMOVE && «index === container.length») {	true	for any other index, the loop above wrote the same value at the same place
+packages/core/src/object/access.ts	replaced	if (!«slot.present» && change !== REMOVE) {	false	for a present key, the loop above wrote the same value under it, and a second write does not move it
+packages/core/src/object/access.ts	replaced	if (!slot.present && «change !== REMOVE») {	true	a removal of a slot that is not present returned path.missing before any copy
+packages/core/src/object/access.ts	created	} else if («typeof segment === 'number'» && mode === 'array-if-numeric') {	true	a segment that is no number is not 0 either, and gives the same failure as the branch below: path.missing at its index
+packages/core/src/object/access.ts	write	return ok(«next === REMOVE» ? value : next.value);	false	`next` is never REMOVE here, since a removal returned before: the test is there for the compiler
+packages/core/src/object/access.ts	write	const made = created(segments, index + 1, «next === REMOVE» ? undefined : next.value, createMissing);	false	`next` is never REMOVE here, since a removal returned before: the test is there for the compiler
+packages/core/src/object/access.ts	write	leaf = change(«end.present» ? current : undefined);	true	only `set` comes here with a slot that is not present, and its change reads no argument
+packages/core/src/object/access.ts	update	return write(value, path, «'update'», (current) => ({ value: change(current) }), options) as Result<T, WriteIssue>;	''	the ending is only compared with 'set' and 'remove': any other text is an update
+packages/core/src/object/index.ts	put	if («key === '__proto__'») {	true	defineProperty writes on a new record the same property as an assignment does: the condition only spares it for the other keys

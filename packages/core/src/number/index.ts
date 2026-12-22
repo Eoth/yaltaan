@@ -218,7 +218,7 @@ export function parseNumber(text: string, options: ParseNumberOptions = {}): Res
   if (leading === 0) {
     return syntax(index);
   }
-  if (groupCode !== -1 && text.charCodeAt(index) === groupCode) {
+  if (text.charCodeAt(index) === groupCode) {
     // A first group that starts with 0 is a decimal written in another locale (`0,123`), never 123.
     if (leading > 3 || text.charCodeAt(index - leading) === ZERO) {
       return syntax(index);
@@ -315,7 +315,7 @@ function significantDigits(text: string, mantissaEnd: number): number {
 // The text with `-` for its sign, its groups taken out and `.` for its decimal separator: what `Number` reads.
 function plainText(text: string, negative: boolean, mantissaEnd: number, decimalCode: number): string {
   let plain = negative ? '-' : '';
-  for (let index = negative ? 1 : 0; index < mantissaEnd; index += 1) {
+  for (let index = 0; index < mantissaEnd; index += 1) {
     const code = text.charCodeAt(index);
     if (isDigit(code)) {
       plain += text[index];
@@ -336,7 +336,8 @@ function significant(written: string): string {
 
 // Whether the plain text lies within half a unit of its last significant digit from the exact value of `magnitude`,
 // a positive finite number: with `magnitude` = y / 2^shift and the text d × 10^e, whether 2 |d × 10^e - y / 2^shift|
-// <= 10^e, in exact bigint arithmetic. Doubling a number is exact, so `y` is found without rounding.
+// <= 10^e, in exact bigint arithmetic. Doubling a number is exact, so `y` is found without rounding. With no fraction
+// in the text, there is none in the nearest number: from 10^0 up, the shift is 0.
 function isWithinHalfUnit(magnitude: number, plain: string): boolean {
   let y = magnitude;
   let shift = 0;
@@ -356,9 +357,8 @@ function isWithinHalfUnit(magnitude: number, plain: string): boolean {
     digits.length;
   const scale = 2n ** BigInt(shift);
   const power = 10n ** BigInt(Math.abs(exponent));
-  const difference =
-    exponent >= 0 ? BigInt(digits) * power * scale - BigInt(y) : BigInt(digits) * scale - BigInt(y) * power;
-  return 2n * (difference < 0n ? -difference : difference) <= (exponent >= 0 ? power * scale : scale);
+  const difference = exponent >= 0 ? BigInt(digits) * power - BigInt(y) : BigInt(digits) * scale - BigInt(y) * power;
+  return 2n * (difference < 0n ? -difference : difference) <= (exponent >= 0 ? power : scale);
 }
 
 function bound(value: number | undefined, fallback: number): number {
@@ -502,10 +502,10 @@ function roundsAway(mode: RoundingMode, negative: boolean, lastKept: number, dro
   }
 }
 
-// The decimal digits of `digits` plus one, as text: `'199'` gives `'200'`, `'99'` gives `'100'`.
+// The decimal digits of `digits` plus one, as text: `'199'` gives `'200'`, `'99'` gives `'100'`, `''` gives `'1'`.
 function increment(digits: string): string {
   let index = digits.length - 1;
-  while (index >= 0 && digits[index] === '9') {
+  while (digits[index] === '9') {
     index -= 1;
   }
   if (index === -1) {
@@ -550,10 +550,10 @@ export function round(value: number, options: RoundOptions): number {
   }
   const head = kept > 0 ? mantissa.slice(0, kept) : '';
   const dropped = kept >= 0 ? mantissa.charCodeAt(kept) - ZERO : 0;
-  const rest = kept < 0 || kept + 1 < mantissa.length;
+  const rest = kept + 1 < mantissa.length;
   const lastKept = head === '' ? 0 : head.charCodeAt(head.length - 1) - ZERO;
   const away = roundsAway(mode, negative, lastKept, dropped, rest);
-  const units = away ? increment(head === '' ? '0' : head) : head;
+  const units = away ? increment(head) : head;
   if (units === '') {
     return negative ? -0 : 0;
   }

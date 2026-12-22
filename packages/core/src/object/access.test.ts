@@ -5,7 +5,7 @@ import { assertType, CallbackError, declareAdversarial, fc, HostileError, type E
 
 import type { Path } from '../path/index.ts';
 import type { Result } from '../result/index.ts';
-import { get, has, remove, set, update, type AccessIssue, type WriteIssue } from './index.ts';
+import { get, has, remove, set, update, type AccessIssue, type WriteIssue, type WriteOptions } from './index.ts';
 
 const SUBPATH = '@yaltaan/core/object';
 const SYMBOL = Symbol('s');
@@ -209,6 +209,42 @@ test('laws: a { key } segment designates the element whose keyOf is the key, as 
   );
 });
 
+test('a { key } segment matches by SameValueZero, searches no hole, and needs keyOf even in an empty array', () => {
+  const keys: readonly unknown[] = [1, Number.NaN, 0, '1', undefined, null];
+  const items = [, ...keys.map((key) => ({ key }))];
+  const keyOf = (item: unknown): unknown => (item as { key: unknown }).key;
+  for (const [index, key] of [...keys.entries(), [2, -0] as const]) {
+    assert.deepEqual(get(items, [{ key }], { keyOf }), { ok: true, value: items[index + 1] }, String(key));
+  }
+  for (const key of [2, '', 'NaN', false]) {
+    const path: Path = [{ key }];
+    assert.deepEqual(get(items, path, { keyOf }), {
+      ok: false,
+      error: { code: 'path.missing', path, params: { index: 0 } },
+    });
+  }
+  assert.throws(() => get([], [{ key: 1 }]), TypeError);
+});
+
+test('what is no segment designates nothing, nor does a number past the last index an array may have', () => {
+  const keyOf = (element: unknown): unknown => element;
+  for (const segment of [null, undefined, true, 1n]) {
+    for (const value of [[1], { null: 1, undefined: 1, true: 1, 1: 1 }]) {
+      const path = [segment] as unknown as Path;
+      assert.deepEqual(get(value, path, { keyOf }), {
+        ok: false,
+        error: { code: 'path.not_traversable', path, params: { index: 0 } },
+      });
+    }
+  }
+  // An array holds 2^32 - 1 elements at most: what it has under a greater number is a property, not an element.
+  const last = 2 ** 32 - 1;
+  for (const array of [[], new Array<unknown>(last)]) {
+    const holder = Object.assign(array, { [last]: 'a property' });
+    assert.equal(has(holder, [last]), false, `an array of ${array.length}`);
+  }
+});
+
 test('get reads fields, indexes, symbols and keyed elements; a missing field differs from an undefined one', () => {
   const value = { lines: [{ id: 'x', qty: 2 }, { id: 'y' }], note: undefined, [SYMBOL]: 1 };
   assert.deepEqual(get(value, ['lines', 1, 'id']), { ok: true, value: 'y' });
@@ -267,6 +303,37 @@ test('set adds a last field or appends, creates the rest only when asked, and ne
   const bare = Object.assign(Object.create(null) as object, { a: 1 });
   const copy = set(bare, ['b'], 2);
   assert.ok(copy.ok && Object.getPrototypeOf(copy.value) === null);
+});
+
+test('createMissing creates fields named by a string or a symbol, and no element named by its key', () => {
+  for (const createMissing of ['object', 'array-if-numeric'] as const) {
+    assert.deepEqual(set({}, ['a', SYMBOL, 'b'], 1, { createMissing }), {
+      ok: true,
+      value: { a: { [SYMBOL]: { b: 1 } } },
+    });
+    const path: Path = ['a', { key: 1 }, 'b'];
+    assert.deepEqual(set({}, path, 1, { createMissing, keyOf: () => 1 }), {
+      ok: false,
+      error: { code: 'path.missing', path, params: { index: 1 } },
+    });
+  }
+});
+
+test('set writes a value into a new field of itself, or at its own end', () => {
+  const record = { a: 1 };
+  assert.deepEqual(set<unknown>(record, ['b'], record), { ok: true, value: { a: 1, b: { a: 1 } } });
+  const list = [1];
+  assert.deepEqual(set<unknown>(list, [1], list), { ok: true, value: [1, [1]] });
+});
+
+test('remove creates nothing, even with the options of a write that creates', () => {
+  const options: WriteOptions = { createMissing: 'object' };
+  for (const path of [['a'], ['a', 'b']] satisfies Path[]) {
+    assert.deepEqual(remove({}, path, options), {
+      ok: false,
+      error: { code: 'path.missing', path, params: { index: 0 } },
+    });
+  }
 });
 
 test('update creates with undefined when asked; remove splices arrays and refuses the empty path', () => {

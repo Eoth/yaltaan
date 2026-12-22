@@ -560,7 +560,7 @@ export declare function equal<T>(a: T, b: unknown, options?: EqualOptions & Equa
 | `@complexity` | O(n) (n = values reached), O(n × m) at worst between two cyclic graphs (m = objects of `b`) |
 | `@throws` | TypeError when `equality` is neither 'SameValueZero' nor 'SameValue', or `symbols` is not a boolean |
 | `@throws` | TypeError when both `pick` and `omit` are given |
-| `@throws` | TypeError when a mask or one of the entries read is neither `true` nor a plain object |
+| `@throws` | TypeError when a mask or an entry read is neither `true` nor a plain object; `undefined` names no field |
 | `@throws` | what a getter, a Proxy trap or the `equals` method of a Temporal object throws, unchanged |
 | `@throws` | TypeError when an object borrows the prototype of `Map`, `Set` or `Date` without being one |
 | `@since` | 0.1 |
@@ -1619,7 +1619,7 @@ export declare function omit<T, const M extends Mask<T>>(value: T, mask: M & Exa
 | `@pure` | yes |
 | `@sharing` | structural |
 | `@complexity` | O(n) (n = keys of the records walked) |
-| `@throws` | TypeError when `mask` or one of the entries read is neither `true` nor a plain object |
+| `@throws` | TypeError when `mask` or an entry read is neither `true` nor a plain object; `undefined` names no field |
 | `@throws` | TypeError when `symbols` is not a boolean |
 | `@throws` | what a getter or a Proxy trap throws, unchanged |
 | `@throws` | RangeError when the mask refers to itself and the value is cyclic or deeper than the call stack |
@@ -1647,7 +1647,7 @@ export declare function pick<T, const M extends Mask<T>>(value: T, mask: M & Exa
 | `@pure` | yes |
 | `@sharing` | structural |
 | `@complexity` | O(m) (m = mask entries reached, over every element of the arrays walked) |
-| `@throws` | TypeError when `mask` or one of its entries is neither `true` nor a plain object |
+| `@throws` | TypeError when `mask` or one of its entries is neither `true` nor a plain object; `undefined` names no field |
 | `@throws` | TypeError when `symbols` is not a boolean |
 | `@throws` | what a getter or a Proxy trap throws, unchanged |
 | `@throws` | RangeError when the mask refers to itself and the value is cyclic or deeper than the call stack |
@@ -1675,7 +1675,7 @@ export declare function redact<T, const M extends Mask<T>, const R = '***'>(valu
 | `@pure` | yes |
 | `@sharing` | structural |
 | `@complexity` | O(n) (n = keys of the records walked) |
-| `@throws` | TypeError when `mask` or one of the entries read is neither `true` nor a plain object |
+| `@throws` | TypeError when `mask` or an entry read is neither `true` nor a plain object; `undefined` names no field |
 | `@throws` | TypeError when `symbols` is not a boolean |
 | `@throws` | what a getter or a Proxy trap throws, unchanged |
 | `@throws` | RangeError when the mask refers to itself and the value is cyclic or deeper than the call stack |

@@ -20,6 +20,7 @@ test('text format: clean files pass', () => {
     'a.ts': '/**\n * @pure\n */\nexport const x = 1;\n',
     'b.md': '# Title\n\nOne paragraph on one line.\n\n- item\n  - nested item\n\n```\ncode\nmore code\n```\n',
     'c.ts': `const s = '${'é'.repeat(100)}';\n`,
+    'd.tsv': `a\t${'x'.repeat(200)}\n`,
     LICENSE: `${'x'.repeat(200)}\n`,
   };
   assert.equal(status(files, TEXT), 0);
