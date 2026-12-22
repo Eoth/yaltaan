@@ -254,7 +254,14 @@ type Write =
   | { readonly kind: 'reset'; readonly node: number; readonly seed: readonly number[] | null }
   | { readonly kind: 'insert'; readonly node: number; readonly index: number; readonly seed: readonly number[] | null }
   | { readonly kind: 'remove'; readonly node: number; readonly item: number }
-  | { readonly kind: 'move'; readonly node: number; readonly item: number; readonly to: number };
+  // To the place `to`, or as many places after its own as `by` says, around the end.
+  | {
+      readonly kind: 'move';
+      readonly node: number;
+      readonly item: number;
+      readonly to: number;
+      readonly by: number | null;
+    };
 
 type Step =
   | Write
@@ -374,6 +381,16 @@ const lists = (depth: number): fc.Arbitrary<Shape> =>
     rules: ruleShapes,
   });
 
+// Lists are short: a place drawn on its own is the one the item holds nearly every other time, and a move there moves
+// nothing. Two moves of three go to another place of the list, whatever its length.
+const moves = fc.record({
+  kind: fc.constant('move' as const),
+  node: fc.nat(40),
+  item: fc.nat(3),
+  to: fc.nat(2),
+  by: fc.option(fc.nat(2), { freq: 3 }),
+});
+
 const writes: fc.Arbitrary<Write> = fc.oneof(
   { arbitrary: fc.record({ kind: fc.constant('set' as const), node: fc.nat(40), seed: seeds }), weight: 3 },
   { arbitrary: fc.record({ kind: fc.constant('touch' as const), node: fc.nat(40) }), weight: 1 },
@@ -400,7 +417,7 @@ const writes: fc.Arbitrary<Write> = fc.oneof(
     weight: 2,
   },
   {
-    arbitrary: fc.record({ kind: fc.constant('move' as const), node: fc.nat(40), item: fc.nat(3), to: fc.nat(2) }),
+    arbitrary: moves,
     weight: 4,
   },
 );
@@ -1073,6 +1090,8 @@ class Naive {
   readonly runs = new Map<number, Run[]>();
   /** How many items holding a validator came back into the form after they left it. */
   restored = 0;
+  /** The runs aborted because their node left the form, counted as it leaves: an item given back is in it again. */
+  abortedOut = 0;
   /** How many looks found a run kept while a schema had not answered. */
   kept = 0;
   /** How many looks found a validator held back by the issues of rules alone. */
@@ -1226,6 +1245,7 @@ class Naive {
       const run = model.current;
       if (run && (gate === 2 || !attached || away || !sameIdentity(run.identity, identity) || run.life !== life)) {
         run.aborted = !run.settled;
+        this.abortedOut += run.aborted && !attached ? 1 : 0;
         model.current = undefined;
       }
       if (run && model.current && gate === 1) {
@@ -2202,7 +2222,9 @@ interface Counts {
   failedSeen: number;
   inserted: number;
   removed: number;
-  moved: number;
+  /** Items moved nearer the start of their list, and further from it. */
+  movedBack: number;
+  movedOn: number;
   movedWithIssues: number;
   keyedIssues: number;
   mostItems: number;
@@ -2235,6 +2257,10 @@ function resolveWrite(write: Write, nodes: readonly Model[]): Resolved {
     write.kind === 'insert' || write.kind === 'remove' || write.kind === 'move'
       ? (arrays[write.node % Math.max(1, arrays.length)] ?? -1)
       : write.node % nodes.length;
+  if (write.kind === 'move' && write.by !== null && target >= 0) {
+    const { length } = nodes[target]!.items;
+    return { ...write, target, to: length > 1 ? (write.item + 1 + (write.by % (length - 1))) % length : write.to };
+  }
   if (write.kind === 'touch' || write.kind === 'remove' || write.kind === 'move' || target < 0) {
     return { ...write, target };
   }
@@ -2574,10 +2600,13 @@ async function run(program: Program, scheduler: fc.Scheduler, counts: Counts): P
         if (!applies.at(-1)) {
           continue;
         }
-        // Counted outside a batch only, where every node of the item has been looked at.
-        if (step.kind === 'move' && write.kind === 'move' && model.items.length && write.to < model.items.length) {
-          counts.moved++;
-          const item = model.items[write.item % model.items.length]!;
+        // Counted outside a batch only, where every node of the item has been looked at, and when the item changes
+        // place: a move to where it stands moves nothing.
+        const from = write.kind === 'move' && model.items.length ? write.item % model.items.length : -1;
+        if (step.kind === 'move' && write.kind === 'move' && write.to < model.items.length && write.to !== from) {
+          counts.movedBack += write.to < from ? 1 : 0;
+          counts.movedOn += write.to > from ? 1 : 0;
+          const item = model.items[from]!;
           counts.movedWithIssues += naive.allIssues(item).length ? 1 : 0;
           counts.movedWithPosted += naive.posted.some((entry) => naive.nodes(item).includes(entry.model)) ? 1 : 0;
         }
@@ -2627,11 +2656,7 @@ async function run(program: Program, scheduler: fc.Scheduler, counts: Counts): P
   counts.runs += runs.length;
   counts.aborted += runs.filter((expected) => expected.aborted).length;
   counts.releasedAborted += made.filter((call) => call.released && call.signal.aborted).length;
-  counts.abortedOut += [...naive.runs.entries()].reduce(
-    (sum, [id, list]) =>
-      sum + (naive.attached(naive.built[id]!) ? 0 : list.filter((expected) => expected.aborted).length),
-    0,
-  );
+  counts.abortedOut += naive.abortedOut;
 }
 
 const fresh = (): Counts => ({
@@ -2651,7 +2676,8 @@ const fresh = (): Counts => ({
   failedSeen: 0,
   inserted: 0,
   removed: 0,
-  moved: 0,
+  movedBack: 0,
+  movedOn: 0,
   movedWithIssues: 0,
   keyedIssues: 0,
   mostItems: 0,
@@ -2703,7 +2729,7 @@ async function judge(
 
 test('every state of every node follows the naive model, through writes, moving items and late answers', async () => {
   await judge(programs, 400, {
-    runs: 0.46,
+    runs: 0.45,
     aborted: 0.095,
     kept: 0.055,
     releasedAborted: 0.095,
@@ -2750,7 +2776,7 @@ const crowded: fc.Arbitrary<Program> = fc.record({
     fc.oneof(
       { arbitrary: steps, weight: 1 },
       {
-        arbitrary: fc.record({ kind: fc.constant('move' as const), node: fc.nat(40), item: fc.nat(3), to: fc.nat(2) }),
+        arbitrary: moves,
         weight: 1,
       },
     ),
@@ -2760,7 +2786,7 @@ const crowded: fc.Arbitrary<Program> = fc.record({
 });
 
 test('moving items keep their states and issues, under schemas of the item, the array and the form', async () => {
-  await judge(crowded, 200, { movedWithIssues: 0.4 });
+  await judge(crowded, 200, { movedWithIssues: 0.25 });
 });
 
 // The counterexamples the laws above found, reduced by fast-check, kept as fixed cases. First, a batch that writes a
@@ -2829,8 +2855,8 @@ const reduced: readonly (readonly [string, Program])[] = [
         { kind: 'release' },
         { kind: 'remove', node: 0, item: 0 },
         { kind: 'settle', node: 0, which: 0, how: 'resolve' },
-        { kind: 'move', node: 0, item: 0, to: 0 },
-        { kind: 'move', node: 0, item: 0, to: 0 },
+        { kind: 'move', node: 0, item: 0, to: 0, by: null },
+        { kind: 'move', node: 0, item: 0, to: 0, by: null },
         { kind: 'submit' },
         {
           kind: 'batch',
@@ -3026,7 +3052,7 @@ const validating: fc.Arbitrary<Program> = fc.record({
 });
 
 test('a run in flight is aborted when its item leaves, and an item given back asks again', async () => {
-  await judge(validating, 200, { abortedOut: 0.28, restored: 0.58 });
+  await judge(validating, 200, { abortedOut: 0.38, restored: 0.58 });
 });
 
 // Rules on every level: at the root, on an array kept or not by a key, on its items, beside a group of fields and a
@@ -3083,12 +3109,13 @@ const ruling: fc.Arbitrary<Program> = fc.record({
 });
 
 test('rules are checked again exactly when what they read changes, through moved items and empty groups', async () => {
-  await judge(ruling, 150, {
+  await judge(ruling, 200, {
     ruleCalls: { times: 10, share: 0.87 },
     requiredSeen: { times: 10, share: 0.87 },
     warnings: { times: 10, share: 0.61 },
     heldByRules: { times: 10, share: 0.73 },
-    moved: 0.31,
+    movedBack: 0.13,
+    movedOn: 0.17,
   });
 });
 
@@ -3154,9 +3181,9 @@ test('a node disabled, hidden, or optional and empty is left out, checked by not
   await judge(hiding, 150, {
     leftOut: { times: 10, share: 0.96 },
     leftOutIssues: 0.36,
-    absentOptional: { times: 5, share: 0.71 },
+    absentOptional: { times: 5, share: 0.7 },
     masked: 0.27,
-    ruleCalls: { times: 5, share: 0.75 },
+    ruleCalls: { times: 5, share: 0.73 },
   });
 });
 
@@ -3195,12 +3222,7 @@ const placing: fc.Arbitrary<Program> = fc.record({
       },
       // Moves of the first array's items, outside a batch, where a look follows each.
       {
-        arbitrary: fc.record({
-          kind: fc.constant('move' as const),
-          node: fc.constant(0),
-          item: fc.nat(3),
-          to: fc.nat(2),
-        }),
+        arbitrary: moves.map((move) => ({ ...move, node: 0 })),
         weight: 2,
       },
     ),
@@ -3213,8 +3235,8 @@ test('an issue placed follows its node, stays while it submits the same value, g
   await judge(placing, 400, {
     placed: { times: 5, share: 0.61 },
     lifted: 0.26,
-    postedSeen: { times: 10, share: 0.55 },
-    movedWithPosted: 0.07,
+    postedSeen: { times: 10, share: 0.54 },
+    movedWithPosted: 0.048,
     droppedByChange: 0.31,
     droppedByReset: 0.14,
   });
