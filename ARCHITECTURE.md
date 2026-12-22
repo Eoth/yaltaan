@@ -219,7 +219,7 @@ By default, functions do not mutate. A mutating variant exists only if a benchma
 
 ```text
 @yaltaan/core       data primitives, one subpath per domain:
-                   /result /path /object /collection /string /number /equal /diff /async /cache /reactive
+                   /result /issue /path /object /collection /string /number /equal /diff /async /cache /reactive
 @yaltaan/temporal   layer over Temporal (provided by the platform or by a polyfill the application installs)
 @yaltaan/schema     schemas and codecs (Standard Schema, interface version 1)
 @yaltaan/rules      declarative relational rules, pure, usable without a form
@@ -250,7 +250,7 @@ Concerns that get no package of their own:
 - immutable updates, snapshots → `core/object` and `core/diff`;
 - configuration → a recipe on `@yaltaan/schema` (no dedicated module);
 - localization → out of scope, `Intl` recipes;
-- security primitives → spread where they apply: refusal of dangerous keys in `core/path`, `redact` in `core/object`, size and depth limits in the parse options of `@yaltaan/schema`.
+- security primitives → spread where they apply: refusal of dangerous keys in `core/path`, `redact` in `core/object`, size limits in the reads of `@yaltaan/schema` (§7.9).
 
 Publishing: `"sideEffects": false`, an explicit `exports` field per subpath, no barrel that re-exports another package, no code executed when a module loads other than declarations.
 
@@ -364,7 +364,7 @@ Each domain is described by its scope, its decisions, what it does not do, and i
 
 - `globalThis.Temporal` is read at call time, never when the module loads. If it is absent, an explicit error names the recommended polyfill.
 - The library embeds no polyfill. The polyfill the documentation recommends (ADR 0005) is `temporal-polyfill` (1.0.8, MIT, 17.6 kB minified + brotli once an application bundler tree-shakes it, ADR 0009, where 1.0.5 weighed 17.9 kB, and 19.3 kB as jsDelivr built 1.0.5; maintained, up to date with the September 2026 specification) rather than `@js-temporal/polyfill` (0.5.1, 38.9 kB as jsDelivr builds it, no release since March 2025). The default entry of `temporal-polyfill` covers the ISO and Gregorian calendars; its full build adds the others.
-- Tests run against the native implementation (Chrome, Firefox, Node 26, Deno, Bun) and against both polyfills, `@js-temporal/polyfill` for as long as it remains widely installed.
+- Tests run against `temporal-polyfill` and against the native implementation of Node 26, both judged by the Temporal tests of test262 ([ADR 0055](docs/adr/0055-the-design-says-what-the-code-does.md)). The other engines that ship Temporal (Chrome, Firefox, Deno, Bun) are to come with the matrix of runtimes, and `@js-temporal/polyfill`, for as long as it remains widely installed, with its own run of test262: until then, nothing is said of them.
 
 **Does not do**: time-zone data, daylight saving computation, formatting (`Intl` does it).
 
@@ -385,7 +385,7 @@ Each domain is described by its scope, its decisions, what it does not do, and i
 - `codec(schema, encode)`: a transformation without `encode` is marked non-reversible at the type level (calling `encode` on it is a compile error).
 - `versioned({ 1: s1, 2: s2 }, migrations)`: chained migrations; an unknown version produces the issue `schema.unknown_version`.
 - Async refinements are separate: the synchronous `parse` refuses an async schema at the type level.
-- Security limits are parse options with finite defaults: depth 64, 10,000 keys, 1,000,000 elements (hypotheses to calibrate by measurement), 1,000 issues, since memory follows the issues before it follows the elements: 2.9 MB of JSON once aborted a read ([ADR 0032](docs/adr/0032-schema-package.md)). The elements and issues are constants of the first version.
+- Security limits are finite by default. The first version has two, constants: 1,000,000 elements in an array whose schema gives no `maxLength`, and 1,000 issues, since memory follows the issues before it follows the elements: 2.9 MB of JSON once aborted a read ([ADR 0032](docs/adr/0032-schema-package.md)). It needs no limit of depth, since no schema is recursive yet, nor of keys, since they are read in linear time and a refused one counts among the issues. Depth 64 and 10,000 keys (hypotheses to calibrate by measurement) come with the schemas that need them, `lazy` and `record`, and the four become options of a read.
 - The evaluation order is documented: structure, then children, then the parent's refinements. An `abortEarly` mode is opt-in.
 - Validation never mutates its input. External context is passed explicitly, `parse(schema, input, { context })`, never through a global.
 
@@ -461,9 +461,9 @@ aggregate(arrayPath, fn, check)  when(discriminantPath, cases)  withContext(ctx 
 **Type-cost budget**: an API with perfect types that badly slows down the type check of a large project is defective.
 
 - A reference project, produced by a script (about 2,000 files), uses `Path<T>` and schema and form inference intensively.
-- Measured by the verification gate through `--extendedDiagnostics`: check time, instantiations, memory, under TypeScript 6.0 and 7, with and without `exactOptionalPropertyTypes` ([ADR 0014](docs/adr/0014-type-cost-harness-and-typescript-6.md)). Instantiation counts are deterministic: they are recorded, and compared with a ceiling per public type and per compiler, since the two compilers count differently.
+- Measured by the verification gate through `--extendedDiagnostics`: check time, instantiations, memory, under TypeScript 6.0 and 7, with and without `exactOptionalPropertyTypes` ([ADR 0014](docs/adr/0014-type-cost-harness-and-typescript-6.md)). Instantiation counts are deterministic: they are recorded, and compared with a ceiling per usage (a file of `bench/types/usages/`, which holds the types an application writes together) and per compiler, since the two compilers count differently.
 - For each usage alone in every file of the reference project, at most +900 % check time compared to the same project without the library, judged under TypeScript 7 on the median of five interleaved passes, with the spread printed ([ADR 0033](docs/adr/0033-type-cost-of-the-schema.md): 40 schemas in 2,000 files cost +10.5 %, too little for a verdict to measure). A regression blocks.
-- Rules: bounded recursion; named interfaces rather than deep intersections; the number of generated paths is capped, with an explicit degradation beyond the cap.
+- Rules: bounded recursion; named interfaces rather than deep intersections; the depth of the generated paths is capped (`Path<T, Depth>`, six segments by default, eight at most), and past it a path takes any segment. Their number is not: a type cannot count the members of a union without building them, and a model of 20 fields per level over 4 levels compiles in 16 s without a word ([ADR 0038](docs/adr/0038-typed-paths.md)).
 
 **Type tests**: type-equality assertions in the style of `expectTypeOf`, and `@ts-expect-error` fixtures. Expected compile errors are tested, and their readability is reviewed.
 
@@ -475,7 +475,7 @@ The energy consumed by a JavaScript function cannot be measured reliably. What i
 
 Every import scenario of `bench/size/` is bundled for real, by esbuild and by Rollup, minified with `"sideEffects"` honoured, then measured raw, gzip and brotli. [docs/size-baseline.tsv](docs/size-baseline.tsv) records each figure, and a byte that moves fails the gate until the baseline is rewritten by a commit that explains the change ([ADR 0009](docs/adr/0009-size-harness-bundlers-and-references.md)). Reference libraries are measured by the same harness: es-toolkit (primitives), valibot (schemas), temporal-polyfill (the polyfill of ADR 0005), `@preact/signals-core` (reactive graph).
 
-The budgets, in bytes minified and brotli-compressed under every bundler, live in one file, [bench/size/budgets.tsv](bench/size/budgets.tsv). Each is the tighter of the design's first hypothesis and one and a half times the reference for the same scenario, but for the ten core primitives, measured at about 2.2 times es-toolkit for the checks their contracts require ([ADR 0027](docs/adr/0027-ten-primitives-budget.md)); the temporal layer gets a tenth of the polyfill it sits on ([ADR 0010](docs/adr/0010-import-size-budgets.md)); the rules, the form, the adapters, `Result` and `Issue`, which no library matches, keep the values of the design (the rules' raised once to what five rules with the contracts of §7.10 weigh, [ADR 0034](docs/adr/0034-rules-package.md)), calibrated on the pilot form: their reference is the same form written with Angular Signal Forms alone, at the least it ships, one and a half times which stays above the six budgets together, as a test keeps true; the React adapter's stays a hypothesis until its own scenario is measured ([ADR 0051](docs/adr/0051-budgets-calibrated-on-the-pilot.md)).
+The budgets, in bytes minified and brotli-compressed under every bundler, live in one file, [bench/size/budgets.tsv](bench/size/budgets.tsv). Each is the tighter of the design's first hypothesis and one and a half times the reference for the same scenario, but for the ten core primitives, measured at about 2.2 times es-toolkit for the checks their contracts require ([ADR 0027](docs/adr/0027-ten-primitives-budget.md)); the temporal layer gets a tenth of the polyfill it sits on ([ADR 0010](docs/adr/0010-import-size-budgets.md)); the rules, the form, the adapters, `Result` and `Issue`, which no library matches, start from the values of the design, two of them raised since: the rules' to what five rules with the contracts of §7.10 weigh ([ADR 0034](docs/adr/0034-rules-package.md)), the form's to what it weighs once it reads those rules and leaves out what it must not submit ([ADR 0046](docs/adr/0046-rules-in-the-form.md), [ADR 0047](docs/adr/0047-what-the-form-submits.md)). They are calibrated on the pilot form: their reference is the same form written with Angular Signal Forms alone, at the least it ships, one and a half times which stays above the six budgets together, as a test keeps true; the React adapter's stays a hypothesis until its own scenario is measured ([ADR 0051](docs/adr/0051-budgets-calibrated-on-the-pilot.md)).
 
 Parse time and execution time at cold start are to be measured for the same scenarios.
 

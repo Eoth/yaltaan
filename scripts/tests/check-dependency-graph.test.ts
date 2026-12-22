@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 
-import { checkDependencyGraph, parseAllowedGraph } from '../check-dependency-graph.ts';
+import { checkDependencyGraph, parseAllowedGraph, parseNamedSubpaths } from '../check-dependency-graph.ts';
 import { repositoryRoot } from '../lib/workspace.ts';
 
 type Manifest = Record<string, unknown>;
@@ -42,7 +42,8 @@ function manifest(folder: string, dependencies: readonly string[] = [], extra: M
 function validWorkspace(): Map<string, string> {
   return new Map([
     ['package.json', JSON.stringify({ name: 'fixture', private: true, type: 'module', workspaces: ['packages/*'] })],
-    ['ARCHITECTURE.md', ARCHITECTURE],
+    // Every fixture package exports `./extra`.
+    ['ARCHITECTURE.md', ARCHITECTURE.replace(/^(@yaltaan\/[a-z]+ .*)$/gm, '$1 /extra')],
     ['packages/core/package.json', manifest('core')],
     ['packages/core/dist/index.js', 'export function ok(value) {\n  return { ok: true, value };\n}\n'],
     ['packages/core/dist/index.d.ts', 'export declare function ok<T>(value: T): { ok: true; value: T };\n'],
@@ -369,6 +370,36 @@ test('the graph is read from the architecture document, transitively', () => {
     react: ['core', 'form', 'rules', 'schema'],
     vue: ['core', 'form', 'rules', 'schema'],
   });
+});
+
+test('the subpaths are read under the package that has them, on as many lines as it takes', () => {
+  const named = parseNamedSubpaths(ARCHITECTURE);
+  assert.ok(named.get('@yaltaan/core')?.has('./issue'));
+  assert.deepEqual([...(named.get('@yaltaan/form') ?? ['absent'])], []);
+  const markdown = [
+    '## 6. Packages',
+    '```text',
+    '@yaltaan/core  primitives: /result',
+    '               /path /object',
+    '@yaltaan/form  a form /array',
+    '```',
+  ].join('\n');
+  assert.deepEqual(
+    [...parseNamedSubpaths(markdown)].map(([name, subpaths]) => [name, [...subpaths]]),
+    [
+      ['@yaltaan/core', ['./result', './path', './object']],
+      ['@yaltaan/form', ['./array']],
+    ],
+  );
+  assert.equal(parseNamedSubpaths('no section').size, 0);
+});
+
+test('a subpath that the list of packages leaves out fails, on the package that exports it', () => {
+  const document = ARCHITECTURE.replace(/^(@yaltaan\/(?!core)[a-z]+ .*)$/gm, '$1 /extra');
+  assertOneProblem(
+    problemsOf({ 'ARCHITECTURE.md': document }),
+    'packages/core/package.json: exports ./extra, which the list of packages of ARCHITECTURE.md §6 does not name',
+  );
 });
 
 test('a graph that cannot be read fails the check', () => {

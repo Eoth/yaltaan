@@ -2,7 +2,8 @@
 //
 // - the manifests, the only source of edges: the `@yaltaan/*` names in "dependencies" and "peerDependencies", each
 //   allowed by the graph that ARCHITECTURE.md §6 draws; an internal package listed there beside the graph declares
-//   none and no package declares it, so test support code never reaches what is published;
+//   none and no package declares it, so test support code never reaches what is published; every subpath they export
+//   is named by the list of packages at the top of the same section;
 // - the built JavaScript under each package's dist/, which bundlers and runtimes load: every import names a declared
 //   package through a subpath it exports, or a file of the same package; no barrel re-exports another package; the
 //   body of a module only declares;
@@ -35,6 +36,8 @@ import {
 /** The document that draws the graph, and the line that introduces its `text` block. */
 export const GRAPH_DOCUMENT = 'ARCHITECTURE.md';
 export const GRAPH_HEADING = 'Allowed dependency graph';
+/** The heading of the section whose first `text` block lists the packages, each with the subpaths it has. */
+export const PACKAGES_HEADING = '## 6. Packages';
 
 /** The build configuration of a package, from its folder; the compiler lists the files it reads. */
 export const BUILD_CONFIG = 'tsconfig.build.json';
@@ -103,6 +106,27 @@ export function parseAllowedGraph(markdown: string): GraphRead {
   return { ok: true, graph };
 }
 
+/**
+ * The subpaths that `markdown` gives each package, by its name: the words that start with `/` from the line that names
+ * the package to the line that names the next. A subpath may be named before it exists.
+ */
+export function parseNamedSubpaths(markdown: string): ReadonlyMap<string, ReadonlySet<string>> {
+  const block = textBlockAfter(markdown, PACKAGES_HEADING);
+  const named = new Map<string, Set<string>>();
+  let current = new Set<string>();
+  for (const line of block.ok ? block.lines : []) {
+    const name = /^@[a-z]+\/[a-z][a-z0-9-]*/.exec(line)?.[0];
+    if (name !== undefined) {
+      current = new Set();
+      named.set(name, current);
+    }
+    for (const word of line.split(/\s+/).filter((part) => part.startsWith('/'))) {
+      current.add(`.${word}`);
+    }
+  }
+  return named;
+}
+
 /** One workspace package as the check reads it. */
 interface PackageView {
   readonly folder: string;
@@ -146,6 +170,7 @@ export function checkDependencyGraph(root: string): GraphVerdict {
       problems.push(`${GRAPH_DOCUMENT}: ${name} is both in the graph and an internal package`);
     }
   }
+  const named = parseNamedSubpaths(markdown);
   const views = new Map<string, PackageView>();
   for (const workspacePackage of listing.packages) {
     const read = readJson(root, `${workspacePackage.dir}/package.json`);
@@ -163,6 +188,8 @@ export function checkDependencyGraph(root: string): GraphVerdict {
       continue;
     }
     problems.push(...checkDeclaredEdges(view, views, graphRead.graph, internal));
+    // A package that is not in the graph is one problem, not one per subpath.
+    problems.push(...(graphRead.graph.has(view.folder) ? checkNamedSubpaths(view, named.get(view.name)) : []));
     const built = checkBuiltModules(view, views);
     problems.push(...built.problems);
     modules += built.modules;
@@ -210,6 +237,17 @@ function checkInternalPackage(view: PackageView): string[] {
       `${view.dir}/package.json: declares ${name}, but an internal package of ${GRAPH_DOCUMENT} §6 depends on ` +
       'no package',
   );
+}
+
+// A subpath is what a user writes in an import: the document that lists them is where one is looked for.
+function checkNamedSubpaths(view: PackageView, named: ReadonlySet<string> | undefined): string[] {
+  return [...view.subpaths]
+    .filter((subpath) => subpath !== '.' && subpath !== './package.json' && named?.has(subpath) !== true)
+    .map(
+      (subpath) =>
+        `${view.dir}/package.json: exports ${subpath}, which the list of packages of ${GRAPH_DOCUMENT} §6 does not ` +
+        'name',
+    );
 }
 
 function checkDeclaredEdges(
