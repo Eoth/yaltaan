@@ -381,9 +381,10 @@ export interface FormNode<Raw, Output> {
    * before any is written, all in one batch.
    * @mutates this
    * @sharing structural
-   * @complexity O(n + b × d) (n = nodes at or below this node, b = nodes of the items a value builds, d = depth of the
-   *   tree, each node built holding its path and following the checks above it), plus the notifications of the graph,
-   *   in which each ancestor read or watched composes its raw value again, O(c) each (c = its children)
+   * @complexity O(n + b × d + b × r) (n = nodes at or below this node, b = nodes of the items a value builds, d = depth
+   *   of the tree, each node built holding its path and following the checks above it, r = nodes that the conditions of
+   *   an item and the rules above it read, walked to refuse a cycle), plus the notifications of the graph, in which
+   *   each ancestor read or watched composes its raw value again, O(c) each (c = its children)
    * @throws TypeError when a group, this node or one below, is given anything else than an object, or an array
    *   anything else than an array, or with `identity`, two values the same key or a blank one; nothing written
    * @throws RangeError when an array is given more values than its `maxLength`; nothing written
@@ -408,8 +409,10 @@ export interface FormNode<Raw, Output> {
    * read as `set` reads it, and the items it leaves the items to give back. On the root, also clears `submitted`.
    * @mutates this
    * @sharing structural
-   * @complexity O(n + b × d) (n = nodes at or below this node, b = nodes of the items a value builds, d = depth of the
-   *   tree, each node built holding its path and following the checks above it), plus the notifications of the graph
+   * @complexity O(n + b × d + b × r) (n = nodes at or below this node, b = nodes of the items it builds or brings
+   *   back, d = depth of the tree, each node built holding its path and following the checks above it,
+   *   r = nodes that the conditions of an item and the rules above it read, walked to refuse a cycle), plus the
+   *   notifications of the graph
    * @throws TypeError when a group, this node or one below, is given anything else than an object, or an array
    *   anything else than an array, or with `identity`, two values the same key or a blank one; nothing written
    * @throws RangeError when an array is given more values than its `maxLength`; nothing written
@@ -454,8 +457,9 @@ export interface ArrayNode<E extends Spec, Output = OutputOf<E>[]> extends FormN
    * changes.
    * @mutates this
    * @sharing structural
-   * @complexity O(n × d + m) (n = nodes the item holds, d = depth of the tree, each node holding its path and following
-   *   the checks above it, m = items), plus the notifications of the graph
+   * @complexity O(n × d + m + r) (n = nodes the item holds, d = depth of the tree, each node holding its path and
+   *   following the checks above it, m = items, r = nodes that the conditions of the item and the rules above it read,
+   *   walked to refuse a cycle), plus the notifications of the graph
    * @throws RangeError when `index` is not a whole number from 0 to the number of items, or the array already holds
    *   `maxLength` items; nothing written
    * @throws TypeError when `raw` does not fit the element, as for `set`, or with `identity`, its key is blank or
@@ -470,7 +474,8 @@ export interface ArrayNode<E extends Spec, Output = OutputOf<E>[]> extends FormN
    * node removed keeps its own states, but no state of the form reads it any longer.
    * @mutates this
    * @sharing structural
-   * @complexity O(m) (m = items), plus the notifications of the graph
+   * @complexity O(m + n) (m = items, n = nodes the item holds, whose validators stop), plus the notifications of the
+   *   graph
    * @throws what the graph's `set` throws: the errors of listeners, or a `TypeError` when called by a computation of
    *   the form's graph
    */
