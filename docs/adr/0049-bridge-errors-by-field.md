@@ -44,7 +44,7 @@ The budget of `yaltaan/angular-adapter` becomes 1,700 B, still a hypothesis, unt
 - Errors on a target's field are field-level errors of Signal Forms; those that reach no field whole, or no target (`rules.too_many_issues`), stay tree errors on the deepest field on their way, as before, and still cost every field below a filter.
 - The order of a field's errors changes: Angular lists a field's own validators before the tree errors that name it, so that the error of a rule now comes before that of a validator the application wrote on the same field (`validateRules(p, [allOrNone(...)]); required(p.b)`: `required, rules.all_or_none` before, `rules.all_or_none, required` after); an application that shows only `errors()[0]` shows another message. Within the rules, an issue that stays a tree error comes after those of the table.
 - 193 B more under Rollup; `checkRules` and the rest of the bridge unchanged.
-- The gate does not see a return to tree errors: every test of the bridge passes on both options, which show the same errors. The bench judges it, by hand; the missing judge of scale (T0.19) would.
+- The gate does not see a return to tree errors: every test of the bridge passes on both options, which show the same errors. The bench judges it, by hand; a test of its growth, like those of [ADR 0056](0056-published-costs-held-to-a-count.md), would.
 
 ## Review condition
 

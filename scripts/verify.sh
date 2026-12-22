@@ -170,6 +170,21 @@ step "contract tags"
 # the reference under docs/reference/ with what their tags give.
 node scripts/check-contract-tags.ts || failed
 
+step "growth of the published costs"
+# After the build: the works of bench/perf/scales/ run the packages published under dist/. A machine without valgrind
+# still checks that each published cost has its work, and reports the count skipped.
+scales_log=$(mktemp)
+node --disable-warning=ExperimentalWarning scripts/check-scales.ts > "$scales_log" 2>&1
+case $? in
+  0) tail -n 1 "$scales_log" ;;
+  3) skip "$(tail -n 1 "$scales_log")" ;;
+  *)
+    cat "$scales_log"
+    failed
+    ;;
+esac
+rm -f "$scales_log"
+
 step "issue codes"
 # After the build: the check reads the codes the published declarations hold, and every committed version of each
 # registry under docs/issue-codes/.

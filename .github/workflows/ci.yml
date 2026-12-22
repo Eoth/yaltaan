@@ -61,6 +61,11 @@ jobs:
           mkdir actionlint
           tar -xzf "$archive" -C actionlint actionlint
           echo "$RUNNER_TEMP/actionlint" >> "$GITHUB_PATH"
+      # With it, the gate counts how the published costs grow instead of reporting the count as skipped.
+      - name: Install valgrind
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends valgrind
       - run: npm ci --ignore-scripts
       - run: bash scripts/verify.sh
       # The gate runs actionlint without shellcheck, which a developer's machine may lack; the runner has it, so the
