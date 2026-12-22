@@ -61,7 +61,7 @@ export class Contract {
 }
 ```
 
-Le champ SIREN est requis, marqué invalide, et dit « Needed for a French company. » ; la fin du contrat porte l'autre erreur. Saisir un SIREN efface la première, et seule la règle qui lit le SIREN est contrôlée à nouveau : une règle l'est quand une valeur qu'elle déclare dans `reads` change, jamais pour le reste du formulaire.
+Le champ SIREN est requis, marqué invalide, et dit « Needed for a French company. » ; la fin du contrat porte l'autre erreur. Saisir un SIREN efface la première, et seule la règle qui lit le SIREN est contrôlée à nouveau : une règle l'est quand une valeur qu'elle déclare dans `reads` change, pas pour le reste du formulaire. Une règle qui lit des éléments d'une liste, un seul par son indice ou tous par `anyElement`, lit cette liste entière : tout changement en elle, même d'un autre élément ou d'un champ que la règle ne nomme pas, la fait contrôler à nouveau.
 
 ## Une liste
 

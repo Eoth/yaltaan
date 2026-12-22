@@ -61,7 +61,7 @@ export class Contract {
 }
 ```
 
-The SIREN input is required, marked invalid, and says "Needed for a French company."; the end of the contract holds the other error. Typing a SIREN clears the first, and only the rule that reads the SIREN is checked again: a rule is checked when a value it declares in `reads` changes, never for the rest of the form.
+The SIREN input is required, marked invalid, and says "Needed for a French company."; the end of the contract holds the other error. Typing a SIREN clears the first, and only the rule that reads the SIREN is checked again: a rule is checked when a value it declares in `reads` changes, not for the rest of the form. A rule that reads elements of a list, one by its index or all of them by `anyElement`, reads that list whole: any change in it, of another element or of a field the rule does not name included, checks the rule again.
 
 ## A list
 
