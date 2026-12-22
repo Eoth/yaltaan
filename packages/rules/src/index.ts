@@ -860,7 +860,7 @@ function traced(
  * `['a', 'b']` is declared). Two paths to one object are two views, so that they compare as different here.
  * @pure
  * @sharing none
- * @complexity O(r × d × l) (r = reads of the rule, d = declared paths, l = segments of the longest one)
+ * @complexity O(r × d × l) (r = reads of the rule, d = declared paths, l = segments of the longest path read)
  * @throws Error when the rule reads a value it does not declare, or writes to the values
  * @throws what the rule or a getter of the values throws, unchanged
  * @since 0.2
