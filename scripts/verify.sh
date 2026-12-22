@@ -22,6 +22,11 @@ step() {
 failed() {
   [[ " ${failures[*]-} " == *" $current "* ]] || failures+=("$current")
 }
+# Where each failing test of a log is, its name and the first lines of its error: a long error of the first hides none
+# of the others.
+failing_tests() {
+  awk '/^✖ failing tests:/ { on = 1 } on && /^test at / { left = 7 } on && left > 0 { print; left -= 1 }' "$1"
+}
 skip() {
   echo "skipped: $1"
   skipped+=("$current: $1")
@@ -132,7 +137,7 @@ tests=$(sed -n 's/^ℹ tests \([0-9]*\)$/\1/p' "$test_log")
 fails=$(sed -n 's/^ℹ fail \([0-9]*\)$/\1/p' "$test_log")
 cancelled=$(sed -n 's/^ℹ cancelled \([0-9]*\)$/\1/p' "$test_log")
 if [ "$test_status" != 0 ] || [ "${tests:-0}" -eq 0 ] || [ "${fails:-1}" != 0 ] || [ "${cancelled:-1}" != 0 ]; then
-  grep -E -A20 '^✖ failing tests:' "$test_log" | head -60
+  failing_tests "$test_log"
   [ "${tests:-0}" -eq 0 ] && echo "no test ran"
   failed
 fi
@@ -146,7 +151,7 @@ node --test bench/perf/time.serial-test.ts > "$timing_log" 2>&1
 timing_status=$?
 grep -E '^ℹ (tests|pass|fail) ' "$timing_log"
 if [ "$timing_status" != 0 ] || ! grep -q '^ℹ pass [1-9]' "$timing_log" || ! grep -q '^ℹ fail 0$' "$timing_log"; then
-  grep -E -A20 '^✖ failing tests:' "$timing_log" | head -40
+  failing_tests "$timing_log"
   failed
 fi
 rm -f "$timing_log"
@@ -230,7 +235,7 @@ if temporal_node=$(bash scripts/test262.sh --print-node 2> /dev/null) && [ -x "$
   grep -E '^ℹ (tests|pass|fail) ' "$temporal_log"
   if [ "$temporal_status" != 0 ] || ! grep -q '^ℹ pass [1-9]' "$temporal_log" ||
     ! grep -q '^ℹ fail 0$' "$temporal_log"; then
-    grep -E -A20 '^✖ failing tests:' "$temporal_log" | head -40
+    failing_tests "$temporal_log"
     failed
   fi
   rm -f "$temporal_log"
