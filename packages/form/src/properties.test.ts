@@ -71,7 +71,7 @@ import type { ReadableNode } from '@yaltaan/core/reactive';
 import type { Result } from '@yaltaan/core/result';
 import type { Rule } from '@yaltaan/rules';
 import type { StandardResult, StandardSchema } from '@yaltaan/schema';
-import { fc } from '@yaltaan/testing';
+import { assertCovers, fc } from '@yaltaan/testing';
 
 import {
   array,
@@ -2672,20 +2672,43 @@ const fresh = (): Counts => ({
   droppedByReset: 0,
 });
 
-test('every state of every node follows the naive model, through writes, moving items and late answers', async () => {
-  const counts = fresh();
+/** The share of the programs of a law where a count is one at least, or `times` at least. */
+type Share = number | { readonly times: number; readonly share: number };
+
+/**
+ * Runs a law on `runs` programs drawn from `programs`, then checks that enough of them met what it is about: a share
+ * for each count the law needs, measured on thousands of programs and rounded down.
+ */
+async function judge(
+  programs: fc.Arbitrary<Program>,
+  runs: number,
+  shares: Partial<Readonly<Record<keyof Counts, Share>>>,
+): Promise<void> {
+  const met: Counts[] = [];
   await fc.assert(
-    fc.asyncProperty(programs, fc.scheduler(), (program, scheduler) => run(program, scheduler, counts)),
-    { numRuns: 400 },
+    fc.asyncProperty(programs, fc.scheduler(), async (program, scheduler) => {
+      const counts = fresh();
+      await run(program, scheduler, counts);
+      met.push(counts);
+    }),
+    { numRuns: runs },
   );
-  console.log(counts);
-  // A node disabled or hidden runs no validator, nor shows its issues: from 415 to 561 runs on twelve draws, 87 to 244
-  // runs kept, 198 to 615 issues looked at.
-  assert.ok(counts.runs > 300, `${counts.runs} runs of validators`);
-  assert.ok(counts.aborted > 40, `${counts.aborted} runs aborted`);
-  assert.ok(counts.kept > 60, `${counts.kept} looks at a run kept while a schema had not answered`);
-  assert.ok(counts.releasedAborted > 30, `${counts.releasedAborted} answers released after their abort`);
-  assert.ok(counts.validatorIssues > 120, `${counts.validatorIssues} issues of validators looked at`);
+  for (const [name, wanted] of Object.entries(shares)) {
+    const { times, share } = typeof wanted === 'number' ? { times: 1, share: wanted } : wanted;
+    const shown = met.filter((counts) => counts[name as keyof Counts] >= times).length;
+    console.log(`${name}, ${times} at least: ${shown} programs of ${runs}`);
+    assertCovers(`${name}, ${times} at least`, runs, shown, share);
+  }
+}
+
+test('every state of every node follows the naive model, through writes, moving items and late answers', async () => {
+  await judge(programs, 400, {
+    runs: 0.46,
+    aborted: 0.095,
+    kept: 0.055,
+    releasedAborted: 0.095,
+    validatorIssues: 0.085,
+  });
 });
 
 // An array of groups, its items with a schema and the array with one, under a group with a schema: long programs of
@@ -2737,13 +2760,7 @@ const crowded: fc.Arbitrary<Program> = fc.record({
 });
 
 test('moving items keep their states and issues, under schemas of the item, the array and the form', async () => {
-  const counts = fresh();
-  await fc.assert(
-    fc.asyncProperty(crowded, fc.scheduler(), (program, scheduler) => run(program, scheduler, counts)),
-    { numRuns: 200 },
-  );
-  console.log(counts);
-  assert.ok(counts.movedWithIssues > 200, `${counts.movedWithIssues} items moved while they held issues`);
+  await judge(crowded, 200, { movedWithIssues: 0.4 });
 });
 
 // The counterexamples the laws above found, reduced by fast-check, kept as fixed cases. First, a batch that writes a
@@ -3009,14 +3026,7 @@ const validating: fc.Arbitrary<Program> = fc.record({
 });
 
 test('a run in flight is aborted when its item leaves, and an item given back asks again', async () => {
-  const counts = fresh();
-  await fc.assert(
-    fc.asyncProperty(validating, fc.scheduler(), (program, scheduler) => run(program, scheduler, counts)),
-    { numRuns: 200 },
-  );
-  console.log(counts);
-  assert.ok(counts.abortedOut > 100, `${counts.abortedOut} runs aborted by a removal`);
-  assert.ok(counts.restored > 100, `${counts.restored} items holding a validator given back`);
+  await judge(validating, 200, { abortedOut: 0.28, restored: 0.58 });
 });
 
 // Rules on every level: at the root, on an array kept or not by a key, on its items, beside a group of fields and a
@@ -3073,17 +3083,13 @@ const ruling: fc.Arbitrary<Program> = fc.record({
 });
 
 test('rules are checked again exactly when what they read changes, through moved items and empty groups', async () => {
-  const counts = fresh();
-  await fc.assert(
-    fc.asyncProperty(ruling, fc.scheduler(), (program, scheduler) => run(program, scheduler, counts)),
-    { numRuns: 150 },
-  );
-  console.log(counts);
-  assert.ok(counts.ruleCalls > 3000, `${counts.ruleCalls} calls of rules`);
-  assert.ok(counts.requiredSeen > 1000, `${counts.requiredSeen} nodes required`);
-  assert.ok(counts.warnings > 300, `${counts.warnings} warnings looked at`);
-  assert.ok(counts.heldByRules > 100, `${counts.heldByRules} looks at a validator held back by rules alone`);
-  assert.ok(counts.moved > 40, `${counts.moved} moves`);
+  await judge(ruling, 150, {
+    ruleCalls: { times: 10, share: 0.87 },
+    requiredSeen: { times: 10, share: 0.87 },
+    warnings: { times: 10, share: 0.61 },
+    heldByRules: { times: 10, share: 0.73 },
+    moved: 0.31,
+  });
 });
 
 // A sub-form the user may leave empty, its fields starting blank and hidden now and then, beside an array whose items
@@ -3145,17 +3151,13 @@ const hiding: fc.Arbitrary<Program> = fc.record({
 });
 
 test('a node disabled, hidden, or optional and empty is left out, checked by nothing, read as absent', async () => {
-  const counts = fresh();
-  await fc.assert(
-    fc.asyncProperty(hiding, fc.scheduler(), (program, scheduler) => run(program, scheduler, counts)),
-    { numRuns: 150 },
-  );
-  console.log(counts);
-  assert.ok(counts.leftOut > 1000, `${counts.leftOut} looks at a node left out`);
-  assert.ok(counts.leftOutIssues > 50, `${counts.leftOutIssues} looks at a node left out that shows issues`);
-  assert.ok(counts.absentOptional > 300, `${counts.absentOptional} looks at an optional group absent while shown`);
-  assert.ok(counts.masked > 100, `${counts.masked} looks at a field whose dirty is hidden`);
-  assert.ok(counts.ruleCalls > 1000, `${counts.ruleCalls} calls of rules`);
+  await judge(hiding, 150, {
+    leftOut: { times: 10, share: 0.96 },
+    leftOutIssues: 0.36,
+    absentOptional: { times: 5, share: 0.71 },
+    masked: 0.27,
+    ruleCalls: { times: 5, share: 0.75 },
+  });
 });
 
 // A group whose first child is an array, kept by a key or not, beside fields, groups and arrays, some hidden, disabled
@@ -3208,18 +3210,12 @@ const placing: fc.Arbitrary<Program> = fc.record({
 });
 
 test('an issue placed follows its node, stays while it submits the same value, goes at a change or reset', async () => {
-  const counts = fresh();
-  await fc.assert(
-    fc.asyncProperty(placing, fc.scheduler(), (program, scheduler) => run(program, scheduler, counts)),
-    { numRuns: 400 },
-  );
-  console.log(counts);
-  // From six draws: 2,603 to 2,900 issues placed, 317 to 409 of them on a node left out, 4,974 to 5,391 looks at a node
-  // showing one, 33 to 51 moves of an item holding one, 292 to 427 dropped by a change and 117 to 134 by a reset.
-  assert.ok(counts.placed > 1800, `${counts.placed} issues placed`);
-  assert.ok(counts.lifted > 200, `${counts.lifted} issues placed on a node left out, given to a node above it`);
-  assert.ok(counts.postedSeen > 3500, `${counts.postedSeen} looks at a node showing an issue placed`);
-  assert.ok(counts.movedWithPosted > 20, `${counts.movedWithPosted} moves of an item holding an issue placed`);
-  assert.ok(counts.droppedByChange > 180, `${counts.droppedByChange} issues placed dropped by a change`);
-  assert.ok(counts.droppedByReset > 60, `${counts.droppedByReset} issues placed dropped by a reset`);
+  await judge(placing, 400, {
+    placed: { times: 5, share: 0.61 },
+    lifted: 0.26,
+    postedSeen: { times: 10, share: 0.55 },
+    movedWithPosted: 0.07,
+    droppedByChange: 0.31,
+    droppedByReset: 0.14,
+  });
 });

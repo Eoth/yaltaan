@@ -82,3 +82,7 @@ fc.assert(fc.property(adversarial.unicode.arbitrary, ({ value }) => value.length
 ## The time a cost takes
 
 `assertScales(what, small, large, { expected, refused })` judges how a time grows: the same work at two sizes, run by turns, by the time the processor spent on it, which a loaded machine does not lengthen as it does the time that goes by. `{ expected: 8, refused: 64 }` tells a linear cost from a quadratic one for eight times the size, `{ expected: 1, refused: 8 }` a constant one from a linear one. A ratio under what is expected is refused too: the large size was not read. A test that times its work by itself goes red under load: use this one.
+
+## What a law met
+
+`assertCovers(what, runs, shown, share)` judges that a law met the case it names: `shown` of its `runs` programs did, and `share` of them do, measured once on thousands. The fewest a draw may hold follows from the binomial law, so that a draw goes under it once in ten million with nothing wrong. Count the programs that show a case, never how often it was seen: a few long programs make that sum swing, and a limit on it goes red by chance.
