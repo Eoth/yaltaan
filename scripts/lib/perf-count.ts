@@ -45,13 +45,31 @@ export function toJavaScript(source: string): string {
   );
 }
 
+const ESCAPE = /\\(?:u\{([\da-f]+)\}|u([\da-f]{4})|x([\da-f]{2})|(.))/gis;
+const ESCAPED: Readonly<Record<string, string>> = { n: '\n', t: '\t', r: '\r', b: '\b', f: '\f', v: '\v', 0: '\0' };
+
+const IN_ORDER = /\/\/.*|\/\*[\s\S]*?\*\/|'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)"|`((?:[^`\\]|\\[\s\S])*)`/g;
+const ALONE = [/'((?:[^'\\\n]|\\.)*)'/g, /"((?:[^"\\\n]|\\.)*)"/g, /`((?:[^`\\\n]|\\.)*)`/g];
+
+/** The value of a string as its source writes it. */
+function decoded(text: string): string {
+  return text.replace(ESCAPE, (_, point?: string, unit?: string, byte?: string, one = '') => {
+    const code = point ?? unit ?? byte;
+    return code === undefined ? (ESCAPED[one] ?? one) : String.fromCodePoint(Number.parseInt(code, 16));
+  });
+}
+
 /**
- * The names a module can write on an object: its identifiers, and its short strings that hold one word or several.
- * More than its property names, so that none is missed; those it builds as it runs are not seen.
+ * The names a module can write on an object: its identifiers, and its strings. More than its property names, so that
+ * none is missed; those it builds as it runs are not seen.
  */
 export function namesIn(source: string): readonly string[] {
-  const identifiers = source.match(/[\p{ID_Start}$_][\p{ID_Continue}$]{0,63}/gu) ?? [];
-  const strings = [...source.matchAll(/(['"])([^'"`\\\n]{1,64})\1/g)].map((match) => match[2] ?? '');
+  const identifiers = source.match(/[\p{ID_Start}$_][\p{ID_Continue}$\u200c\u200d]*/gu) ?? [];
+  // Read twice: comments and strings in their order, then each kind of quote alone, line by line. A quote inside a
+  // regular expression misleads the first reading, and one inside another string the second.
+  const strings = [IN_ORDER, ...ALONE].flatMap((pattern) =>
+    [...source.matchAll(pattern)].map((match) => decoded(match.slice(1).find((text) => text !== undefined) ?? '')),
+  );
   return [...new Set([...identifiers, ...strings])];
 }
 

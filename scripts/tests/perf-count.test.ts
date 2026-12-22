@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
+  namesIn,
   callgrindTotal,
   changePercent,
   conclude,
@@ -207,4 +208,26 @@ test('a module becomes JavaScript: types erased, relative .ts imports pointed at
   assert.doesNotMatch(output, /PerfScenario|Other|: number/);
   // Stripping keeps every line where it was, so that an error in the counted process points at the source line.
   assert.equal(output.split('\n').length, source.split('\n').length);
+});
+
+test('the names a module can write are its identifiers and its strings, whatever quote or escape writes them', () => {
+  const source = String.raw`
+    // It doesn't hide the next line, nor "this one".
+    const row = { firstName: 1, "first'name": 2, 'last"name': 3, 'été': 4 };
+    const other = { [${'`by tick`'}]: 5, "\u0061b\x63\u{1F600}": 6 };
+    const long = { ${'x'.repeat(80)}: 1, 'don\'t': 2 };
+  `;
+  const names = namesIn(source);
+  for (const name of [
+    'firstName',
+    "first'name",
+    'last"name',
+    'été',
+    'by tick',
+    'abc\u{1F600}',
+    'x'.repeat(80),
+    "don't",
+  ]) {
+    assert.ok(names.includes(name), `${name}, in ${names.join(' | ')}`);
+  }
 });
