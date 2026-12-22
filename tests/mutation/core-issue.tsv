@@ -1,0 +1,3 @@
+# The faults of scripts/mutate.ts in packages/core/src/issue/ that no test can catch, since the code gives the same
+# answers with them, each with its reason. A fault that a test catches, or that is gone from the code, is refused.
+file	function	line	planted	reason

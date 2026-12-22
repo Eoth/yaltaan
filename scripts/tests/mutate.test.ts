@@ -1,0 +1,198 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { after, test } from 'node:test';
+
+import { LOADED, OUTSIDE, secondsOf, verdictOf, type Ending } from '../lib/mutation.ts';
+import { EQUIVALENTS, judgeAll, keysOf, parseEquivalents, type Equivalents, type Fault } from '../mutate.ts';
+
+const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'yaltaan-mutate-'));
+after(() => {
+  fs.rmSync(root, { recursive: true });
+});
+
+/** A module and its tests, in a package of its own. */
+function write(name: string, files: Record<string, string>): string {
+  const dir = path.join(root, name, 'src/module');
+  fs.mkdirSync(dir, { recursive: true });
+  for (const [file, source] of Object.entries(files)) {
+    fs.writeFileSync(path.join(dir, file), source);
+  }
+  return name;
+}
+
+const none: Equivalents = { reasons: new Map(), problems: [] };
+const INDEX = `import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { isIndex } from './index.ts';
+`;
+const isIndex = 'export const isIndex = (value: number): boolean => value >= 0;\n';
+const law = (body: string): string => `${INDEX}test('a law', () => {\n  ${body}\n});\n`;
+const at = 'src/module/index.ts:1:52';
+
+test('a fault that no test sees is missed, and caught once a test sees it', async () => {
+  const judged = async (name: string, body: string): Promise<readonly string[]> => {
+    const packages = [write(name, { 'index.ts': isIndex, 'index.test.ts': law(body) })];
+    const { faults, problems } = await judgeAll(root, { packages, equivalents: none });
+    assert.equal(faults, 4);
+    return problems.map((problem) => problem.replace(/^no test catches /, ''));
+  };
+  const line = (name: string, rest: string): string => `${name}/${at} ${rest}`;
+  assert.deepEqual(await judged('whole', 'assert.deepEqual([-1, 0, 1].map(isIndex), [false, true, true]);'), []);
+  assert.deepEqual(await judged('without-zero', 'assert.deepEqual([-2, 2].map(isIndex), [false, true]);'), [
+    'without-zero/src/module/index.ts:1:58 bound: >= → >',
+    'without-zero/src/module/index.ts:1:61 number: 0 → 1',
+  ]);
+  assert.deepEqual(await judged('without-negative', 'assert.deepEqual([0, 1].map(isIndex), [true, true]);'), [
+    line('without-negative', 'condition: value >= 0 → true'),
+  ]);
+});
+
+test('an equivalent fault is written with its reason; one caught, or gone from the code, is refused', async () => {
+  const packages = [
+    write('equivalent', { 'index.ts': isIndex, 'index.test.ts': law('assert.equal(isIndex(2), true);') }),
+  ];
+  const { problems } = await judgeAll(root, { packages, equivalents: none });
+  assert.equal(problems.length, 3);
+  const file = 'equivalent/src/module/index.ts';
+  const key = (marked: string, planted: string): string =>
+    `${file}\tisIndex\texport const isIndex = (value: number): boolean => ${marked};\t${planted}`;
+  const equivalents = parseEquivalents([
+    [
+      '# a comment',
+      'file\tfunction\tline\tplanted\treason',
+      `${key('«value >= 0»', 'true')}\tno reason, for the test`,
+      `${key('value «>=» 0', '>')}\tno reason, for the test`,
+      `${key('value >= «0»', '1')}\tno reason, for the test`,
+    ].join('\n'),
+  ]);
+  assert.deepEqual(await judgeAll(root, { packages, equivalents }), {
+    modules: ['equivalent/src/module: 4 faults, 1 caught by a test, 0 by their cost, 3 equivalent, 0 missed'],
+    faults: 4,
+    problems: [],
+  });
+  const wrong = new Map([
+    ...equivalents.reasons,
+    [key('«value >= 0»', 'false'), 'a'],
+    [key('«value > 0»', 'true'), 'b'],
+  ]);
+  const refused = await judgeAll(root, { packages, equivalents: { reasons: wrong, problems: [] } });
+  assert.deepEqual(refused.problems, [
+    `${EQUIVALENTS} says that no test can catch it, and a law does: equivalent/${at} condition: value >= 0 → false`,
+    `${EQUIVALENTS}: no longer in the code: ${key('«value > 0»', 'true').replaceAll('\t', ' | ')}`,
+  ]);
+});
+
+test('a fault that never ends is stopped, one that breaks the file is caught, a file without it passed', async () => {
+  const packages = [
+    write('ways', {
+      'index.ts': `export function down(from: number): number {
+  let at = from;
+  while (at > 0) {
+    at -= 1;
+  }
+  return at;
+}
+export const three = down(3);
+`,
+      'index.test.ts': `import { test } from 'node:test';
+import { three } from './index.ts';
+if (three !== 0) throw new Error('not zero');
+test('nothing', () => {});
+`,
+      'other.test.ts': "import { test } from 'node:test';\ntest('nothing', () => {});\n",
+    }),
+  ];
+  const verdicts = new Map<string, string>();
+  await judgeAll(root, {
+    packages,
+    equivalents: none,
+    wanted: /:(3|4)$/,
+    tell: (fault, verdict) =>
+      verdicts.set(fault.replace(/^.*index\.ts:/, ''), 'by' in verdict ? verdict.by : verdict.kind),
+  });
+  assert.deepEqual(Object.fromEntries([...verdicts].sort()), {
+    '3:10 condition: at > 0 → false': 'the file, which no longer runs',
+    '3:10 condition: at > 0 → true': 'the processor',
+    '3:13 bound: > → >=': 'the file, which no longer runs',
+    '3:15 number: 0 → 1': 'the file, which no longer runs',
+    '4:5 block: at -= 1; → ': 'the processor',
+    '4:8 arithmetic: -= → +=': 'the processor',
+    '4:11 number: 1 → 2': 'the file, which no longer runs',
+  });
+});
+
+test('a test file that fails without a fault is refused, and only what changed is judged', async () => {
+  const red = [write('red', { 'index.ts': isIndex, 'index.test.ts': law('assert.fail();') })];
+  await assert.rejects(judgeAll(root, { packages: red, equivalents: none }), /index\.test\.ts does not pass without/);
+  const changed = ['red/src/other/index.ts', 'red/package.json'];
+  const { faults } = await judgeAll(root, { packages: red, equivalents: none, changed });
+  assert.equal(faults, 0);
+});
+
+test('a run that says nothing of the fault is neither caught nor missed', () => {
+  const ended = (ending: Partial<Ending>): Ending => ({ status: 0, signal: null, stdout: '', stderr: '', ...ending });
+  const loaded = `${LOADED}0.5\n`;
+  const kinds = (
+    [
+      { stdout: 'mutation: passed 3\n', stderr: loaded },
+      { stdout: 'mutation: passed 2\n', stderr: loaded },
+      { status: 0, stderr: loaded },
+      { status: 1, stdout: 'mutation: failed a law\n', stderr: loaded },
+      { status: 1, stderr: `Error: no\n${loaded}` },
+      { status: 1, stderr: 'Error: a module not found' },
+      { status: OUTSIDE },
+      { status: null, signal: 'SIGXCPU' },
+      { status: null, signal: 'SIGSEGV', stderr: loaded },
+      { status: null, signal: 'SIGABRT', stderr: 'FATAL ERROR: Reached heap limit' },
+    ] satisfies Partial<Ending>[]
+  ).map((ending) => verdictOf(ended(ending), 3).kind);
+  assert.deepEqual(kinds, [
+    'missed',
+    'broken',
+    'broken',
+    'caught',
+    'caught',
+    'broken',
+    'outside',
+    'slow',
+    'broken',
+    'slow',
+  ]);
+  assert.equal(secondsOf(`a\n${loaded}`), 0.5);
+  assert.ok(Number.isNaN(secondsOf('a')));
+});
+
+test('the same line twice in a function is told by its rank, and a line of tests/mutation/ has all its parts', () => {
+  const fault = (within: string, marked: string): Fault => ({
+    file: 'a.ts',
+    within,
+    marked,
+    replacement: '\n  ',
+    start: 0,
+    end: 0,
+    original: '',
+    operator: '',
+    line: 1,
+    column: 1,
+  });
+  const faults = [fault('f', '«a»;'), fault('f', '«a»;'), fault('g', '«a»;'), fault('f', '«b»;')];
+  assert.deepEqual(
+    [...keysOf(faults).values()],
+    ['a.ts\tf\t«a»;\t ', 'a.ts\tf#2\t«a»;\t ', 'a.ts\tg\t«a»;\t ', 'a.ts\tf\t«b»;\t '],
+  );
+  const { reasons, problems } = parseEquivalents([
+    'head\na\tb\tc\td\twhy\na\tb\tc\td\tagain\n',
+    'head\na\tb\tc\td\n\na\tb\tc\te\t \n',
+  ]);
+  assert.equal(reasons.size, 2);
+  assert.deepEqual(
+    problems.map((problem) => problem.replace(/^[^:]+: /, '')),
+    [
+      'written twice: a\tb\tc\td',
+      'four fields and a reason expected: a\tb\tc\td',
+      'four fields and a reason expected: a\tb\tc\te\t ',
+    ],
+  );
+});

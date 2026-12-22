@@ -1,0 +1,76 @@
+// What scripts/mutate.ts and the process that runs a test file on a fault say to each other, and how the end of this
+// process is read.
+
+/** The environment variable that carries the fault; without it, the code runs as it is. */
+export const PLANTED = 'YALTAAN_PLANTED';
+/** What the process writes at its end when the module with the fault was loaded, then its seconds of processor. */
+export const LOADED = 'mutation: loaded ';
+/** The exit status of a test file that never loaded the module with the fault. */
+export const OUTSIDE = 97;
+export const FAILED = 'mutation: failed ';
+export const PASSED = 'mutation: passed ';
+
+/** A fault, and the module it is in. */
+export interface Planted {
+  readonly url: string;
+  readonly start: number;
+  readonly end: number;
+  readonly original: string;
+  readonly replacement: string;
+}
+
+/** How a test file ended: its exit status, or the signal that stopped it. */
+export interface Ending {
+  readonly status: number | null;
+  readonly signal: string | null;
+  readonly stdout: string;
+  readonly stderr: string;
+}
+
+/**
+ * What a test file says of a fault: `caught`, by the test it names or because the file no longer runs; `slow`, stopped
+ * past its time of processor or out of memory; `missed`, every test passes; `outside`, the module was not loaded; or
+ * `broken`, a run that says nothing of the fault.
+ */
+export type Verdict =
+  | { readonly kind: 'caught' | 'slow'; readonly by: string }
+  | { readonly kind: 'missed' | 'outside' }
+  | { readonly kind: 'broken'; readonly why: string };
+
+/** The status Node ends with when its heap is full, by a signal or by the shell's number for it. */
+const ABORTED = 134;
+
+export function verdictOf(ending: Ending, passing: number): Verdict {
+  const { status, signal, stdout, stderr } = ending;
+  if (signal === 'SIGXCPU' || signal === 'SIGKILL') {
+    return { kind: 'slow', by: 'the processor' };
+  }
+  if (status === OUTSIDE) {
+    return { kind: 'outside' };
+  }
+  if ((signal === 'SIGABRT' || status === ABORTED) && stderr.includes('heap')) {
+    return { kind: 'slow', by: 'the memory' };
+  }
+  if (!stderr.includes(LOADED) || status === null) {
+    return { kind: 'broken', why: `${signal ?? `exit ${String(status)}`}: ${stderr.slice(0, 500)}` };
+  }
+  const failed = stdout.split('\n').find((line) => line.startsWith(FAILED));
+  if (failed !== undefined) {
+    return { kind: 'caught', by: failed.slice(FAILED.length) };
+  }
+  if (status !== 0) {
+    return { kind: 'caught', by: 'the file, which no longer runs' };
+  }
+  const passed = stdout.split('\n').find((line) => line.startsWith(PASSED));
+  const count = passed === undefined ? Number.NaN : Number(passed.slice(PASSED.length));
+  if (count === passing) {
+    return { kind: 'missed' };
+  }
+  return { kind: 'broken', why: `${count} tests passed, where ${passing} pass without the fault` };
+}
+
+/** The seconds of processor a test file took, as it said at its end. */
+export function secondsOf(stderr: string): number {
+  const said = stderr.split('\n').find((line) => line.startsWith(LOADED));
+  return said === undefined ? Number.NaN : Number(said.slice(LOADED.length));
+}
