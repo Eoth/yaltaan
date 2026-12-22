@@ -15,6 +15,7 @@ import {
   createForm,
   field,
   group,
+  type ArraySpec,
   type FieldOptions,
   type FieldSpec,
   type FormNode,
@@ -26,6 +27,22 @@ import {
 const codes = (node: FormNode<unknown, unknown>): string[] => node.issues.get().map((issue) => issue.code);
 
 const whenTrue = (path: string) => ({ reads: [[path]], when: (value: unknown) => value === true });
+
+test('a condition given to the options of an item before the form starts counts, in a list in a list too', () => {
+  // A schema that gives back what it is given: what the list submits.
+  const received = {
+    schema: { '~standard': { version: 1, vendor: 'test', validate: (value: unknown) => ({ value }) } },
+  } as object;
+  for (const deep of [false, true]) {
+    const options: { hidden?: Condition } = {};
+    const item = field('', options as FieldOptions<string>);
+    const list = deep ? array(array(item), received) : array(item, received);
+    options.hidden = { reads: [], when: () => true };
+    const form = createForm(list as ArraySpec);
+    form.set(deep ? [['x']] : ['x']);
+    assert.deepEqual(form.submit(), { ok: true, value: deep ? [[]] : [] });
+  }
+});
 
 test('a disabled or hidden node keeps its raw value and is left out of the submission; a read-only one is not', () => {
   const form = createForm(

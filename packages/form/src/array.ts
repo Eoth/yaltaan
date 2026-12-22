@@ -26,6 +26,7 @@ import {
   writesOf,
   type Mode,
   type Reads,
+  type Shared,
   type Writes,
 } from './node.ts';
 import type {
@@ -90,13 +91,15 @@ export function array<const E extends Spec, Output = OutputOf<E>[]>(
   check(initial === undefined || Array.isArray(initial), 'initial is a list of items');
   check(identity === undefined || Array.isArray(identity), 'identity is a path');
   check(maxLength === undefined || (Number.isInteger(maxLength) && (maxLength as number) >= 0), 'maxLength is whole');
-  return { kind: 'array', element, options, type: List, loose: loose(element) } as ArraySpec<E, NoInfer<Output>>;
+  return { kind: 'array', element, options, type: List } as ArraySpec<E, NoInfer<Output>>;
 }
 
 // Whether a node of `spec`, or one below it, may be left out of the submission by an option of its own.
-const loose = (spec: Spec): boolean =>
+const loose = (spec: Spec, shared: Shared): boolean =>
   !!(spec.options.disabled || spec.options.hidden || (spec.options as GroupOptions<unknown>).optional) ||
-  (spec.kind === 'group' ? Object.values(spec.children).some(loose) : !!(spec as ArrayInternal).loose);
+  (spec.kind === 'group'
+    ? Object.values(spec.children).some((child) => loose(child, shared))
+    : spec.kind === 'array' && List.loose(spec as ArrayInternal, shared));
 
 // The key at `identity` in an item's raw value, from its segment `at` on, through own properties.
 function keyAt(value: unknown, identity: Path, at = 0): unknown {
@@ -119,8 +122,6 @@ function keyOf(item: Node, identity: Path): unknown {
 // What an array spec holds beside what its type shows.
 export interface ArrayInternal extends ArraySpec {
   readonly type: typeof List;
-  /** Whether an item, or a node below it, may be left out of the submission by an option of its own. */
-  readonly loose: boolean;
 }
 
 // An array node, and all that only arrays do, reached only through the spec `array` builds.
@@ -128,6 +129,16 @@ export class List extends Node {
   declare readonly items: SourceNode<readonly Node[]>;
   /** What rules read of every item, by what each reads, and what rewires it to the items. */
   declare views: Map<Reads, readonly [ReadableNode<unknown>, () => void]> | undefined;
+
+  // Whether an item of `spec`, or a node below it, may be left out of the submission by an option of its own: read once
+  // for a form, whatever the number of its arrays that `spec` describes.
+  static loose(spec: ArrayInternal, shared: Shared): boolean {
+    const known = (shared.loose ??= new Map());
+    if (!known.has(spec)) {
+      known.set(spec, loose(spec.element, shared));
+    }
+    return known.get(spec)!;
+  }
 
   override get dirty(): ReadableNode<boolean> {
     return (this.dirtyNode ??= this.graph.derived(

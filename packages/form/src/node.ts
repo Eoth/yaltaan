@@ -411,6 +411,8 @@ export interface Shared {
   /** The items of each raw value of an array, as its node composed it: an index of an issue names one of them. */
   readonly rows: WeakMap<object, readonly Node[]>;
   readonly no: ReadableNode<boolean>;
+  /** Whether each array may leave out an item, or a node below it. */
+  loose?: Map<ArrayInternal, boolean>;
   /** The issues `placeIssues` put on each node, until a reset drops them or it puts others; none before its call. */
   posted?: Map<Node, Issue[]>;
   /** Drops the issues `placeIssues` put at or below `node`, or every one without it: set by its first call. */
@@ -836,7 +838,7 @@ function prepare(node: Node, shared: Shared): void {
   if (
     node.off === no &&
     !(options as GroupOptions<unknown>).optional &&
-    !(spec as ArrayInternal).loose &&
+    !(spec as ArrayInternal).type?.loose(spec as ArrayInternal, shared) &&
     children.every((child) => child.sent === child.raw)
   ) {
     node.sent = node.raw;
