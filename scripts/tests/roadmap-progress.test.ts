@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { closedSteps, parseSteps, progressCell, withProgress } from '../lib/roadmap-progress.ts';
+import {
+  closedSteps,
+  openSteps,
+  parseSteps,
+  progressCell,
+  unaccounted,
+  withProgress,
+} from '../lib/roadmap-progress.ts';
 
 const roadmap = (progress: string, cells: readonly string[], closed: readonly string[]): string =>
   [
@@ -63,4 +70,38 @@ test('a roadmap without the column or the line is refused', () => {
   assert.throws(() => withProgress(roadmap('', [], []).replace(' Avancement |', ' Sortie |')), /Avancement column/);
   assert.throws(() => withProgress(roadmap('Progress', [], [])), /"\*\*Avancement\*\* :" line/);
   assert.throws(() => withProgress('# Roadmap\n'), /no execution order/);
+});
+
+// The roadmap above with its open tickets: T0.4 in two steps, the first closed; T1.1 whole; T1.2 in two steps.
+const opened = (tickets: readonly string[], closed: readonly string[] = ['T0.1', 'T0.4 a', 'T0.8']): string =>
+  roadmap('**Avancement** :', [], closed).replace(
+    '## 9. Clos',
+    ['## 5. Tickets', '', ...tickets, '## 6. Hors feuille de route', '', '## 9. Clos'].join('\n'),
+  );
+const ticket = (id: string, size: string): string =>
+  `#### ${id} — Titre\n- **Faire** : ce que (c) dit.\n- **Taille** ${size} · **Prio** P1 · **Dépend de** (d) T0.1\n`;
+const whole = [ticket('T0.4', 'M → (a) S, (b) S'), ticket('T1.1', 'S'), ticket('T1.2', 'M → (a) S, (b) S')];
+
+test('the open tickets are read whole, or by the steps their size declares and no other mention', () => {
+  assert.deepEqual([...openSteps(opened(whole))], ['T0.4 a', 'T0.4 b', 'T1.1', 'T1.2 a', 'T1.2 b']);
+});
+
+test('each ticket is ordered, and open or closed: what the three places do not agree on is told', () => {
+  assert.deepEqual(unaccounted(opened(whole)), []);
+  const without = whole.filter((each) => !each.startsWith('#### T1.1 '));
+  assert.deepEqual(unaccounted(opened(without)), ['T1.1 is in the order (§2), neither open (§5) nor closed (§9)']);
+  assert.deepEqual(unaccounted(opened([...whole, ticket('T1.3', 'S')])), [
+    'T1.3 is open (§5) and not in the order (§2)',
+  ]);
+  assert.deepEqual(unaccounted(opened([...whole.slice(0, 2), ticket('T1.2', 'L → (a) S, (b) S, (c) S')])), [
+    'T1.2 c is open (§5) and not in the order (§2)',
+  ]);
+  assert.deepEqual(unaccounted(opened(whole, ['T0.1', 'T0.4 a', 'T0.8', 'T1.9'])), [
+    'T1.9 is closed (§9) and not in the order (§2)',
+  ]);
+  assert.deepEqual(unaccounted(opened(whole).replace('T1.1, T1.2 a', 'T1.1, T0.8, T1.2 a')), [
+    'T0.8 is twice in the order (§2)',
+  ]);
+  // Closed whole, its two steps are.
+  assert.deepEqual(unaccounted(opened(whole.slice(1), ['T0.1', 'T0.4', 'T0.8'])), []);
 });

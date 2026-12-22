@@ -1,6 +1,7 @@
 // Refuses a ROADMAP.md whose progress column (the execution order's `Avancement` cells and the line above the table)
 // differs from what its closed table gives; --write recomputes them in place. A count kept by hand drifts the first
-// time a ticket closes without it; computed and checked, it cannot.
+// time a ticket closes without it; computed and checked, it cannot. Refuses too a ticket that the order, the open
+// tickets and the closed table do not agree on: one listed, neither open nor closed, left without being closed.
 //
 // Usage:
 //   node scripts/check-roadmap-progress.ts            the working tree (verify.sh)
@@ -10,7 +11,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { withProgress } from './lib/roadmap-progress.ts';
+import { unaccounted, withProgress } from './lib/roadmap-progress.ts';
 
 const file = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'ROADMAP.md');
 const mode = process.argv[2];
@@ -22,6 +23,10 @@ try {
     mode === '--cached'
       ? execFileSync('git', ['show', ':ROADMAP.md'], { cwd: path.dirname(file), encoding: 'utf8' })
       : fs.readFileSync(file, 'utf8');
+  const lost = unaccounted(roadmap);
+  if (lost.length > 0) {
+    throw new Error(`ROADMAP.md does not account for each ticket:\n${lost.map((each) => `  ${each}`).join('\n')}`);
+  }
   const expected = withProgress(roadmap);
   if (mode === '--write') {
     fs.writeFileSync(file, expected);
@@ -34,7 +39,9 @@ try {
     console.error('Run: node scripts/check-roadmap-progress.ts --write');
     process.exitCode = 1;
   } else {
-    console.log('ok: the progress of ROADMAP.md matches its closed table.');
+    console.log(
+      'ok: the progress of ROADMAP.md matches its closed table, and each ticket is ordered, and open or closed.',
+    );
   }
 } catch (error) {
   console.error(`error: ${error instanceof Error ? error.message : String(error)}`);

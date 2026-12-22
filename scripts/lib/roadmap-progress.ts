@@ -34,6 +34,53 @@ function isClosed(step: string, closed: ReadonlySet<string>): boolean {
   return closed.has(step) || closed.has(step.split(' ')[0] ?? '');
 }
 
+/** What §5 keeps open: whole tickets, or the steps the size of a ticket is cut into (`**Taille** M → (a) S, (b) S`). */
+export function openSteps(roadmap: string): Set<string> {
+  const open = new Set<string>();
+  const section = roadmap.slice(roadmap.indexOf('\n## 5.'), roadmap.indexOf('\n## 6.'));
+  for (const ticket of section.split(/^#### (?=T\d+\.\d+ )/m).slice(1)) {
+    const id = /^T\d+\.\d+/.exec(ticket)?.[0] ?? '';
+    const size = /^- \*\*Taille\*\* [^·\n]*/m.exec(ticket)?.[0] ?? '';
+    const steps = [...size.matchAll(/\(([a-z])\)/g)].map((match) => `${id} ${match[1] ?? ''}`);
+    for (const step of steps.length === 0 ? [id] : steps) {
+      open.add(step);
+    }
+  }
+  return open;
+}
+
+/** The steps listed in the execution order (§2), in its order. */
+export function orderedSteps(roadmap: string): string[] {
+  const order = roadmap.slice(roadmap.indexOf('\n## 2.'), roadmap.indexOf('\n## 3.'));
+  const rows = [...order.matchAll(/^\| \d+ \| .*$/gm)].map(([row]) => row.split(' | '));
+  return rows.flatMap((cells) => parseSteps(cells[2] ?? ''));
+}
+
+/**
+ * The tickets that would leave the roadmap without a word: listed in the order and neither open nor closed, open or
+ * closed and missing from the order, or listed twice, which counts them twice.
+ */
+export function unaccounted(roadmap: string): string[] {
+  const ordered = orderedSteps(roadmap);
+  const listed = new Set(ordered);
+  const open = openSteps(roadmap);
+  const closed = closedSteps(roadmap);
+  // Closed whole while the order lists its steps: each of them is.
+  const wholes = new Set(ordered.map((step) => step.split(' ')[0] ?? ''));
+  return [
+    ...[...listed]
+      .filter((step) => !open.has(step) && !isClosed(step, closed))
+      .map((step) => `${step} is in the order (§2), neither open (§5) nor closed (§9)`),
+    ...[...listed]
+      .filter((step) => ordered.indexOf(step) !== ordered.lastIndexOf(step))
+      .map((step) => `${step} is twice in the order (§2)`),
+    ...[...open].filter((step) => !listed.has(step)).map((step) => `${step} is open (§5) and not in the order (§2)`),
+    ...[...closed]
+      .filter((step) => !listed.has(step) && !wholes.has(step))
+      .map((step) => `${step} is closed (§9) and not in the order (§2)`),
+  ];
+}
+
 /** The progress cell of a lot. */
 export function progressCell(steps: readonly string[], closed: ReadonlySet<string>): string {
   const done = steps.filter((step) => isClosed(step, closed)).length;
