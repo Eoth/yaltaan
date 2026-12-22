@@ -569,7 +569,7 @@ export function round(value: number, options: RoundOptions): number {
  * `number.inexact` between two numbers, where `Number(value)` would round in silence.
  * @pure
  * @sharing none
- * @complexity O(d) (d = digits of `value`)
+ * @complexity O(1): a value over 309 digits, past the largest finite number, is refused unread
  * @throws TypeError when `value` is not a bigint
  * @since 0.1
  * @experimental
