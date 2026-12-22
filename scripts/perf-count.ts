@@ -63,6 +63,7 @@ import {
   v8Flags,
   workPerCall,
   type CountRow,
+  valgrindVersion,
 } from './lib/perf-count.ts';
 
 const repo = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
@@ -349,12 +350,11 @@ async function count(list: readonly Job[], placement: number): Promise<Map<strin
 }
 
 function header(lines: readonly string[]): string {
-  const valgrind = execFileSync('valgrind', ['--version'], { encoding: 'utf8' }).trim();
-  return [...lines, `Node ${process.version}, ${valgrind}, V8 flags ${v8Flags(0).join(' ')}`].join('\n');
+  return [...lines, `Node ${process.version}, ${valgrindVersion() ?? ''}, V8 flags ${v8Flags(0).join(' ')}`].join('\n');
 }
 
 function setUp(): void {
-  if (spawnSync('valgrind', ['--version']).status !== 0) {
+  if (valgrindVersion() === undefined) {
     throw new Error('valgrind is not installed: it counts the instructions');
   }
   fs.mkdirSync(path.join(root, 'profiles'), { recursive: true });

@@ -30,7 +30,7 @@
 // Runs after the build. Exit status 0, 1 when a growth is not the promised one or has no work, 3 when valgrind is not
 // installed: the works are then matched with the tags, and nothing is counted. Usage: node scripts/check-scales.ts
 // [--table] [regex of `<specifier> <export>: <size> of O(…)`]
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -39,7 +39,7 @@ import { pathToFileURL } from 'node:url';
 
 import { FROM, type Scales } from '../bench/perf/scale.ts';
 import { checkContractTags } from './check-contract-tags.ts';
-import { callgrindTotal, toJavaScript, v8Flags } from './lib/perf-count.ts';
+import { callgrindTotal, toJavaScript, v8Flags, valgrindVersion } from './lib/perf-count.ts';
 import {
   besideCall,
   growthOf,
@@ -280,14 +280,14 @@ async function main(args: readonly string[]): Promise<void> {
     written.push(...keys.map((key) => ({ specifier: scales.specifier, key })));
   }
   const problems = [...unread, ...unmatched(promised, written), ...impure];
-  const valgrind = spawnSync('valgrind', ['--version'], { encoding: 'utf8' });
+  const valgrind = valgrindVersion();
   const memory = path.join(repositoryRoot, REMEMBERED);
-  const content = valgrind.status === 0 ? contentOf(repositoryRoot, valgrind.stdout) : '';
+  const content = valgrind === undefined ? '' : contentOf(repositoryRoot, valgrind);
   const whole = args.length === 0;
   const said = whole ? saidOf(memory, content) : undefined;
   if (problems.length > 0) {
     report(problems, '');
-  } else if (valgrind.status !== 0) {
+  } else if (valgrind === undefined) {
     process.stdout.write('valgrind is not installed: the works match the tags, and nothing is counted\n');
     process.exitCode = 3;
   } else if (said !== undefined) {

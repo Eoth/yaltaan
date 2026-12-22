@@ -15,6 +15,7 @@ import {
   placements,
   spreadPercent,
   toJavaScript,
+  valgrindVersion,
   workPerCall,
   type CountRow,
 } from '../lib/perf-count.ts';
@@ -31,6 +32,13 @@ test("Callgrind's total is its summary line, or its totals line without one", ()
   assert.equal(callgrindTotal('version: 1\nevents: Ir\nfn=main\n1 5\nsummary: 422081923\ntotals: 1\n'), 422081923);
   assert.equal(callgrindTotal('events: Ir\ntotals: 1234\n'), 1234);
   assert.throws(() => callgrindTotal('events: Ir\n'), /neither a summary nor a totals line/);
+});
+
+test('a valgrind that cannot run is an error, and is not taken for one that is not installed', () => {
+  assert.equal(valgrindVersion('/nowhere/valgrind'), undefined);
+  assert.equal(valgrindVersion(process.execPath), process.version);
+  assert.throws(() => valgrindVersion('false'), /installed and cannot run/);
+  assert.throws(() => valgrindVersion(import.meta.dirname), /installed and cannot run: .*EACCES/);
 });
 
 test('the work of one call is the difference of two processes over the extra calls', () => {

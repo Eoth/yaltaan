@@ -26,6 +26,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 
+import { valgrindVersion } from './lib/perf-count.ts';
 import { generateProject, type Usage } from './lib/type-project.ts';
 import { describeError, repositoryRoot } from './lib/workspace.ts';
 
@@ -431,7 +432,7 @@ export async function runTypeCost(root: string, options: TypeCostOptions = {}): 
     }
 
     const ts7 = compilers.find((compiler) => compiler.name === 'ts7');
-    if (ts7 !== undefined && options.works !== false && spawnSync('valgrind', ['--version']).status === 0) {
+    if (ts7 !== undefined && options.works !== false && valgrindVersion() !== undefined) {
       works = usages.length === 0 ? [] : await countWorks(work, ts7, model, usages);
     }
 

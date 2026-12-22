@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 
+import { valgrindVersion } from '../lib/perf-count.ts';
 import { repositoryRoot } from '../lib/workspace.ts';
 import {
   BASELINE_FILE,
@@ -353,7 +353,7 @@ test('two runs count the same instantiations: the first records them, the second
   assert.deepEqual(second.changes, []);
 });
 
-const withoutValgrind = spawnSync('valgrind', ['--version']).status === 0 ? false : 'valgrind is not installed';
+const withoutValgrind = valgrindVersion() === undefined ? 'valgrind is not installed' : false;
 
 test(
   'eighty overloads move no instantiation count, and take the work over its ceiling',

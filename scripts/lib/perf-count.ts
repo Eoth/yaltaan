@@ -1,6 +1,7 @@
 // The pure part of the instruction count: turning a TypeScript module into the JavaScript the counted process loads,
 // the flags of that process, reading Callgrind's total, turning two process counts into the work of one call, judging
 // A against B, and printing the table a commit message carries. The process side lives in scripts/perf-count.ts.
+import { spawnSync } from 'node:child_process';
 import { stripTypeScriptTypes } from 'node:module';
 
 /**
@@ -257,4 +258,19 @@ export function formatTsv(rows: readonly CountRow[]): string {
     lines.push([scenario, variant, row.a ?? '', row.b ?? '', first, others.join(','), row.verdict].join('\t'));
   }
   return `${lines.join('\n')}\n`;
+}
+
+/**
+ * What valgrind says its version is, or nothing where it is not installed; one that is, and cannot run, is an error:
+ * a check that took it for absent would be passed over in silence.
+ */
+export function valgrindVersion(command = 'valgrind'): string | undefined {
+  const { error, status, stdout, stderr } = spawnSync(command, ['--version'], { encoding: 'utf8' });
+  if (error !== undefined && 'code' in error && error.code === 'ENOENT') {
+    return undefined;
+  }
+  if (status !== 0) {
+    throw new Error(`valgrind is installed and cannot run: ${error?.message ?? stderr.trim()}`);
+  }
+  return stdout.trim();
 }
