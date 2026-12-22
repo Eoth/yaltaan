@@ -1,5 +1,5 @@
 import { equal } from '@yaltaan/core/equal';
-import { onRecord, record, type Scales } from '../scale.ts';
+import { names, nested, onRecord, record, type Scales } from '../scale.ts';
 
 interface Link {
   next?: Link;
@@ -21,6 +21,14 @@ const scales: Scales = {
       const [a, b] = [record(n, 1), record(n, 1)];
       return () => equal(a, b);
     }),
+    'equal: n of O(n): a chain': (n) => {
+      const [a, b] = [nested(n, 1), nested(n, 1)];
+      return () => equal(a, b);
+    },
+    'equal: n of O(n): a map of sets': (n) => {
+      const [a, b] = [0, 1].map(() => new Map(names(n).map((name) => [name, new Set([name])])));
+      return () => equal(a, b);
+    },
     // Two rings whose lengths have no common divisor: each object of one meets each object of the other.
     'equal: n of O(n × m)': {
       from: 32,

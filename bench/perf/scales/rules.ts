@@ -104,6 +104,10 @@ const scales: Scales = {
       const values = { list: names(4).map(() => ({ a: 1, b: 2 })) };
       return () => each(['list'], rules).check(values);
     },
+    'each: e of O(e × r): every element refused': (e) => {
+      const values = { list: names(e).map(() => ({ a: 1 })) };
+      return () => each(['list'], [blankPair]).check(values);
+    },
     'exactly: k of O(k)': onRecord((k) => {
       const [paths, values] = [pathsOf(k), record(k, 'filled')];
       return () => exactly(k, paths).check(values);
@@ -126,6 +130,10 @@ const scales: Scales = {
     },
     'unique: e of O(e)': (e) => {
       const values = { list: names(e) };
+      return () => unique(['list'], []).check(values);
+    },
+    'unique: e of O(e): every element twice': (e) => {
+      const values = { list: [...names(e / 2), ...names(e / 2)] };
       return () => unique(['list'], []).check(values);
     },
   },

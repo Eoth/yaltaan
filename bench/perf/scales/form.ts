@@ -1,25 +1,83 @@
 import type { Issue } from '@yaltaan/core/issue';
 import type { Path } from '@yaltaan/core/path';
+import type { StandardSchema } from '@yaltaan/schema';
 import { array, createForm, field, group, placeIssues, type ArrayNode, type FormNode, type Spec } from '@yaltaan/form';
-import { names, onRecord, record, type Prepared, type Scales } from '../scale.ts';
+import { names, onRecord, record, type Prepared, type Scales, type SizedWork, type WorkAt } from '../scale.ts';
 
 const fields = (count: number): Record<string, Spec> => record<Spec>(count, field(0));
 const list = (count: number) => array(field(''), { initial: names(count), maxLength: 10_000 });
 const listOf = (count: number) => createForm(list(count));
 
-/**
- * 200 groups and 100 fields whatever the depth: a chain of `depth` groups, and in the last one the fields and the other
- * groups, empty.
- */
-const deep = (depth: number): Spec => {
-  const last = { ...fields(100), ...Object.fromEntries(names(200 - depth).map((name) => [`${name}Empty`, group({})])) };
-  return names(depth - 1).reduce((inner: Spec, name) => group({ [name]: inner }), group(last));
+/** What a schema answers of any value. */
+const accepted: StandardSchema = {
+  '~standard': { version: 1, vendor: 'bench', validate: (value) => ({ value }) },
 };
 
+/** `spec` below `depth` groups, each with a schema, which every node below follows, and the first with a validator. */
+function checked(depth: number, spec: Spec): Spec {
+  let inner = spec;
+  for (let level = depth; level > 0; level -= 1) {
+    const validate = level === 1 ? { validate: () => [] } : {};
+    inner = group({ x: inner }, { schema: accepted, ...validate });
+  }
+  return inner;
+}
+
+/** A form whose only list, of `initial` items, is below `depth` groups that check their values; and this list. */
+function sunk<E extends Spec>(depth: number, element: E, initial: readonly unknown[] = []) {
+  const spec = array(element, { initial: initial as never[], maxLength: 10_000 });
+  let node = createForm(checked(depth, spec)) as unknown as { readonly children: { readonly x: typeof node } };
+  for (let level = 0; level < depth; level += 1) {
+    node = node.children.x;
+  }
+  return node as unknown as ArrayNode<E>;
+}
+
 /** The insertion of an item at the head of a list, removed before the next one. */
-function inserted<E extends Spec>(form: ArrayNode<E>): Prepared {
+function inserted<E extends Spec>(form: ArrayNode<E>, raw?: unknown): Prepared {
   let added: ReturnType<typeof form.insert> | undefined;
-  return { before: () => added && form.remove(added), call: () => (added = form.insert(0)) };
+  return { before: () => added && form.remove(added), call: () => (added = form.insert(0, raw as never)) };
+}
+
+type Write = (form: ArrayNode<Spec>, raw: readonly unknown[]) => void;
+
+/** What a list builds from `values`, set to `others` before the next time. */
+const built = (write: Write, list: unknown, values: readonly unknown[], others: readonly unknown[] = []): Prepared => {
+  const form = list as ArrayNode<Spec>;
+  return { before: () => form.set(others as never), call: () => write(form, values) };
+};
+
+/** Each level is a schema that every node follows: few of them show. */
+const deeper = (at: WorkAt): SizedWork => ({ from: 32, at });
+
+/** What `set` and `reset` cost. */
+function writes(name: 'set' | 'reset', write: Write): Scales['works'] {
+  const rows = (from: number, count: number) =>
+    names(from + count)
+      .slice(from)
+      .map((id) => ({ id }));
+  return {
+    [`FormNode.${name}: n of O(n + b × d)`]: (n) => {
+      const [form, values] = [listOf(n) as unknown as ArrayNode<Spec>, [names(n), names(n).reverse()]];
+      let turn = 0;
+      return () => write(form, values[(turn += 1) % 2]!);
+    },
+    [`FormNode.${name}: b of O(n + b × d)`]: (b) => built(write, listOf(0), names(b)),
+    [`FormNode.${name}: b of O(n + b × d): a chain`]: (b) => {
+      const { spec, value } = chain(b);
+      return built(write, createForm(array(spec)), [value]);
+    },
+    [`FormNode.${name}: d of O(n + b × d)`]: deeper((d) => built(write, sunk(d, group(fields(8))), [{}])),
+    // As many new items as old ones, each looked for by its key.
+    [`FormNode.${name}: n, b of O(n + b × d)`]: (size) => {
+      const form = createForm(array(group({ id: field('') }), { identity: ['id'], maxLength: 10_000 }));
+      return built(write, form, rows(0, size), rows(size, size));
+    },
+    [`FormNode.${name}: n, d of O(n + b × d)`]: deeper((size) => {
+      const form = sunk(size, field(''), names(size));
+      return built(write, form, names(size + 1), names(size));
+    }),
+  };
 }
 
 /** Lists of one item, one in the other, and the path of the last one. */
@@ -32,6 +90,19 @@ function lists(depth: number): { readonly spec: Spec; readonly path: Path } {
   }
   return { spec, path: Array.from({ length: depth }, () => 0) };
 }
+
+/** `count` nodes, each in the one before, the last one a field; and a value for them. */
+function chain(count: number): { readonly spec: Spec; readonly value: unknown } {
+  let [spec, value]: [Spec, unknown] = [field(0), 1];
+  for (let node = 1; node < count; node += 1) {
+    [spec, value] = [group({ x: spec }), { x: value }];
+  }
+  return { spec, value };
+}
+
+/** Fields that call a validator, each an item of a list. */
+const validated = (count: number) =>
+  array(field('', { validate: () => [] }), { initial: names(count), maxLength: 10_000 });
 
 const issueAt = (path: Path): Issue => ({ code: 'server.refused', path });
 
@@ -46,12 +117,18 @@ function besideItems(items: number, depth: number, length: number) {
 const scales: Scales = {
   specifier: '@yaltaan/form',
   works: {
-    'ArrayNode.insert: n of O(n + m)': (n) => inserted(createForm(array(list(n)))),
-    'ArrayNode.insert: m of O(n + m)': (m) => inserted(listOf(m)),
-    'ArrayNode.insert: n, m of O(n + m)': (size) => {
+    'ArrayNode.insert: n of O(n × d + m)': (n) => inserted(createForm(array(list(n)))),
+    'ArrayNode.insert: n of O(n × d + m): a chain': (n) => {
+      const { spec, value } = chain(n);
+      return inserted(createForm(array(spec)), value);
+    },
+    'ArrayNode.insert: d of O(n × d + m)': deeper((d) => inserted(sunk(d, group(fields(8))))),
+    'ArrayNode.insert: m of O(n × d + m)': (m) => inserted(listOf(m)),
+    'ArrayNode.insert: n, m of O(n × d + m)': (size) => {
       const initial = names(size).map((): string[] => []);
       return inserted(createForm(array(list(size), { initial, maxLength: 10_000 })));
     },
+    'ArrayNode.insert: d, m of O(n × d + m)': deeper((size) => inserted(sunk(size, field(''), names(size)))),
     'ArrayNode.move: m of O(m)': (m) => {
       const form = listOf(m);
       let first = form.items.get()[0]!;
@@ -70,16 +147,20 @@ const scales: Scales = {
       const form = listOf(n);
       return () => form.submit();
     },
-    'FormNode.reset: n of O(n)': (n) => {
-      const [form, values] = [listOf(n), [names(n), names(n).reverse()]];
-      let turn = 0;
-      return () => form.reset(values[(turn += 1) % 2]!);
+    'Form.submit: n of O(n): a chain': (n) => {
+      const form = createForm(chain(n).spec);
+      return () => form.submit();
     },
-    'FormNode.set: n of O(n)': (n) => {
-      const [form, values] = [listOf(n), [names(n), names(n).reverse()]];
-      let turn = 0;
-      return () => form.set(values[(turn += 1) % 2]!);
+    'FormNode.touch: n of O(n): a chain': (n) => {
+      const form = createForm(chain(n).spec);
+      return { before: () => form.reset(), call: () => form.touch() };
     },
+    'createForm: n of O(n × d): validators': (n) => {
+      const spec = validated(n);
+      return () => createForm(spec);
+    },
+    ...writes('reset', (form, raw) => form.reset(raw as never)),
+    ...writes('set', (form, raw) => form.set(raw as never)),
     'FormNode.set: c of O(c)': {
       from: 1100,
       at: (c) => {
@@ -98,10 +179,12 @@ const scales: Scales = {
       const spec = list(n);
       return () => createForm(spec);
     },
+    // 100 groups and 100 fields whatever the depth: the groups that check nothing are empty, below the last that does.
     'createForm: d of O(n × d)': {
-      from: 8,
+      from: 16,
       at: (d) => {
-        const spec = deep(d);
+        const others = Object.fromEntries(names(100 - d).map((name) => [`${name}Empty`, group({})]));
+        const spec = checked(d, group({ ...fields(100), ...others }));
         return () => createForm(spec);
       },
     },

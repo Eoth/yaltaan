@@ -15,7 +15,12 @@ export interface Growth {
   readonly key: string;
   readonly expression: string;
   readonly sizes: readonly string[];
+  /** Whether the size counts what a value holds at any depth, and the tag says nothing of this depth. */
+  readonly nested: boolean;
 }
+
+/** What tells, in the words that define a size, that it counts the parts of something nested. */
+const NESTED = /\b(?:nodes|records|reached|part of)\b/;
 
 type Terms = readonly (readonly string[])[];
 
@@ -60,7 +65,9 @@ function expressionsOf(text: string): readonly string[] {
  * together. Alone, a cost of n × m is linear in n and in m, as n + m is; together, it is quadratic. An expression of
  * the memory is left out: the count is of instructions.
  */
-export function growthsOf(text: string): readonly Pick<Growth, 'expression' | 'sizes'>[] {
+export function growthsOf(text: string): readonly Omit<Growth, 'specifier' | 'key'>[] {
+  const nested = (size: string): boolean =>
+    NESTED.test(new RegExp(`\\b${size} = ([^,;)]*)`).exec(text)?.[1] ?? '') && !text.includes('= depth of');
   return expressionsOf(text).flatMap((expression) => {
     const terms = termsOf(expression).map((term) => term.map(sizeOf));
     const sizes = [...new Set(terms.flat())].filter((size) => size !== '1');
@@ -70,7 +77,11 @@ export function growthsOf(text: string): readonly Pick<Growth, 'expression' | 's
         .filter((other) => !terms.some((term) => term.includes(one) && term.includes(other)))
         .map((other) => [one, other]),
     );
-    return [...sizes.map((size) => [size]), ...added].map((grown) => ({ expression, sizes: grown }));
+    return [...sizes.map((size) => [size]), ...added].map((grown) => ({
+      expression,
+      sizes: grown,
+      nested: grown.length === 1 && nested(grown[0]!),
+    }));
   });
 }
 
@@ -87,9 +98,9 @@ export function promisedGrowths(surface: readonly SubpathSurface[]): readonly Gr
   for (const { specifier, exports } of surface) {
     const visit = (name: string, tags: PublicExport['tags']): void => {
       for (const { text } of tags.filter((tag) => tag.name === 'complexity')) {
-        for (const { expression, sizes } of read(`${specifier} ${name}`, text)) {
-          const key = `${name}: ${sizes.join(', ')} of O(${expression})`;
-          found.set(`${specifier} ${key}`, { specifier, key, expression, sizes });
+        for (const growth of read(`${specifier} ${name}`, text)) {
+          const key = `${name}: ${growth.sizes.join(', ')} of O(${growth.expression})`;
+          found.set(`${specifier} ${key}`, { specifier, key, ...growth });
         }
       }
     };
@@ -101,14 +112,28 @@ export function promisedGrowths(surface: readonly SubpathSurface[]): readonly Gr
   return [...found.values()];
 }
 
-/** What is wrong between the growths promised and the works written: one without the other. */
-export function unmatched(promised: readonly Growth[], written: readonly Omit<Growth, 'expression' | 'sizes'>[]) {
-  const named = ({ specifier, key }: { readonly specifier: string; readonly key: string }): string =>
-    `${specifier} ${key}`;
-  const [asked, given] = [new Set(promised.map(named)), new Set(written.map(named))];
+/**
+ * The growth a work shows: its key without the shape of its input, which follows a colon when a growth has several
+ * works, `equal: n of O(n): a chain`.
+ */
+export const growthOf = (key: string): string => key.replace(/^([^:]+:[^:]+):.*$/s, '$1');
+
+/**
+ * What is wrong between the growths promised and the works written: one without the other, or a single shape for the
+ * parts of something nested, which can be side by side or one in the other.
+ */
+export function unmatched(promised: readonly Growth[], written: readonly Pick<Growth, 'specifier' | 'key'>[]) {
+  const named = ({ specifier, key }: Pick<Growth, 'specifier' | 'key'>): string => `${specifier} ${key}`;
+  const [asked, given] = [new Set(promised.map(named)), new Set(written.map(named).map(growthOf))];
   return [
     ...[...asked].filter((name) => !given.has(name)).map((name) => `${name}: no work shows this growth`),
     ...[...given].filter((name) => !asked.has(name)).map((name) => `${name}: no @complexity promises this growth`),
+    ...promised
+      .filter((growth) => {
+        const size = named(growth).replace(/ of O\(.*$/, ' of ');
+        return growth.nested && written.filter((work) => named(work).startsWith(size)).length < 2;
+      })
+      .map((growth) => `${named(growth)}: one shape alone, where what it counts can be side by side or nested`),
   ];
 }
 

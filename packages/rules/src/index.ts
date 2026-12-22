@@ -381,7 +381,8 @@ function counted(
  * an issue, but for a list that passes the limit of 1,000,000 elements.
  * @pure
  * @sharing structural
- * @complexity O(k) (k = number of paths), or O(e) (e = number of elements) times the cost of `where`
+ * @complexity O(k) (k = number of paths, each of its own length), or O(e) (e = number of elements, each read by its own
+ *   path) times the cost of `where`
  * @throws TypeError when `n` is not a whole number from 0, is over the number of paths, a path is not an array of names
  *   and indexes, or `where` is not a function
  * @throws what `where` or a getter of the values throws, unchanged, when checking
@@ -398,7 +399,8 @@ export function atLeast(n: number, source: readonly Path[] | ListSource): Rule {
  * exactly `n` elements of a list count, the list getting the issue.
  * @pure
  * @sharing structural
- * @complexity O(k) (k = number of paths), or O(e) (e = number of elements) times the cost of `where`
+ * @complexity O(k) (k = number of paths, each of its own length), or O(e) (e = number of elements, each read by its own
+ *   path) times the cost of `where`
  * @throws TypeError when `n` is not a whole number from 0, is over the number of paths, a path is not an array of names
  *   and indexes, or `where` is not a function
  * @throws what `where` or a getter of the values throws, unchanged, when checking
@@ -440,7 +442,7 @@ export interface UniqueOptions extends EachOptions {
  * not compared, before or after `by`: a field still empty is another rule's.
  * @pure
  * @sharing structural
- * @complexity O(e) (e = number of elements), times the cost of `by`
+ * @complexity O(e) (e = number of elements, each read and named by its own path), times the cost of `by`
  * @throws TypeError when `by` is not a function, or a path is not an array of names and indexes
  * @throws what `by` or a getter of the values throws, unchanged, when checking
  * @since 0.2
@@ -569,7 +571,7 @@ export function ordered(start: Path, end: Path, options: OrderedOptions = {}): R
  * element. Lists nest.
  * @pure
  * @sharing structural
- * @complexity O(e × r) (e = number of elements, r = cost of the rules on one)
+ * @complexity O(e × r) (e = number of elements, r = cost of the rules on one, and the length of its path)
  * @throws TypeError when `rules` is not an array of rules, or a path is not an array of names and indexes
  * @throws what a rule or a getter of the values throws, unchanged, when checking
  * @since 0.2

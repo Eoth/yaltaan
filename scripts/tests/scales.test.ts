@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { fc } from '@yaltaan/testing';
 
 import type { SubpathSurface } from '../check-contract-tags.ts';
-import { besideCall, growthsOf, judgeGrowth, promisedGrowths, ratioOf, unmatched } from '../lib/scales.ts';
+import { besideCall, growthOf, growthsOf, judgeGrowth, promisedGrowths, ratioOf, unmatched } from '../lib/scales.ts';
 
 const said = (text: string): string[] =>
   growthsOf(text).map(({ expression, sizes }) => `${sizes.join(', ')} of ${expression}`);
@@ -31,6 +31,27 @@ test('a tag promises a growth for each size of each expression, none for O(1), t
   assert.throws(() => growthsOf('O(n (n = length)'), /never closed/);
   assert.throws(() => growthsOf('O(n) plus O (m²)'), /O\(m²\): not a sum/);
   assert.throws(() => growthsOf('linear in the text'), /no O\(…\)/);
+});
+
+test('a size that counts the parts of something nested asks for two shapes, unless the tag names its depth', () => {
+  const nested = (text: string): string[] =>
+    growthsOf(text).flatMap(({ sizes, nested }) => (nested ? [sizes.join(', ')] : []));
+  assert.deepEqual(nested('O(n) (n = nodes at or below this one)'), ['n']);
+  assert.deepEqual(nested('O(d + r) (d = number of dependencies; r = nodes and edges they depend on)'), ['r']);
+  assert.deepEqual(nested('O(n) (n = keys of the records walked)'), ['n']);
+  assert.deepEqual(nested('O(n) (n = size of the part of `input` the schema reads)'), ['n']);
+  assert.deepEqual(nested('O(n × d) (n = nodes, d = depth of the tree)'), []);
+  assert.deepEqual(nested('O(n) (n = elements)'), []);
+
+  const growth = { specifier: '@yaltaan/demo', key: 'walk: n of O(n)' };
+  const promised = [{ ...growth, ...growthsOf('O(n) (n = nodes)')[0]! }];
+  const chain = { ...growth, key: 'walk: n of O(n): a chain' };
+  assert.equal(growthOf(chain.key), growth.key);
+  assert.equal(growthOf(growth.key), growth.key);
+  assert.deepEqual(unmatched(promised, [growth, chain]), []);
+  assert.deepEqual(unmatched(promised, [chain]), [
+    '@yaltaan/demo walk: n of O(n): one shape alone, where what it counts can be side by side or nested',
+  ]);
 });
 
 test('two sizes that are added are judged as they grow together, where a cost for each pair of them shows', () => {

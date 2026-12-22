@@ -36,6 +36,10 @@ const scales: Scales = {
       const [items, others] = [names(n), names(n)];
       return () => differenceBy(items, others, itself);
     },
+    'differenceBy: n, m of O(n + m): the same elements': (size) => {
+      const items = names(size);
+      return () => differenceBy(items, items, itself);
+    },
     'indexBy: n of O(n)': (n) => {
       const items = names(n);
       return () => indexBy(items, itself);
@@ -76,6 +80,10 @@ const scales: Scales = {
       const items = shuffled(n);
       return () => sortBy(items, itself);
     },
+    'sortBy: n of O(n log n): equal, then in reverse': (n) => {
+      const items = fallen(n);
+      return () => sortBy(items, [() => 'key', itself]);
+    },
     // From the largest down: each item enters the heap, and goes through its whole depth.
     'topK: n of O(n log k)': (n) => {
       const items = fallen(n);
@@ -91,6 +99,10 @@ const scales: Scales = {
     'uniqueBy: n of O(n)': (n) => {
       const items = names(n);
       return () => uniqueBy(items, itself);
+    },
+    'uniqueBy: n of O(n): one key': (n) => {
+      const items = names(n);
+      return () => uniqueBy(items, () => 'key');
     },
   },
 };

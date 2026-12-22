@@ -14,10 +14,10 @@ const scales: Scales = {
       const issue: Issue = { code: 'schema.required', path: names(d) };
       return () => toStandardIssue(issue, options);
     },
-    // Each copy of the path above a key is 4,000 segments long or more, and shows beside the call that resolves it.
+    // 4,096 segments whatever the size, a key at every so many: each one copies the path above it, half on average.
     'toStandardIssue: k of O(d + k × d)': (k) => {
-      const keyed = names(k).map((key) => ({ key }));
-      const issue: Issue = { code: 'schema.required', path: [...names(4000), ...keyed] };
+      const path = names(4096).map((key, index) => ((index + 1) % (4096 / k) === 0 ? { key } : key));
+      const issue: Issue = { code: 'schema.required', path };
       return () => toStandardIssue(issue, options);
     },
   },

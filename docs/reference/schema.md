@@ -227,7 +227,8 @@ export interface Schema<Input = unknown, Output = Input> extends StandardSchema<
      * `parse`.
      * @mutates reading
      * @sharing structural
-     * @complexity O(n) (n = size of the part of `input` the schema reads)
+     * @complexity O(n) (n = size of the part of `input` the schema reads), plus the copy of a path for each issue, 1,000
+     *   at most
      * @throws what a getter or a Proxy trap of the input throws, unchanged
      */
     readonly '~run': (input: unknown, reading: Reading) => Output;
@@ -253,7 +254,7 @@ readonly '~run': (input: unknown, reading: Reading) => Output;
 |---|---|
 | `@mutates` | reading |
 | `@sharing` | structural |
-| `@complexity` | O(n) (n = size of the part of `input` the schema reads) |
+| `@complexity` | O(n) (n = size of the part of `input` the schema reads), plus the copy of a path for each issue, 1,000 at most |
 | `@throws` | what a getter or a Proxy trap of the input throws, unchanged |
 
 #### `Schema.~standard.validate`
@@ -270,7 +271,7 @@ readonly validate: (value: unknown, options?: StandardOptions | undefined) => St
 |---|---|
 | `@pure` | yes |
 | `@sharing` | structural |
-| `@complexity` | O(n) (n = size of the part of `value` the schema reads) |
+| `@complexity` | O(n + i × d) (n = size of the part of `value` the schema reads, i = issues, 1,000 at most, d = segments of their paths) |
 | `@throws` | what a getter or a Proxy trap of the value throws, unchanged |
 
 ### `SchemaIssue`
@@ -409,7 +410,8 @@ export interface StandardProps<Input = unknown, Output = Input> {
      * messages built by its formatter; any other engine's answers as its own documentation says.
      * @pure
      * @sharing structural
-     * @complexity O(n) for a schema of this library (n = size of the part of `value` it reads)
+     * @complexity O(n + i × d) for a schema of this library (n = size of the part of `value` it reads, i = issues,
+     *   1,000 at most, d = segments of their paths)
      * @throws what a getter or a Proxy trap of the value throws, unchanged
      */
     readonly validate: (value: unknown, options?: StandardOptions | undefined) => StandardResult<Output> | Promise<StandardResult<Output>>;
@@ -436,7 +438,7 @@ readonly validate: (value: unknown, options?: StandardOptions | undefined) => St
 |---|---|
 | `@pure` | yes |
 | `@sharing` | structural |
-| `@complexity` | O(n) for a schema of this library (n = size of the part of `value` it reads) |
+| `@complexity` | O(n + i × d) for a schema of this library (n = size of the part of `value` it reads, i = issues, 1,000 at most, d = segments of their paths) |
 | `@throws` | what a getter or a Proxy trap of the value throws, unchanged |
 
 ### `StandardResult`
@@ -771,7 +773,7 @@ export declare function parse<I, O>(schema: Schema<I, O>, input: unknown): Resul
 |---|---|
 | `@pure` | yes |
 | `@sharing` | structural |
-| `@complexity` | O(n) (n = size of the part of `input` the schema reads); memory bounded by n and 1,000 issues |
+| `@complexity` | O(n) (n = size of the part of `input` the schema reads), plus the copy of a path for each issue, 1,000 at most |
 | `@throws` | what a getter or a Proxy trap of the input throws, unchanged |
 | `@since` | 0.2 |
 | `@experimental` | yes |

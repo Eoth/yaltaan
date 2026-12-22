@@ -63,6 +63,10 @@ const scales: Scales = {
       const [value, fallback] = [record(n, 1), record(n, 2)];
       return () => defaults(value, fallback);
     }),
+    'defaults: n of O(n): a chain': (n) => {
+      const [value, fallback] = [nested(n, {}), nested(n, { last: 1 })];
+      return () => defaults(value, fallback as never);
+    },
     'get: d of O(d)': deeper(getIn),
     'get: n of O(n)': searched(getIn),
     'has: d of O(d)': deeper(hasIn),
@@ -79,18 +83,34 @@ const scales: Scales = {
       const [base, overrides] = [record(n, 1), record(n, 2)];
       return () => merge(base, overrides, { arrays: 'replace' });
     }),
+    'merge: n of O(n): a chain': (n) => {
+      const [base, overrides] = [nested(n, 1), nested(n, 2)];
+      return () => merge(base, overrides as never, { arrays: 'replace' });
+    },
     'omit: n of O(n)': onRecord((n) => {
       const value = record(n, 1);
       return () => omit(value, { key0: true });
     }),
+    'omit: n of O(n): a chain': (n) => {
+      const [value, mask] = [nested(n, 1), nested(n, true)];
+      return () => omit(value, mask as never);
+    },
     'pick: m of O(m)': onRecord((m) => {
       const [value, mask] = [record(5000, 1), record(m, true as const)];
       return () => pick(value, mask);
     }),
+    'pick: m of O(m): a chain': (m) => {
+      const [value, mask] = [nested(m, 1), nested(m, true)];
+      return () => pick(value, mask as never);
+    },
     'redact: n of O(n)': onRecord((n) => {
       const value = record(n, 1);
       return () => redact(value, { key0: true });
     }),
+    'redact: n of O(n): a chain': (n) => {
+      const [value, mask] = [nested(n, 1), nested(n, true)];
+      return () => redact(value, mask as never);
+    },
     'remove: d of O(d + w)': deeper(removeIn),
     'remove: w of O(d + w)': wider(removeIn),
     'remove: d, w of O(d + w)': both(removeIn),

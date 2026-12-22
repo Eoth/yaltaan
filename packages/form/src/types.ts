@@ -381,8 +381,9 @@ export interface FormNode<Raw, Output> {
    * before any is written, all in one batch.
    * @mutates this
    * @sharing structural
-   * @complexity O(n) (n = nodes at or below this node, and the items a value builds), plus the notifications of the
-   *   graph, in which each ancestor read or watched composes its raw value again, O(c) each (c = its children)
+   * @complexity O(n + b × d) (n = nodes at or below this node, b = nodes of the items a value builds, d = depth of the
+   *   tree, each node built holding its path and following the checks above it), plus the notifications of the graph,
+   *   in which each ancestor read or watched composes its raw value again, O(c) each (c = its children)
    * @throws TypeError when a group, this node or one below, is given anything else than an object, or an array
    *   anything else than an array, or with `identity`, two values the same key or a blank one; nothing written
    * @throws RangeError when an array is given more values than its `maxLength`; nothing written
@@ -407,8 +408,8 @@ export interface FormNode<Raw, Output> {
    * read as `set` reads it, and the items it leaves the items to give back. On the root, also clears `submitted`.
    * @mutates this
    * @sharing structural
-   * @complexity O(n) (n = nodes at or below this node, and the items a value builds), plus the notifications of the
-   *   graph
+   * @complexity O(n + b × d) (n = nodes at or below this node, b = nodes of the items a value builds, d = depth of the
+   *   tree, each node built holding its path and following the checks above it), plus the notifications of the graph
    * @throws TypeError when a group, this node or one below, is given anything else than an object, or an array
    *   anything else than an array, or with `identity`, two values the same key or a blank one; nothing written
    * @throws RangeError when an array is given more values than its `maxLength`; nothing written
@@ -453,7 +454,8 @@ export interface ArrayNode<E extends Spec, Output = OutputOf<E>[]> extends FormN
    * changes.
    * @mutates this
    * @sharing structural
-   * @complexity O(n + m) (n = nodes the item holds, m = items), plus the notifications of the graph
+   * @complexity O(n × d + m) (n = nodes the item holds, d = depth of the tree, each node holding its path and following
+   *   the checks above it, m = items), plus the notifications of the graph
    * @throws RangeError when `index` is not a whole number from 0 to the number of items, or the array already holds
    *   `maxLength` items; nothing written
    * @throws TypeError when `raw` does not fit the element, as for `set`, or with `identity`, its key is blank or
