@@ -465,7 +465,9 @@ export function checkConsumer(tarballs: readonly ReleaseTarball[]): string[] {
     fs.writeFileSync(path.join(folder, 'import.mjs'), `${first('await import')}${empty('await import')}\n`);
     fs.writeFileSync(path.join(folder, 'require.cjs'), `${first('require')}${empty('require')}\n`);
     // One consumer of every subpath, with the DOM a framework's declarations name, as a module and as a CommonJS one;
-    // one of the packages without a framework, which reads the language alone: neither the DOM nor Node's types.
+    // one of the packages without a framework, which reads the language alone: neither the DOM nor Node's types; then
+    // each of their subpaths apart, under the first compiler: the declarations of one may declare for all what another
+    // lacks, a global type or a library of the language, and an application may import the other alone.
     const consumer = (names: readonly string[], statement: (index: number, specifier: string) => string): string =>
       [
         ...names.map((specifier, index) => statement(index, JSON.stringify(specifier))),
@@ -479,21 +481,50 @@ export function checkConsumer(tarballs: readonly ReleaseTarball[]): string[] {
     fs.writeFileSync(path.join(folder, 'consumer.ts'), consumer(specifiers, imports));
     fs.writeFileSync(path.join(folder, 'consumer.cts'), consumer(specifiers, requires));
     fs.writeFileSync(path.join(folder, 'alone.ts'), consumer(alone, imports));
+    alone.forEach((specifier, index) => {
+      fs.writeFileSync(path.join(folder, `alone.${index}.ts`), consumer([specifier], imports));
+    });
     const strict = { strict: true, noEmit: true, skipLibCheck: false, types: [] };
     const nodenext = { ...strict, module: 'nodenext', moduleResolution: 'nodenext', target: 'es2023' };
     const bundler = { ...strict, module: 'preserve', moduleResolution: 'bundler', target: 'es2023' };
     const dom = framework.dom ? ['es2023', 'dom'] : ['es2023'];
-    const projects = {
-      'nodenext resolution': { compilerOptions: { ...nodenext, lib: dom }, files: ['consumer.ts'] },
-      'nodenext resolution, from CommonJS': { compilerOptions: { ...nodenext, lib: dom }, files: ['consumer.cts'] },
-      'bundler resolution, without the DOM': { compilerOptions: { ...bundler, lib: ['es2023'] }, files: ['alone.ts'] },
-      // As an application of Angular compiles: the DOM, and an older library of the language.
-      'bundler resolution, with the DOM and ES2022': {
-        compilerOptions: { ...bundler, target: 'es2022', lib: ['es2022', 'dom', 'dom.iterable'] },
-        files: ['consumer.ts'],
+    const every = 'every subpath';
+    const projects = [
+      {
+        what: every,
+        how: 'nodenext resolution',
+        project: { compilerOptions: { ...nodenext, lib: dom }, files: ['consumer.ts'] },
       },
-    };
-    Object.values(projects).forEach((project, index) => {
+      {
+        what: every,
+        how: 'nodenext resolution, from CommonJS',
+        project: { compilerOptions: { ...nodenext, lib: dom }, files: ['consumer.cts'] },
+      },
+      // As an application of Angular compiles: the DOM, and an older library of the language.
+      {
+        what: every,
+        how: 'bundler resolution, with the DOM and ES2022',
+        project: {
+          compilerOptions: { ...bundler, target: 'es2022', lib: ['es2022', 'dom', 'dom.iterable'] },
+          files: ['consumer.ts'],
+        },
+      },
+      {
+        what: every,
+        how: 'bundler resolution, without the DOM',
+        project: { compilerOptions: { ...bundler, lib: ['es2023'] }, files: ['alone.ts'] },
+      },
+      // The oldest library of the language among these projects: what a newer one brings hides nothing either.
+      ...alone.map((specifier, index) => ({
+        what: `${specifier} alone`,
+        how: 'bundler resolution, without the DOM, with ES2022',
+        project: {
+          compilerOptions: { ...bundler, target: 'es2022', lib: ['es2022'] },
+          files: [`alone.${index}.ts`],
+        },
+      })),
+    ];
+    projects.forEach(({ project }, index) => {
       fs.writeFileSync(path.join(folder, `tsconfig.${index}.json`), JSON.stringify(project));
     });
     const problems: string[] = [];
@@ -506,9 +537,12 @@ export function checkConsumer(tarballs: readonly ReleaseTarball[]): string[] {
     };
     run(`import every subpath (${specifiers.length})`, ['import.mjs']);
     run(`require every subpath (${specifiers.length})`, ['require.cjs']);
-    for (const compiler of findCompilers()) {
-      Object.keys(projects).forEach((project, index) => {
-        const label = `compile every subpath with TypeScript ${compiler.version} under ${project}`;
+    for (const [order, compiler] of findCompilers().entries()) {
+      projects.forEach(({ what, how }, index) => {
+        if (order > 0 && what !== every) {
+          return;
+        }
+        const label = `compile ${what} with TypeScript ${compiler.version} under ${how}`;
         run(label, [compiler.bin, '-p', `tsconfig.${index}.json`, '--pretty', 'false']);
       });
     }

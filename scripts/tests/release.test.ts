@@ -450,20 +450,50 @@ test('a consumer sees a module or a declaration missing from a tarball, at run t
   assert.deepEqual(checkConsumer(release(whole)), []);
   const broken = tarball(path.join(folder, 'broken.tgz'), ['dist/path/index.js', 'dist/result/index.d.ts']);
   const problems = checkConsumer(release(broken));
-  // Node fails to import and to require; each of the two compilers fails on each of the four projects.
-  assert.equal(problems.length, 10, problems.join('\n'));
-  assert.equal(problems.filter((problem) => problem.includes('compile every subpath')).length, 8);
+  // Node fails to import and to require; each of the two compilers fails on each of the four projects, and one on each
+  // subpath, alone, whose declarations read those of the result.
+  const running = problems.filter((problem) => /fails to (import|require) every subpath/.test(problem));
+  const compiling = problems.filter((problem) => problem.includes('compile every subpath'));
+  const alone = problems.flatMap((problem) => /compile (\S+) alone with/.exec(problem)?.[1] ?? []);
+  assert.deepEqual([running.length, compiling.length, alone.length], [2, 8, problems.length - 10]);
+  assert.ok(alone.includes('@yaltaan/core/result') && !alone.includes('@yaltaan/core/reactive'), alone.join(', '));
   // Declarations that need the DOM, and declarations the DOM contradicts: told by the one project that sees each.
-  const declaring = (file: string, text: string): string[] => {
-    const declarations = 'dist/result/index.d.ts';
-    const edited = new Map(files).set(declarations, Buffer.from(`${files.get(declarations)?.toString()}\n${text}\n`));
+  const declaring = (file: string, text: string, elsewhere = ''): string[] => {
+    const edited = new Map(files);
+    for (const [declarations, added] of [
+      ['dist/result/index.d.ts', text],
+      ['dist/string/index.d.ts', elsewhere],
+    ] as const) {
+      // Before the rest: a reference to a library is one at the head of a file only.
+      edited.set(declarations, Buffer.from(`${added}\n${files.get(declarations)?.toString()}`));
+    }
     const entries = [...edited].map(([name, bytes]) => ({ path: `package/${name}`, bytes }));
     fs.writeFileSync(path.join(folder, file), writeTarball(entries));
     return checkConsumer(release(path.join(folder, file)));
   };
   const needing = declaring('needing.tgz', 'export declare const read: (signal: AbortSignal) => void;');
-  assert.equal(needing.length, 6, needing.join('\n'));
   assert.ok(needing.every((problem) => !problem.includes('with the DOM')));
+  assert.equal(needing.filter((problem) => problem.includes('compile every subpath')).length, 6, needing.join('\n'));
+  // What one subpath declares for all hides it from the projects of every subpath, not from the one of its own.
+  const hidden = declaring(
+    'hidden.tgz',
+    'export declare const read: (signal: AbortSignal) => void;',
+    'declare global { interface AbortSignal { readonly aborted: boolean } }',
+  );
+  assert.ok(
+    hidden.length > 0 && hidden.every((problem) => problem.includes(' alone with TypeScript ')),
+    hidden.join('\n'),
+  );
+  // The same of a library of the language, newer than the one an application of Angular compiles with.
+  const newer = declaring(
+    'newer.tgz',
+    "export declare const sorted: number[]['toSorted'];",
+    '/// <reference lib="es2023.array" preserve="true" />',
+  );
+  assert.ok(
+    newer.length > 0 && newer.every((problem) => problem.includes(' alone with TypeScript ')),
+    newer.join('\n'),
+  );
   const contradicting = declaring(
     'contradicting.tgz',
     'declare global { interface AbortSignal { readonly aborted: string } }',
