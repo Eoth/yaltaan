@@ -123,7 +123,8 @@ function toStandardPath(path: Path, resolveKey: ToStandardIssueOptions['resolveK
  * stops before that segment, on the array that holds the element.
  * @pure
  * @sharing structural
- * @complexity O(d) (d = number of segments), plus one call of `format` and one of `resolveKey` per `{ key }` segment
+ * @complexity O(d + k × d) (d = number of segments, k = those that are a `{ key }`, each one resolved with a copy of
+ *   the path above it), plus one call of `format` and `k` of `resolveKey`
  * @throws TypeError when `format` is not a function or returns something else than a string
  * @throws TypeError when `resolveKey` returns something else than an index, -1 or undefined
  * @throws what `format` or `resolveKey` throws, unchanged

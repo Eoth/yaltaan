@@ -91,8 +91,8 @@ export interface SourceNode<T> extends ReadableNode<T> {
    * value changed before returning; inside one, at its end.
    * @mutates this
    * @sharing none
-   * @complexity O(w) (w = watched nodes the write reaches), plus their computes and listeners, for each of at most
-   *   100 passes
+   * @complexity O(w) (w = watched nodes the write reaches, and the edges between them), plus their computes and
+   *   listeners, for each of at most 100 passes
    * @throws what `equals` throws, the value unchanged
    * @throws what a listener throws, once every listener has run: the error itself, or an `AggregateError` of all
    * @throws TypeError when called by a compute or an `equals` of a derived node of the same graph, the value unchanged
@@ -451,8 +451,8 @@ function flush(graph: ReactiveGraph, errors?: unknown[]): void {
  * creation order of their nodes, are no longer always called in a topological order.
  * @mutates node
  * @sharing structural
- * @complexity O(d + r) (d = number of dependencies, old and new; r = nodes the new dependencies depend on, walked to
- *   refuse a cycle), plus the notifications of the graph; it computes nothing itself
+ * @complexity O(d + r) (d = number of dependencies, old and new; r = nodes and edges the new dependencies depend on,
+ *   walked to refuse a cycle), plus the notifications of the graph; it computes nothing itself
  * @throws TypeError when `node` is not a derived node, a dependency is not a node of its graph, or depends on `node`
  *   or is `node`; when called by a computation of the graph; nothing changed
  * @throws RangeError when the new dependencies are nested deeper than the call stack allows; nothing changed, unless
