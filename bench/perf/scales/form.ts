@@ -161,6 +161,22 @@ const ruled = (count: number) => ({
   rules: names(count).map((): Rule => ({ reads: [[]], targets: [], check: () => [] })),
 });
 
+/** A list of `items`, each of whose `rules` reads a field of every item. */
+function crossed(items: number, rules: number): Spec {
+  const each = names(rules).map((): Rule => ({ reads: [[0, 'x']], targets: [], check: () => [] }));
+  const initial = names(items).map((x) => ({ x }));
+  return array(group({ x: field('') }), { initial, maxLength: 10_000, rules: each });
+}
+
+/**
+ * `children` and 100 fields, `depth` groups deep, among 100 groups whatever the depth: those that check nothing are
+ * empty, below the last that does.
+ */
+function among(depth: number, children: Record<string, Spec> = {}): Spec {
+  const others = Object.fromEntries(names(100 - depth).map((name) => [`${name}Empty`, group({})]));
+  return checked(depth, group({ ...fields(100), ...others, ...children }));
+}
+
 /** `call` on a list of `items`, `depth` groups deep, whose items each hold an issue of a server. */
 function answered(items: number, depth: number, call: (form: FormNode<unknown, unknown>) => void): Prepared {
   let spec: Spec = list(items);
@@ -247,7 +263,7 @@ const scales: Scales = {
       const form = createForm(chain(n).spec);
       return { before: () => form.reset(), call: () => form.touch() };
     },
-    'createForm: n of O(n × d): validators': (n) => {
+    'createForm: n of O(n × d + r): validators': (n) => {
       const spec = validated(n);
       return () => createForm(spec);
     },
@@ -267,21 +283,44 @@ const scales: Scales = {
       const form = listOf(n);
       return { before: () => form.reset(), call: () => form.touch() };
     },
-    'createForm: n of O(n × d)': (n) => {
+    'createForm: n of O(n × d + r)': (n) => {
       const spec = list(n);
       return () => createForm(spec);
     },
-    // 100 groups and 100 fields whatever the depth: the groups that check nothing are empty, below the last that does.
-    'createForm: d of O(n × d)': {
+    'createForm: d of O(n × d + r)': {
       from: 16,
       at: (d) => {
-        const others = Object.fromEntries(names(100 - d).map((name) => [`${name}Empty`, group({})]));
-        const spec = checked(d, group({ ...fields(100), ...others }));
+        const spec = among(d);
         return () => createForm(spec);
       },
     },
-    'createForm: n of O(n × d): rules': (n) => {
+    'createForm: n of O(n × d + r): rules': (n) => {
       const spec = field('', ruled(n));
+      return () => createForm(spec);
+    },
+    'createForm: r of O(n × d + r)': (r) => {
+      const spec = crossed(8, r);
+      return () => createForm(spec);
+    },
+    'createForm: n, r of O(n × d + r)': (size) => {
+      const spec = crossed(size, 8);
+      return () => createForm(spec);
+    },
+    'createForm: d, r of O(n × d + r)': {
+      from: 16,
+      at: (size) => {
+        const spec = among(size, { list: crossed(8, size) });
+        return () => createForm(spec);
+      },
+    },
+    'createForm: n of O(n × d + r): the segments of identity': (n) => {
+      let [element, key]: [Spec, unknown] = [field(''), 'a'];
+      const identity = names(n);
+      for (const name of [...identity].reverse()) {
+        element = group({ [name]: element });
+        key = { [name]: key };
+      }
+      const spec = array(element, { identity, initial: [key as never] });
       return () => createForm(spec);
     },
     'array: r of O(r)': (r) => {

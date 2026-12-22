@@ -1054,8 +1054,9 @@ function dirtyOf(node: Node): ReadableNode<boolean> {
  * of it that computes when read, and again only once what it reads has changed.
  * @pure
  * @sharing structural
- * @complexity O(n × d) (n = fields, groups, arrays, items, their rules and the paths their conditions read, d = depth
- *   of the tree), each node holding its path
+ * @complexity O(n × d + r) (n = fields, groups, arrays, items, their rules, the paths that rules and conditions read,
+ *   and the segments of `identity` read in each item, d = depth of the tree, each node holding its path, r = nodes that
+ *   the rules read, through every item of a list, those of each rule counted)
  * @throws TypeError when `spec` is not a spec of `field`, `group` or `array`, an initial item does not fit its
  *   element, two initial items of an array with `identity` hold the same key or a blank one, or a condition reads a
  *   path that names no node of the form

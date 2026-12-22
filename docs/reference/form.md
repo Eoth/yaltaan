@@ -23,8 +23,8 @@ export interface ArrayNode<E extends Spec, Output = OutputOf<E>[]> extends FormN
      * @sharing structural
      * @complexity O(n × d + m + r) (n = nodes the item holds, d = depth of the tree, each node holding its path and
      *   following the checks above it, m = items, and the segments of `identity` read in each, r = nodes that the
-     *   conditions of the item and the rules above it read, walked to refuse a cycle), plus the notifications of the
-     *   graph
+     *   conditions of the item and the rules above it read, those of each rule counted, walked to refuse a cycle), plus
+     *   the notifications of the graph
      * @throws RangeError when `index` is not a whole number from 0 to the number of items, or the array already holds
      *   `maxLength` items; nothing written
      * @throws TypeError when `raw` does not fit the element, as for `set`, or with `identity`, its key is blank or
@@ -78,7 +78,7 @@ insert(index: number, raw?: RawOf<E>): ItemOf<E>;
 |---|---|
 | `@mutates` | this |
 | `@sharing` | structural |
-| `@complexity` | O(n × d + m + r) (n = nodes the item holds, d = depth of the tree, each node holding its path and following the checks above it, m = items, and the segments of `identity` read in each, r = nodes that the conditions of the item and the rules above it read, walked to refuse a cycle), plus the notifications of the graph |
+| `@complexity` | O(n × d + m + r) (n = nodes the item holds, d = depth of the tree, each node holding its path and following the checks above it, m = items, and the segments of `identity` read in each, r = nodes that the conditions of the item and the rules above it read, those of each rule counted, walked to refuse a cycle), plus the notifications of the graph |
 | `@throws` | RangeError when `index` is not a whole number from 0 to the number of items, or the array already holds `maxLength` items; nothing written |
 | `@throws` | TypeError when `raw` does not fit the element, as for `set`, or with `identity`, its key is blank or another item's; nothing written |
 | `@throws` | what a getter of `raw` throws, nothing written |
@@ -458,9 +458,9 @@ export interface FormNode<Raw, Output> {
      * @sharing structural
      * @complexity O(n + b × d + b × r) (n = nodes at or below this node, and the segments of `identity` read in each
      *   item, b = nodes of the items a value builds, d = depth of the tree, each node built holding its path and
-     *   following the checks above it, r = nodes that the conditions of an item and the rules above it read, walked to
-     *   refuse a cycle), plus the notifications of the graph, in which each ancestor read or watched composes its raw
-     *   value again, O(c) each (c = its children)
+     *   following the checks above it, r = nodes that the conditions of an item and the rules above it read, those of
+     *   each rule counted, walked to refuse a cycle), plus the notifications of the graph, in which each ancestor read or
+     *   watched composes its raw value again, O(c) each (c = its children)
      * @throws TypeError when a group, this node or one below, is given anything else than an object, or an array
      *   anything else than an array, or with `identity`, two values the same key or a blank one; nothing written
      * @throws RangeError when an array is given more values than its `maxLength`; nothing written
@@ -487,9 +487,9 @@ export interface FormNode<Raw, Output> {
      * @sharing structural
      * @complexity O(n + b × d + b × r) (n = nodes at or below this node, and the segments of `identity` read in each
      *   item, b = nodes of the items it builds or brings back, d = depth of the tree, each node built holding its path
-     *   and following the checks above it, r = nodes that the conditions of an item and the rules above it read, walked
-     *   to refuse a cycle), plus O(i × d) (i = nodes of the form that hold issues `placeIssues` put, each looking for
-     *   this node above it), plus the notifications of the graph
+     *   and following the checks above it, r = nodes that the conditions of an item and the rules above it read, those of
+     *   each rule counted, walked to refuse a cycle), plus O(i × d) (i = nodes of the form that hold issues `placeIssues`
+     *   put, each looking for this node above it), plus the notifications of the graph
      * @throws TypeError when a group, this node or one below, is given anything else than an object, or an array
      *   anything else than an array, or with `identity`, two values the same key or a blank one; nothing written
      * @throws RangeError when an array is given more values than its `maxLength`; nothing written
@@ -520,7 +520,7 @@ reset(raw?: Raw): void;
 |---|---|
 | `@mutates` | this |
 | `@sharing` | structural |
-| `@complexity` | O(n + b × d + b × r) (n = nodes at or below this node, and the segments of `identity` read in each item, b = nodes of the items it builds or brings back, d = depth of the tree, each node built holding its path and following the checks above it, r = nodes that the conditions of an item and the rules above it read, walked to refuse a cycle), plus O(i × d) (i = nodes of the form that hold issues `placeIssues` put, each looking for this node above it), plus the notifications of the graph |
+| `@complexity` | O(n + b × d + b × r) (n = nodes at or below this node, and the segments of `identity` read in each item, b = nodes of the items it builds or brings back, d = depth of the tree, each node built holding its path and following the checks above it, r = nodes that the conditions of an item and the rules above it read, those of each rule counted, walked to refuse a cycle), plus O(i × d) (i = nodes of the form that hold issues `placeIssues` put, each looking for this node above it), plus the notifications of the graph |
 | `@throws` | TypeError when a group, this node or one below, is given anything else than an object, or an array anything else than an array, or with `identity`, two values the same key or a blank one; nothing written |
 | `@throws` | RangeError when an array is given more values than its `maxLength`; nothing written |
 | `@throws` | what a getter of `raw` throws, nothing written |
@@ -540,7 +540,7 @@ set(raw: Raw): void;
 |---|---|
 | `@mutates` | this |
 | `@sharing` | structural |
-| `@complexity` | O(n + b × d + b × r) (n = nodes at or below this node, and the segments of `identity` read in each item, b = nodes of the items a value builds, d = depth of the tree, each node built holding its path and following the checks above it, r = nodes that the conditions of an item and the rules above it read, walked to refuse a cycle), plus the notifications of the graph, in which each ancestor read or watched composes its raw value again, O(c) each (c = its children) |
+| `@complexity` | O(n + b × d + b × r) (n = nodes at or below this node, and the segments of `identity` read in each item, b = nodes of the items a value builds, d = depth of the tree, each node built holding its path and following the checks above it, r = nodes that the conditions of an item and the rules above it read, those of each rule counted, walked to refuse a cycle), plus the notifications of the graph, in which each ancestor read or watched composes its raw value again, O(c) each (c = its children) |
 | `@throws` | TypeError when a group, this node or one below, is given anything else than an object, or an array anything else than an array, or with `identity`, two values the same key or a blank one; nothing written |
 | `@throws` | RangeError when an array is given more values than its `maxLength`; nothing written |
 | `@throws` | what a getter of `raw` throws, nothing written |
@@ -927,7 +927,7 @@ export declare function createForm<S extends Spec>(spec: S, options?: FormOption
 |---|---|
 | `@pure` | yes |
 | `@sharing` | structural |
-| `@complexity` | O(n × d) (n = fields, groups, arrays, items, their rules and the paths their conditions read, d = depth of the tree), each node holding its path |
+| `@complexity` | O(n × d + r) (n = fields, groups, arrays, items, their rules, the paths that rules and conditions read, and the segments of `identity` read in each item, d = depth of the tree, each node holding its path, r = nodes that the rules read, through every item of a list, those of each rule counted) |
 | `@throws` | TypeError when `spec` is not a spec of `field`, `group` or `array`, an initial item does not fit its element, two initial items of an array with `identity` hold the same key or a blank one, or a condition reads a path that names no node of the form |
 | `@throws` | RangeError when an array starts with more items than its `maxLength`, or the form with more than `maxItems` |
 | `@throws` | TypeError when `graph` is not a graph, or `maxItems` not a whole number from 0 |
@@ -1013,7 +1013,7 @@ export declare function placeIssues<S extends Spec>(form: Form<S>, issues: reado
 |---|---|
 | `@mutates` | form |
 | `@sharing` | structural |
-| `@complexity` | O(n + i × d × p + i × r) (n = nodes, whose submitted value it reads, i = issues, those it drops included, d = depth of the form, p = length of a path, copied at each item it names, r = nodes that what the node of an issue submits depends on, walked to refuse a cycle), plus the notifications of the graph |
+| `@complexity` | O(n + i × d × p + i × r) (n = nodes, whose submitted value it reads, and the segments of `identity` read in each item, i = issues, those it drops included, d = depth of the form, p = length of a path, copied at each item it names, r = nodes that what the node of an issue submits depends on, walked to refuse a cycle), plus the notifications of the graph |
 | `@throws` | TypeError when `form` is not the root of a form, or `issues` not a list of issues, each with a code and a path; nothing put |
 | `@throws` | RangeError when `issues` holds more issues than the form's `maxItems`, 10,000 by default; nothing put |
 | `@throws` | what a getter of `issues` throws, each issue read once; nothing put |

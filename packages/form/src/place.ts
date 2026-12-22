@@ -43,9 +43,10 @@ function drop(shared: Shared, node?: Node): void {
  * so does the next call: `placeIssues(form, [])` drops them all.
  * @mutates form
  * @sharing structural
- * @complexity O(n + i × d × p + i × r) (n = nodes, whose submitted value it reads, i = issues, those it drops
- *   included, d = depth of the form, p = length of a path, copied at each item it names, r = nodes that what the node
- *   of an issue submits depends on, walked to refuse a cycle), plus the notifications of the graph
+ * @complexity O(n + i × d × p + i × r) (n = nodes, whose submitted value it reads, and the segments of `identity`
+ *   read in each item, i = issues, those it drops included, d = depth of the form, p = length of a path, copied at each
+ *   item it names, r = nodes that what the node of an issue submits depends on, walked to refuse a cycle), plus the
+ *   notifications of the graph
  * @throws TypeError when `form` is not the root of a form, or `issues` not a list of issues, each with a code and a
  *   path; nothing put
  * @throws RangeError when `issues` holds more issues than the form's `maxItems`, 10,000 by default; nothing put
