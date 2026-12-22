@@ -57,6 +57,24 @@ interval(day('2024-02-01'), day('2024-01-01')).ok; // → false
 
 `interval` returns a `Result`: a list takes what is inside it, and a `Result` given to a list is a `TypeError`, not an empty interval. `start` tells them apart: an interval that holds something has one, `emptyInterval` has `undefined`, and TypeScript narrows on it. `mergeAll` gives the fewest spans in order, `gaps` what lies between them, `union` and `intersect` work on two. A list of more than a million intervals is refused unread. Two values of different classes, implementations or calendars throw a `TypeError`: `compare` of Temporal would answer unevenly, and only a program can cause it.
 
+```ts
+import 'temporal-polyfill/global';
+import { emptyInterval, interval, intersect, union } from '@yaltaan/temporal';
+
+const day = (text: string) => Temporal.PlainDate.from(text);
+
+const summer = interval(day('2024-06-21'), day('2024-09-22'));
+const leave = interval(day('2024-09-01'), day('2024-10-01'));
+const winter = interval(day('2024-12-21'), day('2025-03-20'));
+
+if (summer.ok && leave.ok && winter.ok) {
+  String(intersect(summer.value, leave.value).start); // → '2024-09-01'
+  intersect(summer.value, winter.value) === emptyInterval; // → true
+  union(summer.value, leave.value).length; // → 1
+  union(summer.value, winter.value).length; // → 2
+}
+```
+
 ## Reading a date
 
 A format is declared, and what does not follow it is refused. There is no guess: without a format, `parsePlainDate` reads `yyyy-MM-dd` only. `parsePlainTime` reads a time the same way, `HH:mm:ss` without a format, and `parsePlainDateTime` a date with its time, `yyyy-MM-ddTHH:mm:ss`. A date that does not exist is refused, where `dayjs('2024-02-31')` moves to March. No issue holds a part of the text.
@@ -69,6 +87,18 @@ parsePlainDate('31/12/2024', { format: 'dd/MM/yyyy' }).ok; // → true
 parsePlainDate('31/02/2024', { format: 'dd/MM/yyyy' }); // → { ok: false, error: { code: 'temporal.invalid_date', path: [] } }
 parsePlainDate('1/2/24', { format: 'dd/MM/yyyy' }); // → { ok: false, error: { code: 'temporal.format_mismatch', path: [], params: { at: 1 } } }
 parsePlainDate('01/02/03'); // → { ok: false, error: { code: 'temporal.ambiguous_format', path: [] } }
+```
+
+```ts
+import 'temporal-polyfill/global';
+import { parsePlainDateTime, parsePlainTime } from '@yaltaan/temporal';
+
+const opening = parsePlainTime('8:30', { format: 'H:mm' });
+opening.ok && String(opening.value); // → '08:30:00'
+parsePlainTime('24:00:00'); // → { ok: false, error: { code: 'temporal.invalid_date', path: [] } }
+
+const signed = parsePlainDateTime('31/12/2024 23:59', { format: 'dd/MM/yyyy HH:mm' });
+signed.ok && String(signed.value); // → '2024-12-31T23:59:00'
 ```
 
 A format is made of `yyyy yy MM M dd d HH H mm ss SSS` and of literal characters. `M`, `d` and `H` read one or two digits, the others exactly their width. A two-digit year says which hundred years it falls in:

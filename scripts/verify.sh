@@ -179,6 +179,10 @@ step "documentation examples"
 # After the build: the examples import the packages as an application does, from what they publish under dist/.
 node scripts/check-doc-examples.ts || failed
 
+step "documented exports"
+# After the build: the exports are read from the published declarations.
+node scripts/check-exports-documented.ts || failed
+
 step "adversarial catalogue"
 # After the build and the tests: every export that runs declares each category, as the test run recorded it.
 node scripts/check-adversarial.ts "$adversarial_records" || failed
