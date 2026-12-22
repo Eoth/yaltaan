@@ -201,16 +201,14 @@ function walk(tree: Tree, keys: readonly PropertyKey[]): readonly [Tree, number]
 // under another one left to it, so that the values hold only what the rule declares and no value read is written into.
 function pointsOf(reads: readonly Path[]): readonly (readonly string[])[] {
   const points = reads.map((declared) => {
-    const end = declared.findIndex((segment) => typeof segment !== 'string');
-    return (end === -1 ? declared : declared.slice(0, end)) as readonly string[];
+    // A plain copy, whose text no `toJSON` of the path given decides.
+    const keys = [...declared];
+    const end = keys.findIndex((segment) => typeof segment !== 'string');
+    return (end === -1 ? keys : keys.slice(0, end)) as readonly string[];
   });
-  return points.filter(
-    (keys, index) =>
-      !points.some(
-        (other, at) =>
-          (other.length < keys.length || (other.length === keys.length && at < index)) &&
-          other.every((key, position) => key === keys[position]),
-      ),
+  const named = new Map(points.map((keys) => [JSON.stringify(keys), keys]));
+  return [...named.values()].filter(
+    (keys) => !keys.some((_, length) => named.has(JSON.stringify(keys.slice(0, length)))),
   );
 }
 

@@ -808,6 +808,56 @@ test('a rule that declares a path and one below it receives the object at the fi
   }
 });
 
+// Names that a join, or JSON, would take for one another, and a path whose `toJSON` says it is another one: two paths
+// are told apart by their keys alone.
+test('a rule receives every path it declares, whatever its keys, and nothing else', () => {
+  class Renamed extends Array<string> {
+    static as(said: readonly string[], names: readonly string[]): Renamed {
+      return Object.assign(Renamed.from(names) as Renamed, { said });
+    }
+    declare readonly said: readonly string[];
+    toJSON(): readonly string[] {
+      return this.said;
+    }
+  }
+  const keys = ['a', 'b', 'ab', 'a.b', '1:a', '1', '","', '\uD800'];
+  const model = Object.fromEntries(
+    keys.map((one) => [one, Object.fromEntries(keys.map((two) => [two, `${one}/${two}`]))]),
+  );
+  const key = fc.constantFrom(...keys);
+  const declared = fc
+    .tuple(
+      fc.array(key, { minLength: 1, maxLength: 2 }),
+      fc.option(fc.array(key, { maxLength: 2 }), { nil: undefined }),
+    )
+    .map(([names, said]): Path => (said === undefined ? names : Renamed.as(said, names)));
+  fc.assert(
+    fc.property(fc.array(declared, { minLength: 1, maxLength: 5 }), (reads) => {
+      let given: unknown;
+      const check = (values: unknown): readonly Issue[] => {
+        given = values;
+        return [];
+      };
+      const injector = child();
+      const tree = form(signal(model), (at) => validateRules(at, [{ reads, targets: [[]], check }]), { injector });
+      assert.ok(tree().valid());
+      const expected = keys.flatMap((one) =>
+        keys.flatMap((two) =>
+          reads.some(([first, second]) => first === one && (second === undefined || second === two))
+            ? [[one, two, `${one}/${two}`]]
+            : [],
+        ),
+      );
+      const received = Object.entries(given as Record<string, object>).flatMap(([one, under]) =>
+        Object.entries(under).map(([two, value]) => [one, two, value as string]),
+      );
+      assert.deepEqual(new Set(received.map(String)), new Set(expected.map(String)));
+      injector.destroy();
+    }),
+    { numRuns: RUNS },
+  );
+});
+
 test('a rule on a list reads its whole value; an issue on a field the model lacks lands on the deepest one', () => {
   const tags = signal({ tags: ['a', 'a', 'b'] });
   const onTags = form(tags, (at) => validateRules(at.tags, [unique([], [])]), { injector: environment });
