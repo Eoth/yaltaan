@@ -7,7 +7,7 @@ import type { Issue } from '@yaltaan/core/issue';
 import { createGraph } from '@yaltaan/core/reactive';
 import type { Result } from '@yaltaan/core/result';
 import { number, object, picklist, string, type StandardResult, type StandardSchema } from '@yaltaan/schema';
-import { assertScales, type Callback, CallbackError, declareAdversarial, HostileError, midway } from '@yaltaan/testing';
+import { assertScales, type Callback, CallbackError, declareAdversarial, HostileError } from '@yaltaan/testing';
 import * as v from 'valibot';
 
 import { createForm, field, group, type FormNode } from './index.ts';
@@ -643,7 +643,7 @@ test('scale: the issues of one field are placed in time linear in their number',
     assert.equal(createForm(group({ a: field(0) }, { schema })).children.a.issues.get().length, count);
   };
   // Eight times the issues: about 8 times as long when linear, 64 when each issue copies the list before it.
-  assertScales('eight times the issues', placing(2_000), placing(16_000), midway(8, 64));
+  assertScales('eight times the issues', placing(2_000), placing(16_000), { expected: 8, refused: 64 });
 });
 
 test('two forms on one graph batch together; listeners may write, computations may not', () => {

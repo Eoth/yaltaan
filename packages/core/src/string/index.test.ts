@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { assertScales, declareAdversarial, fc, HostileError, midway } from '@yaltaan/testing';
+import { assertScales, declareAdversarial, fc, HostileError } from '@yaltaan/testing';
 
 import { findHidden, graphemeLength, normalizeWhitespace, slugify, truncate, type TruncateOptions } from './index.ts';
 
@@ -351,7 +351,7 @@ test('every function takes a time proportional to the text, on the texts that wo
       name,
       () => run(small),
       () => run(large),
-      midway(8, 64),
+      { expected: 8, refused: 64 },
     );
   }
 });
@@ -411,7 +411,7 @@ test('truncate walks the graphemes it keeps, not the rest of the text', () => {
       `${JSON.stringify(unit)}, a hundred times the text`,
       () => truncate(short, { maxGraphemes: 5 }),
       () => truncate(long, { maxGraphemes: 5 }),
-      midway(1, 100),
+      { expected: 1, refused: 100 },
     );
     assert.equal(truncate(long, { maxGraphemes: 5 }), unit.repeat(4) + '\u2026');
   }

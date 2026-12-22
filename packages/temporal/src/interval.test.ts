@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { assertScales, assertType, declareAdversarial, type Equal, fc, midway } from '@yaltaan/testing';
+import { assertScales, assertType, declareAdversarial, type Equal, fc } from '@yaltaan/testing';
 import { OTHER_IMPLEMENTATION, testOnEach } from '@yaltaan/testing/temporal';
 import type { Result } from '@yaltaan/core/result';
 import {
@@ -280,7 +280,7 @@ testOnEach('mergeAll grows like its input, out of order', (T) => {
     'eight times the intervals',
     () => mergeAll(small),
     () => mergeAll(large),
-    midway(10, 64),
+    { expected: 10, refused: 64 },
   );
 });
 

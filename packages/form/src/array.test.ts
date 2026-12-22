@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import type { Issue } from '@yaltaan/core/issue';
 import type { Result } from '@yaltaan/core/result';
 import type { StandardResult, StandardSchema } from '@yaltaan/schema';
-import { assertScales, assertType, declareAdversarial, type Equal, HostileError, midway } from '@yaltaan/testing';
+import { assertScales, assertType, declareAdversarial, type Equal, HostileError } from '@yaltaan/testing';
 
 import { array, createForm, field, group, type ArrayNode, type FieldNode, type ItemOf } from './index.ts';
 
@@ -591,7 +591,7 @@ test('scale: inserting, moving and removing in an array of n watched items costs
     };
   };
   // Eight times the items: about 8 times as long when linear, 64 when quadratic.
-  assertScales('eight times the items', steps(250), steps(2_000), midway(8, 64));
+  assertScales('eight times the items', steps(250), steps(2_000), { expected: 8, refused: 64 });
 });
 
 test('types: raw and parsed values of arrays, items with their key, insert typed by the element', () => {

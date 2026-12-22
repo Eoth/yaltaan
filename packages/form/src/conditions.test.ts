@@ -8,7 +8,7 @@ import { test } from 'node:test';
 
 import { atLeast, mutuallyExclusive, requiredIf, type Condition } from '@yaltaan/rules';
 import { number, object, optional, string } from '@yaltaan/schema';
-import { assertScales, midway } from '@yaltaan/testing';
+import { assertScales } from '@yaltaan/testing';
 
 import {
   array,
@@ -272,7 +272,7 @@ test('scale: with a node that may be left out, a write costs the same in a form 
       }
     };
   };
-  assertScales('200 writes, sixteen times the fields', writes(250), writes(4_000), midway(1, 16));
+  assertScales('200 writes, sixteen times the fields', writes(250), writes(4_000), { expected: 1, refused: 16 });
 });
 
 test('what a condition throws is thrown by its node, those below it and what reads them, nothing else', () => {

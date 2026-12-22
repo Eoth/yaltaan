@@ -11,6 +11,6 @@ export { CATEGORY_NAMES, type Category, type CategoryName, type Drawn, type Name
 export { declareAdversarial, type Check, type Coverage, type Declaration, type DeclareOptions } from './declare.ts';
 export { HostileError } from './hostile.ts';
 export { createJudge, type Comparison, type Difference, type Judge } from './judge.ts';
-export { assertScales, midway } from './scale.ts';
+export { assertScales, type Growth } from './scale.ts';
 export { DEEP, WIDE } from './structures.ts';
 export { assertType, type Equal } from './types.ts';

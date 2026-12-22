@@ -81,4 +81,4 @@ fc.assert(fc.property(adversarial.unicode.arbitrary, ({ value }) => value.length
 
 ## The time a cost takes
 
-`assertScales(what, small, large, limit)` judges how a time grows, by a clock a loaded machine disturbs: the same work at two sizes, run by turns until the ratio of their fastest runs settles. `midway(8, 64)` is the limit between a linear and a quadratic cost for eight times the size. A test that times its work by itself goes red under load: use this one.
+`assertScales(what, small, large, { expected, refused })` judges how a time grows: the same work at two sizes, run by turns, by the time the processor spent on it, which a loaded machine does not lengthen as it does the time that goes by. `{ expected: 8, refused: 64 }` tells a linear cost from a quadratic one for eight times the size, `{ expected: 1, refused: 8 }` a constant one from a linear one. A ratio under what is expected is refused too: the large size was not read. A test that times its work by itself goes red under load: use this one.

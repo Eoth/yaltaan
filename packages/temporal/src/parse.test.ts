@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { assertScales, declareAdversarial, fc, midway } from '@yaltaan/testing';
+import { assertScales, declareAdversarial, fc } from '@yaltaan/testing';
 import { OTHER_IMPLEMENTATION, testOnEach } from '@yaltaan/testing/temporal';
 import { isPlausibleName } from './shared.ts';
 import { parsePlainDate, parsePlainDateTime, parsePlainTime, parseZonedDateTime, type TemporalIssue } from './index.ts';
@@ -622,7 +622,7 @@ testOnEach('the reader grows with nothing: 64 code units, and 16 million, cost t
       `${text.length} and ${format.length} code units`,
       () => parsePlainDate('2024-03-04', { format: 'yyyy-MM-dd' }),
       () => parsePlainDate(text, { format }),
-      midway(1, 64),
+      { expected: 1, refused: 64 },
     );
   }
 });

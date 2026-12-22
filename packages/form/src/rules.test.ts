@@ -22,7 +22,7 @@ import {
   type Rule,
 } from '@yaltaan/rules';
 import { string } from '@yaltaan/schema';
-import { assertScales, midway } from '@yaltaan/testing';
+import { assertScales } from '@yaltaan/testing';
 
 import { array, createForm, field, group, type FormNode, type Validation } from './index.ts';
 
@@ -662,7 +662,7 @@ test('a write into one item of a long list checks the rules of that item only, a
     assert.equal(calls, 200);
   }
   // Writing `b` reads no field of the list's rule: its view is not computed again, whatever the length.
-  assertScales('200 writes, sixteen times the rows', small, large, midway(1, 16));
+  assertScales('200 writes, sixteen times the rows', small, large, { expected: 1, refused: 16 });
 });
 
 test('a key that names no item of the list a rule read leaves the issue on the list, and the item once there', () => {
@@ -740,17 +740,18 @@ test('placing issues that name items by key costs a pass over the list, not one 
     const rows = form.children.products.items.get();
     let round = 0;
     return () => {
-      for (let index = 0; index < 20; index++) {
+      for (let index = 0; index < 5; index++) {
         const { rate } = rows[(round + index) % count]!.children;
         rate.set(round + index);
         rate.set(undefined);
       }
-      round += 20;
+      round += 5;
       assert.equal(form.children.products.issues.get().length, 0);
     };
   };
-  // Eight times the rows: eight times as long when linear, 64 when quadratic.
-  assertScales('20 writes, eight times the rows', writes(125), writes(1_000), midway(8, 64));
+  // Eight times the rows: eight times as long when linear, 64 when quadratic. No more than 1,000: past the issues a
+  // read keeps, none is placed.
+  assertScales('5 writes, eight times the rows', writes(125), writes(1_000), { expected: 8, refused: 64 });
 });
 
 test('a key two items hold, once one was edited to the other, names the first, as for a schema', () => {

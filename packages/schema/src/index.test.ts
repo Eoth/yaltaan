@@ -6,7 +6,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { runInNewContext } from 'node:vm';
 
 import { fromStandardIssue } from '@yaltaan/core/issue';
-import { assertScales, type Callback, declareAdversarial, fc, HostileError, midway } from '@yaltaan/testing';
+import { assertScales, type Callback, declareAdversarial, fc, type Growth, HostileError } from '@yaltaan/testing';
 import {
   fromShape,
   placesOf,
@@ -586,20 +586,24 @@ test('a read keeps 1,000 issues, then says so once at the root, and stops walkin
 test('a read takes time proportional to its input', () => {
   const record = (n: number): Record<string, number> =>
     Object.fromEntries(Array.from({ length: n }, (_, index) => [`k${index}`, index]));
-  const cases: readonly [string, Schema, (n: number) => unknown][] = [
-    ['array', array(number(), { maxLength: 1_000_000 }), (n) => Array.from({ length: n }, (_, index) => index)],
-    ['array over its bound', array(number(), { maxLength: 1 }), (n) => Array.from({ length: n }, (_, index) => index)],
-    ['strip', object({ k1: number() }), record],
-    ['passthrough', object({ k1: number() }, { unknownKeys: 'passthrough' }), record],
-    ['reject', object({ k1: number() }, { unknownKeys: 'reject' }), record],
+  const list = (n: number): number[] => Array.from({ length: n }, (_, index) => index);
+  const linear: Growth = { expected: 8, refused: 64 };
+  // Neither is read past what the schema names: the time of one element, however many follow.
+  const constant: Growth = { expected: 1, refused: 8 };
+  const cases: readonly [string, Schema, (n: number) => unknown, Growth][] = [
+    ['array', array(number(), { maxLength: 1_000_000 }), list, linear],
+    ['array over its bound', array(number(), { maxLength: 1 }), list, constant],
+    ['strip', object({ k1: number() }), record, constant],
+    ['passthrough', object({ k1: number() }, { unknownKeys: 'passthrough' }), record, linear],
+    ['reject', object({ k1: number() }, { unknownKeys: 'reject' }), record, linear],
   ];
-  for (const [name, read, make] of cases) {
+  for (const [name, read, make, growth] of cases) {
     const [small, large] = [make(5_000), make(40_000)];
     assertScales(
       name,
       () => parse(read, small),
       () => parse(read, large),
-      midway(8, 64),
+      growth,
     );
   }
 });

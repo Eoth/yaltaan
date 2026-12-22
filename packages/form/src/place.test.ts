@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import type { Issue } from '@yaltaan/core/issue';
-import { assertScales, declareAdversarial, HostileError, midway } from '@yaltaan/testing';
+import { assertScales, declareAdversarial, HostileError } from '@yaltaan/testing';
 import { requiredIf } from '@yaltaan/rules';
 import { object, string } from '@yaltaan/schema';
 
@@ -319,7 +319,10 @@ test('scale: once an issue of the root goes, a write costs the same in a list of
       }
     };
   };
-  assertScales('200 writes, sixteen times the rows', await writes(250), await writes(4_000), midway(1, 16));
+  assertScales('200 writes, sixteen times the rows', await writes(250), await writes(4_000), {
+    expected: 1,
+    refused: 16,
+  });
 });
 
 test('an issue put again on a node whose issue just went, before the next microtask, stays', async () => {

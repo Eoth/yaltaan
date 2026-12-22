@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { assertScales, declareAdversarial, fc, midway } from '@yaltaan/testing';
+import { assertScales, declareAdversarial, fc } from '@yaltaan/testing';
 import { testOnEach } from '@yaltaan/testing/temporal';
 import { runInNewContext } from 'node:vm';
 import {
@@ -455,7 +455,7 @@ testOnEach('business days grow like their input', (T) => {
     addBusinessDays(date, { ...calendar, days });
     businessDaysBetween(date, date.add({ days }), calendar);
   };
-  assertScales('eight times the days', count(25_000), count(200_000), midway(8, 64));
+  assertScales('eight times the days', count(25_000), count(200_000), { expected: 8, refused: 64 });
 });
 
 function declareTotal(name: string, run: (value: unknown) => unknown): void {

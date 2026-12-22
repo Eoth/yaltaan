@@ -11,7 +11,6 @@ import {
   declareAdversarial,
   type Equal,
   HostileError,
-  midway,
 } from '@yaltaan/testing';
 
 import { createGraph, rewire, type Graph, type NodeValues, type ReadableNode, type SourceNode } from './index.ts';
@@ -798,24 +797,31 @@ function chain(graph: Graph, source: ReadableNode<number>, length: number, width
 
 // Each test runs the same steps at two sizes: a cost that is not proportional to the size, as an exponential walk
 // through diamonds, or a read that walks what it should not, shows as a ratio far over the size ratio.
+/**
+ * Throws when `steps` takes more than a time linear in its size: an exponential walk first, small enough to fail in
+ * about a second instead of never ending (2^16 paths, 2^8 times those of 8), then a quadratic one.
+ */
+function assertLinear(what: string, steps: (size: number) => () => void): void {
+  assertScales(`${what}, 8 then 16`, steps(8), steps(16), { expected: 1, refused: 2 ** 8 });
+  assertScales(`${what}, 200 then 1,600`, steps(200), steps(1_600), { expected: 8, refused: 64 });
+}
+
 test('scale: a ladder of diamonds reads, and writes when watched, in time linear in its rungs', () => {
-  const steps = (rungs: number, watched: boolean): (() => void) => {
+  const steps = (watched: boolean) => (rungs: number) => {
     const { source, top } = ladder(rungs);
     if (watched) {
       top.subscribe(() => {});
     }
     let value = 0;
     return () => {
-      for (let write = 0; write < 200; write++) {
+      for (let write = 0; write < 20; write++) {
         source.set((value += 1));
         top.get();
       }
     };
   };
-  // Small enough that an exponential walk fails in about a second instead of never ending: 2^16 paths a read, 2^8
-  // times those of 8 rungs.
-  assertScales('unwatched ladder, 8 then 16 rungs', steps(8, false), steps(16, false), midway(2, 2 ** 8));
-  assertScales('watched ladder, 8 then 16 rungs', steps(8, true), steps(16, true), midway(2, 2 ** 8));
+  assertLinear('unwatched ladder', steps(false));
+  assertLinear('watched ladder', steps(true));
 });
 
 test('scale: reading a watched node after an unrelated write costs the same, whatever its depth', () => {
@@ -832,7 +838,7 @@ test('scale: reading a watched node after an unrelated write costs the same, wha
       }
     };
   };
-  assertScales('watched chain end, 100 then 1,600 levels', steps(100), steps(1600), midway(1, 16));
+  assertScales('watched chain end, 100 then 1,600 levels', steps(100), steps(1600), { expected: 1, refused: 16 });
 });
 
 test('scale: subscribing and unsubscribing a chain whose nodes name their dependency twice is linear', () => {
@@ -845,7 +851,7 @@ test('scale: subscribing and unsubscribing a chain whose nodes name their depend
       }
     };
   };
-  assertScales('doubled chain, 8 then 16 levels', steps(8), steps(16), midway(2, 2 ** 8));
+  assertLinear('doubled chain', steps);
 });
 
 test('scale: a rewire walks the new dependencies in time linear in their nodes, and refuses a cycle as fast', () => {
@@ -856,15 +862,14 @@ test('scale: a rewire walks the new dependencies in time linear in their nodes, 
     const top = diamonds(graph, bottom, rungs);
     const node = graph.derived([base], (value) => value);
     return () => {
-      for (let round = 0; round < 50; round++) {
+      for (let round = 0; round < 5; round++) {
         rewire(node, [top]);
         rewire(node, [base]);
         assert.throws(() => rewire(bottom, [top]), TypeError);
       }
     };
   };
-  // Without the nodes already walked, 2^16 paths a rewire.
-  assertScales('a ladder walked by rewire, 8 then 16 rungs', steps(8), steps(16), midway(2, 2 ** 8));
+  assertLinear('a ladder walked by rewire', steps);
 });
 
 test('a chain of 1,000 nodes reads and recomputes', () => {
