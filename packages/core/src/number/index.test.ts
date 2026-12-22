@@ -313,6 +313,16 @@ function intl(options: Intl.NumberFormatOptions & { roundingMode: RoundingMode }
   return format;
 }
 
+test('round never reads past the digits of the number, whatever the prototype of the strings holds', () => {
+  const strings = String.prototype as unknown as Record<string, string>;
+  strings['-1'] = '9';
+  try {
+    assert.equal(round(99, { mode: 'halfExpand', digits: -1 }), 100);
+  } finally {
+    delete strings['-1'];
+  }
+});
+
 test('round to fractional digits gives what Intl.NumberFormat writes', () => {
   fc.assert(
     fc.property(decimals, fc.integer({ min: 0, max: 20 }), fc.constantFrom(...MODES), (x, digits, mode) => {

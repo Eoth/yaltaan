@@ -505,7 +505,7 @@ function roundsAway(mode: RoundingMode, negative: boolean, lastKept: number, dro
 // The decimal digits of `digits` plus one, as text: `'199'` gives `'200'`, `'99'` gives `'100'`, `''` gives `'1'`.
 function increment(digits: string): string {
   let index = digits.length - 1;
-  while (digits[index] === '9') {
+  while (digits.charCodeAt(index) === ZERO + 9) {
     index -= 1;
   }
   if (index === -1) {

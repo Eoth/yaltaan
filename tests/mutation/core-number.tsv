@@ -1,5 +1,6 @@
 # The faults of scripts/mutate.ts in packages/core/src/number/ that no test can catch, since the code gives the same
 # answers with them, each with its reason. A fault that a test catches, or that is gone from the code, is refused.
+# Taken as given: what is read twice gives the same value, and a list, or its prototype, holds nothing past its length.
 file	function	line	planted	reason
 packages/core/src/number/index.ts		const SMALLEST_NORMAL = «2.2250738585072014e-308»;	1	speed only: from the smallest normal number to 1, the exact comparison accepts every text of at most 15 digits (DBL_DIG)
 packages/core/src/number/index.ts		const MAX_SAFE = «9_007_199_254_740_991n»;	9007199254740992n	2 ** 53 and its opposite are numbers too: the comparison with BigInt(number) accepts them

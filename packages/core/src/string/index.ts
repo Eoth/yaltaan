@@ -68,6 +68,15 @@ function checkText(name: string, text: unknown): void {
   }
 }
 
+/** Whether the code unit at `index` is the second half of a surrogate pair, or stands alone as one. */
+function isSecondHalf(text: string, index: number): boolean {
+  return (text.charCodeAt(index) & 0xfc00) === 0xdc00;
+}
+
+function isFirstHalf(text: string, index: number): boolean {
+  return (text.charCodeAt(index) & 0xfc00) === 0xd800;
+}
+
 function isSimple(unit: number): boolean {
   return unit < 0x300 || (unit >= 0x2010 && unit <= 0x205f) || (unit >= 0x20a0 && unit <= 0x20cf);
 }
@@ -104,7 +113,7 @@ function* ends(text: string): Generator<number, void> {
     // Never between the halves of a surrogate pair: the segmenter would read a lone half, which joins nothing, and the
     // character before it would end a grapheme that the other half, an accent or a skin tone, goes on. The second half
     // tells the pair: a first half may stand alone, before a pair that must not be parted either.
-    if ((text.charCodeAt(stop) & 0xfc00) === 0xdc00) {
+    if (isSecondHalf(text, stop)) {
       stop += 1;
     }
     const from = index;
@@ -158,11 +167,13 @@ function checkBound(name: string, value: number): void {
  * Returns `text` when it holds within the bounds, otherwise its longest prefix of whole graphemes that holds within
  * them followed by `omission`: never half an emoji, a flag or a letter and its accents. `maxGraphemes` counts
  * graphemes, `maxLength` code units, the unit of `String.length` and of a storage limit; the omission counts in
- * both. An omission that starts with a mark, a joiner or half of a flag joins the last grapheme kept, as it would
- * anywhere it is appended.
+ * both, on its own: one that starts with a mark, a joiner or half of a flag joins the last grapheme kept, as it would
+ * anywhere it is appended, and the result then has fewer graphemes than counted. No half of a surrogate pair is left
+ * before an omission that starts with the other half.
  * @pure
  * @sharing none
- * @complexity O(m) (m = code units up to the first grapheme past a bound, at most the length of the text)
+ * @complexity O(m + o) (m = code units up to the first grapheme past a bound, at most the length of the text,
+ *   o = length of `omission`)
  * @throws TypeError when `text` or `omission` is not a string, a bound is not a number, or no bound is given
  * @throws RangeError when a bound is neither a non-negative integer nor Infinity, or the omission does not hold
  *   within the bounds
@@ -191,6 +202,7 @@ export function truncate(text: string, options: TruncateOptions): string {
   if (text.length <= maxGraphemes && text.length <= maxLength) {
     return text;
   }
+  const half = isSecondHalf(omission, 0);
   let count = 0;
   let kept = 0;
   for (const end of ends(text)) {
@@ -198,7 +210,9 @@ export function truncate(text: string, options: TruncateOptions): string {
     if (count > maxGraphemes || end > maxLength) {
       return text.slice(0, kept) + omission;
     }
-    if (count + omitted <= maxGraphemes && end + omission.length <= maxLength) {
+    // Never a lone first half before a second one: they would make a character, which may not join what follows.
+    const joined = half && isFirstHalf(text, end - 1);
+    if (count + omitted <= maxGraphemes && end + omission.length <= maxLength && !joined) {
       kept = end;
     }
   }

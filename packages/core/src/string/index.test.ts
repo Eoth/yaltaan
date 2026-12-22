@@ -58,6 +58,13 @@ test('truncate keeps whole graphemes within both bounds, the omission included',
     name: 'RangeError',
     message: /non-negative integer/,
   });
+  // Joined to a lone first half, this omission is a control character, then an accent alone: a grapheme more. The half
+  // is left out, and another before it.
+  assert.equal(truncate('a\uDB40bcd', { maxGraphemes: 3, omission: '\uDC01\u0301' }), 'a\uDC01\u0301');
+  assert.equal(truncate('a\uDB40\uDB40bcd', { maxLength: 5, omission: '\uDC01' }), 'a\uDB40\uDB40b\uDC01');
+  assert.equal(truncate('a\uDB40\uDB40bcd', { maxLength: 4, omission: '\uDC01' }), 'a\uDC01');
+  assert.equal(truncate('a', { maxLength: 1, omission: '\uDC01' }), 'a');
+  assert.equal(truncate('ab\uDC01', { maxGraphemes: 2, omission: '\uDB40' }), 'a\uDB40');
   assert.throws(() => truncate('abc', { maxGraphemes: Number.NaN }), RangeError);
   assert.throws(() => truncate('abc', {} as TruncateOptions), TypeError);
   assert.throws(() => truncate('abc', { maxLength: '2' as unknown as number }), TypeError);
@@ -171,6 +178,18 @@ const piece = fc.oneof(
 );
 const text = fc.array(piece, { maxLength: 12 }).map((pieces) => pieces.join(''));
 
+test('truncate leaves out each lone first half that the omission would complete, and no other code unit', () => {
+  const second = String.fromCharCode(0xdc00);
+  const cut = (unit: number): string =>
+    truncate(`a${String.fromCharCode(unit)}bcd`, { maxGraphemes: 3, omission: second });
+  for (let unit = 0xd800; unit <= 0xdbff; unit += 1) {
+    assert.equal(cut(unit), `a${second}`, unit.toString(16));
+  }
+  for (const unit of [0xd7ff, 0xdc00, 0xdfff, 0xe000]) {
+    assert.equal(cut(unit), `a${String.fromCharCode(unit)}${second}`, unit.toString(16));
+  }
+});
+
 test('graphemeLength counts the graphemes Intl.Segmenter finds', () => {
   fc.assert(
     fc.property(text, (value) => {
@@ -260,6 +279,8 @@ const omissions = fc.oneof(
     '\u{1F1F7}',
     '\u200D\u{1F469}',
     '\uDC00',
+    '\uDC01\u0301',
+    '\uDB40',
   ),
   fc.string({ maxLength: 3 }),
 );
@@ -286,9 +307,13 @@ function checkTruncation(value: string, options: TruncateOptions): void {
   const count = kept === '' ? 0 : ends.indexOf(kept.length) + 1;
   assert.ok(value.startsWith(kept) && (kept === '' || count > 0), `cut inside a grapheme: ${JSON.stringify(kept)}`);
   assert.ok(count + omitted <= maxGraphemes && kept.length + omission.length <= maxLength);
-  // The longest such prefix: the next grapheme would not hold.
-  const next = ends[count]!;
-  assert.ok(count + 1 + omitted > maxGraphemes || next + omission.length > maxLength, 'a grapheme more would hold');
+  // The longest such prefix, but one that would make a character of its lone last half and the first of the omission.
+  const joins = (end: number): boolean =>
+    /^[\uDC00-\uDFFF]/.test(omission) && (value.charCodeAt(end - 1) & 0xfc00) === 0xd800;
+  const longer = ends.findLastIndex(
+    (end, at) => at + 1 + omitted <= maxGraphemes && end + omission.length <= maxLength && !joins(end),
+  );
+  assert.equal(longer + 1, count, 'the longest prefix that holds');
   assert.ok(endsOf(result).length <= maxGraphemes && result.length <= maxLength);
   assert.equal(truncate(result, options), result);
 }

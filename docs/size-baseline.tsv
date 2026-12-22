@@ -32,7 +32,7 @@ yaltaan/core-reactive	esbuild	2382	1075	985	9ecfafbc5544ef1f
 yaltaan/core-reactive	rollup	2419	1080	992	7d88684b3393085e
 yaltaan/core-result	esbuild	209	144	122	bc01613afe908f27
 yaltaan/core-result	rollup	209	145	121	c9a07d6a9aeb4b45
-yaltaan/core-ten-primitives	esbuild	4041	1619	1468	c8787bea1e45a3fd
+yaltaan/core-ten-primitives	esbuild	4041	1619	1468	e76ca13b5cb37dac
 yaltaan/core-ten-primitives	rollup	4112	1611	1462	a95fb3500089161a
 yaltaan/form-array	esbuild	28496	10530	9585	479c279b2edf1c4b
 yaltaan/form-array	rollup	28945	10598	9638	f8b4b3ab891198d7

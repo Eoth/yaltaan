@@ -1,6 +1,6 @@
 // Deep equality, ARCHITECTURE.md §7.5 and ADR 0020. Two values are equal when walking them in step never finds a
-// difference (bisimulation): a pair of objects already met counts as equal, which ends every cycle and compares an
-// aliased subtree once. The walk keeps its own stack, so 10,000 levels cost heap, not call stack.
+// difference (bisimulation): past the first pairs, a pair of objects already met counts as equal, which ends every
+// cycle and spares an aliased subtree. The walk keeps its own stack, so 10,000 levels cost heap, not call stack.
 //
 // Support table, both values having the same prototype (`Object.prototype` and `null` count as one):
 //   records (prototype Object.prototype or null)  own enumerable string keys, symbols opt-in
@@ -335,8 +335,8 @@ function metUnder(mask: object, x: object, y: object, masked: Map<object, Memory
 /**
  * Whether `a` and `b` hold the same data: primitives by SameValueZero (or `Object.is`), records, arrays, `Map`, `Set`,
  * `Date`, typed arrays and Temporal objects by content, anything else by identity. Two structures are equal when
- * walking them in step never finds a difference, so cycles end and an aliased subtree is compared once. A `pick` or
- * `omit` mask, checked against the type of `a`, restricts the fields of records compared.
+ * walking them in step never finds a difference, so cycles end and an aliased subtree is not compared again on every
+ * path. A `pick` or `omit` mask, checked against the type of `a`, restricts the fields of records compared.
  * @pure
  * @sharing none
  * @complexity O(n) (n = values reached), O(n × m) at worst between two cyclic graphs (m = objects of `b`)

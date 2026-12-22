@@ -1,5 +1,6 @@
 # The faults of scripts/mutate.ts in packages/core/src/string/ that no test can catch, since the code gives the same
 # answers with them, each with its reason. A fault that a test catches, or that is gone from the code, is refused.
+# Taken as given: what is read twice gives the same value, and a list, or its prototype, holds nothing past its length.
 file	function	line	planted	reason
 packages/core/src/string/index.ts	isSimple	return unit < 0x300 || (unit >= 0x2010 && unit <= «0x205f») || (unit >= 0x20a0 && unit <= 0x20cf);	8288	U+2060, simple with it, is a control for UAX #29: a boundary on both sides, as the segmenter finds
 packages/core/src/string/index.ts	segments	segmenter ??= new Intl.Segmenter(undefined, «{ granularity: 'grapheme' }»);	{}	grapheme is the default granularity of Intl.Segmenter (ECMA-402)

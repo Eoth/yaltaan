@@ -38,12 +38,20 @@ const scales: Scales = {
       const text = '- '.repeat(n);
       return () => slugify(text);
     },
-    'truncate: m of O(m)': (m) => {
+    'truncate: m of O(m + o)': (m) => {
       const text = words(4000);
       return () => truncate(text, { maxGraphemes: m });
     },
     // Read in windows that double in length, which 1,024 characters fill whatever the size.
-    'truncate: m of O(m): one character': {
+    'truncate: o of O(m + o)': (o) => {
+      const omission = accents(o);
+      return () => truncate('a long text', { maxGraphemes: 3, omission });
+    },
+    'truncate: m, o of O(m + o)': (size) => {
+      const [text, omission] = [words(4000), accents(size)];
+      return () => truncate(text, { maxGraphemes: size, omission });
+    },
+    'truncate: m of O(m + o): one character': {
       from: 1024,
       at: (m) => {
         const text = accents(m);

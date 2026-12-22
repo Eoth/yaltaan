@@ -421,7 +421,7 @@ test('once pairs are remembered, a pair is compared once, however many places ho
   }
 });
 
-test('an aliased subtree is compared once, not once per path that reaches it', () => {
+test('an aliased subtree is not compared again on every path that reaches it', () => {
   // Each level points twice to the next: 2^60 paths, 60 objects.
   const ladder = (levels: number, leaf: number): object => {
     let node: object = { leaf };

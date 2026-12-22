@@ -1,5 +1,6 @@
 # The faults of scripts/mutate.ts in packages/core/src/equal/ that no test can catch, since the code gives the same
 # answers with them, each with its reason. A fault that a test catches, or that is gone from the code, is refused.
+# Taken as given: what is read twice gives the same value, and a list, or its prototype, holds nothing past its length.
 file	function	line	planted	reason
 packages/core/src/equal/index.ts		const REMEMBER_AFTER = «64»;	65	when the walk starts to remember pairs changes the work, not the answer: a pair not remembered is compared again, and gives the same
 packages/core/src/equal/index.ts	typedArray	for (let index = 0; index «<» x.length; index += 1) {	<=	one element more is read past the end of both: a typed array has none there, and undefined is the same as undefined

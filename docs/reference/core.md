@@ -547,7 +547,7 @@ export interface EqualOptions {
 
 A function.
 
-Whether `a` and `b` hold the same data: primitives by SameValueZero (or `Object.is`), records, arrays, `Map`, `Set`, `Date`, typed arrays and Temporal objects by content, anything else by identity. Two structures are equal when walking them in step never finds a difference, so cycles end and an aliased subtree is compared once. A `pick` or `omit` mask, checked against the type of `a`, restricts the fields of records compared.
+Whether `a` and `b` hold the same data: primitives by SameValueZero (or `Object.is`), records, arrays, `Map`, `Set`, `Date`, typed arrays and Temporal objects by content, anything else by identity. Two structures are equal when walking them in step never finds a difference, so cycles end and an aliased subtree is not compared again on every path. A `pick` or `omit` mask, checked against the type of `a`, restricts the fields of records compared.
 
 ```ts
 export declare function equal<T>(a: T, b: unknown, options?: EqualOptions & EqualMasks<NoInfer<T>>): boolean;
@@ -2661,7 +2661,7 @@ slugify('Crème brûlée : 2 œufs') // 'creme-brulee-2-oeufs'
 
 A function.
 
-Returns `text` when it holds within the bounds, otherwise its longest prefix of whole graphemes that holds within them followed by `omission`: never half an emoji, a flag or a letter and its accents. `maxGraphemes` counts graphemes, `maxLength` code units, the unit of `String.length` and of a storage limit; the omission counts in both. An omission that starts with a mark, a joiner or half of a flag joins the last grapheme kept, as it would anywhere it is appended.
+Returns `text` when it holds within the bounds, otherwise its longest prefix of whole graphemes that holds within them followed by `omission`: never half an emoji, a flag or a letter and its accents. `maxGraphemes` counts graphemes, `maxLength` code units, the unit of `String.length` and of a storage limit; the omission counts in both, on its own: one that starts with a mark, a joiner or half of a flag joins the last grapheme kept, as it would anywhere it is appended, and the result then has fewer graphemes than counted. No half of a surrogate pair is left before an omission that starts with the other half.
 
 ```ts
 export declare function truncate(text: string, options: TruncateOptions): string;
@@ -2671,7 +2671,7 @@ export declare function truncate(text: string, options: TruncateOptions): string
 |---|---|
 | `@pure` | yes |
 | `@sharing` | none |
-| `@complexity` | O(m) (m = code units up to the first grapheme past a bound, at most the length of the text) |
+| `@complexity` | O(m + o) (m = code units up to the first grapheme past a bound, at most the length of the text, o = length of `omission`) |
 | `@throws` | TypeError when `text` or `omission` is not a string, a bound is not a number, or no bound is given |
 | `@throws` | RangeError when a bound is neither a non-negative integer nor Infinity, or the omission does not hold within the bounds |
 | `@since` | 0.1 |
