@@ -450,9 +450,26 @@ test('a consumer sees a module or a declaration missing from a tarball, at run t
   assert.deepEqual(checkConsumer(release(whole)), []);
   const broken = tarball(path.join(folder, 'broken.tgz'), ['dist/path/index.js', 'dist/result/index.d.ts']);
   const problems = checkConsumer(release(broken));
-  // Node fails to import and to require; each of the two compilers fails under each of the two resolutions.
-  assert.equal(problems.length, 6, problems.join('\n'));
-  assert.equal(problems.filter((problem) => problem.includes('compile every subpath')).length, 4);
+  // Node fails to import and to require; each of the two compilers fails on each of the four projects.
+  assert.equal(problems.length, 10, problems.join('\n'));
+  assert.equal(problems.filter((problem) => problem.includes('compile every subpath')).length, 8);
+  // Declarations that need the DOM, and declarations the DOM contradicts: told by the one project that sees each.
+  const declaring = (file: string, text: string): string[] => {
+    const declarations = 'dist/result/index.d.ts';
+    const edited = new Map(files).set(declarations, Buffer.from(`${files.get(declarations)?.toString()}\n${text}\n`));
+    const entries = [...edited].map(([name, bytes]) => ({ path: `package/${name}`, bytes }));
+    fs.writeFileSync(path.join(folder, file), writeTarball(entries));
+    return checkConsumer(release(path.join(folder, file)));
+  };
+  const needing = declaring('needing.tgz', 'export declare const read: (signal: AbortSignal) => void;');
+  assert.equal(needing.length, 6, needing.join('\n'));
+  assert.ok(needing.every((problem) => !problem.includes('with the DOM')));
+  const contradicting = declaring(
+    'contradicting.tgz',
+    'declare global { interface AbortSignal { readonly aborted: string } }',
+  );
+  assert.equal(contradicting.length, 2, contradicting.join('\n'));
+  assert.ok(contradicting.every((problem) => problem.includes('with the DOM')));
 });
 
 test("a consumer is given an adapter's framework as locked, the peers it requires and what loads first", () => {

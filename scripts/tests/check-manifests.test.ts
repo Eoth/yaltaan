@@ -48,6 +48,8 @@ function validRoot(): Manifest {
   };
 }
 
+const moduleOf = (name: string): Manifest => ({ types: `./dist/${name}.d.ts`, default: `./dist/${name}.js` });
+
 function validPackage(name = 'core'): Manifest {
   return {
     name: `@yaltaan/${name}`,
@@ -58,7 +60,7 @@ function validPackage(name = 'core'): Manifest {
     publishConfig: { access: 'public', provenance: true },
     type: 'module',
     sideEffects: false,
-    exports: { '.': './dist/index.js', './result': './dist/result.js', './package.json': './package.json' },
+    exports: { '.': moduleOf('index'), './result': moduleOf('result'), './package.json': './package.json' },
     files: ['dist/', '!dist/**/*.test.*'],
     engines: { node: '>=22' },
   };
@@ -196,12 +198,26 @@ test('"exports" lists explicit subpaths only', () => {
     assertOneProblem(checkPackageManifest(manifest, dir), '"exports" must be an object');
   }
   for (const key of ['./*', './utils/*', './*.js', '*']) {
-    const manifest = { ...validPackage(), exports: { '.': './dist/index.js', [key]: './dist/x.js' } };
+    const manifest = { ...validPackage(), exports: { '.': moduleOf('index'), [key]: moduleOf('x') } };
     assertOneProblem(checkPackageManifest(manifest, dir), 'is a pattern');
   }
   for (const key of ['./', './dist/', 'import', 'result', '..', '/result']) {
-    const manifest = { ...validPackage(), exports: { '.': './dist/index.js', [key]: './dist/x.js' } };
+    const manifest = { ...validPackage(), exports: { '.': moduleOf('index'), [key]: moduleOf('x') } };
     assertOneProblem(checkPackageManifest(manifest, dir), 'is not an explicit subpath');
+  }
+});
+
+test('each module of "exports" names its declarations first, beside it, unless the package is internal', () => {
+  const { types, default: module } = moduleOf('index');
+  for (const target of [
+    module,
+    { default: module },
+    { default: module, types },
+    { ...moduleOf('x'), default: module },
+  ]) {
+    const manifest = { ...validPackage(), exports: { '.': target, './package.json': './package.json' } };
+    assertOneProblem(checkPackageManifest(manifest, 'packages/core'), 'the types come first');
+    assert.deepEqual(checkPackageManifest(manifest, 'packages/core', true), []);
   }
 });
 

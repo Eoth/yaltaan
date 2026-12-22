@@ -176,6 +176,25 @@ export function checkPublishingFields(manifest: JsonObject, dir: string): string
   if (!isJsonObject(publishConfig) || publishConfig['access'] !== 'public' || publishConfig['provenance'] !== true) {
     problems.push('"publishConfig" must be { "access": "public", "provenance": true }');
   }
+  return [...problems, ...checkExportConditions(manifest['exports'])];
+}
+
+/**
+ * Each module of "exports" names its declarations, first, beside it. TypeScript finds declarations beside a module by
+ * itself, so that no compiler tells the condition missing; a tool that reads "exports" alone finds no types.
+ */
+function checkExportConditions(exportsField: unknown): string[] {
+  const problems: string[] = [];
+  for (const [key, target] of isJsonObject(exportsField) ? Object.entries(exportsField) : []) {
+    if (typeof target === 'string' && target.endsWith('.json')) {
+      continue;
+    }
+    const module = isJsonObject(target) ? target['default'] : target;
+    const expected = { types: String(module).replace(/\.js$/, '.d.ts'), default: module };
+    if (JSON.stringify(target) !== JSON.stringify(expected)) {
+      problems.push(`"exports" key ${JSON.stringify(key)} must be ${JSON.stringify(expected)}: the types come first`);
+    }
+  }
   return problems;
 }
 
