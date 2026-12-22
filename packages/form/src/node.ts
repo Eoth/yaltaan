@@ -84,11 +84,6 @@ const empty = (spec: Spec, value: unknown): boolean =>
   isBlank(value) ||
   (spec.kind === 'group' && Object.keys(spec.children).every((key) => empty(spec.children[key]!, own(value, key))));
 
-// Whether a node of `spec`, or one below it, may be left out of the submission by an option of its own.
-const loose = (spec: Spec): boolean =>
-  !!(spec.options.disabled || spec.options.hidden || (spec.options as GroupOptions<unknown>).optional) ||
-  (spec.kind === 'group' ? Object.values(spec.children).some(loose) : spec.kind === 'array' && loose(spec.element));
-
 export function checkOptions(options: unknown, kind?: Spec['kind']): void {
   check(isObject(options), 'options are an object');
   const { schema, equals, validate, rules, optional } = options as {
@@ -329,6 +324,8 @@ export class Node {
   declare stop: (() => void) | undefined;
   /** An item's life while a validator sits at or below it: a new object each time it enters the form, null out. */
   declare life: SourceNode<object | null> | undefined;
+  /** Whether an item was taken out of its array, and is not back. */
+  declare out: boolean | undefined;
 
   /**
    * `dirty`, `parsed`, `required`, `issues` and the issues of this node and below it (`all`), built on their first
@@ -761,13 +758,13 @@ export function sourcesOf(node: Node): ReadableNode<Map<Node, Issue[]>>[] {
   const sources: ReadableNode<Map<Node, Issue[]>>[] = [];
   for (let at: Node | undefined = node; at; at = at.parent) {
     if (at.ruled) {
-      sources.unshift(at.ruled);
+      sources.push(at.ruled);
     }
     if (at.placed) {
-      sources.unshift(at.placed);
+      sources.push(at.placed);
     }
   }
-  return sources;
+  return sources.reverse();
 }
 
 // What tells whether a schema may still place an issue on `node` or below, or a schema or a rule has: what the
@@ -835,7 +832,13 @@ function prepare(node: Node, shared: Shared): void {
       : node.idle === no
         ? (node as Field).marked
         : graph.derived([(node as Field).marked, node.idle], (marked, idle) => marked && !idle);
-  if (node.off === no && !loose(spec)) {
+  // Nothing at or below the node may be left out: it submits its raw value.
+  if (
+    node.off === no &&
+    !(options as GroupOptions<unknown>).optional &&
+    !(spec as ArrayInternal).loose &&
+    children.every((child) => child.sent === child.raw)
+  ) {
     node.sent = node.raw;
   } else if (spec.kind === 'field') {
     node.sent = graph.derived([node.off, node.raw], (off, raw) => (off ? ABSENT : raw));
@@ -937,7 +940,7 @@ function ask(node: Node, shared: Shared): void {
     const lives: SourceNode<object | null>[] = [];
     for (let at = node; at.parent; at = at.parent) {
       if (at.parent.items) {
-        lives.push((at.life ??= graph.source(at.parent.items.get().includes(at) ? {} : null)));
+        lives.push((at.life ??= graph.source(at.out ? null : {})));
       }
     }
     // The run that counts: the raw value and the lives it was asked for, and what it answered or will.

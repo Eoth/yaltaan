@@ -577,6 +577,21 @@ test('a validator built below a removed item does not run', () => {
   );
 });
 
+test('the first validator built below an item that left and came back runs', () => {
+  const { validate, runs } = server();
+  const form = createForm(array(group({ tags: array(field('', { validate })) }), { initial: [{ tags: [] }] }));
+  const [outer] = form.items.get();
+  form.remove(outer!);
+  form.reset();
+  assert.equal(form.items.get()[0], outer);
+  outer!.children.tags.insert(0, 'x');
+  assert.equal(form.pending.get(), true);
+  assert.deepEqual(
+    runs.map((run) => run.value),
+    ['x'],
+  );
+});
+
 test('the types of a validator follow the raw value of its node', () => {
   const never = (): void => {
     field(0, { validate: (raw: number) => (raw > 0 ? [] : [issue('app.positive')]) });

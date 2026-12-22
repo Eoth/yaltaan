@@ -33,6 +33,7 @@ import type {
   ArrayOptionsGiven,
   ArraySpec,
   FieldOptions,
+  GroupOptions,
   OutputOf,
   RawOf,
   Spec,
@@ -89,8 +90,13 @@ export function array<const E extends Spec, Output = OutputOf<E>[]>(
   check(initial === undefined || Array.isArray(initial), 'initial is a list of items');
   check(identity === undefined || Array.isArray(identity), 'identity is a path');
   check(maxLength === undefined || (Number.isInteger(maxLength) && (maxLength as number) >= 0), 'maxLength is whole');
-  return { kind: 'array', element, options, type: List } as ArraySpec<E, NoInfer<Output>>;
+  return { kind: 'array', element, options, type: List, loose: loose(element) } as ArraySpec<E, NoInfer<Output>>;
 }
+
+// Whether a node of `spec`, or one below it, may be left out of the submission by an option of its own.
+const loose = (spec: Spec): boolean =>
+  !!(spec.options.disabled || spec.options.hidden || (spec.options as GroupOptions<unknown>).optional) ||
+  (spec.kind === 'group' ? Object.values(spec.children).some(loose) : !!(spec as ArrayInternal).loose);
 
 // The key at `identity` in an item's raw value, from its segment `at` on, through own properties.
 function keyAt(value: unknown, identity: Path, at = 0): unknown {
@@ -113,6 +119,8 @@ function keyOf(item: Node, identity: Path): unknown {
 // What an array spec holds beside what its type shows.
 export interface ArrayInternal extends ArraySpec {
   readonly type: typeof List;
+  /** Whether an item, or a node below it, may be left out of the submission by an option of its own. */
+  readonly loose: boolean;
 }
 
 // An array node, and all that only arrays do, reached only through the spec `array` builds.
@@ -382,16 +390,19 @@ function relist(array: Node, items: readonly Node[]): void {
     rewire(array.doubt, doubtsOf(array));
   }
   (array as List).views?.forEach(([, refresh]) => refresh());
-  const kept = new Set(items);
   for (const item of before) {
-    if (item.life && !kept.has(item)) {
-      item.life.set(null);
-      stopAll(item);
-    }
+    item.out = true;
   }
   for (const item of items) {
+    item.out = false;
     if (item.life?.get() === null) {
       item.life.set({});
+    }
+  }
+  for (const item of before) {
+    if (item.out && item.life) {
+      item.life.set(null);
+      stopAll(item);
     }
   }
 }
