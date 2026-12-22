@@ -1,6 +1,7 @@
 // The progress column of the roadmap's execution order, derived from its closed table: for each lot, the steps closed
 // out of the steps listed, and the next one; above the table, the same count for the whole roadmap. The closed table
 // is the only record of what is closed, so the column is computed from it, never kept by hand.
+import { unseenIn } from './plain-markdown.ts';
 
 /** The steps of a cell of the execution order: `T0.4 a, b` lists `T0.4 a` and `T0.4 b`. */
 export function parseSteps(cell: string): string[] {
@@ -34,12 +35,21 @@ function isClosed(step: string, closed: ReadonlySet<string>): boolean {
   return closed.has(step) || closed.has(step.split(' ')[0] ?? '');
 }
 
+/** The tickets of §5, each from its number to the next. */
+function openTickets(roadmap: string): readonly string[] {
+  const section = roadmap.slice(roadmap.indexOf('\n## 5.'), roadmap.indexOf('\n## 6.'));
+  return section.split(/^#### (?=T\d+\.\d+ )/m).slice(1);
+}
+
+function idOf(ticket: string): string {
+  return /^T\d+\.\d+/.exec(ticket)?.[0] ?? '';
+}
+
 /** What §5 keeps open: whole tickets, or the steps the size of a ticket is cut into (`**Taille** M → (a) S, (b) S`). */
 export function openSteps(roadmap: string): Set<string> {
   const open = new Set<string>();
-  const section = roadmap.slice(roadmap.indexOf('\n## 5.'), roadmap.indexOf('\n## 6.'));
-  for (const ticket of section.split(/^#### (?=T\d+\.\d+ )/m).slice(1)) {
-    const id = /^T\d+\.\d+/.exec(ticket)?.[0] ?? '';
+  for (const ticket of openTickets(roadmap)) {
+    const id = idOf(ticket);
     const size = /^- \*\*Taille\*\* [^·\n]*/m.exec(ticket)?.[0] ?? '';
     const steps = [...size.matchAll(/\(([a-z])\)/g)].map((match) => `${id} ${match[1] ?? ''}`);
     for (const step of steps.length === 0 ? [id] : steps) {
@@ -58,9 +68,13 @@ export function orderedSteps(roadmap: string): string[] {
 
 /**
  * The tickets that would leave the roadmap without a word: listed in the order and neither open nor closed, open or
- * closed and missing from the order, or listed twice, which counts them twice.
+ * closed and missing from the order, listed twice, which counts them twice, or open by their title alone.
  */
 export function unaccounted(roadmap: string): string[] {
+  const unseen = unseenIn(roadmap);
+  if (unseen.length > 0) {
+    return unseen;
+  }
   const ordered = orderedSteps(roadmap);
   const listed = new Set(ordered);
   const open = openSteps(roadmap);
@@ -74,6 +88,9 @@ export function unaccounted(roadmap: string): string[] {
     ...[...listed]
       .filter((step) => ordered.indexOf(step) !== ordered.lastIndexOf(step))
       .map((step) => `${step} is twice in the order (§2)`),
+    ...openTickets(roadmap)
+      .filter((ticket) => !/^- \*\*Accepté si\*\* : .*\p{L}{3}/mu.test(ticket))
+      .map((ticket) => `${idOf(ticket)} is open (§5) and does not say when it is done (« Accepté si »)`),
     ...[...open].filter((step) => !listed.has(step)).map((step) => `${step} is open (§5) and not in the order (§2)`),
     ...[...closed]
       .filter((step) => !listed.has(step) && !wholes.has(step))

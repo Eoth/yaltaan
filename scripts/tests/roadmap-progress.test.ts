@@ -79,7 +79,13 @@ const opened = (tickets: readonly string[], closed: readonly string[] = ['T0.1',
     ['## 5. Tickets', '', ...tickets, '## 6. Hors feuille de route', '', '## 9. Clos'].join('\n'),
   );
 const ticket = (id: string, size: string): string =>
-  `#### ${id} — Titre\n- **Faire** : ce que (c) dit.\n- **Taille** ${size} · **Prio** P1 · **Dépend de** (d) T0.1\n`;
+  [
+    `#### ${id} — Titre`,
+    '- **Faire** : ce que (c) dit.',
+    '- **Accepté si** : fait.',
+    `- **Taille** ${size} · **Prio** P1 · **Dépend de** (d) T0.1`,
+    '',
+  ].join('\n');
 const whole = [ticket('T0.4', 'M → (a) S, (b) S'), ticket('T1.1', 'S'), ticket('T1.2', 'M → (a) S, (b) S')];
 
 test('the open tickets are read whole, or by the steps their size declares and no other mention', () => {
@@ -102,6 +108,16 @@ test('each ticket is ordered, and open or closed: what the three places do not a
   assert.deepEqual(unaccounted(opened(whole).replace('T1.1, T1.2 a', 'T1.1, T0.8, T1.2 a')), [
     'T0.8 is twice in the order (§2)',
   ]);
+  assert.deepEqual(
+    unaccounted(opened(whole.map((each) => each.replace('#### T1.1 — Titre\n', '#### T1.1 — Titre\n\n')))),
+    [],
+  );
+  const emptied = whole.map((each) => (each.startsWith('#### T1.1 ') ? '#### T1.1 — Titre\n' : each));
+  assert.deepEqual(unaccounted(opened(emptied)), [
+    'T1.1 is open (§5) and does not say when it is done (« Accepté si »)',
+  ]);
+  const hidden = whole.map((each) => (each.startsWith('#### T1.1 ') ? `<!--\n${each}-->\n` : each));
+  assert.match(unaccounted(opened(hidden)).join(), /^HTML can hold what a check counts/);
   // Closed whole, its two steps are.
   assert.deepEqual(unaccounted(opened(whole.slice(1), ['T0.1', 'T0.4', 'T0.8'])), []);
 });

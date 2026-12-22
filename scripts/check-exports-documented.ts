@@ -4,7 +4,8 @@
 // - an export that no entry of the changelog names, in a code span of its own (`picklist`, `Path<T>`), beside the
 //   specifier it is imported from;
 // - an export that no page of a language imports, in its first lines or in an example;
-// - a line of EXCEPTIONS that excuses nothing: its export is gone, or documented.
+// - a line of EXCEPTIONS that excuses nothing: its export is gone, or documented;
+// - Markdown that shows nothing of what it holds (scripts/lib/plain-markdown.ts): a name in it would count.
 // Types are left out: an option or a node type is told with the function that takes it, and the reference lists it.
 //
 // Not judged: whether what the page says of the export is enough, or true.
@@ -16,6 +17,7 @@ import path from 'node:path';
 
 import { checkContractTags, type SubpathSurface } from './check-contract-tags.ts';
 import { GUIDE_DIR, LANGUAGES } from './check-doc-examples.ts';
+import { codeOf, unseenIn } from './lib/plain-markdown.ts';
 import { repositoryRoot, report } from './lib/workspace.ts';
 
 export const CHANGELOG = 'CHANGELOG.md';
@@ -41,10 +43,11 @@ export function namesInChangelog(markdown: string): ReadonlyMap<string, Readonly
   return names;
 }
 
-/** The names a page of the guide imports from each specifier, in its text or in its examples. */
+/** The names a page of the guide imports from each specifier, in its examples or in a code span of its text. */
 export function namesImported(markdown: string): ReadonlyMap<string, ReadonlySet<string>> {
   const names = new Map<string, Set<string>>();
-  for (const [, list = '', specifier = ''] of markdown.matchAll(/import (?:type )?\{([^}]*)\} from '([^']+)'/g)) {
+  const code = codeOf(markdown).join('\n');
+  for (const [, list = '', specifier = ''] of code.matchAll(/import (?:type )?\{([^}]*)\} from '([^']+)'/g)) {
     const imported = list.split(',').map((name) =>
       name
         .trim()
@@ -99,18 +102,24 @@ export interface DocumentedVerdict {
 
 export async function checkExportsDocumented(root: string): Promise<DocumentedVerdict> {
   const { surface, packages, problems } = await checkContractTags(root);
-  const texts = new Map([[CHANGELOG, [namesInChangelog(fs.readFileSync(path.join(root, CHANGELOG), 'utf8'))]]]);
+  const hidden: string[] = [];
+  const read = (file: string): string => {
+    const markdown = fs.readFileSync(path.join(root, file), 'utf8');
+    hidden.push(...unseenIn(markdown).map((problem) => `${file}: ${problem}`));
+    return markdown;
+  };
+  const texts = new Map([[CHANGELOG, [namesInChangelog(read(CHANGELOG))]]]);
   for (const language of LANGUAGES) {
     const folder = path.join(root, GUIDE_DIR, language);
     const pages = fs.existsSync(folder) ? fs.readdirSync(folder).filter((file) => file.endsWith('.md')) : [];
     texts.set(
       `${GUIDE_DIR}/${language}`,
-      pages.map((file) => namesImported(fs.readFileSync(path.join(folder, file), 'utf8'))),
+      pages.map((file) => namesImported(read(`${GUIDE_DIR}/${language}/${file}`))),
     );
   }
   const exports = surface.flatMap((subpath) => subpath.exports.filter(({ kind }) => kind !== 'type')).length;
   // What the declarations could not be read for is told by the check of the contract tags; here it hides exports.
-  return { problems: [...problems, ...undocumented(surface, texts, EXCEPTIONS)], exports, packages };
+  return { problems: [...problems, ...hidden, ...undocumented(surface, texts, EXCEPTIONS)], exports, packages };
 }
 
 if (import.meta.main) {
