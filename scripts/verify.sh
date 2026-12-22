@@ -165,6 +165,10 @@ step "dependency graph"
 # After the build: the check reads the modules each package publishes under dist/, and what each build compiles.
 node scripts/check-dependency-graph.ts || failed
 
+step "platform baseline"
+# After the build: what a package gives another is read from the declarations it publishes under dist/.
+node scripts/check-platform.ts || failed
+
 step "contract tags"
 # After the build: the check reads the declarations and the modules each package publishes under dist/, and compares
 # the reference under docs/reference/ with what their tags give.

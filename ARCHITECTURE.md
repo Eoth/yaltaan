@@ -97,25 +97,27 @@ Consequence: until an API is Widely available at the date of a major release (an
 
 ### Native → library table
 
-Baseline statuses measured on 2026-10-12 with web-features 3.42.0; Node availability from @mdn/browser-compat-data 8.1.5. "Widely (date)" means Widely available since that date. "Newly; Widely on (date)" means Newly available today (every core browser ships it) and projected to become Widely available on that date. "Limited" means at least one core browser lacks it.
+Made from [docs/native.tsv](docs/native.tsv) and the data of web-features by `node scripts/check-platform.ts --update` ([ADR 0061](docs/adr/0061-platform-baseline-checked.md)). "Widely (date)" means Widely available since that date. "Newly; Widely on (date)" means Newly available (every core browser ships it) and Widely available from that date. "Limited" means at least one core browser lacks it. The lines of Node that miss an API are those the tests find it absent from.
 
-| Need | Native | Baseline on 2026-10-12 | What the library adds |
+<!-- native:start -->
+| Need | Native | Baseline, by web-features 3.50.0 | What the library adds |
 |---|---|---|---|
 | Grouping | `Object.groupBy`, `Map.groupBy` | Widely (2026-09-05) | `indexBy` (unique key, a collision is an explicit error), `countBy` |
-| Non-mutating sort and edit | `toSorted`, `toReversed`, `toSpliced`, `with`, `findLast` | Widely (`toSorted` family 2026-01-04, `findLast` 2025-02-23) | Multi-criteria `sortBy` (built on the stable native sort) |
+| Non-mutating sort and edit | `toSorted`, `toReversed`, `toSpliced`, `with`, `findLast` | `toSorted`, `toReversed`, `toSpliced`, `with`: Widely (2026-01-04). `findLast`: Widely (2025-02-23) | Multi-criteria `sortBy` (built on the stable native sort) |
 | Set operations | `Set.prototype.union`, `intersection`, `difference`, … | Newly; Widely on 2026-12-11 | Key-based variants on arrays (`intersectionBy`, `differenceBy`) |
 | Lazy iteration | Iterator helpers (`map`, `filter`, `take`, `drop`, `flatMap`, `toArray`, …), `Iterator.from` | Newly; Widely on 2027-09-30 | The missing helpers: lazy `chunk`, `window`, `zip`, `partition` |
 | Deep clone | `structuredClone` | Widely (2024-09-14) | Nothing. The real need is a localized update with structural sharing (§7.1). |
-| Graphemes | `Intl.Segmenter` | Newly; Widely on 2026-10-16 | `graphemeLength`, grapheme-aware `truncate` |
+| Graphemes | `Intl.Segmenter` | Widely (2026-10-16) | `graphemeLength`, grapheme-aware `truncate` |
 | Ill-formed Unicode | `isWellFormed`, `toWellFormed` | Widely (2026-04-24) | Nothing |
 | Regular expression escaping | `RegExp.escape` | Newly; Widely on 2027-11-01; absent from Node 22 | Nothing |
-| Cancellation | `AbortSignal.timeout`, `AbortSignal.any` | `timeout`: Newly, Widely on 2026-10-18; `any`: Widely (2026-09-19) | Nothing: every async API accepts a signal |
-| Promises | `Promise.withResolvers`, `Promise.try` | `withResolvers`: Widely (2026-09-05); `try`: Newly, Widely on 2027-07-07, absent from Node 22 | Nothing |
-| Exact floating-point sum | `Math.sumPrecise` | Newly; Widely on 2028-10-10; in no Node release | Nothing: statistics rely on it, so they wait for it to enter the baseline |
+| Cancellation | `AbortSignal.timeout`, `AbortSignal.any` | `AbortSignal.timeout`: Widely (2026-10-18). `AbortSignal.any`: Widely (2026-09-19) | Nothing: every async API accepts a signal |
+| Promises | `Promise.withResolvers`, `Promise.try` | `Promise.withResolvers`: Widely (2026-09-05). `Promise.try`: Newly; Widely on 2027-07-07; absent from Node 22 | Nothing |
+| Exact floating-point sum | `Math.sumPrecise` | Newly; Widely on 2028-10-10; absent from Node 22, 24 and 26 | Nothing: statistics rely on it, so they wait for it to enter the baseline |
 | Binary Base64 | `Uint8Array.fromBase64`, `toBase64` | Newly; Widely on 2028-03-05; absent from Node 22 and 24 | Nothing |
-| Dates and durations | Temporal | Limited (no stable Safari or iOS; absent from Node 22 and 24) | Intervals, parsing of declared formats, `Date` ↔ Temporal guard rails (§7.8) |
-| Formatting | `Intl.*` (DateTimeFormat, NumberFormat, PluralRules, ListFormat, RelativeTimeFormat, DurationFormat, Collator) | Widely, except `Intl.DurationFormat`: Newly, Widely on 2027-09-04, absent from Node 22 | Nothing beyond a locale-resolution recipe |
-| Equality | `Object.is` | Widely | Configurable deep equality (absent from the platform) |
+| Dates and durations | Temporal | Limited; absent from Node 22 and 24 | Intervals, parsing of declared formats, `Date` ↔ Temporal guard rails (§7.8) |
+| Formatting | `Intl.*` (DateTimeFormat, NumberFormat, PluralRules, ListFormat, RelativeTimeFormat, DurationFormat, Collator) | `Intl.DateTimeFormat`, `Intl.NumberFormat`, `Intl.Collator`: Widely (2020-03-28). `Intl.PluralRules`: Widely (2022-03-19). `Intl.ListFormat`: Widely (2023-10-26). `Intl.RelativeTimeFormat`: Widely (2023-03-16). `Intl.DurationFormat`: Newly; Widely on 2027-09-04; absent from Node 22 | Nothing beyond a locale-resolution recipe |
+| Equality | `Object.is` | Widely (2018-03-30) | Configurable deep equality (absent from the platform) |
+<!-- native:end -->
 
 This table is a living document: each new ECMAScript edition can remove functions from the library (deprecation, then removal in a major release). The statuses move with time and are measured again for each major release.
 

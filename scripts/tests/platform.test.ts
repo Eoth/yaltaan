@@ -1,0 +1,123 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { after, test } from 'node:test';
+
+import { checkTable, movedNeeds } from '../check-platform.ts';
+import {
+  describeStatus,
+  isPresent,
+  judgeUses,
+  nativeTable,
+  parseNatives,
+  readPlatform,
+  usesIn,
+  type Platform,
+} from '../lib/platform.ts';
+import { repositoryRoot } from '../lib/workspace.ts';
+
+const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'yaltaan-platform-'));
+after(() => {
+  fs.rmSync(root, { recursive: true });
+});
+
+const platform = readPlatform();
+const data = fs.readFileSync(path.join(repositoryRoot, 'docs/native.tsv'), 'utf8');
+
+/** What the check says of files, each planted in a package. */
+function judge(files: Readonly<Record<string, string>>): readonly string[] {
+  for (const [file, source] of Object.entries(files)) {
+    fs.mkdirSync(path.join(root, path.dirname(file)), { recursive: true });
+    fs.writeFileSync(path.join(root, file), source);
+  }
+  return judgeUses(usesIn(root, Object.keys(files)), platform);
+}
+
+test('an interface out of the baseline is refused, wherever it comes from', () => {
+  const refused = [
+    ['global.IteratorObject.map', 'export const twice = (list: number[]) => list.values().map((value) => value * 2);'],
+    ['RegExpConstructor.escape', 'export const { escape: escaped } = RegExp;'],
+    ['Temporal.Now', 'export const now = () => Temporal.Now;'],
+    ['Set.union', "export const both = (one: Set<string>) => one['union'](one);"],
+    ['PromiseConstructor.try', 'export const run = async () => Promise.try(() => 1);'],
+    ['Document.startViewTransition', 'export const show = () => document.startViewTransition(() => {});'],
+  ] as const;
+  const file = (index: number): string => `packages/core/src/planted-${index}.ts`;
+  const problems = judge(Object.fromEntries(refused.map(([, source], index) => [file(index), source])));
+  for (const [index, [name]] of refused.entries()) {
+    const said = problems.filter((problem) => problem.startsWith(`${file(index)}:1: `)).join('\n');
+    assert.ok(said.includes(`: ${name} is not in the baseline: `), `${name}: ${said}`);
+  }
+});
+
+test('what is Widely available, the types, and the fields of what the platform gives are accepted', () => {
+  const accepted = [
+    'export const sorted = (list: readonly number[]) => list.toSorted().at(0);',
+    'export const copy = (value: Date) => structuredClone(value).getTime();',
+    'export const type = (value: Temporal.PlainDate | undefined) => value === undefined;',
+    "export const first = (text: string) => [...new Intl.Segmenter('en').segment(text)][0]?.segment;",
+    'export const own = (value: { map: () => number }) => value.map();',
+    'export const signal = () => AbortSignal.any([AbortSignal.timeout(1)]);',
+  ];
+  const files = Object.fromEntries(accepted.map((source, index) => [`packages/core/src/plain-${index}.ts`, source]));
+  const peer = { 'packages/temporal/src/planted.ts': 'export const today = () => Temporal.Now.plainDateISO();' };
+  assert.deepEqual(judge({ ...files, ...peer }), []);
+});
+
+test('an import that is not found is refused, for what it gives would not be judged', () => {
+  const source =
+    "import { list } from '@yaltaan/absent';\nexport const twice = list.values().map((value) => value * 2);";
+  assert.throws(() => judge({ 'packages/core/src/unbuilt.ts': source }), /'@yaltaan\/absent' is not found: build/);
+});
+
+test('the table is the same at each writing, and a data that moves is named', () => {
+  const { natives, problems } = parseNatives(data);
+  assert.deepEqual(problems, []);
+  const table = nativeTable(natives, platform);
+  assert.equal(nativeTable(parseNatives(data).natives, readPlatform()), table);
+
+  const document = `before\n<!-- native:start -->\n${table}\n<!-- native:end -->\nafter\n`;
+  assert.deepEqual(checkTable(document, data, platform), { problems: [], moved: [], updated: document });
+
+  const key = 'javascript.builtins.RegExp.escape';
+  const statuses = new Map(platform.statuses).set(key, { baseline: 'high', baseline_high_date: '2027-11-01' });
+  const later: Platform = { version: platform.version, statuses };
+  const moved = checkTable(document, data, later);
+  assert.equal(moved.problems.length, 1);
+  assert.match(moved.moved.join(), /^Regular expression escaping \| .* \| Widely \(2027-11-01\)/);
+  assert.deepEqual(checkTable(moved.updated, data, later).problems, []);
+  assert.deepEqual(movedNeeds(table, table), []);
+});
+
+test('a key the data does not hold, a line without its library and a document without its marks are refused', () => {
+  const table = '<!-- native:start -->\n\n<!-- native:end -->';
+  const header = 'need\tnative\tkeys\tlibrary\n';
+  assert.match(
+    checkTable(table, `${header}a\tb\tapi.fetches\tc\n`, platform).problems.join(),
+    /api\.fetches is not a key/,
+  );
+  assert.match(parseNatives(`${header}a\tb\tapi.fetch\n`).problems.join(), /expected: a\tb/);
+  assert.match(checkTable('', data, platform).problems.join(), /has no <!-- native:start -->/);
+});
+
+test('a date moves by thirty months, to the last day of a shorter month', () => {
+  const on = (baseline_low_date: string): string => describeStatus({ baseline: 'low', baseline_low_date });
+  assert.equal(on('2025-03-31'), 'Newly; Widely on 2027-09-30');
+  assert.equal(on('2025-08-31'), 'Newly; Widely on 2028-02-29');
+  assert.equal(on('≤2024-12-15'), 'Newly; Widely on 2027-06-15');
+  assert.equal(describeStatus({ baseline: false }), 'Limited');
+});
+
+test('each native is in this line of Node, or written as missing from it', (t) => {
+  const [line = ''] = process.versions.node.split('.');
+  if (!['22', '24', '26'].includes(line)) {
+    t.skip(`Node ${line} is not a supported line`);
+    return;
+  }
+  for (const { keys, missing } of parseNatives(data).natives) {
+    for (const key of keys) {
+      assert.equal(isPresent(key), !missing.get(key)!.includes(line), `${key} in Node ${line}`);
+    }
+  }
+});

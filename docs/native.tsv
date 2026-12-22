@@ -1,0 +1,19 @@
+# What the platform gives of each need, and what the library adds: the table of ARCHITECTURE.md §4 is made from this
+# file by node scripts/check-platform.ts --update. The keys are those of the compatibility data of MDN, as web-features
+# groups them; `!22,24` after a key: the supported lines of Node that miss it, verified by the tests on each line.
+need	native	keys	library
+Grouping	`Object.groupBy`, `Map.groupBy`	javascript.builtins.Object.groupBy javascript.builtins.Map.groupBy	`indexBy` (unique key, a collision is an explicit error), `countBy`
+Non-mutating sort and edit	`toSorted`, `toReversed`, `toSpliced`, `with`, `findLast`	javascript.builtins.Array.toSorted javascript.builtins.Array.toReversed javascript.builtins.Array.toSpliced javascript.builtins.Array.with javascript.builtins.Array.findLast	Multi-criteria `sortBy` (built on the stable native sort)
+Set operations	`Set.prototype.union`, `intersection`, `difference`, …	javascript.builtins.Set.union javascript.builtins.Set.intersection javascript.builtins.Set.difference javascript.builtins.Set.symmetricDifference javascript.builtins.Set.isSubsetOf javascript.builtins.Set.isSupersetOf javascript.builtins.Set.isDisjointFrom	Key-based variants on arrays (`intersectionBy`, `differenceBy`)
+Lazy iteration	Iterator helpers (`map`, `filter`, `take`, `drop`, `flatMap`, `toArray`, …), `Iterator.from`	javascript.builtins.Iterator.map javascript.builtins.Iterator.filter javascript.builtins.Iterator.take javascript.builtins.Iterator.drop javascript.builtins.Iterator.flatMap javascript.builtins.Iterator.toArray javascript.builtins.Iterator.from	The missing helpers: lazy `chunk`, `window`, `zip`, `partition`
+Deep clone	`structuredClone`	api.structuredClone	Nothing. The real need is a localized update with structural sharing (§7.1).
+Graphemes	`Intl.Segmenter`	javascript.builtins.Intl.Segmenter	`graphemeLength`, grapheme-aware `truncate`
+Ill-formed Unicode	`isWellFormed`, `toWellFormed`	javascript.builtins.String.isWellFormed javascript.builtins.String.toWellFormed	Nothing
+Regular expression escaping	`RegExp.escape`	javascript.builtins.RegExp.escape!22	Nothing
+Cancellation	`AbortSignal.timeout`, `AbortSignal.any`	api.AbortSignal.timeout_static api.AbortSignal.any_static	Nothing: every async API accepts a signal
+Promises	`Promise.withResolvers`, `Promise.try`	javascript.builtins.Promise.withResolvers javascript.builtins.Promise.try!22	Nothing
+Exact floating-point sum	`Math.sumPrecise`	javascript.builtins.Math.sumPrecise!22,24,26	Nothing: statistics rely on it, so they wait for it to enter the baseline
+Binary Base64	`Uint8Array.fromBase64`, `toBase64`	javascript.builtins.Uint8Array.fromBase64!22,24 javascript.builtins.Uint8Array.toBase64!22,24	Nothing
+Dates and durations	Temporal	javascript.builtins.Temporal!22,24	Intervals, parsing of declared formats, `Date` ↔ Temporal guard rails (§7.8)
+Formatting	`Intl.*` (DateTimeFormat, NumberFormat, PluralRules, ListFormat, RelativeTimeFormat, DurationFormat, Collator)	javascript.builtins.Intl.DateTimeFormat javascript.builtins.Intl.NumberFormat javascript.builtins.Intl.PluralRules javascript.builtins.Intl.ListFormat javascript.builtins.Intl.RelativeTimeFormat javascript.builtins.Intl.Collator javascript.builtins.Intl.DurationFormat!22	Nothing beyond a locale-resolution recipe
+Equality	`Object.is`	javascript.builtins.Object.is	Configurable deep equality (absent from the platform)
