@@ -10,15 +10,17 @@
 // The works are found from the tags, not from a list: a new export, or a tag that changes, asks for its work; a work
 // whose tag is gone is refused.
 //
-// A work whose growth is not the one promised is counted again with four times its calls: what the engine compiles or
-// collects during a count spreads over more calls and fades, a cost does not. The last count is the verdict.
+// The works run in the interpreter of Node, where a call costs the same instructions each time: two counts of a work
+// that differ are refused, whatever its growth. What the compilers make faster stays out of the counts; how a cost
+// grows does not depend on them.
 //
 // Two sizes that are added, as in O(n + m), are counted growing together as well: a cost of n × m is linear in each.
 //
 // Not seen: the cost of an O(1), which has no size to grow; the memory; a size the tag does not name, or that a work
-// makes grow beside the one it names; a cost larger than promised by less than the square root of two each time the
+// makes grow beside the one it names; a cost larger than promised by less than the fourth root of two each time the
 // size doubles, a logarithm above all; one that only a larger size shows beside the promised one: from 128 elements, a
-// cost for each pair of them under two thousandths of what one element costs.
+// cost for each pair of them under six ten-thousandths of what one element costs; one of three sizes multiplied, where
+// each two of them are multiplied in the terms stated.
 //
 // A green count of the whole is remembered by what it ran, the code of the packages, the works, this check and the
 // versions of Node and valgrind: the same again is not counted twice. A table, or a part, is always counted.
@@ -33,15 +35,28 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import type { Scales } from '../bench/perf/scale.ts';
+import { FROM, type Scales } from '../bench/perf/scale.ts';
 import { checkContractTags } from './check-contract-tags.ts';
 import { callgrindTotal, toJavaScript, v8Flags } from './lib/perf-count.ts';
 import { besideCall, judgeGrowth, promisedGrowths, unmatched, type Growth, type ScaleVerdict } from './lib/scales.ts';
 import { describeError, repositoryRoot, report } from './lib/workspace.ts';
 
-const ROUNDS = 4;
-/** How many times the calls of a work each count makes, the second one for the works the first did not settle. */
-const TIMES = [1, 4];
+/** How many times each work is counted at each size: the least is kept, and a second one must confirm it. */
+const ROUNDS = 3;
+/** The most the two least counts of one call may differ by: past it, something else than the call was counted. */
+const SPREAD = 0.05;
+/**
+ * Node without its compilers, whose choices depend on what ran before and change what a call costs tenfold: each call
+ * costs the same instructions in the interpreter, the first time as the hundredth.
+ */
+const INTERPRETED = [
+  '--no-opt',
+  '--no-maglev',
+  '--no-sparkplug',
+  '--no-regexp-tier-up',
+  '--no-lazy-feedback-allocation',
+  '--no-flush-bytecode',
+];
 /** The works, and the modules they import by a path of their own. */
 const SOURCES = ['bench/perf/scale.ts', 'bench/perf/scenario.ts', 'bench/perf/scales/*.ts'];
 const APART = 'packages/angular/bench/scales.ts';
@@ -51,8 +66,6 @@ const MARK = 'node::os::GetPriority*';
 
 interface Counted extends Growth, ScaleVerdict {
   readonly counts: readonly [number, number, number];
-  /** How many times the usual calls gave this count. */
-  readonly times: number;
 }
 
 /** Writes the JavaScript the counted processes load, where Node finds the packages of `root`; gives the folder. */
@@ -68,13 +81,16 @@ function convert(root: string): string {
   return folder;
 }
 
+interface FileCount {
+  readonly name: string;
+  readonly from: number;
+  readonly counts: readonly [number, number, number];
+  /** The most the two least counts of one of its calls differ by. */
+  readonly spread: number;
+}
+
 /** Counts the works of one file that match `filter`: the instructions of each at its three sizes. */
-async function countFile(
-  folder: string,
-  file: string,
-  filter: string,
-  times: number,
-): Promise<readonly { readonly name: string; readonly from: number; readonly counts: [number, number, number] }[]> {
+async function countFile(folder: string, file: string, filter: string): Promise<readonly FileCount[]> {
   const profiles = fs.mkdtempSync(path.join(os.tmpdir(), 'yaltaan-scales-'));
   try {
     const args = [
@@ -84,11 +100,12 @@ async function countFile(
       `--callgrind-out-file=${path.join(profiles, 'count')}`,
       process.execPath,
       ...v8Flags(0),
+      ...INTERPRETED,
       path.join(folder, RUNNER.replace(/\.ts$/, '.js')),
       path.join(folder, file.replace(/\.ts$/, '.js')),
       filter,
       String(ROUNDS),
-      String(times),
+      String(FROM),
     ];
     const { status, stdout, stderr } = await new Promise<{ status: number | null; stdout: string; stderr: string }>(
       (resolve, reject) => {
@@ -105,25 +122,22 @@ async function countFile(
     }
     const { specifier, ran } = JSON.parse(stdout) as {
       readonly specifier: string;
-      readonly ran: readonly { readonly key: string; readonly from: number; readonly windows: number }[];
+      readonly ran: readonly { readonly key: string; readonly from: number }[];
     };
     const marks = fs.readdirSync(profiles).filter((name) => /^count\.\d+$/.test(name)).length;
-    if (marks !== ran.reduce((sum, { windows }) => sum + windows * ROUNDS * 3 * 2, 0)) {
+    if (marks !== ran.length * ROUNDS * 3 * 2) {
       throw new Error(`${file}: ${marks} marks for ${ran.length} works: Callgrind does not see ${MARK} in this Node`);
     }
     // Two marks for each count: the profile the second one writes holds the work between them.
     const at = (index: number): number =>
       callgrindTotal(fs.readFileSync(path.join(profiles, `count.${String(2 * index + 2)}`), 'utf8'));
-    let first = 0;
-    return ran.map(({ key, from, windows }) => {
-      const start = first;
-      first += windows * ROUNDS * 3;
-      const total = (run: number): number =>
-        Array.from({ length: windows }, (_, window) => at(start + run * windows + window)).reduce((a, b) => a + b, 0);
-      const least = [0, 1, 2].map((size) =>
-        Math.min(...Array.from({ length: ROUNDS }, (_, round) => total(round * 3 + size))),
+    return ran.map(({ key, from }, work) => {
+      const rounds = [0, 1, 2].map((size) =>
+        Array.from({ length: ROUNDS }, (_, round) => at((work * ROUNDS + round) * 3 + size)).sort((a, b) => a - b),
       );
-      return { name: `${specifier} ${key}`, from, counts: least as [number, number, number] };
+      const [one = 0, two = 0, four = 0] = rounds.map(([least = 0]) => least);
+      const spread = Math.max(...rounds.map(([least = 0, next = 0]) => next / least - 1));
+      return { name: `${specifier} ${key}`, from, counts: [one, two, four], spread };
     });
   } finally {
     fs.rmSync(profiles, { recursive: true, force: true });
@@ -139,32 +153,25 @@ async function countAll(
   const folder = convert(root);
   try {
     const byName = new Map(promised.map((growth) => [`${growth.specifier} ${growth.key}`, growth]));
-    const counted = new Map<string, Counted>();
-    let left = [...works].flatMap(([file, names]) =>
-      names.some((name) => new RegExp(filter).test(name)) ? [{ file, filter }] : [],
+    const counted: Counted[] = [];
+    const files = [...works].flatMap(([file, keys]) =>
+      keys.some((key) => new RegExp(filter).test(key)) ? [file] : [],
     );
-    for (const times of TIMES) {
-      const again: { readonly file: string; readonly filter: string }[] = [];
-      let next = 0;
-      const worker = async (): Promise<void> => {
-        for (let job = left[next++]; job !== undefined; job = left[next++]) {
-          const { file } = job;
-          for (const { name, from, counts } of await countFile(folder, file, job.filter, times)) {
-            const growth = byName.get(name);
-            if (growth !== undefined) {
-              const verdict = judgeGrowth(growth, from, counts);
-              counted.set(name, { ...growth, ...verdict, counts, times });
-              if (verdict.problem !== undefined) {
-                again.push({ file, filter: `^${name.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}$` });
-              }
-            }
+    let next = 0;
+    const worker = async (): Promise<void> => {
+      for (let file = files[next++]; file !== undefined; file = files[next++]) {
+        for (const { name, from, counts, spread } of await countFile(folder, file, filter)) {
+          const growth = byName.get(name);
+          if (growth !== undefined) {
+            const unsteady = `the two least counts of one call differ by ${(spread * 100).toFixed(1)} %`;
+            const verdict = judgeGrowth(growth, from, counts);
+            counted.push({ ...growth, ...verdict, counts, ...(spread > SPREAD && { problem: unsteady }) });
           }
         }
-      };
-      await Promise.all(Array.from({ length: Math.min(8, os.availableParallelism()) }, worker));
-      left = again;
-    }
-    return [...counted.values()];
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(8, os.availableParallelism()) }, worker));
+    return counted;
   } finally {
     fs.rmSync(folder, { recursive: true, force: true });
   }
@@ -184,19 +191,12 @@ function contentOf(root: string, valgrind: string): string {
 function table(counted: readonly Counted[]): string {
   const sorted = counted.toSorted((a, b) => (`${a.specifier} ${a.key}` < `${b.specifier} ${b.key}` ? -1 : 1));
   return [
-    '| Export | Size | n | 2n | 4n | Second increase over the first | Promised | Times the calls |',
-    '|---|---|---:|---:|---:|---:|---:|---:|',
-    ...sorted.map(({ specifier, key, counts, ratio, expected, times }) => {
+    '| Export | Size | n | 2n | 4n | Second increase over the first | Promised |',
+    '|---|---|---:|---:|---:|---:|---:|',
+    ...sorted.map(({ specifier, key, counts, ratio, expected }) => {
       const [name = '', growth = ''] = key.split(': ');
       const cells = counts.map((count) => count.toLocaleString('en-US'));
-      const row = [
-        `\`${specifier}\` \`${name}\``,
-        growth,
-        ...cells,
-        ratio.toFixed(2),
-        expected.toFixed(2),
-        String(times),
-      ];
+      const row = [`\`${specifier}\` \`${name}\``, growth, ...cells, ratio.toFixed(2), expected.toFixed(2)];
       return `| ${row.join(' | ')} |`;
     }),
     '',
@@ -226,9 +226,8 @@ function summaryOf(counted: readonly Counted[], apart: number): string {
       ? ''
       : `; the furthest, ${furthest.specifier} ${furthest.key}, ${furthest.ratio.toFixed(2)} for ` +
         furthest.expected.toFixed(2);
-  const again = counted.filter(({ times }) => times > 1).length;
   return (
-    `${counted.length} growths counted as their @complexity says, ${again} of them twice, ` +
+    `${counted.length} growths counted as their @complexity says, ` +
     `${apart} of the bridge judged by its tests${last}`
   );
 }
@@ -246,7 +245,7 @@ async function main(args: readonly string[]): Promise<void> {
     const keys = Object.keys(scales.works);
     if (file !== APART) {
       for (const [key, work] of Object.entries(scales.works)) {
-        const { from = 128, at } = typeof work === 'function' ? { at: work } : work;
+        const { from, at } = typeof work === 'function' ? { from: FROM, at: work } : work;
         const made = at(from);
         const beside = besideCall(String(typeof made === 'function' ? made : made.call));
         if (beside !== undefined) {
@@ -281,7 +280,7 @@ async function main(args: readonly string[]): Promise<void> {
       counted = await countAll(repositoryRoot, promised, works, args.find((arg) => arg !== '--table') ?? '');
       problems.push(...wrongIn(counted));
       const expected = [...works.values()].flat().length;
-      if (whole && counted.length !== expected) {
+      if (counted.length === 0 || (whole && counted.length !== expected)) {
         problems.push(`${counted.length} growths counted, of ${expected} works`);
       }
     } catch (error) {

@@ -4,9 +4,8 @@ import { test } from 'node:test';
 
 import { assertScales } from '@yaltaan/testing';
 
+import { FROM } from '../../../bench/perf/scale.ts';
 import scales from '../bench/scales.ts';
-
-const FROM = 128;
 
 for (const [growth, work] of Object.entries(scales.works)) {
   test(growth, () => {

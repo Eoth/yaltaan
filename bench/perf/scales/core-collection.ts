@@ -15,6 +15,7 @@ import { names, shuffled, type Scales } from '../scale.ts';
 
 const itself = <T>(item: T): T => item;
 const ascending = (a: number, b: number): number => a - b;
+const fallen = (count: number): number[] => shuffled(count).sort((a, b) => b - a);
 
 const scales: Scales = {
   specifier: '@yaltaan/core/collection',
@@ -23,12 +24,9 @@ const scales: Scales = {
       const items = names(n);
       return () => countBy(items, itself);
     },
-    'differenceBy: n of O(n + m)': {
-      calls: 40,
-      at: (n) => {
-        const [items, others] = [names(n), names(100)];
-        return () => differenceBy(items, others, itself);
-      },
+    'differenceBy: n of O(n + m)': (n) => {
+      const [items, others] = [names(n), names(100)];
+      return () => differenceBy(items, others, itself);
     },
     'differenceBy: m of O(n + m)': (m) => {
       const [items, others] = [names(100), names(m)];
@@ -70,27 +68,23 @@ const scales: Scales = {
       const items = new Set(names(n));
       return () => paginate(items, { pageIndex: 0, pageSize: 10 });
     },
-    'partition: n of O(n)': {
-      calls: 40,
-      at: (n) => {
-        const items = shuffled(n);
-        return () => partition(items, (item) => item < 0.5);
-      },
+    'partition: n of O(n)': (n) => {
+      const items = shuffled(n);
+      return () => partition(items, (item) => item < 0.5);
     },
     'sortBy: n of O(n log n)': (n) => {
       const items = shuffled(n);
       return () => sortBy(items, itself);
     },
+    // From the largest down: each item enters the heap, and goes through its whole depth.
     'topK: n of O(n log k)': (n) => {
-      const items = shuffled(n);
+      const items = fallen(n);
       return () => topK(items, 10, ascending);
     },
     'topK: k of O(n log k)': {
       from: 8,
-      calls: 2,
       at: (k) => {
-        // From the largest down: each item enters the heap, and goes through its whole depth.
-        const items = shuffled(2000).sort((a, b) => b - a);
+        const items = fallen(500);
         return () => topK(items, k, ascending);
       },
     },

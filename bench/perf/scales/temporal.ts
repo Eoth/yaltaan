@@ -1,7 +1,7 @@
 import 'temporal-polyfill/global';
 
 import { addBusinessDays, businessDaysBetween, gaps, isBusinessDay, mergeAll, type Interval } from '@yaltaan/temporal';
-import { heavy, shuffled, type Scales } from '../scale.ts';
+import { shuffled, type Scales, type SizedWork, type WorkAt } from '../scale.ts';
 
 const start = Temporal.PlainDate.from('2024-01-01');
 const day = (days: number): Temporal.PlainDate => start.add({ days });
@@ -24,58 +24,59 @@ function inNoOrder(count: number): number[] {
   return inOrder(count).sort((a, b) => drawn[a]! - drawn[b]!);
 }
 
+/** A date costs thousands of instructions: 32 of them show how a cost grows. */
+const fromFew = (at: WorkAt): SizedWork => ({ from: 32, at });
+
 const scales: Scales = {
   specifier: '@yaltaan/temporal',
   works: {
     'addBusinessDays: d of O(d + h)': {
       from: 2000,
-      calls: 4,
       at: (days) => {
         const calendar = calendarOf(4);
         return () => addBusinessDays(start, { ...calendar, days });
       },
     },
-    'addBusinessDays: h of O(d + h)': heavy((h) => {
+    'addBusinessDays: h of O(d + h)': fromFew((h) => {
       const calendar = calendarOf(h);
       return () => addBusinessDays(start, { ...calendar, days: 4 });
     }),
     'businessDaysBetween: d of O(d + h)': {
       from: 2000,
-      calls: 4,
       at: (d) => {
         const [calendar, end] = [calendarOf(4), day(d)];
         return () => businessDaysBetween(start, end, calendar);
       },
     },
-    'businessDaysBetween: h of O(d + h)': heavy((h) => {
+    'businessDaysBetween: h of O(d + h)': fromFew((h) => {
       const [calendar, end] = [calendarOf(h), day(4)];
       return () => businessDaysBetween(start, end, calendar);
     }),
-    'addBusinessDays: d, h of O(d + h)': heavy((size) => {
+    'addBusinessDays: d, h of O(d + h)': fromFew((size) => {
       const calendar = calendarOf(size);
       return () => addBusinessDays(start, { ...calendar, days: size });
     }),
-    'businessDaysBetween: d, h of O(d + h)': heavy((size) => {
+    'businessDaysBetween: d, h of O(d + h)': fromFew((size) => {
       const [calendar, end] = [calendarOf(size), day(size)];
       return () => businessDaysBetween(start, end, calendar);
     }),
-    'gaps: n of O(n log n)': heavy((n) => {
+    'gaps: n of O(n log n)': fromFew((n) => {
       const intervals = spans(inNoOrder(n));
       return () => gaps(intervals);
     }),
-    'gaps: n of O(n)': heavy((n) => {
+    'gaps: n of O(n)': fromFew((n) => {
       const intervals = spans(inOrder(n));
       return () => gaps(intervals);
     }),
-    'isBusinessDay: h of O(h)': heavy((h) => {
+    'isBusinessDay: h of O(h)': fromFew((h) => {
       const calendar = calendarOf(h);
       return () => isBusinessDay(start, calendar);
     }),
-    'mergeAll: n of O(n log n)': heavy((n) => {
+    'mergeAll: n of O(n log n)': fromFew((n) => {
       const intervals = spans(inNoOrder(n));
       return () => mergeAll(intervals);
     }),
-    'mergeAll: n of O(n)': heavy((n) => {
+    'mergeAll: n of O(n)': fromFew((n) => {
       const intervals = spans(inOrder(n));
       return () => mergeAll(intervals);
     }),

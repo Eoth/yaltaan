@@ -24,7 +24,6 @@ const scales: Scales = {
     // Two rings whose lengths have no common divisor: each object of one meets each object of the other.
     'equal: n of O(n × m)': {
       from: 32,
-      calls: 2,
       at: (n) => {
         const [a, b] = [ring(n), ring(9)];
         return () => equal(a, b);
@@ -32,7 +31,6 @@ const scales: Scales = {
     },
     'equal: m of O(n × m)': {
       from: 32,
-      calls: 2,
       at: (m) => {
         const [a, b] = [ring(9), ring(m)];
         return () => equal(a, b);

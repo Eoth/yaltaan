@@ -2,8 +2,7 @@
 // work grow with one of its sizes, and judging the counts. The process side lives in scripts/check-scales.ts.
 //
 // Three sizes, n, 2n and 4n, give two increases, and their ratio does not depend on what a call costs whatever the
-// size: 2 for `n`, 2.2 for `n log n` from 128, 4 for `n × n`. The bounds stand half way, in ratio, to one power of the
-// size more and to one less.
+// size: 2 for `n`, 2.2 for `n log n` from 128, 4 for `n × n`.
 import type { SubpathSurface } from '../check-contract-tags.ts';
 import type { PublicExport } from './contract-tags.ts';
 
@@ -39,15 +38,20 @@ const sizeOf = (factor: string): string => factor.replace(/^log /, '');
 
 /** The expressions of the `O(…)` of a text, whatever they hold, those of the memory left out. */
 function expressionsOf(text: string): readonly string[] {
-  return [...text.matchAll(/\bO\(/g)].flatMap(({ index }) => {
-    let end = index + 2;
+  const found = [...text.matchAll(/\bO\s*\(/g)];
+  if (found.length === 0) {
+    throw new Error(`${text}: no O(…)`);
+  }
+  return found.flatMap(({ 0: opening, index }) => {
+    const start = index + opening.length;
+    let end = start;
     for (let open = 1; open > 0; end += 1) {
       if (end === text.length) {
         throw new Error(`${text.slice(index)}: a parenthesis is never closed`);
       }
       open += text[end] === '(' ? 1 : text[end] === ')' ? -1 : 0;
     }
-    return text.startsWith(' memory', end) ? [] : [text.slice(index + 2, end - 1)];
+    return text.startsWith(' memory', end) ? [] : [text.slice(start, end - 1)];
   });
 }
 
@@ -108,24 +112,43 @@ export function unmatched(promised: readonly Growth[], written: readonly Omit<Gr
   ];
 }
 
+// What stands before the arguments of a call: a name, then the members that lead to the function.
+const CALLEE = /^[\w$]*(?:[!?]?\.[\w$]+|!?\['[^']*'\]|!)*\s*$/;
+
+/** The index past the parenthesis that closes the one at `open`, and whether a call stands between them. */
+function argumentsOf(call: string, open: number): { readonly end: number; readonly calls: boolean } {
+  let depth = 0;
+  let calls = false;
+  for (let index = open; index < call.length; index += 1) {
+    calls ||= call[index] === '(' && index > open && /[\w$\])]/.test(call[index - 1]!);
+    depth += call[index] === '(' ? 1 : call[index] === ')' ? -1 : 0;
+    if (depth === 0) {
+      return { end: index + 1, calls };
+    }
+  }
+  return { end: call.length, calls: true };
+}
+
 /**
  * What a work counts beside the call it is named after, in the source of the function that is counted; nothing when it
- * is one call, or one on what this call gives. Anything else would grow in its place, were it to do nothing.
+ * is one call, or a call on what this one gives. Anything else would grow in its place, were it to do nothing.
  */
 export function besideCall(source: string): string | undefined {
   const [, body = ''] = /^\(\) =>\s*(.*)$/s.exec(source.trim()) ?? [];
-  if (body === '' || body.startsWith('{')) {
-    return 'is not one expression';
-  }
   // `(kept = call(…))` keeps what the call gives, for the work done before the next one.
   const [, call = body] = /^\(\w+ = (.*)\)$/s.exec(body) ?? [];
-  let open = 0;
-  for (const [index, character] of [...call].entries()) {
-    if (character === '(' && open > 0 && /[\w$\])]/.test(call[index - 1] ?? '')) {
-      return `calls another function in an argument: ${call.slice(0, index)}(`;
+  let rest = call;
+  do {
+    const open = rest.indexOf('(');
+    if (open === -1 || (open === 0 && rest === call) || !CALLEE.test(rest.slice(0, open))) {
+      return `is not one call: ${call}`;
     }
-    open += '([{'.includes(character) ? 1 : ')]}'.includes(character) ? -1 : 0;
-  }
+    const { end, calls } = argumentsOf(rest, open);
+    if (calls) {
+      return `calls another function in an argument: ${call}`;
+    }
+    rest = rest.slice(end);
+  } while (!/^!?$/.test(rest));
   return undefined;
 }
 
@@ -143,6 +166,11 @@ export function ratioOf([one, two, four]: readonly [number, number, number]): nu
   return (four - two) / (two - one);
 }
 
+/** How far from the ratio promised a count may stand: a quarter of the way, in ratio, to one power of the size more. */
+const APART = 2 ** 0.25;
+/** The least part of a count that doubling the size adds: under it, the work hardly reads the size it is named for. */
+const LEAST = 0.1;
+
 export interface ScaleVerdict {
   readonly ratio: number;
   readonly expected: number;
@@ -159,8 +187,8 @@ export function judgeGrowth(
   const at = (scale: number): number => valueAt(expression, sizes, scale * from);
   const expected = ratioOf([at(1), at(2), at(4)]);
   const ratio = ratioOf(counts);
-  const [least, most] = [expected / Math.SQRT2, expected * Math.SQRT2];
-  const grown = counts[1] > counts[0] && counts[2] > counts[1];
+  const [least, most] = [expected / APART, expected * APART];
+  const grown = counts[1] >= counts[0] * (1 + LEAST) && counts[2] > counts[1];
   const size = sizes.join(' and ');
   const shown = `${counts.map((count) => count.toLocaleString('en-US')).join(', ')} instructions`;
   const bounds = `not from ${least.toFixed(2)} to ${most.toFixed(2)}: ${shown}`;
@@ -168,7 +196,7 @@ export function judgeGrowth(
     ratio,
     expected,
     problem: !grown
-      ? `does not grow with ${size}: ${shown}, a work refused, cut short or that does not read ${size}`
+      ? `hardly grows with ${size}: ${shown}, a work refused, cut short or that does not read ${size}`
       : ratio < least || ratio > most
         ? `grows ${ratio.toFixed(2)} times as much the second time ${size} doubles as the first, ${bounds}`
         : undefined,

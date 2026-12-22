@@ -1,7 +1,7 @@
 # ADR 0056 — Hold every published cost to a count
 
 - Date: 2026-12-22
-- Status: accepted (technical choice; valgrind enters the gate)
+- Status: superseded by [ADR 0057](0057-count-growth-in-the-interpreter.md)
 
 ## Context
 

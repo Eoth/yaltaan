@@ -1,15 +1,20 @@
 import type { Issue } from '@yaltaan/core/issue';
 import type { Path } from '@yaltaan/core/path';
 import { array, createForm, field, group, placeIssues, type ArrayNode, type FormNode, type Spec } from '@yaltaan/form';
-import { heavy, names, onRecord, record, type Prepared, type Scales } from '../scale.ts';
+import { names, onRecord, record, type Prepared, type Scales } from '../scale.ts';
 
 const fields = (count: number): Record<string, Spec> => record<Spec>(count, field(0));
 const list = (count: number) => array(field(''), { initial: names(count), maxLength: 10_000 });
 const listOf = (count: number) => createForm(list(count));
 
-/** 101 nodes: `depth` groups, one in the other, and the fields of the last one. */
-const deep = (depth: number): Spec =>
-  names(depth).reduce((inner: Spec, name) => group({ [name]: inner }), group(fields(100 - depth)));
+/**
+ * 200 groups and 100 fields whatever the depth: a chain of `depth` groups, and in the last one the fields and the other
+ * groups, empty.
+ */
+const deep = (depth: number): Spec => {
+  const last = { ...fields(100), ...Object.fromEntries(names(200 - depth).map((name) => [`${name}Empty`, group({})])) };
+  return names(depth - 1).reduce((inner: Spec, name) => group({ [name]: inner }), group(last));
+};
 
 /** The insertion of an item at the head of a list, removed before the next one. */
 function inserted<E extends Spec>(form: ArrayNode<E>): Prepared {
@@ -41,18 +46,18 @@ function besideItems(items: number, depth: number, length: number) {
 const scales: Scales = {
   specifier: '@yaltaan/form',
   works: {
-    'ArrayNode.insert: n of O(n + m)': heavy((n) => inserted(createForm(array(list(n))))),
-    'ArrayNode.insert: m of O(n + m)': heavy((m) => inserted(listOf(m))),
-    'ArrayNode.insert: n, m of O(n + m)': heavy((size) => {
+    'ArrayNode.insert: n of O(n + m)': (n) => inserted(createForm(array(list(n)))),
+    'ArrayNode.insert: m of O(n + m)': (m) => inserted(listOf(m)),
+    'ArrayNode.insert: n, m of O(n + m)': (size) => {
       const initial = names(size).map((): string[] => []);
       return inserted(createForm(array(list(size), { initial, maxLength: 10_000 })));
-    }),
-    'ArrayNode.move: m of O(m)': heavy((m) => {
+    },
+    'ArrayNode.move: m of O(m)': (m) => {
       const form = listOf(m);
       let first = form.items.get()[0]!;
       return { before: () => (first = form.items.get()[0]!), call: () => form.move(first, m - 1) };
-    }),
-    'ArrayNode.remove: m of O(m)': heavy((m) => {
+    },
+    'ArrayNode.remove: m of O(m)': (m) => {
       const form = listOf(m);
       let first = form.items.get()[0]!;
       const before = (): void => {
@@ -60,24 +65,23 @@ const scales: Scales = {
         first = form.items.get()[0]!;
       };
       return { before, call: () => form.remove(first) };
-    }),
+    },
     'Form.submit: n of O(n)': (n) => {
       const form = listOf(n);
       return () => form.submit();
     },
-    'FormNode.reset: n of O(n)': heavy((n) => {
+    'FormNode.reset: n of O(n)': (n) => {
       const [form, values] = [listOf(n), [names(n), names(n).reverse()]];
       let turn = 0;
       return () => form.reset(values[(turn += 1) % 2]!);
-    }),
-    'FormNode.set: n of O(n)': heavy((n) => {
+    },
+    'FormNode.set: n of O(n)': (n) => {
       const [form, values] = [listOf(n), [names(n), names(n).reverse()]];
       let turn = 0;
       return () => form.set(values[(turn += 1) % 2]!);
-    }),
+    },
     'FormNode.set: c of O(c)': {
       from: 1100,
-      calls: 4,
       at: (c) => {
         const form = createForm(group(fields(c)));
         form.raw.subscribe(() => {});
@@ -86,16 +90,16 @@ const scales: Scales = {
         return () => child.set((written += 1));
       },
     },
-    'FormNode.touch: n of O(n)': heavy((n) => {
+    'FormNode.touch: n of O(n)': (n) => {
       const form = listOf(n);
       return { before: () => form.reset(), call: () => form.touch() };
-    }),
-    'createForm: n of O(n × d)': heavy((n) => {
+    },
+    'createForm: n of O(n × d)': (n) => {
       const spec = list(n);
       return () => createForm(spec);
-    }),
+    },
     'createForm: d of O(n × d)': {
-      from: 16,
+      from: 8,
       at: (d) => {
         const spec = deep(d);
         return () => createForm(spec);
@@ -109,35 +113,34 @@ const scales: Scales = {
       const [form, issues] = [listOf(n), [issueAt([0])]];
       return () => placeIssues(form, issues);
     },
-    'placeIssues: i of O(n + i × d × p)': heavy((i) => {
+    'placeIssues: i of O(n + i × d × p)': (i) => {
       const form = listOf(8);
       const issues = Array.from({ length: i }, (_, index) => issueAt([index % 8]));
       return () => placeIssues(form, issues);
-    }),
+    },
+    // One form, 64 lists deep, whatever the size: the issues alone go deeper.
     'placeIssues: d of O(n + i × d × p)': {
-      from: 8,
-      calls: 20,
+      from: 16,
       at: (d) => {
-        const { spec, path } = lists(d);
+        const { spec, path } = lists(64);
         const form = createForm(spec);
-        const issues = names(20).map(() => issueAt([...path, ...names(400 - d)]));
+        const issues = names(8).map(() => issueAt([...path.slice(0, d), ...names(100 - d)]));
         return () => placeIssues(form, issues);
       },
     },
+    // V8 copies a path past some thousand segments another way, for each of them twice as much.
     'placeIssues: p of O(n + i × d × p)': {
-      calls: 20,
+      from: 1600,
       at: (p) => {
-        const { spec, path } = lists(4);
-        const form = createForm(spec);
-        const issues = names(20).map(() => issueAt([...path, ...names(p)]));
+        const { form, issues } = besideItems(8, 4, p);
         return () => placeIssues(form, issues);
       },
     },
-    'placeIssues: n, i of O(n + i × d × p)': heavy((size) => {
+    'placeIssues: n, i of O(n + i × d × p)': (size) => {
       const form = listOf(size);
       const issues = Array.from({ length: size }, (_, index) => issueAt([index]));
       return () => placeIssues(form, issues);
-    }),
+    },
     'placeIssues: n, d of O(n + i × d × p)': {
       from: 8,
       at: (d) => {

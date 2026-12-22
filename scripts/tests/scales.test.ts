@@ -29,6 +29,8 @@ test('a tag promises a growth for each size of each expression, none for O(1), t
   // A parenthesis inside hides nothing: what cannot be read is refused, never passed over.
   assert.throws(() => growthsOf('O(n) plus O(d × (n + m))'), /O\(d × \(n \+ m\)\): not a sum/);
   assert.throws(() => growthsOf('O(n (n = length)'), /never closed/);
+  assert.throws(() => growthsOf('O(n) plus O (m²)'), /O\(m²\): not a sum/);
+  assert.throws(() => growthsOf('linear in the text'), /no O\(…\)/);
 });
 
 test('two sizes that are added are judged as they grow together, where a cost for each pair of them shows', () => {
@@ -83,7 +85,10 @@ test('a work counts one call, or one on what this call gives, and nothing beside
     form.reset();
     form.touch();
   };
-  assert.equal(besideCall(String(both)), 'is not one expression');
+  assert.match(besideCall(String(both)) ?? '', /^is not one call/);
+  assert.match(besideCall(String(() => form.reset() ?? form.touch())) ?? '', /^is not one call/);
+  assert.match(besideCall(String(() => (turn > 0 ? form.reset() : form.touch()))) ?? '', /^is not one call/);
+  assert.match(besideCall(String(() => turn)) ?? '', /^is not one call/);
   assert.equal(kept, undefined);
 });
 
@@ -110,8 +115,10 @@ test('a growth is accepted as itself, and refused as one with a power of the siz
       fc.constantFrom(...names),
       fc.integer({ min: 32, max: 2000 }),
       fc.integer({ min: 10, max: 10_000 }),
-      fc.integer({ min: 0, max: 1_000_000_000 }),
-      (real, promised, from, each, fixed) => {
+      fc.integer({ min: 0, max: 8 }),
+      (real, promised, from, each, times) => {
+        // A fixed part as large as eight times what grows: the ratio of the increases does not see it.
+        const fixed = times * each * COSTS[real](from);
         const { problem } = judgeGrowth(
           { expression: promised, sizes: ['n'] },
           from,
@@ -130,22 +137,24 @@ test('a quadratic part shows beside the linear one, from what one pair of elemen
       128,
       countsOf((n) => 1000 * n + pair * n * n, 128, 1, 0),
     ).problem;
-  // From 128, a pair shows once it costs two thousandths of what an element does.
-  assert.equal(judged(1.5), undefined);
+  // From 128, a pair shows once it costs six ten-thousandths of what an element does.
+  assert.equal(judged(0.6), undefined);
   assert.match(
-    judged(2.2) ?? '',
-    /^grows 2\.\d+ times as much the second time n doubles as the first, not from 1\.41 to 2\.83: /,
+    judged(0.62) ?? '',
+    /^grows 2\.\d+ times as much the second time n doubles as the first, not from 1\.68 to 2\.38: /,
   );
 });
 
-test('a work that does not grow proves nothing, and is refused whatever is promised', () => {
+test('a work that hardly grows proves nothing, and is refused whatever is promised', () => {
   for (const counts of [
     [1000, 1000, 1000],
     [1000, 900, 2000],
     [1000, 2000, 1500],
+    [1000, 1099, 1297],
   ] as const) {
-    assert.match(judgeGrowth({ expression: 'n', sizes: ['n'] }, 128, counts).problem ?? '', /^does not grow with n/);
+    assert.match(judgeGrowth({ expression: 'n', sizes: ['n'] }, 128, counts).problem ?? '', /^hardly grows with n/);
   }
+  assert.equal(judgeGrowth({ expression: 'n', sizes: ['n'] }, 128, [1000, 1100, 1300]).problem, undefined);
 });
 
 test('the other sizes of an expression stay out of the growth of one', () => {

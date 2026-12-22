@@ -29,20 +29,14 @@ const scales: Scales = {
       const dependencies = sources(graph, d);
       return () => graph.derived(dependencies, add);
     },
-    'ReadableNode.get: n of O(n)': {
-      calls: 4,
-      at: (n) => {
-        const { last, write } = chain(n);
-        return { before: write, call: () => last.get() };
-      },
+    'ReadableNode.get: n of O(n)': (n) => {
+      const { last, write } = chain(n);
+      return { before: write, call: () => last.get() };
     },
-    'ReadableNode.subscribe: n of O(n)': {
-      calls: 4,
-      at: (n) => {
-        const { last } = chain(n);
-        let stop = (): void => {};
-        return { before: () => stop(), call: () => (stop = last.subscribe(listener)) };
-      },
+    'ReadableNode.subscribe: n of O(n)': (n) => {
+      const { last } = chain(n);
+      let stop = (): void => {};
+      return { before: () => stop(), call: () => (stop = last.subscribe(listener)) };
     },
     'SourceNode.set: w of O(w)': (w) => {
       const { last, write } = chain(w);
@@ -60,8 +54,7 @@ const scales: Scales = {
       const { graph, last } = chain(r);
       const other = graph.source(0);
       const total = graph.derived([last], add);
-      let turn = 0;
-      return () => rewire(total, [(turn += 1) % 2 === 0 ? last : other]);
+      return { before: () => rewire(total, [other]), call: () => rewire(total, [last]) };
     },
     // Each new dependency reads the end of one chain, which is walked once for all of them.
     'rewire: d, r of O(d + r)': (size) => {

@@ -15,12 +15,13 @@ export interface Prepared {
  */
 export type WorkAt = (size: number) => (() => unknown) | Prepared;
 
-/** A work that asks for another smallest size than the usual one, or for another number of calls. */
+/** The smallest size of a work that asks for none. */
+export const FROM = 128;
+
+/** A work that asks for another smallest size than the usual one. */
 export interface SizedWork {
-  /** The smallest of the three sizes, 128 unless given. */
-  readonly from?: number;
-  /** The calls a count adds up, 10 unless given: fewer for a call of millions of instructions. */
-  readonly calls?: number;
+  /** The smallest of the three sizes. */
+  readonly from: number;
   readonly at: WorkAt;
 }
 
@@ -29,10 +30,7 @@ export interface SizedWork {
  * them, and each field costs up to three times as much from there on; below, it copies the fields it holds each time a
  * few more are written. The three sizes stay past both.
  */
-export const onRecord = (at: WorkAt): SizedWork => ({ from: 1100, calls: 1, at });
-
-/** A work whose every step costs thousands of instructions. */
-export const heavy = (at: WorkAt): SizedWork => ({ calls: 1, at });
+export const onRecord = (at: WorkAt): SizedWork => ({ from: 1100, at });
 
 /**
  * The works of one subpath, the default export of each file of `bench/perf/scales/`, one for each size of each
