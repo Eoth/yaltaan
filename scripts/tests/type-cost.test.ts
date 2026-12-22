@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -13,15 +14,17 @@ import {
   MODEL_FILE,
   OPTION_SETS,
   USAGE_DIR,
+  WORK_DIR,
   checkCeilings,
+  checkWorks,
   describeChanges,
   findCompilers,
   formatBaseline,
-  judgeCheckTime,
   parseBaseline,
   parseCeilings,
   parseDiagnostics,
   runTypeCost,
+  workOf,
   type CountRow,
   type TypeCostReport,
 } from '../type-cost.ts';
@@ -33,7 +36,7 @@ after(() => {
   }
 });
 
-const CEILING_HEADER = '# ceilings\nusage\tcompiler\tinstantiations\tbasis\n';
+const CEILING_HEADER = '# ceilings\nusage\tmeasure\tceiling\tbasis\n';
 
 /** A fixture root holding the repository's shared model and the given files. */
 function fixtureRoot(files: Readonly<Record<string, string>>): string {
@@ -74,16 +77,24 @@ test('the figures of an --extendedDiagnostics output are read from both compiler
   assert.equal(parseDiagnostics('Instantiations: 12\nCheck time: 0.1s\n'), undefined);
 });
 
-test('check time fails over the budget only when the difference also exceeds the spread of the passes', () => {
-  const slower = judgeCheckTime([1.0, 1.01, 1.02], [1.2, 1.21, 1.22], 0.1);
-  assert.equal(slower.ok, false);
-  assert.ok(Math.abs(slower.ratio - 0.198) < 0.001);
-  assert.deepEqual(slower.without, { median: 1.01, min: 1.0, max: 1.02 });
-  assert.equal(judgeCheckTime([0.8, 1.0, 1.3], [1.2, 1.21, 1.22], 0.1).ok, true, 'within the spread: noise');
-  assert.equal(judgeCheckTime([1.0, 1.0], [1.05, 1.05], 0.1).ok, true, 'within the budget');
-  assert.equal(judgeCheckTime([1.0, 1.0, 1.0, 1.0], [1.0, 1.2, 1.3, 9]).with.median, 1.25);
-  assert.equal(judgeCheckTime([0.15, 0.15], [1.4, 1.5]).ok, true, 'within the budget of the harness: nine times more');
-  assert.equal(judgeCheckTime([0.15, 0.15], [1.5, 1.6]).ok, false, 'over the budget of the harness');
+test('the work of a file is what two sizes of a project differ by, judged by the ceiling of its usage', () => {
+  // A fixed part, however large, stays out of it.
+  assert.equal(workOf([1_000_300, 1_000_900], [10, 30]), 30);
+  const works = [
+    { usage: 'path', instructions: 12e6, files: 7.83 },
+    { usage: 'form', instructions: 9e6, files: 6.04 },
+  ];
+  const ceilings = new Map([
+    ['path work', 7.8],
+    ['form work', 6.1],
+    ['path ts7', 1],
+  ]);
+  assert.deepEqual(checkWorks(ceilings, works), [
+    'a file with path costs ts7 7.83 files of the reference project, over its ceiling of 7.8',
+  ]);
+  assert.deepEqual(checkWorks(new Map([['path work', 8]]), works), [
+    `usage form has no ceiling of work in ${CEILING_FILE}`,
+  ]);
 });
 
 test('the baseline is written in a fixed order, read back, and compared row by row', () => {
@@ -117,16 +128,26 @@ test('the baseline is written in a fixed order, read back, and compared row by r
   ]);
 });
 
-test('ceilings are one per usage and compiler, with a basis', () => {
-  const parsed = parseCeilings(`${CEILING_HEADER}path\tts7\t5000\tmeasured\npath\tts6\t4800\tmeasured\n`);
+test('ceilings are one per usage and measure, with a basis', () => {
+  const parsed = parseCeilings(
+    `${CEILING_HEADER}path\tts7\t5000\tmeasured\npath\tts6\t4800\tmeasured\npath\twork\t8.7\tmeasured\n`,
+  );
   assert.deepEqual(parsed, {
     ceilings: new Map([
       ['path ts7', 5000],
       ['path ts6', 4800],
+      ['path work', 8.7],
     ]),
     problems: [],
   });
-  for (const line of ['path\tts5\t1\tx', 'path\tts7\t0\tx', 'path\tts7\t10', 'path\tts7\t10\tx\textra']) {
+  for (const line of [
+    'path\tts5\t1\tx',
+    'path\tts7\t0\tx',
+    'path\tts7\t1.5\tx',
+    'path\twork\t8\tx',
+    'path\tts7\t10',
+    'path\tts7\t10\tx\textra',
+  ]) {
     assert.equal(parseCeilings(`${CEILING_HEADER}${line}\n`).problems.length, 1, line);
   }
   const twice = parseCeilings(`${CEILING_HEADER}path\tts7\t1\tx\npath\tts7\t2\tx\n`);
@@ -166,7 +187,7 @@ test('the two compilers are TypeScript 7 and 6.0, found from the repository', ()
   );
 });
 
-test('too deep a recursion fails its ceiling, an unbounded one fails the check, under both compilers', () => {
+test('too deep a recursion fails its ceiling, an unbounded one fails the check, under both compilers', async () => {
   const root = fixtureRoot({
     [`${USAGE_DIR}/bounded.ts`]: pathsUsage('Bounded', 4),
     [`${USAGE_DIR}/deep.ts`]: pathsUsage('Deep', 9),
@@ -175,7 +196,7 @@ test('too deep a recursion fails its ceiling, an unbounded one fails the check, 
       .flatMap((usage) => ['ts7', 'ts6'].map((compiler) => `${usage}\t${compiler}\t6000\ttest`))
       .join('\n')}\n`,
   });
-  const report = runTypeCost(root, { referenceFiles: 10, fixtureFiles: 3, passes: 1 });
+  const report = await runTypeCost(root, { referenceFiles: 10, fixtureFiles: 3, works: false });
   const problems = report.problems.join('\n');
   for (const compiler of ['ts7', 'ts6']) {
     for (const options of ['exact', 'loose']) {
@@ -208,7 +229,7 @@ test('too deep a recursion fails its ceiling, an unbounded one fails the check, 
     ),
   );
   assert.equal(report.written, false);
-  assert.ok(!fs.existsSync(path.join(root, 'node_modules', '.cache', 'yaltaan-type-cost')), 'the projects are removed');
+  assert.deepEqual(fs.readdirSync(path.join(root, WORK_DIR)), [], 'the projects are removed');
 });
 
 // A fixture root where the schemas resolve to the declarations this build published, changed by `change`.
@@ -233,7 +254,7 @@ function schemaRoot(change: (declarations: string) => string): string {
   return root;
 }
 
-const schemaOptions = { referenceFiles: 10, fixtureFiles: FIXTURE_FILES, passes: 1 };
+const schemaOptions = { referenceFiles: 10, fixtureFiles: FIXTURE_FILES, works: false };
 
 function usageCount(report: TypeCostReport, compiler: string): number | undefined {
   const count = (subject: string): number | undefined =>
@@ -244,9 +265,9 @@ function usageCount(report: TypeCostReport, compiler: string): number | undefine
   return used === undefined || base === undefined ? undefined : used - base;
 }
 
-test('the schema usage moves a count when the inference loses a type, and leaves its ceiling when it recurses', () => {
+test('the schema usage moves a count when its inference loses a type, and passes its ceiling when deep', async () => {
   const recorded = parseBaseline(fs.readFileSync(path.join(repositoryRoot, BASELINE_FILE), 'utf8'));
-  const intact = runTypeCost(
+  const intact = await runTypeCost(
     schemaRoot((text) => text),
     schemaOptions,
   );
@@ -264,7 +285,7 @@ test('the schema usage moves a count when the inference loses a type, and leaves
   }
 
   const flat = 'type Flatten<T> = {\n    [K in keyof T]: T[K];\n} & {};';
-  const withoutFlatten = runTypeCost(
+  const withoutFlatten = await runTypeCost(
     schemaRoot((text) => {
       assert.ok(text.includes(flat), 'the declaration to change is still there');
       return text.replace(flat, 'type Flatten<T> = T;');
@@ -273,7 +294,7 @@ test('the schema usage moves a count when the inference loses a type, and leaves
   );
   const inference =
     "export type InferOutput<S extends StandardSchema> = NonNullable<S['~standard']['types']>['output'];";
-  const recursive = runTypeCost(
+  const recursive = await runTypeCost(
     schemaRoot((text) => {
       assert.ok(text.includes(inference), 'the declaration to change is still there');
       return text.replace(
@@ -294,7 +315,7 @@ test('the schema usage moves a count when the inference loses a type, and leaves
   // The schema an engine reads: a usage that left out `withMessages` stayed green when its type grew.
   const signature =
     'export declare function withMessages<S extends Schema<unknown, unknown>>(schema: S, format: IssueFormatter): S;';
-  const worded = runTypeCost(
+  const worded = await runTypeCost(
     schemaRoot((text) => {
       assert.ok(text.includes(signature), 'the declaration to change is still there');
       return text.replace(
@@ -317,52 +338,54 @@ test('the schema usage moves a count when the inference loses a type, and leaves
   }
 });
 
-test('two runs count the same instantiations: the first records them, the second finds nothing changed', () => {
+test('two runs count the same instantiations: the first records them, the second finds nothing changed', async () => {
   const root = fixtureRoot({ [CEILING_FILE]: CEILING_HEADER });
-  const first = runTypeCost(root, { referenceFiles: 10, compilers: ['ts7'], update: true });
+  const first = await runTypeCost(root, { referenceFiles: 10, compilers: ['ts7'], update: true, works: false });
   assert.deepEqual(first.problems, []);
   assert.equal(first.written, true);
   assert.deepEqual(
     first.rows.map((row) => `${row.subject} ${row.compiler} ${row.options}`),
     ['reference ts7 exact', 'reference ts7 loose'],
   );
-  assert.deepEqual(first.times, [], 'without a usage, no time is judged');
-  const second = runTypeCost(root, { referenceFiles: 10, compilers: ['ts7'] });
+  const second = await runTypeCost(root, { referenceFiles: 10, compilers: ['ts7'], works: false });
   assert.deepEqual(second.problems, []);
   assert.deepEqual(second.rows, first.rows);
   assert.deepEqual(second.changes, []);
 });
 
-test('the check time of the reference project is judged for each usage alone, on interleaved passes', () => {
-  const root = fixtureRoot({
-    [`${USAGE_DIR}/bounded.ts`]: pathsUsage('Bounded', 4),
-    [`${USAGE_DIR}/second.ts`]: pathsUsage('Second', 3),
-    [CEILING_FILE]:
-      `${CEILING_HEADER}bounded\tts7\t6000\ttest\nbounded\tts6\t6000\ttest\n` +
-      'second\tts7\t6000\ttest\nsecond\tts6\t6000\ttest\n',
-  });
-  const report = runTypeCost(root, { referenceFiles: 10, fixtureFiles: 3, passes: 3, compilers: ['ts7'] });
-  assert.deepEqual(
-    report.times.map((time) => time.usage),
-    ['bounded', 'second'],
-  );
-  for (const time of report.times) {
-    assert.ok(time.without.min <= time.without.median && time.without.median <= time.without.max);
-  }
-  // Times of a few milliseconds may land on either side of the budget: the only problem allowed is that verdict.
-  const timeProblems = report.problems.filter((problem) =>
-    /^with (bounded|second) in every file the reference project checks [0-9.]+ % slower under ts7/.test(problem),
-  );
-  assert.equal(timeProblems.length, report.times.filter((time) => !time.ok).length);
-  // No baseline in the fixture: that difference is the only other problem.
-  assert.equal(report.problems.length, timeProblems.length + 1);
-  assert.deepEqual(
-    report.rows.map((row) => row.subject).filter((subject, index, all) => all.indexOf(subject) === index),
-    ['reference', 'reference+bounded', 'reference+second', 'fixture', 'usage/bounded', 'usage/second'],
-  );
-  // A project with a usage in every file is checked once, the one the time verdict reads.
-  assert.deepEqual(
-    report.rows.filter((row) => row.subject === 'reference+bounded').map((row) => row.options),
-    ['exact'],
-  );
-});
+const withoutValgrind = spawnSync('valgrind', ['--version']).status === 0 ? false : 'valgrind is not installed';
+
+test(
+  'eighty overloads move no instantiation count, and take the work over its ceiling',
+  { skip: withoutValgrind },
+  async () => {
+    const signature = 'export declare function string(options?: StringOptions): Schema<string>;';
+    const measured = async (overloads: number): Promise<TypeCostReport> =>
+      await runTypeCost(
+        schemaRoot((text) => {
+          assert.ok(text.includes(signature), 'the declaration to change is still there');
+          const added = Array.from(
+            { length: overloads },
+            (_, index) =>
+              `export declare function string(options: { readonly only${index}: ${index} }): Schema<string>;`,
+          );
+          return text.replace(signature, [...added, signature].join('\n'));
+        }),
+        { referenceFiles: 10, compilers: ['ts7'] },
+      );
+    const [intact, slower] = [await measured(0), await measured(80)];
+    assert.equal(usageCount(slower, 'ts7'), usageCount(intact, 'ts7'));
+    const ofWork = ({ problems }: TypeCostReport): string[] =>
+      problems.filter((problem) => problem.includes('costs ts7'));
+    assert.deepEqual(ofWork(intact), []);
+    assert.match(
+      ofWork(slower).join('\n'),
+      /^a file with schema-object costs ts7 [0-9.]+ files of the reference project/,
+    );
+    // A project with a usage in every file is checked once, for its instantiations.
+    assert.deepEqual(
+      intact.rows.filter((row) => row.subject === 'reference+schema-object').map((row) => row.options),
+      ['exact'],
+    );
+  },
+);

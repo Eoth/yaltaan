@@ -1,13 +1,18 @@
-# Instantiation ceilings of the type-cost harness (scripts/type-cost.ts): the most instantiations a usage of
-# bench/types/usages/ may add to a fixture of the reference project, under each compiler, with and without
-# exactOptionalPropertyTypes. A decision record sets each ceiling, and only a new one changes it; the basis is the
-# measurement or the reference it was calibrated against.
-usage	compiler	instantiations	basis
+# Ceilings of the type-cost harness (scripts/type-cost.ts) for each usage of bench/types/usages/. Under ts7 and ts6: the
+# most instantiations it may add to a fixture of the reference project, with and without exactOptionalPropertyTypes.
+# Under work: how many files of the reference project a file with it may cost TypeScript 7, in instructions. A decision
+# record sets each ceiling, and only a new one changes it; the basis is the measurement or the reference it was
+# calibrated against.
+usage	measure	ceiling	basis
 schema-object	ts7	16000	ADR 0033: measured 14466, valibot on the same shape 58622
 schema-object	ts6	12700	ADR 0033: measured 11544, valibot on the same shape 30364
+schema-object	work	6.5	ADR 0058: measured 5.87
 path	ts7	18800	ADR 0038: measured 17031
 path	ts6	8400	ADR 0038: measured 7603
+path	work	8.7	ADR 0058: measured 7.83
 form	ts7	17700	ADR 0043: measured 16058
 form	ts6	12300	ADR 0043: measured 11114
+form	work	6.7	ADR 0058: measured 6.09
 form-array	ts7	21200	ADR 0044: measured 19182
 form-array	ts6	13900	ADR 0044: measured 12556
+form-array	work	7.4	ADR 0058: measured 6.65

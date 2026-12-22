@@ -1,7 +1,7 @@
 # ADR 0033 — Type cost of a schema: its ceilings, and what the time budget can judge
 
 - Date: 2026-11-02
-- Status: accepted (internal technical choice, reversible by one constant and two lines of a file; ARCHITECTURE.md §8 called both figures hypotheses to calibrate by measurement)
+- Status: accepted (internal technical choice, reversible by one constant and two lines of a file; ARCHITECTURE.md §8 called both figures hypotheses to calibrate by measurement); its time budget is replaced by [ADR 0058](0058-type-check-work-in-instructions.md)
 
 ## Context
 

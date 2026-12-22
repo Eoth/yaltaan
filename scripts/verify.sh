@@ -208,8 +208,19 @@ step "import sizes"
 node scripts/size-report.ts || failed
 
 step "type cost"
-# After the build: the usages of the reference project import the declarations the packages publish.
-node scripts/type-cost.ts || failed
+# After the build: the usages of the reference project import the declarations the packages publish. A machine without
+# valgrind still counts their instantiations, and reports the work of the compiler skipped.
+types_log=$(mktemp)
+node scripts/type-cost.ts > "$types_log" 2>&1
+case $? in
+  0) cat "$types_log" ;;
+  3) skip "$(tail -n 1 "$types_log")" ;;
+  *)
+    cat "$types_log"
+    failed
+    ;;
+esac
+rm -f "$types_log"
 
 step "package contents"
 node scripts/check-package-contents.ts || failed

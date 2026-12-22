@@ -5,20 +5,26 @@
 //   so any count that moves fails until `--update` records it, and the commit that does explains the difference;
 // - that each usage of bench/types/usages/ adds at most its ceiling of bench/types/ceilings.tsv to a fixture of
 //   FIXTURE_FILES files, under each compiler (the two compilers count differently);
-// - that the reference project with one usage in every file checks at most TIME_BUDGET slower than without, for each
-//   usage alone, under TypeScript 7, on the medians of TIMED_PASSES interleaved passes: one ratio over all the usages
-//   would spend itself as usages arrive, and hide a usage that doubles. A difference within the spread of the passes
-//   without the usage is noise, never a verdict.
-// Check time under 6.0 and memory are printed, not judged. A project with a usage in every file is checked under
-// TypeScript 7 with exactOptionalPropertyTypes only, the one the time verdict reads: under 6.0 it would take 12 s of
-// the step for a count nothing judges, and a cost that appears only at that size, only under 6.0, is not seen. Projects
-// are written under node_modules/.cache/, where module resolution finds the workspace packages, and removed afterwards.
+// - that a file with a usage costs TypeScript 7 at most its ceiling, in files of the reference project: instructions of
+//   the compiler, counted by valgrind's cachegrind on projects of two sizes, whose difference is the work of the files
+//   added. A count does not move with what the machine does meanwhile, where the check time of the same code
+//   ran from +706 to +895 %.
+// The work is what an instantiation count leaves out: relations between types, the overloads of a call. Check time and
+// memory are printed, not judged. A project with a usage in each of its REFERENCE_FILES files is checked under
+// TypeScript 7 with exactOptionalPropertyTypes only: under 6.0 it would take 12 s of the step for a count nothing
+// judges, and a cost that appears only at that size, only under 6.0, is not seen; nor is a work that only a larger
+// project than the counted ones shows. Projects are written under node_modules/.cache/, where module resolution finds
+// the workspace packages, and removed afterwards.
+//
+// Exit status 0, 1 when a check fails, 3 when valgrind is not installed: all but the work is then checked.
 //
 // Usage: node scripts/type-cost.ts [--update]
-import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFile, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import os from 'node:os';
 import path from 'node:path';
+import { promisify } from 'node:util';
 
 import { generateProject, type Usage } from './lib/type-project.ts';
 import { describeError, repositoryRoot } from './lib/workspace.ts';
@@ -30,9 +36,11 @@ export const BASELINE_FILE = 'docs/type-cost-baseline.tsv';
 export const WORK_DIR = 'node_modules/.cache/yaltaan-type-cost';
 export const REFERENCE_FILES = 2000;
 export const FIXTURE_FILES = 10;
-export const TIMED_PASSES = 5;
-// Slower by this ratio, with a usage in every file: the project checks in at most ten times the time without it.
-export const TIME_BUDGET = 9;
+/**
+ * The two sizes of the projects whose instructions are counted. A file of the reference project costs the compiler
+ * seven times less than one with a usage: its projects differ by more files, for a difference as sure.
+ */
+export const COUNTED_FILES = { reference: [10, 410], usage: [10, 110] } as const;
 
 export const COMPILERS = ['ts7', 'ts6'] as const;
 export type CompilerName = (typeof COMPILERS)[number];
@@ -62,22 +70,18 @@ export interface CountRow {
   readonly instantiations: number;
 }
 
-export interface TimeVerdict {
-  readonly without: { readonly median: number; readonly min: number; readonly max: number };
-  readonly with: { readonly median: number; readonly min: number; readonly max: number };
-  /** Relative difference of the medians: 0.05 is 5 % slower with the usages. */
-  readonly ratio: number;
-  readonly ok: boolean;
-}
-
-export interface UsageTime extends TimeVerdict {
+export interface UsageWork {
   readonly usage: string;
+  /** The instructions of the compiler for one file with the usage. */
+  readonly instructions: number;
+  /** How many files of the reference project they would check. */
+  readonly files: number;
 }
 
 export interface TypeCostReport {
   readonly rows: readonly CountRow[];
-  /** One verdict per usage; none without a usage. */
-  readonly times: readonly UsageTime[];
+  /** The work of each usage, `undefined` when valgrind is not installed. */
+  readonly works: readonly UsageWork[] | undefined;
   /** One line per measurement, for the log. */
   readonly lines: readonly string[];
   readonly problems: readonly string[];
@@ -86,6 +90,9 @@ export interface TypeCostReport {
   readonly awaiting: readonly string[];
   readonly written: boolean;
 }
+
+/** The measure of a ceiling on the work of a usage, beside those on its instantiations under each compiler. */
+const WORK = 'work';
 
 /** The two compilers, found from this script's own dependencies (a fixture root has none). */
 export function findCompilers(): Compiler[] {
@@ -117,31 +124,9 @@ export function parseDiagnostics(output: string): Diagnostics | undefined {
   return { instantiations, checkTime, memory };
 }
 
-function median(values: readonly number[]): number {
-  const sorted = [...values].sort((a, b) => a - b);
-  const middle = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 1 ? (sorted[middle] ?? 0) : ((sorted[middle - 1] ?? 0) + (sorted[middle] ?? 0)) / 2;
-}
-
-/**
- * Judges check times of passes without and with the usages: slower by more than `budget` on the medians, and by more
- * than the spread of the passes without, fails.
- */
-export function judgeCheckTime(
-  without: readonly number[],
-  withUsages: readonly number[],
-  budget: number = TIME_BUDGET,
-): TimeVerdict {
-  const summary = (values: readonly number[]): TimeVerdict['without'] => ({
-    median: median(values),
-    min: Math.min(...values),
-    max: Math.max(...values),
-  });
-  const a = summary(without);
-  const b = summary(withUsages);
-  const ratio = a.median === 0 ? 0 : b.median / a.median - 1;
-  const ok = !(ratio > budget && b.median - a.median > a.max - a.min);
-  return { without: a, with: b, ratio, ok };
+/** The instructions of one file, from the counts of two projects that differ by their number of files. */
+export function workOf([small, large]: readonly [number, number], [few, many]: readonly [number, number]): number {
+  return (large - small) / (many - few);
 }
 
 const BASELINE_HEADER = [
@@ -193,29 +178,29 @@ export function describeChanges(recorded: ReadonlyMap<string, number>, rows: rea
   return changes;
 }
 
-/** Ceilings keyed `<usage> <compiler>`, and the problems of the file. */
+/** Ceilings keyed `<usage> <measure>`, and the problems of the file. */
 export function parseCeilings(text: string): { ceilings: Map<string, number>; problems: string[] } {
   const ceilings = new Map<string, number>();
   const problems: string[] = [];
   for (const [index, line] of text.split('\n').entries()) {
-    if (line === '' || line.startsWith('#') || line === 'usage\tcompiler\tinstantiations\tbasis') {
+    if (line === '' || line.startsWith('#') || line === 'usage\tmeasure\tceiling\tbasis') {
       continue;
     }
-    const [usage, compiler, count, basis, ...rest] = line.split('\t');
+    const [usage, measure, count, basis, ...rest] = line.split('\t');
     const where = `${CEILING_FILE}:${index + 1}`;
     if (
       usage === undefined ||
-      !COMPILERS.some((name) => name === compiler) ||
+      !(measure === WORK || COMPILERS.some((name) => name === measure)) ||
       count === undefined ||
-      !/^[1-9][0-9]*$/.test(count) ||
+      !(measure === WORK ? /^[1-9][0-9]*\.[0-9]$/ : /^[1-9][0-9]*$/).test(count) ||
       basis === undefined ||
       basis === '' ||
       rest.length > 0
     ) {
-      problems.push(`${where}: expected "<usage>\\t<${COMPILERS.join('|')}>\\t<instantiations>\\t<basis>"`);
+      problems.push(`${where}: expected "<usage>\\t<${[...COMPILERS, WORK].join('|')}>\\t<ceiling>\\t<basis>"`);
       continue;
     }
-    const key = `${usage} ${compiler}`;
+    const key = `${usage} ${measure}`;
     if (ceilings.has(key)) {
       problems.push(`${where}: a second ceiling for ${key}`);
     }
@@ -256,6 +241,21 @@ export function checkCeilings(
     .map((key) => key.slice(0, key.lastIndexOf(' ')))
     .filter((usage, index, all) => !usages.includes(usage) && all.indexOf(usage) === index);
   return { problems, awaiting };
+}
+
+/** Problems of the work of the usages against their ceilings. */
+export function checkWorks(ceilings: ReadonlyMap<string, number>, works: readonly UsageWork[]): string[] {
+  return works.flatMap(({ usage, files }) => {
+    const ceiling = ceilings.get(`${usage} ${WORK}`);
+    return ceiling === undefined
+      ? [`usage ${usage} has no ceiling of work in ${CEILING_FILE}`]
+      : files > ceiling
+        ? [
+            `a file with ${usage} costs ts7 ${files.toFixed(2)} files of the reference project, over its ceiling of ` +
+              ceiling.toFixed(1),
+          ]
+        : [];
+  });
 }
 
 function readUsages(root: string): Usage[] {
@@ -309,22 +309,76 @@ function check(compiler: Compiler, dir: string, options: OptionSet): Diagnostics
   return diagnostics;
 }
 
+/** The native compiler that `tsc` of TypeScript 7 runs. */
+function nativeOf(compiler: Compiler): string {
+  const require = createRequire(compiler.bin);
+  const folder = path.dirname(
+    require.resolve(`@typescript/typescript-${process.platform}-${process.arch}/package.json`),
+  );
+  return path.join(folder, 'lib', 'tsc');
+}
+
+/**
+ * The instructions of the compiler on the project of `dir`. On one thread, without a collection nor the preemption of
+ * the Go runtime, whose moments follow the clock; what is left, the seeds of its hash tables, moves a count by 2 %.
+ */
+async function countInstructions(native: string, dir: string): Promise<number> {
+  const args = ['--tool=cachegrind', '--cache-sim=no', '--cachegrind-out-file=/dev/null', native];
+  const { stderr } = await promisify(execFile)(
+    'valgrind',
+    [...args, '-p', path.join(dir, 'tsconfig.exact.json'), '--singleThreaded'],
+    { cwd: dir, env: { ...process.env, GOGC: 'off', GOMAXPROCS: '1', GODEBUG: 'asyncpreemptoff=1' } },
+  );
+  const count = /I\s+refs:\s+([\d,]+)/.exec(stderr)?.[1];
+  if (count === undefined) {
+    throw new Error(`cachegrind gave no count: ${stderr.slice(-500)}`);
+  }
+  return Number(count.replaceAll(',', ''));
+}
+
+/** The work of a file with each usage, in files of the reference project, eight counts at a time. */
+async function countWorks(work: string, compiler: Compiler, model: string, usages: readonly Usage[]) {
+  const native = nativeOf(compiler);
+  const projects = [undefined, ...usages].flatMap((usage) =>
+    COUNTED_FILES[usage === undefined ? 'reference' : 'usage'].map((files) => ({ usage, files })),
+  );
+  const counts: number[] = [];
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    for (let index = next++; index < projects.length; index = next++) {
+      const { usage, files } = projects[index]!;
+      const dir = path.join(work, `counted-${index}`);
+      writeProject(dir, generateProject(files, model, usage === undefined ? [] : [usage]));
+      counts[index] = await countInstructions(native, dir);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(8, os.availableParallelism()) }, worker));
+  const reference = workOf([counts[0]!, counts[1]!], COUNTED_FILES.reference);
+  return usages.map(({ name }, index): UsageWork => {
+    const instructions = workOf([counts[2 * index + 2]!, counts[2 * index + 3]!], COUNTED_FILES.usage);
+    return { usage: name, instructions, files: instructions / reference };
+  });
+}
+
 export interface TypeCostOptions {
   readonly update?: boolean;
   readonly referenceFiles?: number;
   readonly fixtureFiles?: number;
-  readonly passes?: number;
+  /** Whether to count the work of the usages, where valgrind is installed. */
+  readonly works?: boolean;
   /** The compilers to run, all by default; the tests run TypeScript 7 alone where the compiler does not matter. */
   readonly compilers?: readonly CompilerName[];
 }
 
 /** Measures every subject under `root` and judges it; with `update`, writes the baseline instead of comparing. */
-export function runTypeCost(root: string, options: TypeCostOptions = {}): TypeCostReport {
+export async function runTypeCost(root: string, options: TypeCostOptions = {}): Promise<TypeCostReport> {
   const problems: string[] = [];
   const lines: string[] = [];
   const rows: CountRow[] = [];
-  const work = path.join(root, WORK_DIR);
-  const times: UsageTime[] = [];
+  // A folder of its own: two runs at once would overwrite each other's projects.
+  mkdirSync(path.join(root, WORK_DIR), { recursive: true });
+  const work = mkdtempSync(path.join(root, WORK_DIR, 'run-'));
+  let works: readonly UsageWork[] | undefined;
   try {
     const compilers = findCompilers().filter((compiler) => options.compilers?.includes(compiler.name) ?? true);
     const model = readFileSync(path.join(root, MODEL_FILE), 'utf8');
@@ -377,40 +431,8 @@ export function runTypeCost(root: string, options: TypeCostOptions = {}): TypeCo
     }
 
     const ts7 = compilers.find((compiler) => compiler.name === 'ts7');
-    const withoutDir = dirs.get('reference');
-    for (const usage of usages) {
-      const withDir = dirs.get(`reference+${usage.name}`);
-      if (ts7 === undefined || withDir === undefined || withoutDir === undefined) {
-        continue;
-      }
-      const passes = { without: [] as number[], with: [] as number[] };
-      const counts = { without: new Set<number>(), with: new Set<number>() };
-      for (let pass = 0; pass < (options.passes ?? TIMED_PASSES); pass += 1) {
-        for (const [side, dir] of [
-          ['without', withoutDir],
-          ['with', withDir],
-        ] as const) {
-          const measured = check(ts7, dir, 'exact');
-          if (typeof measured !== 'string') {
-            passes[side].push(measured.checkTime);
-            counts[side].add(measured.instantiations);
-          }
-        }
-      }
-      if (counts.without.size > 1 || counts.with.size > 1) {
-        problems.push(`instantiation counts varied between timed passes: ${[...counts.without, ...counts.with]}`);
-      }
-      if (passes.without.length > 0 && passes.with.length > 0) {
-        const verdict = judgeCheckTime(passes.without, passes.with);
-        times.push({ usage: usage.name, ...verdict });
-        if (!verdict.ok) {
-          problems.push(
-            `with ${usage.name} in every file the reference project checks ${(verdict.ratio * 100).toFixed(1)} % ` +
-              `slower under ts7 (median ${verdict.with.median} s against ${verdict.without.median} s), over the ` +
-              `budget of ${TIME_BUDGET * 100} %`,
-          );
-        }
-      }
+    if (ts7 !== undefined && options.works !== false && spawnSync('valgrind', ['--version']).status === 0) {
+      works = usages.length === 0 ? [] : await countWorks(work, ts7, model, usages);
     }
 
     const ceilingPath = path.join(root, CEILING_FILE);
@@ -422,7 +444,7 @@ export function runTypeCost(root: string, options: TypeCostOptions = {}): TypeCo
       usages.map((usage) => usage.name),
       rows,
     );
-    problems.push(...parsed.problems, ...ceilingCheck.problems);
+    problems.push(...parsed.problems, ...ceilingCheck.problems, ...checkWorks(parsed.ceilings, works ?? []));
 
     const baselinePath = path.join(root, BASELINE_FILE);
     const recorded = existsSync(baselinePath) ? readFileSync(baselinePath, 'utf8') : '';
@@ -442,10 +464,10 @@ export function runTypeCost(root: string, options: TypeCostOptions = {}): TypeCo
       }
     }
     lines.push(`compilers: ${compilers.map((compiler) => `${compiler.name} ${compiler.version}`).join(', ')}`);
-    return { rows, times, lines, problems, changes, awaiting: ceilingCheck.awaiting, written };
+    return { rows, works, lines, problems, changes, awaiting: ceilingCheck.awaiting, written };
   } catch (error) {
     problems.push(describeError(error));
-    return { rows, times, lines, problems, changes: [], awaiting: [], written: false };
+    return { rows, works, lines, problems, changes: [], awaiting: [], written: false };
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
@@ -457,17 +479,13 @@ if (import.meta.main) {
     console.error('usage: node scripts/type-cost.ts [--update]');
     process.exit(2);
   }
-  const result = runTypeCost(repositoryRoot, { update: args[0] === '--update' });
+  const result = await runTypeCost(repositoryRoot, { update: args[0] === '--update' });
   console.log(result.lines.join('\n'));
-  for (const { usage, without, with: withUsage, ratio } of result.times) {
+  for (const { usage, instructions, files } of result.works ?? []) {
     console.log(
-      `check time under ts7, ${TIMED_PASSES} passes: without usages ${without.median} s ` +
-        `(${without.min}-${without.max}), ` +
-        `with ${usage} ${withUsage.median} s (${withUsage.min}-${withUsage.max}), ${(ratio * 100).toFixed(1)} %`,
+      `work of ts7 for a file with ${usage}: ${(instructions / 1e6).toFixed(2)} million instructions, ` +
+        `${files.toFixed(2)} files of the reference project`,
     );
-  }
-  if (result.times.length === 0) {
-    console.log('check time not judged: no usage of a public type yet, the project with usages is the one without');
   }
   if (result.awaiting.length > 0) {
     console.log(`${result.awaiting.length} ceiling(s) await their usage: ${result.awaiting.join(', ')}.`);
@@ -482,6 +500,9 @@ if (import.meta.main) {
   if (result.problems.length > 0) {
     console.error(`${result.problems.length} problem(s) found.`);
     process.exitCode = 1;
+  } else if (result.works === undefined) {
+    console.log(`${result.rows.length} type check(s) counted; valgrind is not installed: the work is not`);
+    process.exitCode = 3;
   } else {
     console.log(`ok: ${result.rows.length} type check(s) counted.`);
   }

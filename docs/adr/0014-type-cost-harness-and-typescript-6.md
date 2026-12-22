@@ -1,7 +1,7 @@
 # ADR 0014 — Type-cost harness and TypeScript 6.0 as a development dependency
 
 - Date: 2026-10-19
-- Status: accepted (2026-10-19); its statement that the wrapper leaves `tsc` untouched is corrected by [ADR 0015](0015-shallow-install-strategy.md)
+- Status: accepted (2026-10-19); its statement that the wrapper leaves `tsc` untouched is corrected by [ADR 0015](0015-shallow-install-strategy.md), and what the gate times is replaced by [ADR 0058](0058-type-check-work-in-instructions.md)
 
 ## Context
 
