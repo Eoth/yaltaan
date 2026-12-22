@@ -30,7 +30,6 @@
 // Runs after the build. Exit status 0, 1 when a growth is not the promised one or has no work, 3 when valgrind is not
 // installed: the works are then matched with the tags, and nothing is counted. Usage: node scripts/check-scales.ts
 // [--table] [regex of `<specifier> <export>: <size> of O(…)`]
-import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -39,7 +38,8 @@ import { pathToFileURL } from 'node:url';
 
 import { FROM, type Scales } from '../bench/perf/scale.ts';
 import { checkContractTags } from './check-contract-tags.ts';
-import { callgrindTotal, toJavaScript, v8Flags, valgrindVersion } from './lib/perf-count.ts';
+import { countMarked } from './lib/marked-count.ts';
+import { toJavaScript, valgrindVersion } from './lib/perf-count.ts';
 import {
   besideCall,
   growthOf,
@@ -73,8 +73,8 @@ const INTERPRETED = [
 const SOURCES = ['bench/perf/scale.ts', 'bench/perf/scenario.ts', 'bench/perf/scales/*.ts'];
 const APART = 'packages/angular/bench/scales.ts';
 const RUNNER = 'scripts/lib/scale-runner.ts';
+const MARKED = 'scripts/lib/marked-count.ts';
 const REMEMBERED = 'node_modules/.cache/yaltaan-scales.json';
-const MARK = 'node::os::GetPriority*';
 
 interface Counted extends Growth, ScaleVerdict {
   readonly counts: readonly [number, number, number];
@@ -103,57 +103,29 @@ interface FileCount {
 
 /** Counts the works of one file named by `keys`: the instructions of each at its three sizes. */
 async function countFile(folder: string, file: string, keys: readonly string[]): Promise<readonly FileCount[]> {
-  const profiles = fs.mkdtempSync(path.join(os.tmpdir(), 'yaltaan-scales-'));
-  try {
-    const args = [
-      '--tool=callgrind',
-      '--dump-line=no',
-      `--dump-before=${MARK}`,
-      `--callgrind-out-file=${path.join(profiles, 'count')}`,
-      process.execPath,
-      ...v8Flags(0),
-      ...INTERPRETED,
-      path.join(folder, RUNNER.replace(/\.ts$/, '.js')),
-      path.join(folder, file.replace(/\.ts$/, '.js')),
-      JSON.stringify(keys),
-      String(ROUNDS),
-      String(FROM),
-    ];
-    const { status, stdout, stderr } = await new Promise<{ status: number | null; stdout: string; stderr: string }>(
-      (resolve, reject) => {
-        const child = spawn('valgrind', args, { cwd: folder, stdio: ['ignore', 'pipe', 'pipe'] });
-        const output = { stdout: '', stderr: '' };
-        child.stdout.on('data', (chunk: Buffer) => (output.stdout += chunk.toString()));
-        child.stderr.on('data', (chunk: Buffer) => (output.stderr += chunk.toString()));
-        child.on('error', reject);
-        child.on('close', (code) => resolve({ status: code, ...output }));
-      },
-    );
-    if (status !== 0) {
-      throw new Error(`${file} exited with ${String(status)}:\n${stderr.slice(-2000)}`);
-    }
-    const { specifier, ran } = JSON.parse(stdout) as {
-      readonly specifier: string;
-      readonly ran: readonly { readonly key: string; readonly from: number }[];
-    };
-    const marks = fs.readdirSync(profiles).filter((name) => /^count\.\d+$/.test(name)).length;
-    if (marks !== ran.length * ROUNDS * 3 * 2) {
-      throw new Error(`${file}: ${marks} marks for ${ran.length} works: Callgrind does not see ${MARK} in this Node`);
-    }
-    // Two marks for each count: the profile the second one writes holds the work between them.
-    const at = (index: number): number =>
-      callgrindTotal(fs.readFileSync(path.join(profiles, `count.${String(2 * index + 2)}`), 'utf8'));
-    return ran.map(({ key, from }, work) => {
-      const rounds = [0, 1, 2].map((size) =>
-        Array.from({ length: ROUNDS }, (_, round) => at((work * ROUNDS + round) * 3 + size)).sort((a, b) => a - b),
-      );
-      const [one = 0, two = 0, four = 0] = rounds.map(([least = 0]) => least);
-      const spread = Math.max(...rounds.map(([least = 0, next = 0]) => next / least - 1));
-      return { name: `${specifier} ${key}`, from, counts: [one, two, four], spread };
-    });
-  } finally {
-    fs.rmSync(profiles, { recursive: true, force: true });
+  const { stdout, counts } = await countMarked(folder, [
+    ...INTERPRETED,
+    path.join(folder, RUNNER.replace(/\.ts$/, '.js')),
+    path.join(folder, file.replace(/\.ts$/, '.js')),
+    JSON.stringify(keys),
+    String(ROUNDS),
+    String(FROM),
+  ]);
+  const { specifier, ran } = JSON.parse(stdout) as {
+    readonly specifier: string;
+    readonly ran: readonly { readonly key: string; readonly from: number }[];
+  };
+  if (counts.length !== ran.length * ROUNDS * 3) {
+    throw new Error(`${file}: ${counts.length} counts for ${ran.length} works`);
   }
+  return ran.map(({ key, from }, work) => {
+    const rounds = [0, 1, 2].map((size) =>
+      Array.from({ length: ROUNDS }, (_, round) => counts[(work * ROUNDS + round) * 3 + size]!).sort((a, b) => a - b),
+    );
+    const [one = 0, two = 0, four = 0] = rounds.map(([least = 0]) => least);
+    const spread = Math.max(...rounds.map(([least = 0, next = 0]) => next / least - 1));
+    return { name: `${specifier} ${key}`, from, counts: [one, two, four], spread };
+  });
 }
 
 async function countAll(
@@ -197,7 +169,7 @@ async function countAll(
 /** What decides the counts: two runs of the same content give the same ones. */
 function contentOf(root: string, valgrind: string): string {
   const hash = createHash('sha256').update(`${process.version} ${process.arch} ${valgrind}`);
-  const checks = ['scripts/check-scales.ts', 'scripts/lib/scales.ts', 'scripts/lib/perf-count.ts', RUNNER];
+  const checks = ['scripts/check-scales.ts', 'scripts/lib/scales.ts', 'scripts/lib/perf-count.ts', RUNNER, MARKED];
   const files = fs.globSync([...SOURCES, ...checks, 'packages/*/{package.json,dist/**/*.js}'], { cwd: root }).sort();
   for (const file of [...files, 'package-lock.json']) {
     hash.update(`\n${file}\n`).update(fs.readFileSync(path.join(root, file)));

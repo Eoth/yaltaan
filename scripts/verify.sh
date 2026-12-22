@@ -211,6 +211,20 @@ step "import sizes"
 # After the build: the library's scenarios bundle what the packages publish.
 node scripts/size-report.ts || failed
 
+step "load of the import scenarios"
+# After the build: the bundles hold the packages as published. A machine without valgrind reports the count skipped.
+load_log=$(mktemp)
+node --disable-warning=ExperimentalWarning scripts/check-load.ts > "$load_log" 2>&1
+case $? in
+  0) tail -n 1 "$load_log" ;;
+  3) skip "$(tail -n 1 "$load_log")" ;;
+  *)
+    cat "$load_log"
+    failed
+    ;;
+esac
+rm -f "$load_log"
+
 step "type cost"
 # After the build: the usages of the reference project import the declarations the packages publish. A machine without
 # valgrind still counts their instantiations, and reports the work of the compiler skipped.

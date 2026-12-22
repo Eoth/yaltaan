@@ -1,7 +1,5 @@
 // The process the scale check measures: loads the works of one file of bench/perf/scales/ and runs each at n, 2n and
-// 4n, between two marks. A mark is a call of `os.getPriority`, whose function Callgrind is told to stop at: it then
-// writes what it counted since the last one. One process gives every count of a file, where a process for each would
-// spend its time starting Node.
+// 4n, between two marks (scripts/lib/marked-count.ts).
 //
 // Each call is made twice before the counts, which leaves out what the engine does the first time only: reading the
 // source of a function, making the shapes of the objects. The young generation is emptied before each count, so that no

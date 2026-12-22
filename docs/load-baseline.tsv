@@ -1,0 +1,26 @@
+# What each import scenario of bench/size/ costs to load, in thousandths of the instructions that compiling
+# references/temporal-polyfill takes: V8 compiling its minified bundle, then its first run. Written by
+# `node scripts/check-load.ts --update`, never by hand: the gate refuses a count more than a tenth away.
+scenario	compile	run
+references/es-toolkit-compat-omit	123.2	1.0
+references/es-toolkit-is-equal	49.2	0.8
+references/es-toolkit-omit	8.3	0.7
+references/es-toolkit-ten-primitives	31.8	0.7
+references/es-toolkit-to-path	26.7	0.7
+references/preact-signals	77.8	11.4
+references/temporal-polyfill	1000.0	221.2
+references/valibot-login	45.0	29.6
+yaltaan/angular-adapter	52.5	0.6
+yaltaan/core-equal	53.3	0.6
+yaltaan/core-issue	16.0	0.5
+yaltaan/core-omit	21.4	0.5
+yaltaan/core-parse-path	19.1	0.8
+yaltaan/core-reactive	38.3	2.8
+yaltaan/core-result	7.7	0.5
+yaltaan/core-ten-primitives	63.0	0.5
+yaltaan/form-array	381.1	617.0
+yaltaan/form-realistic	296.8	710.6
+yaltaan/rules-five	58.4	87.3
+yaltaan/schema-login	45.6	63.6
+yaltaan/temporal-layer	52.9	2.1
+yaltaan/temporal-package	108.3	3.1

@@ -1,0 +1,66 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { test } from 'node:test';
+
+import {
+  BASELINE_FILE,
+  UNIT,
+  countLoads,
+  formatBaseline,
+  movedLoads,
+  parseBaseline,
+  type Load,
+} from '../check-load.ts';
+import { valgrindVersion } from '../lib/perf-count.ts';
+import { listScenarios } from '../size-report.ts';
+import { repositoryRoot } from '../lib/workspace.ts';
+
+const recorded: ReadonlyMap<string, Load> = new Map([
+  [UNIT, { compile: 1000, run: 200 }],
+  ['yaltaan/a', { compile: 30, run: 0.5 }],
+]);
+
+test('the record is read as it was written, and holds every scenario', () => {
+  assert.deepEqual(parseBaseline(formatBaseline(recorded)), recorded);
+  const text = readFileSync(path.join(repositoryRoot, BASELINE_FILE), 'utf8');
+  assert.equal(formatBaseline(parseBaseline(text)), text);
+  assert.deepEqual(
+    [...parseBaseline(text).keys()],
+    listScenarios(repositoryRoot).map(({ name }) => name),
+  );
+});
+
+test('a count over a tenth and two units away is refused, up or down, and so is a scenario on one side only', () => {
+  const at = (compile: number, run: number): readonly string[] =>
+    movedLoads(recorded, new Map([...recorded, ['yaltaan/a', { compile, run }]]));
+  assert.deepEqual(at(34.9, 2.5), []);
+  assert.deepEqual(at(25.1, 0), []);
+  assert.deepEqual(at(35.1, 2.6), ['yaltaan/a: compile 30.0 -> 35.1', 'yaltaan/a: run 0.5 -> 2.6']);
+  assert.deepEqual(at(24.9, 0.5), ['yaltaan/a: compile 30.0 -> 24.9']);
+  assert.deepEqual(at(Number.NaN, 0.5), ['yaltaan/a: compile 30.0 -> NaN']);
+  assert.deepEqual(movedLoads(recorded, new Map([[UNIT, { compile: 1000, run: 200 }]])), [
+    'yaltaan/a: recorded, and no longer a scenario',
+  ]);
+  assert.match(movedLoads(new Map(), recorded).join(), /yaltaan\/a: not recorded, compile 30\.0, run 0\.5/);
+});
+
+const skip = valgrindVersion() === undefined ? 'valgrind is not installed' : false;
+
+test(
+  'a bundle that works when it is loaded shows in its run, and the same one counts the same twice',
+  { skip },
+  async () => {
+    const lines = (count: number): string =>
+      Array.from({ length: count }, (_, index) => `export const f${index} = (value) => value + ${index};`).join('\n');
+    const quiet = lines(100);
+    const busy = `${quiet}\nexport const squares = Array.from({ length: 20000 }, (_, index) => index * index);`;
+    const bundles = { [UNIT]: lines(1000), 'yaltaan/quiet': quiet, 'yaltaan/again': quiet, 'yaltaan/busy': busy };
+    const loads = await countLoads(repositoryRoot, new Map(Object.entries(bundles)));
+    const [first, again, worked] = ['quiet', 'again', 'busy'].map((name) => loads.get(`yaltaan/${name}`)!);
+    assert.ok(Math.abs(first!.compile / again!.compile - 1) < 0.02, `${first!.compile} and ${again!.compile}`);
+    assert.ok(Math.abs(first!.compile / 100 - 1) < 0.2, `a tenth of the unit compiles in ${first!.compile}`);
+    const moved = movedLoads(new Map([['yaltaan/busy', first!]]), new Map([['yaltaan/busy', worked!]]));
+    assert.match(moved.join('\n'), /yaltaan\/busy: run /);
+  },
+);

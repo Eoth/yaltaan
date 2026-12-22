@@ -86,7 +86,7 @@ export async function directImports(root: string, entry: string): Promise<string
   return [...new Set(input.imports.map((item) => item.original ?? item.path))];
 }
 
-async function bundleWithEsbuild(request: BundleRequest): Promise<Bundle> {
+export async function bundleWithEsbuild(request: BundleRequest): Promise<Bundle> {
   const result = await build({
     ...OUTPUT,
     absWorkingDir: request.root,
