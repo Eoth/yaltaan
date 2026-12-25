@@ -59,21 +59,24 @@ export function formatBaseline(loads: ReadonlyMap<string, Load>): string {
   return `${[...HEADER, ...rows].join('\n')}\n`;
 }
 
+/** A count as `formatBaseline` writes it; anything else is no number, from which every count has moved. */
+const countIn = (cell = ''): number => (/^\d+\.\d$/.test(cell) ? Number(cell) : Number.NaN);
+
 export function parseBaseline(text: string): ReadonlyMap<string, Load> {
   const rows = text.split('\n').filter((line) => /^\w+\//.test(line));
   return new Map(
     rows.map((row) => {
       const [name = '', compile, run] = row.split('\t');
-      return [name, { compile: Number(compile), run: Number(run) }];
+      return [name, { compile: countIn(compile), run: countIn(run) }];
     }),
   );
 }
 
 const PARTS = ['compile', 'run'] as const;
 
-/** Whether a count is past what may separate it from the recorded one; so is one that is no number. */
+/** Whether a count is past what may separate it from the recorded one; as is any beside no finite number. */
 const isMoved = (counted: number, recorded: number): boolean =>
-  !(Math.abs(counted - recorded) <= recorded * SHARE + FLOOR);
+  !(Number.isFinite(recorded) && Math.abs(counted - recorded) <= recorded * SHARE + FLOOR);
 
 /** What to record: each count that moved, and for any other the one recorded, so that no rise is taken in by steps. */
 export function recordOf(before: ReadonlyMap<string, Load>, loads: ReadonlyMap<string, Load>): Map<string, Load> {

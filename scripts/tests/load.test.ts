@@ -57,6 +57,18 @@ test('a count over a tenth and two units away is refused, up or down, and so is 
   assert.match(movedLoads(new Map(), recorded).join(), /yaltaan\/a: not recorded, compile 30\.0, run 0\.5/);
 });
 
+test('a count recorded otherwise than it is written is no number, from which every count has moved', () => {
+  const text = formatBaseline(recorded);
+  assert.deepEqual(parseBaseline(text), recorded);
+  for (const cell of ['Infinity', '1e999', '-0.5', '', ' 0.5', '0x1', '.5', '1e3.0']) {
+    const planted = parseBaseline(text.replace(/\t0\.5$/m, `\t${cell}`));
+    assert.deepEqual(movedLoads(planted, recorded), ['yaltaan/a: run NaN -> 0.5'], cell);
+  }
+  // Nor does a number too large to be read hold anything.
+  const endless = new Map([...recorded, ['yaltaan/a', { compile: 30, run: Number.POSITIVE_INFINITY }]]);
+  assert.deepEqual(movedLoads(endless, recorded), ['yaltaan/a: run Infinity -> 0.5']);
+});
+
 test('a count recorded again leaves the other as it was, so that no rise is taken in by steps', () => {
   const at = (compile: number, run: number): ReadonlyMap<string, Load> => new Map([['yaltaan/a', { compile, run }]]);
   let record: ReadonlyMap<string, Load> = recorded;

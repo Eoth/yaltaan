@@ -40,8 +40,10 @@ function errorsOf(files) {
 const documents = globSync(['README.md', 'packages/*/README.md', 'docs/**/*.md'], { cwd: root });
 const examples = documents.flatMap((file) =>
   [...readFileSync(path.join(root, file), 'utf8').matchAll(/^```ts angular\n(.*?)^```$/gms)].map(([, code], index) => {
-    const target = path.join(work, `${file.replaceAll(/\W/g, '-')}-${index + 1}.ts`);
-    writeFileSync(target, code);
+    // In the folder of its page, under the whole name of it: two pages never give one file.
+    const target = path.join(work, `${file}-${index + 1}.ts`);
+    mkdirSync(path.dirname(target), { recursive: true });
+    writeFileSync(target, code, { flag: 'wx' });
     return target;
   }),
 );

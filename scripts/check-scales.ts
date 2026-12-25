@@ -224,7 +224,7 @@ function summaryOf(counted: readonly Counted[], apart: number): string {
 async function main(args: readonly string[]): Promise<void> {
   const { surface, problems: unread } = await checkContractTags(repositoryRoot);
   const promised = promisedGrowths(surface);
-  const written: { specifier: string; key: string }[] = [];
+  const written: { specifier: string; key: string; source: string }[] = [];
   const works = new Map<string, readonly string[]>();
   const impure: string[] = [];
   let apart = 0;
@@ -249,7 +249,13 @@ async function main(args: readonly string[]): Promise<void> {
     } else {
       apart = keys.length;
     }
-    written.push(...keys.map((key) => ({ specifier: scales.specifier, key })));
+    written.push(
+      ...Object.entries(scales.works).map(([key, work]) => ({
+        specifier: scales.specifier,
+        key,
+        source: String(typeof work === 'function' ? work : work.at),
+      })),
+    );
   }
   const problems = [...unread, ...unmatched(promised, written), ...impure];
   const valgrind = valgrindVersion();

@@ -120,11 +120,18 @@ export function promisedGrowths(surface: readonly SubpathSurface[]): readonly Gr
  */
 export const growthOf = (key: string): string => key.replace(/^([^:]+:[^:]+):.*$/s, '$1');
 
+/** A work, and its code: two of the same code show one shape, whatever their keys say. */
+type Written = Pick<Growth, 'specifier' | 'key'> & { readonly source?: string };
+
+/** How many shapes the works show. */
+const shapesOf = (works: readonly Written[]): number =>
+  Math.min(new Set(works.map(({ key }) => key)).size, new Set(works.map(({ key, source = key }) => source)).size);
+
 /**
  * What is wrong between the growths promised and the works written: one without the other, or a single shape for the
  * parts of something nested, which can be side by side or one in the other.
  */
-export function unmatched(promised: readonly Growth[], written: readonly Pick<Growth, 'specifier' | 'key'>[]) {
+export function unmatched(promised: readonly Growth[], written: readonly Written[]) {
   const named = ({ specifier, key }: Pick<Growth, 'specifier' | 'key'>): string => `${specifier} ${key}`;
   const [asked, given] = [new Set(promised.map(named)), new Set(written.map(named).map(growthOf))];
   return [
@@ -132,7 +139,7 @@ export function unmatched(promised: readonly Growth[], written: readonly Pick<Gr
     ...[...given].filter((name) => !asked.has(name)).map((name) => `${name}: no @complexity promises this growth`),
     ...promised
       .filter((growth) => {
-        return growth.nested && written.filter((work) => growthOf(named(work)) === named(growth)).length < 2;
+        return growth.nested && shapesOf(written.filter((work) => growthOf(named(work)) === named(growth))) < 2;
       })
       .map((growth) => `${named(growth)}: one shape alone, where what it counts can be side by side or nested`),
   ];

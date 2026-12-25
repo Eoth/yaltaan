@@ -52,9 +52,17 @@ test('a size that counts the parts of something nested asks for two shapes, unle
   // The shapes of another expression are not its own.
   const other = { ...promised[0]!, key: 'walk: n of O(n × m)', nested: false };
   assert.equal(unmatched([...promised, other], [growth, other]).length, 1);
-  assert.deepEqual(unmatched(promised, [chain]), [
-    '@yaltaan/demo walk: n of O(n): one shape alone, where what it counts can be side by side or nested',
-  ]);
+  // Written twice, under one key or with one code, a shape is still alone.
+  const alone = ['@yaltaan/demo walk: n of O(n): one shape alone, where what it counts can be side by side or nested'];
+  assert.deepEqual(unmatched(promised, [chain]), alone);
+  assert.deepEqual(unmatched(promised, [chain, chain]), alone);
+  assert.deepEqual(
+    unmatched(
+      promised,
+      [growth, chain].map((work) => ({ ...work, source: '(n) => n' })),
+    ),
+    alone,
+  );
 });
 
 test('two sizes that are added are judged as they grow together, where a cost for each pair of them shows', () => {
