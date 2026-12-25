@@ -1,7 +1,7 @@
 # ADR 0026 — Numbers: strict parsing, bounds, tolerance, named rounding, exact bigint conversions
 
 - Date: 2026-10-30
-- Status: accepted
+- Status: accepted; its declared formats are widened by [ADR 0066](0066-groups-and-numerals-of-a-locale.md)
 
 ## Context
 

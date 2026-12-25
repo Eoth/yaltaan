@@ -306,11 +306,11 @@ Each domain is described by its scope, its decisions, what it does not do, and i
 
 ### 7.4 `core/number`
 
-**Scope**: strict `parseNumber` (explicit decimal and grouping separators, returns a `Result`), `clamp`, `inRange`, `approxEqual` (explicit absolute and relative tolerances), `round(x, { digits, mode })` with the nine named modes of `Intl.NumberFormat` (`halfEven`, `halfExpand`…), on the shortest decimal of `x`, `number` ↔ `bigint` conversions that are exact or fail ([ADR 0026](docs/adr/0026-numbers.md)).
+**Scope**: strict `parseNumber` (explicit decimal and grouping separators, sizes of groups and numerals, returns a `Result`), `clamp`, `inRange`, `approxEqual` (explicit absolute and relative tolerances), `round(x, { digits, mode })` with the nine named modes of `Intl.NumberFormat` (`halfEven`, `halfExpand`…), on the shortest decimal of `x`, `number` ↔ `bigint` conversions that are exact or fail ([ADR 0026](docs/adr/0026-numbers.md)).
 
 **Does not do**: arbitrary-precision decimal arithmetic (out of scope; left to a dedicated library).
 
-**Invariants**: no implicit conversion that loses precision; `parseNumber(format(x))` equals `x` for the declared formats.
+**Invariants**: no implicit conversion that loses precision; `parseNumber(format(x))` equals `x` for the declared formats: `String`, and `Intl.NumberFormat` at 17 significant digits in every locale and numbering system ([ADR 0066](docs/adr/0066-groups-and-numerals-of-a-locale.md)).
 
 ### 7.5 `core/equal` and `core/diff`
 
