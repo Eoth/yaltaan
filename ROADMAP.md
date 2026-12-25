@@ -29,7 +29,7 @@ Outillage de développement (empreinte installée, à ne laisser croître que pa
 
 Une version utilisable d'abord (décision du 2026-10-23, §3) : la 0.1.0 livre `@yaltaan/core`, les utilitaires que les équipes recodent, sur les contrats de §5 d'`ARCHITECTURE.md` ; la 0.2.0 ajoute schéma et règles, validés sur le formulaire pilote ; la 0.3.0 le formulaire et Angular. L'outillage qui reste attend d'être utile. Ces versions sont des jalons de travail : **rien n'est publié avant la v1** (décision du 2026-11-02, §3). Les contrats se gèlent après le pilote (T2.7), pas avant. Une itération peut prendre deux tickets S ou M d'un même domaine.
 
-**Avancement** : 85 étapes closes sur 136 ; prochaine : T2.10.
+**Avancement** : 86 étapes closes sur 136 ; prochaine : T2.10.
 
 | # | Lot | Tickets, dans l'ordre | Avancement | Sortie |
 |---|---|---|---|---|
@@ -38,7 +38,7 @@ Une version utilisable d'abord (décision du 2026-10-23, §3) : la 0.1.0 livre `
 | 3 | Temporal devant (décision du 2026-11-03, §3) | T4.5, T0.20 b, T4.6, T4.1, T4.2, T4.3, T4.7 | 7 / 7 clos, terminé | Juge test262 et comparateur dayjs d'abord, puis `@yaltaan/temporal` et un kit d'archives pour les bêta-testeurs, rien de publié. |
 | 4 | 0.2.0 — Schéma et règles sur le pilote | T2.1 a, b, T2.8, T2.2, T2.9, T2.3, T1.4 | 7 / 7 clos, terminé | Schéma Standard Schema minimal et règles relationnelles, scénarios du pilote verts sans `form`. |
 | 5 | 0.3.0 — Formulaire et Angular | T0.14, T1.6 a, T1.6 b, T2.4 a, b, c, d, e, T2.5, T2.12, T2.10, T2.11 a, b, T2.13, T2.11 c, T2.14 a, b, T2.6, T2.7 a, T2.16, T2.15, T2.17 a, b, T2.18, T2.19, T2.7 b | 22 / 26 clos ; prochain : T2.10 | Pilote de bout en bout dans Angular, mesures, **ADR go/no-go de `form`**, gel des contrats. |
-| 6 | Outillage reporté | T1.7, T0.18 a, b, T0.19, T0.21, T0.22, T0.24, T0.25, T0.26 a, b, T0.27, T0.28, T0.29, T0.30, T0.31, T0.32, T0.33, T0.34, T0.35, T0.36, T0.8, T0.9, T0.13, T0.15, T0.37, T0.38, T0.39, T0.40 | 20 / 28 clos ; prochain : T1.7 | Selon le besoin réel des versions précédentes. |
+| 6 | Outillage reporté | T1.7, T0.18 a, b, T0.19, T0.21, T0.22, T0.24, T0.25, T0.26 a, b, T0.27, T0.28, T0.29, T0.30, T0.31, T0.32, T0.33, T0.34, T0.35, T0.36, T0.8, T0.9, T0.13, T0.15, T0.37, T0.38, T0.39, T0.40 | 21 / 28 clos ; prochain : T1.7 | Selon le besoin réel des versions précédentes. |
 | 7 | 3 — Données (suite) | T3.13, T3.3 c, T3.10, T3.11, T3.12 a, b, T3.14, T3.6 a, b, c, T3.7 a, b, T3.8, T3.9 | 6 / 14 clos ; prochain : T3.10 | Modules `@experimental`. |
 | 8 | 4 — Temporal (suite) | T4.4, T4.8 | 0 / 2 clos ; prochain : T4.4 | Codecs des types Temporal, après T5.2 ; second polyfill. |
 | 9 | 5 — Schéma et règles complets | T5.1 a, b, T5.2, T5.3, T5.4, T5.5, T5.6, T5.7, T5.8, T5.9 | 0 / 10 clos ; prochain : T5.1 a | Interopérabilité Standard Schema vérifiée avec au moins deux moteurs tiers. |
@@ -173,13 +173,6 @@ Une décision de produit (nom, licence, API publique, contrat transverse, exclus
 - **Où** : `packages/core/src/path/`, `tests/mutation/`, `scripts/mutate.ts`.
 - **Accepté si** : la faute est attrapée par un test, le renommage d'un test hors de son module rougit `--since`.
 - **Taille** S · **Prio** P1 · **Dépend de** —
-
-#### T0.38 — Juge de la plateforme : ce qu'une classe étend, ce qu'une boucle décompose
-- **Pourquoi** : `scripts/lib/platform.ts` passe sur `class Encoder extends AudioEncoder {}` et sur `for ({ startViewTransition: start } of pages)`, deux interfaces hors de la base qu'il refuse quand elles sont nommées directement.
-- **Faire** : une clause `extends` d'une classe est une valeur, pas un type ; le type d'un élément décomposé se lit de l'itération (`Iterable`, tableau, chaîne), pas d'un indice numérique ; une table des façons d'atteindre une interface, tirée par un générateur sur les nœuds du langage.
-- **Où** : `scripts/lib/platform.ts`, `scripts/tests/`.
-- **Accepté si** : les deux fichiers refusés, chaque façon de la table vue rouge.
-- **Taille** S · **Prio** P2 · **Dépend de** —
 
 #### T0.39 — Trois juges qui laissent passer : référence infinie, travail compté deux fois, exemples de même nom
 - **Pourquoi** : `scripts/check-load.ts` garde une référence `Infinity`, sous laquelle toute mesure passe ; `scripts/lib/scales.ts` compte deux fois le même travail comme deux formes de données ; `tests/interop/templates.mjs` donne le même nom à l'exemple de `docs/a-b.md` et à celui de `docs/a/b.md`, si bien qu'un exemple faux n'est pas compilé.
@@ -574,3 +567,4 @@ Une ligne par ticket : `identifiant — commit — résultat mesuré — itérat
 | T3.12 b | le même ADR ; `feat(core): give the hidden characters of a text one at a time` | `findHidden` rend ses caractères un par un : 4 millions de caractères cachés, 227 Mo → 0,1 Mo gardés, 0,4 ms si l'appelant s'arrête au premier. Une limite et un prédicat refusés, avec leurs raisons. 281 fautes plantées dans le module, aucune manquée. | 0,1 (S) |
 | T3.9 | `docs(adr): compare native objects by what they hold` ; `feat(core): compare errors, patterns, buffers and web objects by what they hold in equal` | ADR 0068 : `RegExp` (sans `lastIndex`), tampons et `DataView`, erreurs natives (`cause`, `errors`, champs propres, sans la pile), `URL`, `URLSearchParams`, `Headers`, `FormData`, `Intl.Locale`, `DOMException` et objets enveloppes comparés par contenu ; les autres par identité, chacun avec sa raison. Table de tous les constructeurs de Node (118 sous 24), un absent rougit ; objets bâtis sur des données tirées que Node juge ; es-toolkit et `node:util` sur 4 000 paires chacun. Asymétrie corrigée entre un tableau et un objet qui en emprunte le prototype. Octets brotli, esbuild / Rollup : `core-equal` 1 292 / 1 304 → 1 595 / 1 604 (budget 1 750), `form-array` 9 613 / 9 669 → 9 907 / 9 964 (budget 10 000). 392 fautes plantées, aucune manquée. | 0,5 (S) |
 | T2.19 | `fix(form): keep what a list writes about an item out of its node` | Ce qu'une liste écrit d'un élément (sorti, vie de ses contrôles) tient dans un objet à part : une application qui a figé un nœud n'arrête plus la liste au milieu d'une écriture, et le contrôle de l'élément sorti est arrêté (loi tirée sur des nœuds figés). `keyed-list`, huit placements : micro +0,641 % (+0,641 à +0,681), le prix de cet objet sur la plus petite liste, réaliste −0,125 % (−0,149 à −0,108), pathologique −0,280 % (−0,280 à −0,207). Octets brotli, esbuild / Rollup : `form-array` 9 907 / 9 964 → 9 920 / 9 981 (budget 10 000), `form-realistic` 7 917 / 7 970 → 7 927 / 7 974. | 0,5 (S) |
+| T0.38 | `fix(verify): judge what a class extends, and what a loop takes apart` | `check-platform.ts` lit une clause `extends` de classe comme une valeur, et le type d'un élément décomposé de l'itération (tableau, `Set`, itérable, générateur, itérable asynchrone), plus d'un indice numérique. Une table croise onze façons de tenir un motif, une dans l'autre, et huit places où l'écrire : chaque ligne nomme l'interface attendue. 232 interfaces dans la base, comme avant. | 0,5 (S) |

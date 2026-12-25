@@ -79,6 +79,74 @@ test('a name read by its type is refused as one written is, and so is each name 
   }
 });
 
+/** How a pattern holds another: what is written, and the type of what it takes apart. */
+type Around = readonly [pattern: (inner: string) => string, type: (inner: string) => string];
+
+const AROUND: readonly Around[] = [
+  [(inner) => `{ of: ${inner} }`, (type) => `{ of: ${type} }`],
+  [(inner) => `{ ['of']: ${inner} }`, (type) => `{ of: ${type} }`],
+  [(inner) => `{ [of]: ${inner} }`, (type) => `{ of: ${type} }`],
+  [(inner) => `{ of: ${inner} = null! }`, (type) => `{ of?: ${type} }`],
+  [(inner) => `[${inner}]`, (type) => `readonly (${type})[]`],
+  [(inner) => `[, ${inner}]`, (type) => `[number, ${type}]`],
+  [(inner) => `[, ${inner} = null!]`, (type) => `[number, (${type})?]`],
+  [(inner) => `[${inner}]`, (type) => `Set<${type}>`],
+  [(inner) => `[${inner}]`, (type) => `Iterable<${type}>`],
+  [(inner) => `[${inner}]`, (type) => `Generator<${type}, string>`],
+  [(inner) => `[...[${inner}]]`, (type) => `Iterable<${type}>`],
+];
+
+/** Where a pattern is written: each reads `from`, of the type it takes apart. */
+const PLACES: readonly ((pattern: string, type: string) => string)[] = [
+  (pattern, type) => `(from: ${type}) => { let found; (${pattern} = from); return found; }`,
+  (pattern, type) => `(from: ${type}) => { let found; ((${pattern}) = from); return found; }`,
+  (pattern, type) => `(from: Iterable<${type}>) => { let found; for (${pattern} of from); return found; }`,
+  (pattern, type) =>
+    `async (from: AsyncIterable<${type}>) => { let found; for await (${pattern} of from); return found; }`,
+  (pattern, type) => `async (from: Promise<${type}>[]) => { let found; for await (${pattern} of from); return found; }`,
+  (pattern, type) => `(from: ${type}) => { const ${pattern} = from; return found; }`,
+  (pattern, type) => `(from: Iterable<${type}>) => { for (const ${pattern} of from) return found; }`,
+  (pattern, type) => `(${pattern}: ${type}) => found`,
+];
+
+test('a pattern is followed wherever it is written, through whatever holds it', () => {
+  const file = 'packages/core/src/patterns.ts';
+  const leaf: Around = [() => '{ startViewTransition: found }', () => 'Document'];
+  const once = [leaf, ...AROUND];
+  // Each of what holds a pattern alone, then each in each.
+  const patterns = [
+    [leaf[0](''), leaf[1]('')] as const,
+    ...once.flatMap((outer) =>
+      AROUND.map((inner) => {
+        const held = [inner[0](leaf[0]('')), inner[1](leaf[1](''))] as const;
+        return outer === leaf ? held : ([outer[0](held[0]), outer[1](held[1])] as const);
+      }),
+    ),
+  ];
+  const lines = patterns.flatMap(([pattern, type]) =>
+    PLACES.map((place) => `export const _ = ${place(pattern, type)};`),
+  );
+  const source = ["const of = 'of';", ...lines.map((line, index) => line.replace('_', `show${index}`))];
+  judge({ [file]: source.join('\n') });
+  const seen = new Set(
+    usesIn(root, [file])
+      .filter(({ name }) => name === 'Document.startViewTransition')
+      .map(({ line }) => line),
+  );
+  assert.deepEqual(
+    source.filter((_, index) => index > 0 && !seen.has(index + 1)),
+    [],
+  );
+});
+
+test('what a class extends is judged, and what it implements is not', () => {
+  const temporal = (source: string): readonly string[] => judge({ 'packages/core/src/heritage.ts': source });
+  assert.match(temporal('export class Day extends Temporal.PlainDate {}').join(), /: Temporal\.PlainDate is not in/);
+  assert.match(temporal('export const day = Temporal.Instant<never>;').join(), /: Temporal\.Instant is not in/);
+  assert.deepEqual(temporal('export abstract class Day implements Temporal.PlainDate {}'), []);
+  assert.deepEqual(temporal('export interface Day extends Temporal.PlainDate {}'), []);
+});
+
 test('what is Widely available, the types, and the fields of what the platform gives are accepted', () => {
   const accepted = [
     'export const sorted = (list: readonly number[]) => list.toSorted().at(0);',

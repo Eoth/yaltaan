@@ -152,6 +152,33 @@ function namesOf(declaration: ts.Node): string {
   return names.join('.');
 }
 
+/** The type of the property that `Symbol.iterator` or `Symbol.asyncIterator` names: no string names it. */
+const keyed = (type: ts.Type, name: string): ts.Symbol | undefined =>
+  type.getProperties().find(({ escapedName }) => String(escapedName).startsWith(`__@${name}@`));
+
+/** What `for…of`, or `for await`, reads one after the other in a value of type `list`. */
+function elementOf(checker: ts.TypeChecker, list: ts.Type, asynchronous = false): ts.Type | undefined {
+  const held = checker.getApparentType(list);
+  const indexed = checker.getIndexTypeOfType(held, ts.IndexKind.Number);
+  const given = (method: ts.Symbol | undefined): ts.Type | undefined =>
+    method && checker.getTypeOfSymbol(method).getCallSignatures()[0]?.getReturnType();
+  const later = asynchronous ? keyed(held, 'asyncIterator') : undefined;
+  if (indexed !== undefined && later === undefined) {
+    return asynchronous ? checker.getAwaitedType(indexed) : indexed;
+  }
+  const next = given(given(later ?? keyed(held, 'iterator'))?.getProperty('next'));
+  const result = next && (checker.getAwaitedType(next) ?? next);
+  const steps = result?.isUnion() ? result.types : result ? [result] : [];
+  // Of the two results of a step, the one that is not the end.
+  const step = steps.find((one) => {
+    const done = one.getProperty('done');
+    return done === undefined || checker.typeToString(checker.getTypeOfSymbol(done)) !== 'true';
+  });
+  const value = step?.getProperty('value');
+  const element = value && checker.getTypeOfSymbol(value);
+  return element && asynchronous ? checker.getAwaitedType(element) : element;
+}
+
 /**
  * The type a literal written to the left of an assignment takes apart, `undefined` for any other literal: the checker
  * gives the type of a pattern only in a declaration.
@@ -168,15 +195,21 @@ function assignedTo(checker: ts.TypeChecker, literal: ts.Node): ts.Type | undefi
       : undefined;
   }
   if (ts.isForOfStatement(parent) && parent.initializer === literal) {
-    return checker.getIndexTypeOfType(checker.getTypeAtLocation(parent.expression), ts.IndexKind.Number);
+    return elementOf(checker, checker.getTypeAtLocation(parent.expression), parent.awaitModifier !== undefined);
   }
   if (ts.isArrayLiteralExpression(parent)) {
-    const list = assignedTo(checker, parent);
-    return list && checker.getIndexTypeOfType(list, ts.IndexKind.Number);
+    const known = assignedTo(checker, parent);
+    const list = known && checker.getNonNullableType(known);
+    const place = list && checker.getPropertyOfType(list, String(parent.elements.findIndex((one) => one === literal)));
+    return place ? checker.getTypeOfSymbol(place) : list && elementOf(checker, list);
+  }
+  if (ts.isSpreadElement(parent)) {
+    // `[...[first]] = list`: the elements left, read as the list is.
+    return ts.isArrayLiteralExpression(parent.parent) ? assignedTo(checker, parent.parent) : undefined;
   }
   if (ts.isPropertyAssignment(parent) && parent.initializer === literal) {
     const outer = assignedTo(checker, parent.parent);
-    const [one] = outer === undefined ? [] : readBy(checker, outer, parent.name);
+    const one = outer && readBy(checker, outer, parent.name).find((found) => found !== undefined);
     return one && checker.getTypeOfSymbol(one);
   }
   return undefined;
@@ -198,8 +231,14 @@ function readBy(checker: ts.TypeChecker, object: ts.Type, name: ts.Node): readon
   if (ts.isComputedPropertyName(name)) {
     return namedBy(checker, object, name.expression);
   }
-  const written = ts.isIdentifier(name) || ts.isStringLiteral(name);
-  return [written ? checker.getPropertyOfType(checker.getApparentType(object), name.text) : undefined];
+  if (!ts.isIdentifier(name) && !ts.isStringLiteral(name)) {
+    return [];
+  }
+  // What a default stands for may be missing, and a name may be of one of the types only.
+  const known = checker.getNonNullableType(object);
+  return (known.isUnion() ? known.types : [known]).map((one) =>
+    checker.getPropertyOfType(checker.getApparentType(one), name.text),
+  );
 }
 
 /**
@@ -218,6 +257,14 @@ function symbolsAt(checker: ts.TypeChecker, node: ts.Node): readonly (ts.Symbol 
     return namedBy(checker, checker.getTypeAtLocation(node.expression), node.argumentExpression);
   }
   return [ts.isIdentifier(node) ? checker.getSymbolAtLocation(node) : undefined];
+}
+
+/** Whether a node is a type, which is gone when the code runs: what a class extends is a value, unlike the others. */
+function isType(node: ts.Node): boolean {
+  if (ts.isExpressionWithTypeArguments(node)) {
+    return ts.isHeritageClause(node.parent) && node.parent.token === ts.SyntaxKind.ImplementsKeyword;
+  }
+  return ts.isTypeNode(node) || ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node);
 }
 
 /** Every interface of the platform that `files` use, types left out. Throws when an import is not found. */
@@ -242,7 +289,7 @@ export function usesIn(root: string, files: readonly string[]): readonly Use[] {
   for (const file of files) {
     const source = program.getSourceFile(path.join(root, file))!;
     const visit = (node: ts.Node): void => {
-      if (ts.isTypeNode(node) || ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node)) {
+      if (isType(node)) {
         return;
       }
       if (ts.isImportDeclaration(node) && checker.getSymbolAtLocation(node.moduleSpecifier) === undefined) {
