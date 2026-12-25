@@ -1,4 +1,4 @@
-// Runs the Temporal tests of test262 on one implementation of Temporal, each test in a realm of its own, as
+// Runs tests of test262 on one implementation of what they judge, each test in a realm of its own, as
 // INTERPRETING.md of test262 asks: assert.js, sta.js, the includes of the test's front matter, then the test. What
 // comes out is a table of the tests that did not pass, with their error, so that a run can be compared to the table
 // recorded in the repository: test262 is the judge, the table says what each implementation is known to do.
@@ -6,7 +6,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 
-export type Implementation = 'native' | 'polyfill' | 'polyfill-full';
+/** Of Temporal, but for `iterator`: the functions of @yaltaan/core/collection that the language has as methods. */
+export type Implementation = 'native' | 'polyfill' | 'polyfill-full' | 'iterator';
 
 export interface Metadata {
   readonly includes: readonly string[];
@@ -24,7 +25,7 @@ export interface Outcome {
 /** What a run needs that does not depend on the test: the sources of the harness, compiled once for all realms. */
 export interface Setup {
   readonly root: string;
-  /** The file that installs the polyfill in a realm; without it, the realm's own Temporal is under test. */
+  /** The file that installs the implementation in a realm; without it, the realm's own Temporal is under test. */
   readonly polyfill?: string;
   /** Tests run in strict mode unless they forbid it; this runs them in sloppy mode unless they forbid that. */
   readonly sloppy?: boolean;
@@ -102,7 +103,7 @@ export class Runner {
     this.polyfill =
       setup.polyfill === undefined
         ? undefined
-        : new vm.Script(fs.readFileSync(setup.polyfill, 'utf8'), { filename: 'temporal-polyfill' });
+        : new vm.Script(fs.readFileSync(setup.polyfill, 'utf8'), { filename: 'implementation' });
   }
 
   private harness(name: string): vm.Script {
@@ -177,6 +178,8 @@ export function formatRow(outcome: Outcome): string {
 }
 
 export interface Header {
+  /** What is judged: `Temporal`. */
+  readonly subject: string;
   readonly commit: string;
   readonly runtime: string;
   readonly implementation: string;
@@ -195,7 +198,8 @@ export function formatTable(header: Header, outcomes: readonly Outcome[]): strin
     }
   }
   const lines = [
-    '# test262 on one implementation of Temporal: the tests that did not pass; written by scripts/test262.ts --write.',
+    `# test262 on one implementation of ${header.subject}: the tests that did not pass; ` +
+      'written by scripts/test262.ts --write.',
     `# test262 commit: ${header.commit}`,
     `# implementation: ${header.implementation}`,
     `# runtime: ${header.runtime}`,
@@ -229,6 +233,7 @@ export function formatSummary(
   commit: string,
   runtime: string,
   runs: ReadonlyMap<Implementation, readonly Outcome[]>,
+  differences: Readonly<Record<string, readonly string[]>> = {},
 ): string {
   const names = [...runs.keys()];
   const areas = new Map<string, Map<Implementation, number>>();
@@ -253,7 +258,9 @@ export function formatSummary(
     '',
     'Written by `bash scripts/test262.sh --write`, compared by the gate. Each `.tsv` file of this folder lists the ' +
       'tests that did not pass on one implementation, with their error; ' +
-      '[ADR 0035](../adr/0035-test262-judge.md) says how they are run and what they mean for `@yaltaan/temporal`.',
+      '[ADR 0035](../adr/0035-test262-judge.md) says how they are run and what they mean for `@yaltaan/temporal`. ' +
+      '`iterator.tsv` is not of Temporal: it judges `chunks`, `windows` and `zip` of `@yaltaan/core/collection`, ' +
+      'under the names of the language ([ADR 0064](../adr/0064-lazy-groups-and-concurrent-mapping.md)).',
     '',
     `test262 commit \`${commit}\`; ${runtime}.`,
     '',
@@ -266,5 +273,16 @@ export function formatSummary(
   }
   const all = [...everywhere].filter(([, count]) => count === names.length).length;
   lines.push('', `Tests that fail on all ${names.length} implementations: ${all}.`, '');
+  const reasons = Object.entries(differences);
+  if (reasons.length > 0) {
+    lines.push('## The methods of iterators', '');
+    lines.push('Why each test of `iterator.tsv` does not pass; one without a reason fails the gate.', '');
+    lines.push('| What is decided otherwise | Tests |', '|---|---|');
+    for (const [reason, tests] of reasons) {
+      const names = tests.map((test) => `\`${test.replace(/^built-ins\/Iterator\/(?:prototype\/)?/, '')}\``);
+      lines.push(`| ${reason} | ${names.join(', ')} |`);
+    }
+    lines.push('');
+  }
   return lines.join('\n');
 }

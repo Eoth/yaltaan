@@ -1,6 +1,6 @@
 # Temporal under test262
 
-Written by `bash scripts/test262.sh --write`, compared by the gate. Each `.tsv` file of this folder lists the tests that did not pass on one implementation, with their error; [ADR 0035](../adr/0035-test262-judge.md) says how they are run and what they mean for `@yaltaan/temporal`.
+Written by `bash scripts/test262.sh --write`, compared by the gate. Each `.tsv` file of this folder lists the tests that did not pass on one implementation, with their error; [ADR 0035](../adr/0035-test262-judge.md) says how they are run and what they mean for `@yaltaan/temporal`. `iterator.tsv` is not of Temporal: it judges `chunks`, `windows` and `zip` of `@yaltaan/core/collection`, under the names of the language ([ADR 0064](../adr/0064-lazy-groups-and-concurrent-mapping.md)).
 
 test262 commit `0b4e0812022b18236b5276d2804948fdd9f71603`; node 26.12.1, v8 14.6.202.34-node.40, icu 78.3, tz 2026e.
 
@@ -30,3 +30,15 @@ test262 commit `0b4e0812022b18236b5276d2804948fdd9f71603`; node 26.12.1, v8 14.6
 | intl402/Temporal/ZonedDateTime | 583 | 4 | 407 | 4 |
 
 Tests that fail on all 3 implementations: 0.
+
+## The methods of iterators
+
+Why each test of `iterator.tsv` does not pass; one without a reason fails the gate.
+
+| What is decided otherwise | Tests |
+|---|---|
+| a source is opened at the first step, not at the call: one that nobody reads is neither opened nor closed | `chunks/argument-effect-order`, `chunks/get-next-method-throws`, `chunks/iterator-return-method-throws`, `chunks/return-is-forwarded-to-underlying-iterator`, `chunks/return-is-not-forwarded-after-exhaustion`, `windows/argument-effect-order`, `windows/get-next-method-throws`, `windows/iterator-return-method-throws`, `windows/return-is-forwarded-to-underlying-iterator`, `windows/return-is-not-forwarded-after-exhaustion`, `zip/iterables-iteration`, `zip/suspended-start-iterator-close-calls-next`, `zip/suspended-start-iterator-close-calls-return` |
+| no source is open yet, and none is to close, when an argument is refused or the reading of one throws | `chunks/argument-validation-failure-close-throws`, `chunks/argument-validation-failure-closes-underlying`, `windows/argument-validation-failure-close-throws`, `windows/argument-validation-failure-closes-underlying`, `zip/iterables-iteration-get-iterator-flattenable-abrupt-completion`, `zip/iterables-iteration-iterator-step-value-abrupt-completion`, `zip/padding-iteration-get-iterator-abrupt-completion`, `zip/padding-iteration-iterator-close-abrupt-completion`, `zip/padding-iteration-iterator-step-value-abrupt-completion` |
+| `padding` is not read when there is no source to fill the place of | `zip/padding-iteration` |
+| options that are no object are read as options without a mode, as everywhere in the library | `zip/options` |
+| the sequence is a generator, not an object with the prototype of the helpers | `zip/result-is-iterator` |

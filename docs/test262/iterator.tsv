@@ -1,0 +1,30 @@
+# test262 on one implementation of the methods of iterators: the tests that did not pass; written by scripts/test262.ts --write.
+# test262 commit: 0b4e0812022b18236b5276d2804948fdd9f71603
+# implementation: @yaltaan/core/collection, chunks, windows and zip
+# runtime: node 26.12.1, v8 14.6.202.34-node.40, icu 78.3, tz 2026e
+# tests: 116, passed: 91, not passed: 25
+built-ins/Iterator/prototype/chunks/argument-effect-order	Test262Error: Actual [] and expected [get next] should have th
+built-ins/Iterator/prototype/chunks/argument-validation-failure-close-throws	Test262Error: return getter is still consul
+built-ins/Iterator/prototype/chunks/argument-validation-failure-closes-underlying	Test262Error: iterator closed when chu
+built-ins/Iterator/prototype/chunks/get-next-method-throws	Test262Error: Expected a Test262Error to be thrown but no exc
+built-ins/Iterator/prototype/chunks/iterator-return-method-throws	Test262Error: Expected a Test262Error to be thrown but
+built-ins/Iterator/prototype/chunks/return-is-forwarded-to-underlying-iterator	Test262Error: Expected SameValue(?0?, ?1?
+built-ins/Iterator/prototype/chunks/return-is-not-forwarded-after-exhaustion	Test262Error: Expected a Test262Error to be
+built-ins/Iterator/prototype/windows/argument-effect-order	Test262Error: Actual [] and expected [get next] should have t
+built-ins/Iterator/prototype/windows/argument-validation-failure-close-throws	Test262Error: return getter is still consu
+built-ins/Iterator/prototype/windows/argument-validation-failure-closes-underlying	Test262Error: iterator closed when wi
+built-ins/Iterator/prototype/windows/get-next-method-throws	Test262Error: Expected a Test262Error to be thrown but no ex
+built-ins/Iterator/prototype/windows/iterator-return-method-throws	Test262Error: Expected a Test262Error to be thrown bu
+built-ins/Iterator/prototype/windows/return-is-forwarded-to-underlying-iterator	Test262Error: Expected SameValue(?0?, ?1
+built-ins/Iterator/prototype/windows/return-is-not-forwarded-after-exhaustion	Test262Error: Expected a Test262Error to b
+built-ins/Iterator/zip/iterables-iteration	Test262Error: Actual [iterables::Symbol(Symbol.iterator), iterables::next, ca
+built-ins/Iterator/zip/iterables-iteration-get-iterator-flattenable-abrupt-completion	Test262Error: Actual [call next, c
+built-ins/Iterator/zip/iterables-iteration-iterator-step-value-abrupt-completion	Test262Error: Actual [call next, call n
+built-ins/Iterator/zip/options	Test262Error: Expected a TypeError to be thrown but no exception was thrown at all
+built-ins/Iterator/zip/padding-iteration	Test262Error: Actual [padding::Symbol(Symbol.iterator)] and expected [padding::
+built-ins/Iterator/zip/padding-iteration-get-iterator-abrupt-completion	Test262Error: Actual [] and expected [third retu
+built-ins/Iterator/zip/padding-iteration-iterator-close-abrupt-completion	Test262Error: Actual [padding return] and expe
+built-ins/Iterator/zip/padding-iteration-iterator-step-value-abrupt-completion	Test262Error: Actual [] and expected [thi
+built-ins/Iterator/zip/result-is-iterator	Test262Error: [[Prototype]] is %IteratorHelperPrototype% Expected SameValue(?[
+built-ins/Iterator/zip/suspended-start-iterator-close-calls-next	Test262Error: Expected SameValue(?0?, ?1?) to be true
+built-ins/Iterator/zip/suspended-start-iterator-close-calls-return	Test262Error: Expected SameValue(?0?, ?1?) to be true

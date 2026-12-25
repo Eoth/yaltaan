@@ -102,7 +102,7 @@ test('the polyfill replaces whatever Temporal the runtime has, in each realm', (
   fs.rmSync(root, { recursive: true });
 });
 
-const HEADER = { commit: 'abc', runtime: 'node', implementation: 'x' };
+const HEADER = { subject: 'Temporal', commit: 'abc', runtime: 'node', implementation: 'x' };
 
 test('a table: a row per failure, cut to the line length, an unknown calendar counted instead of listed', () => {
   const long = 'x'.repeat(300);
