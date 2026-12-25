@@ -54,3 +54,4 @@ Each element of the first collection is kept or dropped on its own: duplicates s
 - Every function takes any iterable (an array, a `Set`, a generator, a string) and reads it once, in order; an array's holes read as `undefined`.
 - The callback receives the element and its position, never the collection.
 - An object key is compared by identity, as in a `Map`: map it to a primitive (`(user) => user.id`) to compare by value.
+- A key costs what it costs a `Map`: the same short time each, unless keys were chosen to collide. V8 (Node, Chrome) then compares them one with another: 32,000 integers chosen so, 335 kB of JSON, take a second, and so do some 1,200 texts of one length past 16,383 characters. Bound the number of elements that come from outside, and the length of their text keys.

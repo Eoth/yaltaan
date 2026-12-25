@@ -19,7 +19,7 @@
 //     both alike
 //   - equal: elements of a `Set` match by SameValueZero, as `has` reads them; es-toolkit also pairs equal objects
 import type { Mask } from '../object/index.ts';
-import { checkMask, keysOf, maskEntry } from '../object/mask.ts';
+import { checkRecord, keysOf, maskEntry } from '../object/mask.ts';
 
 /**
  * Options of `equal`.
@@ -369,7 +369,7 @@ export function equal<T>(a: T, b: unknown, options: EqualOptions & EqualMasks<No
     return false;
   }
   // The walk keeps its own stack of pairs still to compare: the two objects, then their mask unless in mode 0.
-  const pending: unknown[] = mode === 0 ? [a, b] : [a, b, checkMask(pick ?? omit, mode === 2 ? 'pick' : 'omit')];
+  const pending: unknown[] = mode === 0 ? [a, b] : [a, b, checkRecord(pick ?? omit, mode === 2 ? 'pick' : 'omit')];
   let first: Map<object, object> | undefined;
   let more: Map<object, Set<object>> | undefined;
   let masked: Map<object, Memory> | undefined;

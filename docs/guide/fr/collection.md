@@ -54,3 +54,4 @@ Chaque élément de la première collection est gardé ou écarté pour lui-mêm
 - Chaque fonction prend n'importe quel itérable (un tableau, un `Set`, un générateur, une chaîne) et le lit une fois, dans l'ordre ; les trous d'un tableau se lisent `undefined`.
 - Le rappel reçoit l'élément et sa position, jamais la collection.
 - Une clé objet se compare par identité, comme dans une `Map` : la ramener à une primitive (`(user) => user.id`) pour comparer par valeur.
+- Une clé coûte ce qu'elle coûte à une `Map` : le même temps court pour chacune, sauf si les clés ont été choisies pour se télescoper. V8 (Node, Chrome) les compare alors les unes aux autres : 32 000 entiers choisis ainsi, soit 335 Ko de JSON, prennent une seconde, comme quelque 1 200 textes de même longueur au-delà de 16 383 caractères. Borner le nombre des éléments qui viennent de l'extérieur, et la longueur de leurs clés texte.

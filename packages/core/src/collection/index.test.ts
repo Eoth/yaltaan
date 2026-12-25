@@ -133,6 +133,17 @@ test('indexBy keys each element, and refuses a key met twice with both positions
     ok: false,
     error: { code: 'collection.duplicate_key', path: [2], params: { first: 0 } },
   });
+  // The place of the first is the one of its key, whatever the element: here one object under three keys.
+  const same = {};
+  for (const [first, last] of [
+    [Number.NaN, Number.NaN],
+    [0, -0],
+    [-0, 0],
+  ]) {
+    const refused = indexBy([same, same, same, same], (_, index) => ['a', first, 'b', last][index]);
+    assert.ok(!refused.ok);
+    assert.deepEqual([refused.error.path, refused.error.params], [[3], { first: 1 }]);
+  }
 });
 
 test('keys keep their type and compare by SameValueZero, "__proto__" included', () => {
@@ -355,6 +366,48 @@ test('intersectionBy and differenceBy: the two halves of a partition by membersh
     }),
     PROPERTIES,
   );
+});
+
+test('a key costs what it costs a Map: looked up once or twice for each element, whatever it is', (t) => {
+  const counted = [
+    ...(['get', 'has', 'set'] as const).map((name) => t.mock.method(Map.prototype, name)),
+    ...(['add', 'has'] as const).map((name) => t.mock.method(Set.prototype, name)),
+  ];
+  const calls = {
+    countBy: (items: readonly { key: unknown }[]) => countBy(items, keyOfElement),
+    indexBy: (items: readonly { key: unknown }[]) => indexBy(items, keyOfElement),
+    uniqueBy: (items: readonly { key: unknown }[]) => uniqueBy(items, keyOfElement),
+    uniqueBySameValue: (items: readonly { key: unknown }[]) => uniqueBy(items, keyOfElement, SAME_VALUE),
+    intersectionBy: (items: readonly { key: unknown }[]) => intersectionBy(items, items, keyOfElement),
+    differenceBy: (items: readonly { key: unknown }[]) => differenceBy(items, items, keyOfElement),
+  };
+  fc.assert(
+    fc.property(elements, (items) => {
+      for (const [name, call] of Object.entries(calls)) {
+        counted.forEach(({ mock }) => mock.resetCalls());
+        call(items);
+        const lookups = counted.reduce((sum, { mock }) => sum + mock.callCount(), 0);
+        assert.ok(lookups <= 2 * items.length, `${name}: ${lookups} for ${items.length} elements`);
+      }
+    }),
+    PROPERTIES,
+  );
+});
+
+test('the options are read once, before the collections: what an iteration changes there counts for nothing', () => {
+  for (const call of [intersectionBy, differenceBy]) {
+    let reads = 0;
+    const options: KeyOptions = {
+      get equality() {
+        return reads++ === 0 ? ('SameValue' as const) : ('SameValueZero' as const);
+      },
+    };
+    assert.deepEqual(
+      call([0, -0], once([-0]), (n) => n, options),
+      call === intersectionBy ? [-0] : [0],
+    );
+    assert.equal(reads, 1);
+  }
 });
 
 test('the codes of this module are the collection codes of the registry', () => {

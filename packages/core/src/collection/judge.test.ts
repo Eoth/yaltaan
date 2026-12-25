@@ -46,7 +46,18 @@ interface Element {
   readonly tag: number;
 }
 
-const keys = fc.constantFrom<unknown>(0, -0, Number.NaN, 1, '1', '__proto__', 'a', undefined, null, true);
+const LONG = 'x'.repeat(16_383);
+const keys = fc.oneof(
+  {
+    weight: 12,
+    arbitrary: fc.constantFrom<unknown>(0, -0, Number.NaN, 1, '1', '__proto__', 'a', undefined, null, true),
+  },
+  // Past the length V8 hashes whole: one more, twice as long, and different by the end, the start or the middle.
+  {
+    weight: 1,
+    arbitrary: fc.constantFrom<unknown>(`${LONG}x`, `${LONG}y`, `y${LONG}`, LONG + LONG, `${LONG}y${LONG}`),
+  },
+);
 const element = fc.record({ key: keys, tag: fc.nat(3) });
 // Short arrays for the functions whose differences are drawn often, so that a quarter of the inputs stays compared.
 const short = fc.array(element, { maxLength: 4 });

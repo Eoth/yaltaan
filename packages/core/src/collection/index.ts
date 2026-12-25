@@ -3,7 +3,8 @@
 // paging them by an order. Every function reads its iterables once, in order; an array's holes read as `undefined`,
 // as `for…of` reads them. Keys are any value, compared by SameValueZero, the comparison of a `Map`: a result that holds
 // keys is a `Map`, so `1` and `'1'` stay apart and `"__proto__"` is a key like any other. The functions that return
-// elements accept `equality: 'SameValue'` to tell `-0` from `0`.
+// elements accept `equality: 'SameValue'` to tell `-0` from `0`. What a key costs is what it costs a `Map`, looked up
+// once or twice for each element: a constant time, but for keys chosen to collide in that of the engine (ADR 0067).
 //
 // One order on keys serves `minBy`, `maxBy` and `sortBy`: numbers, bigints and booleans by value, before strings by
 // UTF-16 code unit; `undefined`, `null` and `NaN` are missing, after every present key in both directions. `topK`
@@ -50,10 +51,6 @@ export interface KeyOptions {
   readonly equality?: 'SameValueZero' | 'SameValue';
 }
 
-// The stand-in for `-0` under SameValue: a `Set` would merge it with `0`. An object no caller can reach, so no key of
-// theirs can equal it.
-const NEGATIVE_ZERO = {};
-
 type KeyOf = (key: unknown) => unknown;
 
 function checkFunction(name: string, value: unknown): void {
@@ -67,7 +64,8 @@ function keyOf(options: KeyOptions): KeyOf {
   if (equality !== 'SameValueZero' && equality !== 'SameValue') {
     throw new TypeError(`equality: ${String(equality)}`);
   }
-  return equality === 'SameValue' ? (key) => (Object.is(key, -0) ? NEGATIVE_ZERO : key) : (key) => key;
+  // This function stands for `-0` under SameValue, where a `Set` would merge it with `0`: no key of a caller can be it.
+  return equality === 'SameValue' ? (key) => (Object.is(key, -0) ? keyOf : key) : (key) => key;
 }
 
 /**
@@ -118,19 +116,20 @@ export function indexBy<T, K>(
   key: (item: T, index: number) => K,
 ): Result<Map<K, T>, CollectionIssue> {
   checkFunction('key', key);
-  const index = new Map<K, T>();
-  const firsts = new Map<K, number>();
+  const index = new Map<K, unknown>();
   let position = 0;
   for (const item of items) {
     const itemKey = key(item, position);
-    const first = firsts.get(itemKey);
-    if (first !== undefined) {
+    index.set(itemKey, item);
+    // Every element so far has added a key. One met before adds none, and keeps in the map the place of its first
+    // element, which the map itself, that no caller holds yet, then marks.
+    if (index.size === position) {
+      const first = [...index.set(itemKey, index).values()].indexOf(index);
       return err({ code: 'collection.duplicate_key', path: [position], params: { first } });
     }
-    firsts.set(itemKey, position++);
-    index.set(itemKey, item);
+    position++;
   }
-  return ok(index);
+  return ok(index as Map<K, T>);
 }
 
 /**
@@ -178,21 +177,12 @@ export function uniqueBy<T>(
   const unique: T[] = [];
   let index = 0;
   for (const item of items) {
-    const itemKey = normalize(key(item, index++));
-    if (!seen.has(itemKey)) {
-      seen.add(itemKey);
+    // One key for each element kept so far: a new key makes one more.
+    if (seen.add(normalize(key(item, index++))).size > unique.length) {
       unique.push(item);
     }
   }
   return unique;
-}
-
-function keysOf<T, U>(others: Iterable<U>, key: (item: T | U) => unknown, normalize: KeyOf): Set<unknown> {
-  const keys = new Set<unknown>();
-  for (const other of others) {
-    keys.add(normalize(key(other)));
-  }
-  return keys;
 }
 
 function filterBy<T, U>(
@@ -204,7 +194,10 @@ function filterBy<T, U>(
 ): T[] {
   checkFunction('key', key);
   const normalize = keyOf(options);
-  const keys = keysOf(others, key, normalize);
+  const keys = new Set<unknown>();
+  for (const other of others) {
+    keys.add(normalize(key(other)));
+  }
   const kept: T[] = [];
   for (const item of items) {
     if (keys.has(normalize(key(item))) === keep) {
@@ -634,17 +627,16 @@ export function paginate<T>(items: Iterable<T>, request: PageRequest): Page<T> {
   const page: T[] = [];
   let length = 0;
   if (Array.isArray(items)) {
-    const array: readonly T[] = items;
-    length = array.length;
+    length = items.length;
     for (let i = start; i < end && i < length; i++) {
-      page.push(array[i] as T);
+      page.push(items[i] as T);
     }
   } else {
     for (const item of items) {
       if (length >= start && length < end) {
         page.push(item);
       }
-      length += 1;
+      length++;
     }
   }
   return { items: page, pageIndex, pageSize, length, pageCount: Math.ceil(length / pageSize) };

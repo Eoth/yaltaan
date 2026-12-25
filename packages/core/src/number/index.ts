@@ -153,7 +153,7 @@ function inexact(digits: number): Result<never, NumberIssue> {
 
 function checkNumber(name: string, value: unknown): void {
   if (typeof value !== 'number') {
-    throw new TypeError(`${name} must be a number, not ${typeof value}`);
+    throw new TypeError(`${name}: not a number`);
   }
 }
 
@@ -361,21 +361,13 @@ function isWithinHalfUnit(magnitude: number, plain: string): boolean {
   return 2n * (difference < 0n ? -difference : difference) <= (exponent >= 0 ? power : scale);
 }
 
-function bound(value: number | undefined, fallback: number): number {
-  if (value === undefined) {
-    return fallback;
-  }
-  checkNumber('a bound', value);
-  if (Number.isNaN(value)) {
-    throw new RangeError('a bound must not be NaN');
-  }
-  return value;
-}
-
 // Two bounds, not an array of them: an array would be allocated on every call.
-function checkOrder(min: number, max: number): void {
-  if (min > max) {
-    throw new RangeError('min must not be above max');
+function checkRange(min: number, max: number): void {
+  checkNumber('min', min);
+  checkNumber('max', max);
+  // Not `min > max`: `NaN`, on either side, is refused too.
+  if (!(min <= max)) {
+    throw new RangeError(`min ${String(min)} must be at most max ${String(max)}`);
   }
 }
 
@@ -394,9 +386,8 @@ function checkOrder(min: number, max: number): void {
 export function clamp(value: number, bounds: Bounds): number {
   checkNumber('value', value);
   // `-Infinity` and `Infinity` rather than `Number.NEGATIVE_INFINITY`: the minifier writes them in three bytes.
-  const min = bound(bounds.min, -Infinity);
-  const max = bound(bounds.max, Infinity);
-  checkOrder(min, max);
+  const { min = -Infinity, max = Infinity } = bounds;
+  checkRange(min, max);
   return value < min ? min : value > max ? max : value;
 }
 
@@ -415,10 +406,8 @@ export function clamp(value: number, bounds: Bounds): number {
  */
 export function inRange(value: number, range: Range): boolean {
   checkNumber('value', value);
-  const min = bound(range.min, -Infinity);
-  const max = bound(range.max, Infinity);
-  checkOrder(min, max);
-  const { exclusive } = range;
+  const { min = -Infinity, max = Infinity, exclusive } = range;
+  checkRange(min, max);
   if (exclusive !== undefined && exclusive !== 'min' && exclusive !== 'max' && exclusive !== 'both') {
     throw new TypeError(`exclusive: ${String(exclusive)}`);
   }

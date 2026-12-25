@@ -33,12 +33,12 @@ export function keysOf(object: object, symbols: boolean): PropertyKey[] {
   return keys;
 }
 
-/** Throws unless `mask` is a record: an array or a class instance is no mask. Returns it; `at` names it. */
-export function checkMask(mask: unknown, at: unknown): object {
-  if (!isRecord(mask)) {
-    throw new TypeError(`not a mask: ${String(at)}`);
+/** Throws unless `value` is a record, as a mask is: not an array nor a class instance. Returns it; `name` names it. */
+export function checkRecord(value: unknown, name: unknown): Readonly<Record<PropertyKey, unknown>> {
+  if (!isRecord(value)) {
+    throw new TypeError(`${String(name)}: not a plain object`);
   }
-  return mask;
+  return value;
 }
 
 /**
@@ -50,5 +50,5 @@ export function maskEntry(mask: object, key: PropertyKey): object | true | undef
     return undefined;
   }
   const entry: unknown = (mask as Readonly<Record<PropertyKey, unknown>>)[key];
-  return entry === true || entry === undefined ? entry : checkMask(entry, key);
+  return entry === true || entry === undefined ? entry : checkRecord(entry, key);
 }

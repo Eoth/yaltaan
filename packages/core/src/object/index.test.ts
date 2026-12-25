@@ -211,9 +211,9 @@ test('a refusal names the argument, the option or the mask entry it refuses, in 
   const createMissing = 'array' as never;
   const same = (value: unknown): unknown => value;
   const refusals: readonly (readonly [message: string, ...calls: (() => unknown)[]])[] = [
-    ['not a mask: mask', () => pick({}, 1 as never), () => omit({}, 1 as never), () => redact({}, 1 as never)],
+    ['mask: not a plain object', () => pick({}, 1 as never), () => omit({}, 1 as never), () => redact({}, 1 as never)],
     [
-      'not a mask: a',
+      'a: not a plain object',
       () => pick({ a: 1 }, { a: 1 } as never),
       () => omit({ a: 1 }, { a: 1 } as never),
       () => redact({ a: 1 }, { a: 1 } as never),

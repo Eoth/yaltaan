@@ -37,7 +37,7 @@ export {
   type WriteIssue,
   type WriteOptions,
 } from './access.ts';
-import { checkMask, isPlainArray, isRecord, keysOf, maskEntry } from './mask.ts';
+import { checkRecord, isPlainArray, isRecord, keysOf, maskEntry } from './mask.ts';
 
 // The values a mask cannot walk into: a mask names them whole. A built-in that has a `Symbol.toStringTag` (Map, Set,
 // typed arrays, Temporal objects, promises) is one, as are dates, regular expressions and functions.
@@ -267,7 +267,7 @@ export function pick<T, const M extends Mask<T>>(
   options: MaskOptions = {},
 ): Picked<T, M> {
   const symbols = symbolsOf(options);
-  return choose(value, checkMask(mask, 'mask'), symbols) as Picked<T, M>;
+  return choose(value, checkRecord(mask, 'mask'), symbols) as Picked<T, M>;
 }
 
 /**
@@ -290,7 +290,7 @@ export function omit<T, const M extends Mask<T>>(
   options: MaskOptions = {},
 ): Omitted<T, M> {
   const symbols = symbolsOf(options);
-  return strip(value, checkMask(mask, 'mask'), symbols, false, undefined) as Omitted<T, M>;
+  return strip(value, checkRecord(mask, 'mask'), symbols, false, undefined) as Omitted<T, M>;
 }
 
 /**
@@ -314,7 +314,7 @@ export function redact<T, const M extends Mask<T>, const R = '***'>(
 ): Redacted<T, M, R> {
   const symbols = symbolsOf(options);
   const replacement = 'replacement' in options ? options.replacement : '***';
-  return strip(value, checkMask(mask, 'mask'), symbols, true, replacement) as Redacted<T, M, R>;
+  return strip(value, checkRecord(mask, 'mask'), symbols, true, replacement) as Redacted<T, M, R>;
 }
 
 // The key a callback receives for a field of `T`: a number key is a string at run time.
@@ -401,14 +401,6 @@ export type Defaulted<T, D> = unknown extends T
               >
             : T
         : T;
-
-/** Throws unless `value` is a record: the functions that take one by type refuse anything else at run time too. */
-function checkRecord(value: unknown, name: string): Readonly<Record<PropertyKey, unknown>> {
-  if (!isRecord(value)) {
-    throw new TypeError(`${name}: not a plain object`);
-  }
-  return value;
-}
 
 function checkKey(key: unknown): PropertyKey {
   if (typeof key !== 'string' && typeof key !== 'number' && typeof key !== 'symbol') {
@@ -497,7 +489,7 @@ function combine(base: unknown, overrides: unknown, concat: boolean, symbols: bo
       put(
         copy,
         key,
-        Object.prototype.hasOwnProperty.call(copy, key) ? combine(copy[key], value, concat, symbols) : value,
+        Object.prototype.propertyIsEnumerable.call(copy, key) ? combine(copy[key], value, concat, symbols) : value,
       );
     }
     return copy;

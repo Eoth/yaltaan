@@ -465,10 +465,10 @@ test('a refusal names the option it refuses, or the entry of its mask', () => {
   for (const [options, message] of [
     [{ equality: 'loose' }, 'equality: loose'],
     [{ symbols: 'yes' }, 'symbols: yes'],
-    [{ pick: 1 }, 'not a mask: pick'],
-    [{ omit: 1 }, 'not a mask: omit'],
-    [{ pick: { a: 1 } }, 'not a mask: a'],
-    [{ omit: { a: 1 } }, 'not a mask: a'],
+    [{ pick: 1 }, 'pick: not a plain object'],
+    [{ omit: 1 }, 'omit: not a plain object'],
+    [{ pick: { a: 1 } }, 'a: not a plain object'],
+    [{ omit: { a: 1 } }, 'a: not a plain object'],
   ] as const) {
     assert.throws(() => equal({ a: {} }, { a: {} }, options as never), { name: 'TypeError', message });
   }
