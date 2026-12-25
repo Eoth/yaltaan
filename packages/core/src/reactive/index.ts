@@ -20,8 +20,14 @@
 //     write reached are refreshed in the order of their ids, given at construction, which is a topological order since
 //     a node's dependencies exist before it, unless `rewire` gave it some created after: each node refreshes its
 //     dependencies first, so the values are the same, only the order of listeners is no longer topological; each
-//     listener whose last seen value differs is called, once, in the order of subscription. What a listener writes is
-//     notified in a next pass of the same loop, up to 100 passes.
+//     listener whose last seen value differs is called, once, in the order of subscription, unless it is unsubscribed
+//     by then, a computation of its node included. What a listener writes is notified in a next pass of the same loop,
+//     up to 100 passes.
+//   - A stale node with listeners is in the queue, or in the pass under way, which gives it back when it stops before
+//     its turn: a stale node is never marked again, so out of the queue its listeners would never be told.
+//   - The stack may run out at any call of a function written in JavaScript, never at an assignment or in a method of
+//     `Set` or `Array` that calls none: what walks the graph (marking, refreshing) throws before the value, the
+//     arguments or the epoch it is about to change, and these change together.
 //   - `rewire` replaces the dependencies of a derived node as a write: the node stale and computed again, whatever its
 //     arguments; its watched dependents marked; the nodes a watched node starts to hold marked too, computing nothing,
 //     since a batch may still be writing; refused when a new dependency reaches the node, so the graph stays acyclic,
@@ -57,8 +63,10 @@ export interface ReadableNode<T> {
    *   when nothing in the graph was; otherwise O(n) (n = nodes and edges it depends on), plus one compute per node
    *   whose arguments changed
    * @throws what the compute or the `equals` of this node, or of a node it depends on, threw (the same value)
-   * @throws RangeError when the nodes it depends on are nested deeper than the call stack allows (about 4,800 levels
-   *   on a first read with Node's default stack)
+   * @throws RangeError when the nodes it depends on are nested deeper than the call stack allows (about 4,600 levels
+   *   on a first read with Node's default stack): the next read tries again; or when a compute runs out of stack,
+   *   given more values than it holds (about 125,000 with the same stack) or called from too deep: its node holds that
+   *   error as any other
    * @throws TypeError when called by a compute or an `equals` of a derived node of the same graph, this node's own
    *   included: that node then holds the error, unless its compute catches it
    */
@@ -66,12 +74,13 @@ export interface ReadableNode<T> {
   /**
    * Calls `listener`, without arguments, once a write, or the batch that holds it, has changed what `get` gives
    * (a value or a thrown error, by `Object.is`) from what this listener saw last; never during a batch, and never
-   * after the returned function has been called, unless a computation calls it while a pass refreshes this node.
+   * after the returned function has been called, by a listener or a computation of the same pass included.
    * Subscribing computes a derived node: the listener has seen that.
    * @mutates this
    * @sharing none
    * @complexity O(n) for the first listener (n = nodes and edges it depends on, which it watches from then on), O(1)
    *   for another
+   * @throws TypeError when `listener` is not a function; nothing is then computed or subscribed
    * @throws RangeError when the nodes it depends on are nested deeper than the call stack allows; nothing is then
    *   subscribed
    * @throws TypeError when called by a compute or an `equals` of a derived node of the same graph; nothing is then
@@ -96,9 +105,10 @@ export interface SourceNode<T> extends ReadableNode<T> {
    * @throws what `equals` throws, the value unchanged
    * @throws what a listener throws, once every listener has run: the error itself, or an `AggregateError` of all
    * @throws TypeError when called by a compute or an `equals` of a derived node of the same graph, the value unchanged
+   * @throws RangeError when the call stack ends before the watched nodes it reaches are marked, the value unchanged
    * @throws RangeError when listeners write in each of 100 passes of notifications, the hundredth reaching a watched
-   *   node, after the errors of listeners (all in an `AggregateError`); the notifications left wait for the next write
-   *   that changes a value, or batch
+   *   node, or when the call stack ends in a pass, the value written, after the errors of listeners (all in an
+   *   `AggregateError`); the notifications left wait for the next write that changes a value, or batch
    */
   set(value: T): void;
 }
@@ -170,8 +180,8 @@ export interface Graph {
    * @throws what `run` throws, once its writes are notified; with errors of listeners, all in an `AggregateError`
    * @throws what a listener throws, once every listener has run: the error itself, or an `AggregateError` of all
    * @throws RangeError when listeners write in each of 100 passes of notifications, the hundredth reaching a watched
-   *   node, after the other errors (all in an `AggregateError`); the notifications left wait for the next write that
-   *   changes a value, or batch
+   *   node, or when the call stack ends in a pass, after the other errors (all in an `AggregateError`); the
+   *   notifications left wait for the next write that changes a value, or batch
    */
   batch<R>(run: () => R): R;
 }
@@ -183,7 +193,8 @@ type Compute = (...values: unknown[]) => unknown;
 // is two subscriptions, each removed by its own function, and one subscribed in the middle of a batch is told only of
 // what changes after.
 interface Subscription {
-  readonly listener: Listener;
+  /** None once unsubscribed: a pass that has just taken the subscription calls nothing. */
+  listener: Listener | undefined;
   value: unknown;
   failed: boolean | undefined;
 }
@@ -280,6 +291,8 @@ class GraphNode<T> implements ReadableNode<T> {
   }
 
   subscribe(listener: Listener): () => void {
+    // Calls nothing, and throws a TypeError when `listener` is not a function (ECMA-262 §23.1.3.15, step 3).
+    NONE.forEach(listener);
     // Computed before anything holds the node: a chain too deep for the stack throws here, and nothing is subscribed.
     refresh(this);
     observe(this);
@@ -287,6 +300,7 @@ class GraphNode<T> implements ReadableNode<T> {
     (this.listeners ??= new Set()).add(subscription);
     return () => {
       if (this.listeners!.delete(subscription)) {
+        subscription.listener = undefined;
         unobserve(this);
       }
     };
@@ -301,12 +315,10 @@ class Source<T> extends GraphNode<T> implements SourceNode<T> {
     if (equals(this.value, value)) {
       return;
     }
+    // Before the value: a stack that runs out there leaves it as it was.
+    mark(this);
     this.value = value;
     graph.epoch++;
-    if (this.listeners?.size) {
-      graph.queue.add(this);
-    }
-    mark(this);
     if (!graph.depth) {
       flush(graph);
     }
@@ -328,7 +340,8 @@ function observe(node: GraphNode<unknown>): void {
   }
 }
 
-// Lets go of a node no longer watched, and of its dependencies that it alone watched.
+// Lets go of a node no longer watched, and of its dependencies that it alone watched. Here and in `observe`, a stack
+// that runs out half-way leaves nodes watched for nobody: held by their dependencies, never computed for that.
 function unobserve(node: GraphNode<unknown>): void {
   if (!watched(node)) {
     for (const dep of node.deps ?? NONE) {
@@ -341,79 +354,81 @@ function unobserve(node: GraphNode<unknown>): void {
   }
 }
 
+// Queues a node and marks its watched dependents, the furthest first: when the stack runs out half-way, no node is
+// stale without its own dependents being so, and those marked for nothing refresh to the value they had.
 function mark(node: GraphNode<unknown>): void {
+  if (node.listeners?.size) {
+    node.graph.queue.add(node);
+  }
   for (const observer of node.observers ?? NONE) {
     if (observer.epoch) {
-      observer.epoch = STALE;
-      if (observer.listeners?.size) {
-        observer.graph.queue.add(observer);
-      }
       mark(observer);
+      observer.epoch = STALE;
     }
   }
 }
 
 function refresh(node: GraphNode<unknown>): void {
-  const { graph, deps, compute } = node;
+  const { graph, deps, compute, equals } = node;
   if (graph.computing) {
     throw new TypeError('a computation reads or writes a node of this graph');
   }
-  if (!compute || node.epoch === graph.epoch || (node.epoch && watched(node))) {
-    return;
-  }
-  const previous = node.args;
-  let same = !!previous;
-  let failure: GraphNode<unknown> | undefined;
-  for (let index = 0; index < deps!.length; index++) {
-    const dep = deps![index]!;
-    refresh(dep);
-    if (dep.failed) {
-      failure ??= dep;
+  if (deps && node.epoch !== graph.epoch && !(node.epoch && watched(node))) {
+    const previous = node.args;
+    let same: unknown = previous;
+    let failure: GraphNode<unknown> | undefined;
+    for (let index = 0; index < deps.length; index++) {
+      const dep = deps[index]!;
+      refresh(dep);
+      if (dep.failed) {
+        failure ??= dep;
+        same = undefined;
+      }
+      same &&= Object.is(dep.value, previous![index]);
     }
-    same &&= !dep.failed && Object.is(dep.value, previous![index]);
-  }
-  node.epoch = graph.epoch;
-  if (same) {
-    return;
-  }
-  if (!failure) {
-    // Built only to compute: a validation that finds the same arguments allocates nothing.
-    const args = deps!.map((dep) => dep.value);
-    node.args = args;
-    graph.computing++;
-    try {
-      settle(node, compute(...args), false);
-    } catch (error) {
-      settle(node, error, true);
+    if (!same) {
+      let value: unknown;
+      let failed = true;
+      let args: unknown[] | undefined;
+      if (failure) {
+        value = failure.value;
+      } else {
+        // Built only to compute: a validation that finds the same arguments allocates nothing.
+        args = deps.map((dep) => dep.value);
+        graph.computing++;
+        try {
+          value = compute!(...args);
+          if (node.failed === false && equals(node.value, value)) {
+            value = node.value;
+          }
+          failed = false;
+        } catch (error) {
+          value = error;
+        }
+        graph.computing--;
+      }
+      node.args = args;
+      node.value = value;
+      node.failed = failed;
     }
-    graph.computing--;
-  } else {
-    node.args = undefined;
-    settle(node, failure.value, true);
-  }
-}
-
-function settle(node: GraphNode<unknown>, value: unknown, failed: boolean): void {
-  const { equals } = node;
-  if (failed || node.failed !== false || !equals(node.value, value)) {
-    node.value = value;
-    node.failed = failed;
+    node.epoch = graph.epoch;
   }
 }
 
 // Called outside any batch, at depth 0: depth then counts the passes, so that what listeners write waits for the next
-// pass, and a listener that writes in every pass stops the loop after the hundredth, the queue left as it is. A batch
-// that a computation opens and closes leaves the queue too: refreshing a node there would throw, and a node taken out
-// of the queue stale would never be queued again.
+// pass. Two things stop the loop, a listener that writes in every pass, after the hundredth, and a stack that runs out:
+// the pass then puts its nodes back in the queue, those already told included, which have nothing more to hear. A batch
+// that a computation opens and closes leaves the queue too: refreshing a node there would throw.
 function flush(graph: ReactiveGraph, errors?: unknown[]): void {
-  try {
-    while (graph.queue.size && !graph.computing) {
+  const { queue } = graph;
+  while (queue.size && !graph.computing) {
+    const nodes = [...queue];
+    try {
       if (++graph.depth > 100) {
-        (errors ??= []).push(new RangeError('listeners of this graph still write after 100 passes'));
-        break;
+        throw new RangeError('listeners of this graph still write after 100 passes');
       }
-      const nodes = [...graph.queue].sort((a, b) => a.id - b.id);
-      graph.queue.clear();
+      nodes.sort((a, b) => a.id - b.id);
+      queue.clear();
       for (const node of nodes) {
         // Iterated live: a subscription removed during the pass is skipped, one added has seen the current value, and
         // the node is refreshed for each, as a listener before may have written.
@@ -424,17 +439,22 @@ function flush(graph: ReactiveGraph, errors?: unknown[]): void {
             subscription.failed = node.failed;
             const { listener } = subscription;
             try {
-              listener();
+              listener?.();
             } catch (error) {
               (errors ??= []).push(error);
             }
           }
         }
       }
+    } catch (error) {
+      (errors ??= []).push(error);
+      for (const node of nodes) {
+        queue.add(node);
+      }
+      break;
     }
-  } finally {
-    graph.depth = 0;
   }
+  graph.depth = 0;
   if (errors) {
     throw errors.length === 1 ? errors[0] : new AggregateError(errors, 'listeners of this graph threw');
   }
@@ -456,9 +476,9 @@ function flush(graph: ReactiveGraph, errors?: unknown[]): void {
  *   computes nothing itself
  * @throws TypeError when `node` is not a derived node, a dependency is not a node of its graph, or depends on `node`
  *   or is `node`; when called by a computation of the graph; nothing changed
- * @throws RangeError when the new dependencies are nested deeper than the call stack allows; nothing changed, unless
- *   only the nodes that start being watched are that deep
- * @throws what a listener throws, as `set` throws it, `node` rewired
+ * @throws RangeError when the call stack ends before the new dependencies are walked and the watched nodes that depend
+ *   on `node` marked, nothing changed
+ * @throws what a listener throws, or a `RangeError`, as `set` throws them, `node` rewired
  * @since 0.3
  * @experimental
  * @example
@@ -470,7 +490,7 @@ function flush(graph: ReactiveGraph, errors?: unknown[]): void {
  */
 export function rewire(node: ReadableNode<unknown>, deps: readonly ReadableNode<unknown>[]): void {
   const target = node as GraphNode<unknown>;
-  if (!(node instanceof GraphNode) || !target.compute) {
+  if (!(node instanceof GraphNode) || !target.deps) {
     throw new TypeError('only a derived node is rewired');
   }
   const { graph } = target;
@@ -495,13 +515,12 @@ export function rewire(node: ReadableNode<unknown>, deps: readonly ReadableNode<
     }
     walk(dep);
   }
-  const old = target.deps!;
   const held = watched(target);
-  Object.assign(target, { deps: next, args: undefined, epoch: STALE });
-  graph.epoch++;
+  const kept = new Set(next);
   if (held) {
-    // Held without being computed, as a batch may still be writing: a node that starts being watched is marked, so
-    // that the next read, or the notification, refreshes it.
+    mark(target);
+    // Held without being computed, as a batch may still be writing: a node that starts being watched is stale, so that
+    // the next read, or the notification, refreshes it.
     const hold = (node: GraphNode<unknown>): void => {
       if (!watched(node)) {
         node.epoch = STALE;
@@ -511,20 +530,22 @@ export function rewire(node: ReadableNode<unknown>, deps: readonly ReadableNode<
         }
       }
     };
-    for (const dep of next) {
-      hold(dep);
+    kept.forEach(hold);
+  }
+  // A stack that runs out has thrown by now, or lets go below of a part of the old dependencies only: the node changes
+  // whole, or not at all.
+  const old = target.deps;
+  Object.assign(target, { deps: next, args: undefined, epoch: STALE });
+  graph.epoch++;
+  if (held) {
+    for (const dep of kept) {
       (dep.observers ??= new Set()).add(target);
     }
-    const kept = new Set(next);
     for (const dep of old) {
       if (!kept.has(dep) && dep.observers!.delete(target)) {
         unobserve(dep);
       }
     }
-    if (target.listeners?.size) {
-      graph.queue.add(target);
-    }
-    mark(target);
   }
   if (!graph.depth) {
     flush(graph);

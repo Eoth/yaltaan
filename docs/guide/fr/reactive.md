@@ -25,7 +25,7 @@ total.get(); // → 45
 
 ## Suivre une valeur
 
-`subscribe` appelle sa fonction d'écoute, sans argument, après une écriture qui a changé la valeur ; la fonction la lit avec `get`. Il rend la fonction qui l'arrête. À travers un losange, ici le total qui dépend du prix directement et par la taxe, l'écoute ne voit que l'état final : jamais le nouveau prix avec l'ancienne taxe.
+`subscribe` appelle sa fonction d'écoute, sans argument, après une écriture qui a changé la valeur ; la fonction la lit avec `get`. Il rend la fonction qui l'arrête : une fois celle-ci appelée, d'où que ce soit, l'écoute ne l'est plus. À travers un losange, ici le total qui dépend du prix directement et par la taxe, l'écoute ne voit que l'état final : jamais le nouveau prix avec l'ancienne taxe.
 
 ```ts
 import { createGraph } from '@yaltaan/core/reactive';
@@ -186,6 +186,9 @@ export function nodeRef<T>(node: ReadableNode<T>): Ref<T> {
 - Une écoute n'est appelée que si la valeur diffère de celle qu'elle a vue en dernier : une valeur changée puis remise avant la fin d'un batch ne prévient personne. Les écoutes passent après les écritures, jamais au milieu d'un batch, chacune au plus une fois par passe, dans l'ordre de création de leurs nœuds, puis dans l'ordre d'abonnement : une écriture ou un batch fait une passe, et ce que les écoutes écrivent pendant une passe fait la suivante.
 - Une écoute qui lève une exception n'arrête pas les autres ; l'écriture relève ensuite cette erreur, ou une `AggregateError` de toutes.
 - Des écoutes qui écrivent sans cesse sont arrêtées après 100 passes : l'écriture lève une `RangeError`, après les erreurs des écoutes, et les notifications restantes attendent l'écriture ou le batch suivant.
+- Une pile d'appels qui s'épuise lève aussi une `RangeError`, et ne perd rien : ou bien l'écriture n'est pas faite, ou bien elle l'est, et ses notifications attendent l'écriture ou le batch suivant ; `get` dit laquelle des deux. Un calcul à qui la place manque garde cette erreur, comme toute autre, jusqu'à ce qu'une dépendance change.
+- Deux tailles sont celles de la pile : environ 4 600 valeurs dérivées l'une de l'autre, lues pour la première fois, et environ 125 000 dépendances pour une seule valeur, chacune un argument de son calcul, avec la pile par défaut de Node. Bien avant l'une ou l'autre, dérivez les totaux de sous-totaux : une écriture calcule alors moins.
+- `subscribe` lève une `TypeError` quand l'écoute n'est pas une fonction. Un calcul ou un `equals` qui n'en est pas une se voit là où il est appelé pour la première fois.
 - `get` et `subscribe` sont des méthodes, le contrat de `useSyncExternalStore` de React : passez-lui `(listener) => node.subscribe(listener)` et `() => node.get()`, construites une fois par nœud.
 - Toutes les dépendances appartiennent au même graphe, et deux graphes n'attendent jamais les batchs l'un de l'autre : construisez sur un seul graphe ce qui doit changer ensemble.
 - `createGraph` pèse moins de 1 000 octets minifié et compressé par brotli, et `rewire` environ 250 de plus là où il est importé.

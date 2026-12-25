@@ -314,6 +314,53 @@ test('each subscription is its own: removed once by its own function, never call
   assert.deepEqual(order, ['early']);
 });
 
+test('a subscription that a computation ends while the pass refreshes its node: its listener is not called', () => {
+  const graph = createGraph();
+  const a = graph.source(0);
+  const heard: string[] = [];
+  let stop = (): void => {};
+  const node = graph.derived([a], (value) => {
+    if (value === 1) {
+      stop();
+    }
+    return value;
+  });
+  stop = node.subscribe(() => heard.push('ended'));
+  node.subscribe(() => heard.push('kept'));
+  a.set(1);
+  assert.deepEqual(heard, ['kept']);
+  a.set(2);
+  assert.deepEqual(heard, ['kept', 'kept']);
+});
+
+test('a listener that is not a function is refused by subscribe, which computes and holds nothing', () => {
+  const graph = createGraph();
+  const a = graph.source(1);
+  const double = recorder((value: number) => value * 2);
+  const doubled = graph.derived([a], double.compute);
+  for (const listener of [undefined, null, 0, 'listener', {}, []] as unknown as (() => void)[]) {
+    assert.throws(() => a.subscribe(listener), TypeError);
+    assert.throws(() => doubled.subscribe(listener), TypeError);
+  }
+  assert.deepEqual(double.calls, []);
+  a.set(2);
+  assert.deepEqual(double.calls, [], 'nothing watches the node');
+});
+
+test('a compute or an equals that is not a function shows where it is first called, never as a value', () => {
+  const graph = createGraph();
+  const a = graph.source(1);
+  for (const given of [undefined, null, 0, {}] as unknown as (() => number)[]) {
+    const node = graph.derived([a], given);
+    const refused = seenOrThrown(node);
+    assert.ok(refused instanceof TypeError);
+    assert.equal(seenOrThrown(node), refused, 'held as the error of the node');
+  }
+  const compared = graph.source(1, { equals: 0 as unknown as () => boolean });
+  assert.throws(() => compared.set(2), TypeError);
+  assert.equal(compared.get(), 1);
+});
+
 test('a listener is called without this nor arguments', () => {
   const graph = createGraph();
   const a = graph.source(0);
@@ -930,6 +977,38 @@ test('a chain of 1,000 nodes reads and recomputes', () => {
   assert.equal(end.get(), 1000);
   source.set(1);
   assert.equal(end.get(), 1001);
+});
+
+test('60,000 dependencies compute; past what the stack holds as arguments, the node holds a RangeError', () => {
+  const graph = createGraph();
+  const all = Array.from({ length: 300_000 }, () => graph.source(1));
+  const count = graph.derived(all.slice(0, 60_000), (...values: number[]) => values.length);
+  assert.equal(count.get(), 60_000);
+  rewire(count, all);
+  const refused = seenOrThrown(count);
+  assert.ok(refused instanceof RangeError);
+  assert.equal(seenOrThrown(count), refused);
+  rewire(count, all.slice(0, 3));
+  assert.equal(count.get(), 3, 'until its dependencies change');
+});
+
+test('a write that reaches watched nodes nested deeper than the stack is refused, and changes nothing', () => {
+  const graph = createGraph();
+  const source = graph.source(0);
+  let calls = 0;
+  let end: ReadableNode<number> = source;
+  // Subscribed one after the other, each finds the one below computed: no call goes deep before the write.
+  for (let level = 0; level < 30_000; level++) {
+    end = graph.derived([end], (value) => value + 1);
+    end.subscribe(() => (calls += 1));
+  }
+  assert.throws(() => source.set(1), RangeError);
+  assert.equal(source.get(), 0);
+  assert.equal(end.get(), 30_000);
+  const other = graph.source(0);
+  other.subscribe(() => (calls += 1));
+  other.set(1);
+  assert.equal(calls, 1, 'the graph goes on, and tells nobody of what did not change');
 });
 
 test('types: values inferred from the dependencies, set only on a source', () => {

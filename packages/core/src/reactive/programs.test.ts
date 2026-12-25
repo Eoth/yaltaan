@@ -2,8 +2,9 @@
 // file holds no test. A program builds a few sources, then derived nodes over nodes built before them, so that its
 // graph is acyclic in creation order as every graph is, and runs steps that write, read, subscribe, unsubscribe and
 // batch, nested batches included, and that rewire a derived node to any nodes, which may close a cycle that the graph
-// must refuse; for the laws only, its listeners may also write, throw or unsubscribe. Values are small integers, so
-// that sums meet, come back and divide by three; the judge adds `NaN` and `-0`.
+// must refuse; for the laws only, its listeners may also write, throw or unsubscribe; for the judge only, its
+// computations may unsubscribe. Values are small integers, so that sums meet, come back and divide by three; the judge
+// adds `NaN` and `-0`.
 import { fc } from '@yaltaan/testing';
 
 /** What a derived node computes from the values of its dependencies. */
@@ -15,6 +16,8 @@ export interface DerivedSpec {
   /** Ids of earlier nodes, duplicates allowed: sources are `0` to `sources.length - 1`, then derived nodes in order. */
   readonly deps: readonly number[];
   readonly kind: Kind;
+  /** The subscription, by its order, that its computation ends when the sum of its arguments is odd. */
+  readonly stops?: number | undefined;
 }
 
 /** What a listener does once it has read its node. */
@@ -149,6 +152,60 @@ export function programs(values: fc.Arbitrary<number>, reactions = false): fc.Ar
         derived,
         steps: fc.array(step, { minLength: 4, maxLength: 40, size: 'medium' }),
       });
+    }),
+  );
+}
+
+/**
+ * Programs whose computations end subscriptions, each to the node computed or to one that depends on it: the
+ * computation then always runs before the listener would be called, in whatever order a library refreshes its nodes.
+ * Every subscription comes first, and writes come one by one, so that a node computes when its arguments changed, and
+ * only then, whatever a library compares.
+ */
+export function stoppingPrograms(values: fc.Arbitrary<number>): fc.Arbitrary<Program> {
+  return fc.integer({ min: 1, max: 3 }).chain((sourceCount) =>
+    fc.integer({ min: 1, max: 6 }).chain((derivedCount) => {
+      const total = sourceCount + derivedCount;
+      const node = fc.nat({ max: total - 1 });
+      return fc
+        .record({
+          sources: fc.array(values, { minLength: sourceCount, maxLength: sourceCount }),
+          derived: fc.tuple(
+            ...Array.from({ length: derivedCount }, (_, index) =>
+              fc.record({
+                deps: fc.array(fc.nat({ max: sourceCount + index - 1 }), { minLength: 1, maxLength: 3 }),
+                kind: fc.constantFrom(...KINDS),
+                pick: fc.option(fc.nat(), { nil: undefined, freq: 3 }),
+              }),
+            ),
+          ),
+          watched: fc.array(node, { minLength: 1, maxLength: 8 }),
+          steps: fc.array(
+            fc.oneof(
+              { arbitrary: fc.record({ op: fc.constant('get' as const), node }), weight: 1 },
+              {
+                arbitrary: fc.record({
+                  op: fc.constant('set' as const),
+                  node: fc.nat({ max: sourceCount - 1 }),
+                  value: values,
+                }),
+                weight: 4,
+              },
+            ),
+            { minLength: 4, maxLength: 20, size: 'medium' },
+          ),
+        })
+        .map(({ sources, derived, watched, steps }) => {
+          const deps = [...sources.map(() => []), ...derived.map((spec) => spec.deps)];
+          return {
+            sources,
+            derived: derived.map(({ pick, ...spec }, index) => {
+              const above = watched.flatMap((id, order) => (reaches(deps, [id], sourceCount + index) ? [order] : []));
+              return { ...spec, stops: pick === undefined ? undefined : above[pick % Math.max(1, above.length)] };
+            }),
+            steps: [...watched.map((id): Step => ({ op: 'subscribe', node: id })), ...steps],
+          };
+        });
     }),
   );
 }

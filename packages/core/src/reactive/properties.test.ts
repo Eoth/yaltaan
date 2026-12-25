@@ -20,13 +20,12 @@
 //   - rewiring: a rewire is a write, judged by the laws above, after which the node computes again even on the same
 //     arguments; it computes nothing itself, so that a batch still writing is never read; one whose new dependencies
 //     reach the node throws a `TypeError` and changes nothing.
-// Blind spots: values are small integers, `NaN` and `-0`, compared by `Object.is`, so `equals` is left to the
-// examples of index.test.ts (with an `equals` of its own, a node's value depends on when it was last read, which no
-// naive model gives); once a listener writes a change, which listeners a pass holds is left to the examples, as the
-// model knows no passes: a listener skipped and unsubscribed later in the same notification goes unseen; the bound of
-// 100 passes is checked here from below and through each listener's calls, and exactly by the examples; computations
-// never read, write or batch the graph, so its guards are left to the examples too; and so is the cost of a step,
-// which the scale tests of index.test.ts judge.
+// Blind spots, left to passes.test.ts, whose second graph knows what this model does not, when a node is evaluated and
+// which nodes a pass holds: `equals`, since a node's value then depends on when it was last read; which listeners a
+// pass holds once a listener has written, a listener skipped and unsubscribed later in the same notification going
+// unseen here; the bound of 100 passes, checked here from below and through each listener's calls; computations that
+// read, write, batch or unsubscribe; a stack that runs out. The cost of a step is left to the scale tests of
+// index.test.ts.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 

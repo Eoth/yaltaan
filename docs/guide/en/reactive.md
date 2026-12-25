@@ -25,7 +25,7 @@ total.get(); // → 45
 
 ## Watching a value
 
-`subscribe` calls its listener, without arguments, after a write that changed the value; the listener reads it with `get`. It returns the function that stops it. Through a diamond, here the total that depends on the price directly and through the tax, a listener sees only the final state: never the new price with the old tax.
+`subscribe` calls its listener, without arguments, after a write that changed the value; the listener reads it with `get`. It returns the function that stops it: once called, wherever from, the listener is not called again. Through a diamond, here the total that depends on the price directly and through the tax, a listener sees only the final state: never the new price with the old tax.
 
 ```ts
 import { createGraph } from '@yaltaan/core/reactive';
@@ -186,6 +186,9 @@ export function nodeRef<T>(node: ReadableNode<T>): Ref<T> {
 - A listener is called only when the value differs from the one it last saw: a value changed and set back before the end of a batch notifies nobody. Listeners run after the writes, never in the middle of a batch, each at most once per pass, by creation order of their nodes, then by order of subscription: a write or a batch makes one pass, and what listeners write in a pass makes the next.
 - A listener that throws stops no other; the write then throws that error, or an `AggregateError` of all.
 - Listeners that keep writing are stopped after 100 passes: the write throws a `RangeError`, after the errors of listeners, and the notifications left wait for the next write or batch.
+- A call stack that runs out throws a `RangeError` too, and loses nothing: either the write is not made, or it is, and its notifications wait for the next write or batch; `get` tells which. A computation that lacks the room keeps that error, like any other, until a dependency changes.
+- Two sizes are those of the stack: about 4,600 values derived one from the other, read for the first time, and about 125,000 dependencies for one value, each an argument of its computation, with Node's default stack. Far below either, derive totals from subtotals: a write then computes less.
+- `subscribe` throws a `TypeError` when its listener is not a function. A computation or an `equals` that is not one shows where it is first called.
 - `get` and `subscribe` are methods, the contract of React's `useSyncExternalStore`: pass it `(listener) => node.subscribe(listener)` and `() => node.get()`, built once per node.
 - Every dependency belongs to the same graph, and two graphs never wait for each other's batches: build on one graph what must change together.
 - `createGraph` weighs under 1,000 bytes minified and compressed with brotli, and `rewire` about 250 more where it is imported.

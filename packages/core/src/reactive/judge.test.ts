@@ -1,18 +1,21 @@
 // The reactive graph against @preact/signals-core, on the random programs of programs.test.ts (see the judge in
 // @yaltaan/testing): a source is a `signal`, a derived node a `computed` that reads its dependencies in order, a
 // subscription an `effect` that reads the node (its first run, at creation, is not a notification), a batch a `batch`,
-// and a rewire a write of the signal that holds the list of nodes the `computed` reads, a cycle left out of both.
+// and a rewire a write of the signal that holds the list of nodes the `computed` reads, a cycle left out of both. In a
+// quarter of the programs, computations end subscriptions of their own node or of those that depend on it.
 // Each program gives, step by step, what every read returned (the value, or the message of the error thrown) and which
 // listeners were called with what they read. Listeners are compared as a set per step: the order of preact's effects is
 // its own, and ours (creation order of the nodes, then order of subscription) is judged by the laws.
-// Blind spots: compute counts (preact computes on its own schedule: laziness is judged by the laws); listeners that
-// write, throw or unsubscribe; `equals`, which preact does not have.
+// Blind spots, all judged by the laws or by passes.test.ts: compute counts (preact computes on its own schedule);
+// listeners that write, throw or unsubscribe, which preact tells in another order; computations that do anything else
+// than unsubscribe (preact lets them read, and write from an effect); `equals`, which preact does not have; a stack
+// that runs out.
 import { batch, computed, effect, signal, type ReadonlySignal, type Signal } from '@preact/signals-core';
 
 import { createJudge, fc } from '@yaltaan/testing';
 
 import { createGraph, rewire, type ReadableNode, type SourceNode } from './index.ts';
-import { apply, ComputeError, programs, reaches, type Program, type Step } from './programs.test.ts';
+import { apply, ComputeError, programs, reaches, stoppingPrograms, type Program, type Step } from './programs.test.ts';
 
 const judge = createJudge(new URL('./index.ts', import.meta.url), '@preact/signals-core');
 
@@ -43,17 +46,22 @@ function outcomeOf(read: () => number): Outcome {
 
 function trace<N>(program: Program, engine: Engine<N>): StepTrace[] {
   const nodes: N[] = program.sources.map((value) => engine.source(value));
+  const unsubscribes: (() => void)[] = [];
   for (const spec of program.derived) {
     const error = new ComputeError(`node ${nodes.length}`);
     nodes.push(
       engine.derived(
         spec.deps.map((dep) => nodes[dep]!),
-        (values) => apply(spec.kind, values, error),
+        (values) => {
+          if (spec.stops !== undefined && Math.abs(values.reduce((sum, value) => sum + value, 0) % 2) === 1) {
+            unsubscribes[spec.stops]?.();
+          }
+          return apply(spec.kind, values, error);
+        },
       ),
     );
   }
   const deps: (readonly number[])[] = [...program.sources.map(() => []), ...program.derived.map((spec) => spec.deps)];
-  const unsubscribes: (() => void)[] = [];
   const steps: StepTrace[] = [];
   let current: StepTrace = { reads: [], notified: [] };
   const run = (step: Step): void => {
@@ -172,7 +180,7 @@ const values = fc.oneof(
 );
 
 judge.compare('createGraph', {
-  input: programs(values),
+  input: fc.oneof({ arbitrary: programs(values), weight: 3 }, { arbitrary: stoppingPrograms(values), weight: 1 }),
   ours,
   theirs: (program) => theirs(program, true),
   differences: [

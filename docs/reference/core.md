@@ -2792,8 +2792,8 @@ export interface Graph {
      * @throws what `run` throws, once its writes are notified; with errors of listeners, all in an `AggregateError`
      * @throws what a listener throws, once every listener has run: the error itself, or an `AggregateError` of all
      * @throws RangeError when listeners write in each of 100 passes of notifications, the hundredth reaching a watched
-     *   node, after the other errors (all in an `AggregateError`); the notifications left wait for the next write that
-     *   changes a value, or batch
+     *   node, or when the call stack ends in a pass, after the other errors (all in an `AggregateError`); the
+     *   notifications left wait for the next write that changes a value, or batch
      */
     batch<R>(run: () => R): R;
 }
@@ -2821,7 +2821,7 @@ batch<R>(run: () => R): R;
 | `@complexity` | O(1), plus `run`, plus the notification passes over the watched nodes its writes reached (at most 100) |
 | `@throws` | what `run` throws, once its writes are notified; with errors of listeners, all in an `AggregateError` |
 | `@throws` | what a listener throws, once every listener has run: the error itself, or an `AggregateError` of all |
-| `@throws` | RangeError when listeners write in each of 100 passes of notifications, the hundredth reaching a watched node, after the other errors (all in an `AggregateError`); the notifications left wait for the next write that changes a value, or batch |
+| `@throws` | RangeError when listeners write in each of 100 passes of notifications, the hundredth reaching a watched node, or when the call stack ends in a pass, after the other errors (all in an `AggregateError`); the notifications left wait for the next write that changes a value, or batch |
 
 #### `Graph.derived`
 
@@ -2943,8 +2943,10 @@ export interface ReadableNode<T> {
      *   when nothing in the graph was; otherwise O(n) (n = nodes and edges it depends on), plus one compute per node
      *   whose arguments changed
      * @throws what the compute or the `equals` of this node, or of a node it depends on, threw (the same value)
-     * @throws RangeError when the nodes it depends on are nested deeper than the call stack allows (about 4,800 levels
-     *   on a first read with Node's default stack)
+     * @throws RangeError when the nodes it depends on are nested deeper than the call stack allows (about 4,600 levels
+     *   on a first read with Node's default stack): the next read tries again; or when a compute runs out of stack,
+     *   given more values than it holds (about 125,000 with the same stack) or called from too deep: its node holds that
+     *   error as any other
      * @throws TypeError when called by a compute or an `equals` of a derived node of the same graph, this node's own
      *   included: that node then holds the error, unless its compute catches it
      */
@@ -2952,12 +2954,13 @@ export interface ReadableNode<T> {
     /**
      * Calls `listener`, without arguments, once a write, or the batch that holds it, has changed what `get` gives
      * (a value or a thrown error, by `Object.is`) from what this listener saw last; never during a batch, and never
-     * after the returned function has been called, unless a computation calls it while a pass refreshes this node.
+     * after the returned function has been called, by a listener or a computation of the same pass included.
      * Subscribing computes a derived node: the listener has seen that.
      * @mutates this
      * @sharing none
      * @complexity O(n) for the first listener (n = nodes and edges it depends on, which it watches from then on), O(1)
      *   for another
+     * @throws TypeError when `listener` is not a function; nothing is then computed or subscribed
      * @throws RangeError when the nodes it depends on are nested deeper than the call stack allows; nothing is then
      *   subscribed
      * @throws TypeError when called by a compute or an `equals` of a derived node of the same graph; nothing is then
@@ -2988,14 +2991,14 @@ get(): T;
 | `@sharing` | none |
 | `@complexity` | O(1) for a source, for a watched node when nothing it depends on was written since, and for any node when nothing in the graph was; otherwise O(n) (n = nodes and edges it depends on), plus one compute per node whose arguments changed |
 | `@throws` | what the compute or the `equals` of this node, or of a node it depends on, threw (the same value) |
-| `@throws` | RangeError when the nodes it depends on are nested deeper than the call stack allows (about 4,800 levels on a first read with Node's default stack) |
+| `@throws` | RangeError when the nodes it depends on are nested deeper than the call stack allows (about 4,600 levels on a first read with Node's default stack): the next read tries again; or when a compute runs out of stack, given more values than it holds (about 125,000 with the same stack) or called from too deep: its node holds that error as any other |
 | `@throws` | TypeError when called by a compute or an `equals` of a derived node of the same graph, this node's own included: that node then holds the error, unless its compute catches it |
 
 #### `ReadableNode.subscribe`
 
 A member.
 
-Calls `listener`, without arguments, once a write, or the batch that holds it, has changed what `get` gives (a value or a thrown error, by `Object.is`) from what this listener saw last; never during a batch, and never after the returned function has been called, unless a computation calls it while a pass refreshes this node. Subscribing computes a derived node: the listener has seen that.
+Calls `listener`, without arguments, once a write, or the batch that holds it, has changed what `get` gives (a value or a thrown error, by `Object.is`) from what this listener saw last; never during a batch, and never after the returned function has been called, by a listener or a computation of the same pass included. Subscribing computes a derived node: the listener has seen that.
 
 ```ts
 subscribe(listener: () => void): () => void;
@@ -3006,6 +3009,7 @@ subscribe(listener: () => void): () => void;
 | `@mutates` | this |
 | `@sharing` | none |
 | `@complexity` | O(n) for the first listener (n = nodes and edges it depends on, which it watches from then on), O(1) for another |
+| `@throws` | TypeError when `listener` is not a function; nothing is then computed or subscribed |
 | `@throws` | RangeError when the nodes it depends on are nested deeper than the call stack allows; nothing is then subscribed |
 | `@throws` | TypeError when called by a compute or an `equals` of a derived node of the same graph; nothing is then subscribed |
 
@@ -3027,9 +3031,10 @@ export interface SourceNode<T> extends ReadableNode<T> {
      * @throws what `equals` throws, the value unchanged
      * @throws what a listener throws, once every listener has run: the error itself, or an `AggregateError` of all
      * @throws TypeError when called by a compute or an `equals` of a derived node of the same graph, the value unchanged
+     * @throws RangeError when the call stack ends before the watched nodes it reaches are marked, the value unchanged
      * @throws RangeError when listeners write in each of 100 passes of notifications, the hundredth reaching a watched
-     *   node, after the errors of listeners (all in an `AggregateError`); the notifications left wait for the next write
-     *   that changes a value, or batch
+     *   node, or when the call stack ends in a pass, the value written, after the errors of listeners (all in an
+     *   `AggregateError`); the notifications left wait for the next write that changes a value, or batch
      */
     set(value: T): void;
 }
@@ -3058,7 +3063,8 @@ set(value: T): void;
 | `@throws` | what `equals` throws, the value unchanged |
 | `@throws` | what a listener throws, once every listener has run: the error itself, or an `AggregateError` of all |
 | `@throws` | TypeError when called by a compute or an `equals` of a derived node of the same graph, the value unchanged |
-| `@throws` | RangeError when listeners write in each of 100 passes of notifications, the hundredth reaching a watched node, after the errors of listeners (all in an `AggregateError`); the notifications left wait for the next write that changes a value, or batch |
+| `@throws` | RangeError when the call stack ends before the watched nodes it reaches are marked, the value unchanged |
+| `@throws` | RangeError when listeners write in each of 100 passes of notifications, the hundredth reaching a watched node, or when the call stack ends in a pass, the value written, after the errors of listeners (all in an `AggregateError`); the notifications left wait for the next write that changes a value, or batch |
 
 ### `createGraph`
 
@@ -3105,8 +3111,8 @@ export declare function rewire(node: ReadableNode<unknown>, deps: readonly Reada
 | `@sharing` | structural |
 | `@complexity` | O(d + r) (d = number of dependencies, old and new; r = nodes and edges the new dependencies depend on, walked to refuse a cycle, and those that only the old ones made watched), plus the notifications of the graph; it computes nothing itself |
 | `@throws` | TypeError when `node` is not a derived node, a dependency is not a node of its graph, or depends on `node` or is `node`; when called by a computation of the graph; nothing changed |
-| `@throws` | RangeError when the new dependencies are nested deeper than the call stack allows; nothing changed, unless only the nodes that start being watched are that deep |
-| `@throws` | what a listener throws, as `set` throws it, `node` rewired |
+| `@throws` | RangeError when the call stack ends before the new dependencies are walked and the watched nodes that depend on `node` marked, nothing changed |
+| `@throws` | what a listener throws, or a `RangeError`, as `set` throws them, `node` rewired |
 | `@since` | 0.3 |
 | `@experimental` | yes |
 
