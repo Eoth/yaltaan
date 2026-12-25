@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 import { assertType, CallbackError, declareAdversarial, fc, HostileError, type Equal } from '@yaltaan/testing';
 
-import type { Path } from '../path/index.ts';
+import type { FoundAt, Path, ValidPath } from '../path/index.ts';
 import type { Result } from '../result/index.ts';
 import { get, has, remove, set, update, type AccessIssue, type WriteIssue, type WriteOptions } from './index.ts';
 
@@ -26,6 +26,9 @@ const data: fc.Arbitrary<unknown> = fc.letrec((tie) => ({
       .map(([record, value]) => Object.assign(record, { [SYMBOL]: value })),
   ),
 })).value;
+
+/** A value the compiler knows nothing of, which any path may enter. */
+const raw = (value: unknown): unknown => value;
 
 /** A path of `value` drawn by walking it, `steps` picking the field or element at each level. */
 function walk(value: unknown, steps: readonly number[]): Path {
@@ -276,43 +279,43 @@ test('get reads fields, indexes, symbols and keyed elements; a missing field dif
     assert.deepEqual(get(value, path as Path), expected, String(path));
   }
   assert.deepEqual(get(value, ['lines', { key: 'z' }], { keyOf }), missing(1, ['lines', { key: 'z' }]));
-  assert.deepEqual(get(new Map([['a', 1]]), ['a']), stuck(0, ['a']));
+  assert.deepEqual(get(raw(new Map([['a', 1]])), ['a']), stuck(0, ['a']));
   assert.deepEqual(get([, 1], [0]), missing(0, [0]));
   assert.equal(has(value, ['note']), true);
-  assert.equal(has(value, ['absent']), false);
+  assert.equal(has(raw(value), ['absent']), false);
 });
 
 test('set adds a last field or appends, creates the rest only when asked, and never makes a hole', () => {
-  assert.deepEqual(set({ a: 1 }, ['b'], 2), { ok: true, value: { a: 1, b: 2 } });
+  assert.deepEqual(set(raw({ a: 1 }), ['b'], 2), { ok: true, value: { a: 1, b: 2 } });
   assert.deepEqual(set({ a: 1, b: 2 }, ['a'], 3), { ok: true, value: { a: 3, b: 2 } });
   assert.deepEqual(set({ xs: [1] }, ['xs', 1], 2), { ok: true, value: { xs: [1, 2] } });
   assert.deepEqual(set([, 1], [0], 0), { ok: true, value: [0, 1] });
   assert.deepEqual(set({ xs: [1] }, ['xs', 2], 3).ok, false);
-  assert.deepEqual(set({}, ['a', 'b'], 1).ok, false);
-  assert.deepEqual(set({}, ['a', 'b'], 1, { createMissing: 'object' }), { ok: true, value: { a: { b: 1 } } });
-  assert.deepEqual(set({}, ['a', 0, 'b'], 1, { createMissing: 'array-if-numeric' }), {
+  assert.deepEqual(set(raw({}), ['a', 'b'], 1).ok, false);
+  assert.deepEqual(set(raw({}), ['a', 'b'], 1, { createMissing: 'object' }), { ok: true, value: { a: { b: 1 } } });
+  assert.deepEqual(set(raw({}), ['a', 0, 'b'], 1, { createMissing: 'array-if-numeric' }), {
     ok: true,
     value: { a: [{ b: 1 }] },
   });
-  const tooFar = set({}, ['a', 1], 1, { createMissing: 'array-if-numeric' });
+  const tooFar = set(raw({}), ['a', 1], 1, { createMissing: 'array-if-numeric' });
   assert.deepEqual(tooFar, { ok: false, error: { code: 'path.missing', path: ['a', 1], params: { index: 1 } } });
-  const numberInRecord = set({}, ['a', 0], 1, { createMissing: 'object' });
+  const numberInRecord = set(raw({}), ['a', 0], 1, { createMissing: 'object' });
   assert.equal(!numberInRecord.ok && numberInRecord.error.code, 'path.not_traversable');
-  assert.deepEqual(set({ a: 5 }, ['a', 'b'], 1, { createMissing: 'object' }).ok, false);
+  assert.deepEqual(set(raw({ a: 5 }), ['a', 'b'], 1, { createMissing: 'object' }).ok, false);
   assert.deepEqual(set(1, [], 2), { ok: true, value: 2 });
   const bare = Object.assign(Object.create(null) as object, { a: 1 });
-  const copy = set(bare, ['b'], 2);
+  const copy = set(raw(bare), ['b'], 2);
   assert.ok(copy.ok && Object.getPrototypeOf(copy.value) === null);
 });
 
 test('createMissing creates fields named by a string or a symbol, and no element named by its key', () => {
   for (const createMissing of ['object', 'array-if-numeric'] as const) {
-    assert.deepEqual(set({}, ['a', SYMBOL, 'b'], 1, { createMissing }), {
+    assert.deepEqual(set(raw({}), ['a', SYMBOL, 'b'], 1, { createMissing }), {
       ok: true,
       value: { a: { [SYMBOL]: { b: 1 } } },
     });
     const path: Path = ['a', { key: 1 }, 'b'];
-    assert.deepEqual(set({}, path, 1, { createMissing, keyOf: () => 1 }), {
+    assert.deepEqual(set(raw({}), path, 1, { createMissing, keyOf: () => 1 }), {
       ok: false,
       error: { code: 'path.missing', path, params: { index: 1 } },
     });
@@ -321,15 +324,15 @@ test('createMissing creates fields named by a string or a symbol, and no element
 
 test('set writes a value into a new field of itself, or at its own end', () => {
   const record = { a: 1 };
-  assert.deepEqual(set<unknown>(record, ['b'], record), { ok: true, value: { a: 1, b: { a: 1 } } });
+  assert.deepEqual(set(raw(record), ['b'], record), { ok: true, value: { a: 1, b: { a: 1 } } });
   const list = [1];
-  assert.deepEqual(set<unknown>(list, [1], list), { ok: true, value: [1, [1]] });
+  assert.deepEqual(set(raw(list), [1], list), { ok: true, value: [1, [1]] });
 });
 
 test('remove creates nothing, even with the options of a write that creates', () => {
   const options: WriteOptions = { createMissing: 'object' };
   for (const path of [['a'], ['a', 'b']] satisfies Path[]) {
-    assert.deepEqual(remove({}, path, options), {
+    assert.deepEqual(remove(raw({}), path, options), {
       ok: false,
       error: { code: 'path.missing', path, params: { index: 0 } },
     });
@@ -338,13 +341,13 @@ test('remove creates nothing, even with the options of a write that creates', ()
 
 test('update creates with undefined when asked; remove splices arrays and refuses the empty path', () => {
   assert.deepEqual(
-    update({}, ['n'], (n) => ((n as number | undefined) ?? 0) + 1, { createMissing: 'object' }),
+    update(raw({}), ['n'], (n) => ((n as number | undefined) ?? 0) + 1, { createMissing: 'object' }),
     {
       ok: true,
       value: { n: 1 },
     },
   );
-  assert.equal(update({}, ['n'], () => 1).ok, false);
+  assert.equal(update(raw({}), ['n'], () => 1).ok, false);
   assert.deepEqual(
     update(2, [], (n) => (n as number) * 2),
     { ok: true, value: 4 },
@@ -356,7 +359,7 @@ test('update creates with undefined when asked; remove splices arrays and refuse
     ok: false,
     error: { code: 'path.missing', path: [], params: { index: 0 } },
   });
-  assert.equal(remove({ a: 1 }, ['b']).ok, false);
+  assert.equal(remove(raw({ a: 1 }), ['b']).ok, false);
 });
 
 test('a write never reaches a prototype, and works on frozen data', () => {
@@ -415,21 +418,256 @@ test('options and paths outside their type are a bug of the caller', () => {
   for (const call of [
     () => get({}, 'a' as unknown as Path),
     () => get({}, [], { keyOf: 1 as unknown as () => unknown }),
-    () => set({}, ['a'], 1, { createMissing: 'array' as 'object' }),
+    () => set(raw({}), ['a'], 1, { createMissing: 'array' as 'object' }),
     () => remove({}, null as unknown as Path),
   ]) {
     assert.throws(call, TypeError);
   }
 });
 
-test('types: get gives unknown, the writes the type of their input, issues narrow by code', () => {
+test('types: the writes give the type of their input, and issues narrow by code', () => {
   const value = { a: 1 };
-  assertType<Equal<ReturnType<typeof get>, Result<unknown, AccessIssue>>>();
   const written = set(value, ['a'], 2);
   assertType<Equal<typeof written, Result<{ a: number }, WriteIssue>>>();
   if (!written.ok && written.error.code === 'path.forbidden_segment') {
     assertType<Equal<typeof written.error.params.segment, string>>();
   }
+  const read = get(raw(value), ['a']);
+  assertType<Equal<typeof read, Result<unknown, AccessIssue>>>();
+});
+
+interface Order {
+  readonly customer: {
+    readonly name: string;
+    readonly address?: { readonly city: string; readonly zip: string | null };
+  };
+  readonly lines: readonly { readonly sku: string; readonly quantity: number }[];
+  readonly tags: Readonly<Record<string, number>>;
+  readonly users: Readonly<Record<number, { readonly name: string }>>;
+  readonly pair: readonly [string, number];
+  readonly choice: 'red' | 'blue';
+  readonly when: Date;
+  readonly shape:
+    | { readonly kind: 'a'; readonly size: number; readonly note: string }
+    | { readonly kind: 'b'; readonly size: string };
+}
+
+const order: Order = {
+  customer: { name: 'Ada', address: { city: 'Lyon', zip: null } },
+  lines: [{ sku: 'A1', quantity: 2 }],
+  tags: { red: 1 },
+  users: { 42: { name: 'Bob' } },
+  pair: ['a', 1],
+  choice: 'red',
+  when: new Date(0),
+  shape: { kind: 'a', size: 1, note: 'n' },
+};
+
+function found<Value>(result: Result<Value, AccessIssue>): Value {
+  assert.ok(result.ok);
+  return result.value;
+}
+
+test('types: get follows a path written in the call as the language follows the fields', () => {
+  const name = found(get(order, ['customer', 'name']));
+  assertType<Equal<typeof name, typeof order.customer.name>>();
+  const line = found(get(order, ['lines', 0]));
+  assertType<Equal<typeof line, Order['lines'][number]>>();
+  const sku = found(get(order, ['lines', Number('0'), 'sku']));
+  assertType<Equal<typeof sku, string>>();
+  const quantity = found(get(order, ['lines', { key: 'A1' }, 'quantity'], { keyOf: () => 'A1' }));
+  assertType<Equal<typeof quantity, number>>();
+  const zip = found(get(order, ['customer', 'address', 'zip']));
+  assertType<Equal<typeof zip, string | null>>();
+  const red = found(get(order, ['tags', 'red']));
+  assertType<Equal<typeof red, number>>();
+  const second = found(get(order, ['pair', 1]));
+  assertType<Equal<typeof second, number>>();
+  const size = found(get(order, ['shape', 'size']));
+  assertType<Equal<typeof size, number | string>>();
+  const note = found(get(order, ['shape', 'note']));
+  assertType<Equal<typeof note, string>>();
+  const whole = found(get(order, []));
+  assertType<Equal<typeof whole, Order>>();
+  assert.deepEqual(
+    [name, line, sku, quantity, zip, red, second, size, note, whole],
+    ['Ada', { sku: 'A1', quantity: 2 }, 'A1', 2, null, 1, 1, 1, 'n', order],
+  );
+  // The key 42 of a record is the segment '42': a number is an index.
+  const user = found(get(order, ['users', '42', 'name']));
+  assertType<Equal<typeof user, string>>();
+  assert.equal(user, 'Bob');
+  const constant = ['customer', 'name'] as const;
+  const byConstant = found(get(order, constant));
+  assertType<Equal<typeof byConstant, string>>();
+  const bySymbol = found(get({ [SYMBOL]: 1 }, [SYMBOL]));
+  assertType<Equal<typeof bySymbol, number>>();
+});
+
+test('types: a path, a field or a value known at run time only gives unknown', () => {
+  const path: Path = ['customer', 'name'];
+  const field: string = 'name';
+  const results = [
+    get(order, path),
+    get(order, ['customer', field]),
+    get(order, ['customer', ...path.slice(1)]),
+    get(raw(order), ['customer', 'name']),
+    get(order as any, ['customer', 'name']),
+  ];
+  assertType<Equal<(typeof results)[number], Result<unknown, AccessIssue>>>();
+  for (const result of results) {
+    assert.equal(found(result), 'Ada');
+  }
+  assert.ok(set(order, path, 1).ok && update(order, path, () => 1).ok && has(order, path) && remove(order, path).ok);
+  // A path of the model, checked where it is written, says which values it may lead to.
+  const typed: Path<Order, 2> = ['choice'];
+  assert.equal(found(get(order, typed)), 'red');
+});
+
+test('types: a segment the value does not have is refused by every function', () => {
+  const calls = [
+    // @ts-expect-error: a name misspelt
+    () => get(order, ['custmer']),
+    // @ts-expect-error: a name misspelt further on
+    () => get(order, ['customer', 'address', 'cty']),
+    // @ts-expect-error: a field asked of an array
+    () => get(order, ['lines', 'sku']),
+    // @ts-expect-error: a number is an index, and no field
+    () => get(order, ['users', 42]),
+    // @ts-expect-error: a numeric key is written as JavaScript does
+    () => get(order, ['users', '042']),
+    // @ts-expect-error: an index is not negative
+    () => get(order, ['lines', -1]),
+    // @ts-expect-error: a text has no part
+    () => get(order, ['customer', 'name', 'length']),
+    // @ts-expect-error: a date has no part
+    () => get(order, ['when', 'getTime']),
+    // @ts-expect-error: a name misspelt
+    () => has(order, ['custmer']),
+    // @ts-expect-error: a name misspelt
+    () => set(order, ['customer', 'nme'], 'x'),
+    // @ts-expect-error: a name misspelt
+    () => update(order, ['customer', 'nme'], () => 'x'),
+    // @ts-expect-error: a name misspelt
+    () => remove(order, ['customer', 'nme']),
+  ];
+  for (const call of calls) {
+    const result = call();
+    assert.ok(typeof result === 'boolean' ? !result : result.ok === (call === calls[9]));
+  }
+});
+
+test('types: a write takes what the place takes', () => {
+  assert.ok(set(order, ['lines', 1], { sku: 'B2', quantity: 1 }).ok);
+  assert.ok(set(order, ['customer', 'address', 'zip'], null).ok);
+  assert.ok(set(order, ['choice'], 'blue').ok);
+  assert.ok(set(order, ['shape', 'note'], 'm').ok);
+  assert.ok(
+    update(order, ['lines', 0, 'quantity'], (quantity) => {
+      assertType<Equal<typeof quantity, number>>();
+      return quantity + 1;
+    }).ok,
+  );
+  const created = update(
+    order,
+    ['tags', 'blue'],
+    (tag) => {
+      assertType<Equal<typeof tag, number | undefined>>();
+      return (tag ?? 0) + 1;
+    },
+    { createMissing: 'object' },
+  );
+  assert.deepEqual(found(get(raw(created), ['value', 'tags'])), { red: 1, blue: 1 });
+  // @ts-expect-error: a number for a text
+  void set(order, ['customer', 'name'], 1);
+  // @ts-expect-error: a text that is none of the choices
+  void set(order, ['choice'], 'green');
+  // @ts-expect-error: one member of the union takes a number, the other a text
+  void set(order, ['shape', 'size'], 1);
+  // @ts-expect-error: a text for a number
+  void update(order, ['lines', 0, 'quantity'], () => 'a');
+});
+
+test('types: a path that may lead to several places reads any of them, and writes what all of them take', () => {
+  interface Size {
+    readonly width: number;
+    readonly height: number;
+    readonly unit: 'cm' | 'in';
+  }
+  const size: Size = { width: 1, height: 2, unit: 'cm' };
+  for (const side of ['width', 'height'] as const) {
+    const length = found(get(size, [side]));
+    assertType<Equal<typeof length, number>>();
+    assert.deepEqual(set(size, [side], 3), { ok: true, value: { ...size, [side]: 3 } });
+  }
+  // Paths told apart before the call, one of them the root.
+  for (const path of [['width'], ['unit']] as const) {
+    const read = found(get(size, path));
+    assertType<Equal<typeof read, number | 'cm' | 'in'>>();
+  }
+  const whole = found(get(size, [] as readonly [] | readonly ['width']));
+  assertType<Equal<typeof whole, Size | number>>();
+  // @ts-expect-error: a number for the unit, which the path may lead to
+  void set(size, ['width'] as readonly ['width'] | readonly ['unit'], 1);
+  // @ts-expect-error: a number for the whole value, which the path may lead to
+  void set(size, ['width'] as readonly [] | readonly ['width'], 1);
+  // @ts-expect-error: a name misspelt, among others that are not
+  void get(size, ['width' as 'width' | 'widht']);
+  function pick<Name extends keyof Size>(name: Name): Result<FoundAt<Size, readonly [Name]>, AccessIssue> {
+    return get(size, [name]);
+  }
+  const unit = found(pick('unit'));
+  assertType<Equal<typeof unit, 'cm' | 'in'>>();
+  // An index known as `number` only may be the length of the array, which a tuple with a set length cannot follow.
+  // @ts-expect-error: a pair of three elements
+  void set(order, ['pair', Number('1')], 'x');
+});
+
+test('types: createMissing is refused where what it makes would lack a field its type requires', () => {
+  interface Profile {
+    readonly name?: { readonly first: string; readonly last: string };
+    readonly address?: { readonly city: string; readonly zip?: string };
+    readonly visits: Readonly<Record<string, { readonly count: number }>>;
+    readonly age?: number;
+  }
+  const profile: Profile = { visits: {} };
+  const options = { createMissing: 'object' } as const;
+  assert.deepEqual(raw(set(profile, ['address', 'city'], 'Lyon', options)), {
+    ok: true,
+    value: { visits: {}, address: { city: 'Lyon' } },
+  });
+  assert.ok(set(profile, ['visits', 'home', 'count'], 1, options).ok);
+  // The name made has no `last`, and the address no `city`.
+  // @ts-expect-error: incomplete
+  assert.ok(set(profile, ['name', 'first'], 'Ada', options).ok);
+  // @ts-expect-error: incomplete
+  assert.ok(update(profile, ['address', 'zip'], () => '69001', options).ok);
+  // Where nothing is made, the option is accepted.
+  assert.ok(set(profile, ['age'], 1, options).ok);
+  // @ts-expect-error: an optional field that is there holds a number, never `undefined`
+  void set(profile, ['age'], undefined);
+  // What `change` is given may be `undefined` when one of the options that may be given creates what is missing.
+  const either = options as typeof options | { readonly keyOf: () => unknown };
+  update(
+    profile,
+    ['age'],
+    (age) => {
+      assertType<Equal<typeof age, number | undefined>>();
+      return age ?? 0;
+    },
+    either,
+  );
+});
+
+test('types: a function of the application takes a path the same way', () => {
+  function read<T, const P extends Path>(value: T, path: ValidPath<T, P>): FoundAt<T, P> {
+    return found(get(value, path));
+  }
+  const city = read(order, ['customer', 'address', 'city']);
+  assertType<Equal<typeof city, string>>();
+  assert.equal(city, 'Lyon');
+  // @ts-expect-error: a name misspelt
+  assert.throws(() => read(order, ['customer', 'adress', 'city']));
 });
 
 function accessesSafely(value: unknown): void {
@@ -473,7 +711,7 @@ for (const name of ['get', 'has', 'set', 'update', 'remove'] as const) {
       name === 'update'
         ? (callback) => {
             try {
-              const result = update({ a: 1 }, ['a'], callback);
+              const result = update(raw({ a: 1 }), ['a'], callback);
               assert.ok(result.ok);
             } catch (error) {
               assert.ok(error instanceof CallbackError || typeof error === 'string', String(error));

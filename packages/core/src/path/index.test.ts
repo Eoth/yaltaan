@@ -10,11 +10,14 @@ import {
   checkWritablePath,
   formatPath,
   parsePath,
+  type FoundAt,
   type ParsePathOptions,
   type Path,
   type PathIssue,
   type PathSegment,
   type PathValue,
+  type TakenAt,
+  type ValidPath,
 } from './index.ts';
 
 const SUBPATH = '@yaltaan/core/path';
@@ -413,6 +416,47 @@ test('Path<T>: every path the type holds, and only those', () => {
   assert.equal(typeof never, 'function');
 });
 
+test('ValidPath: the paths that Path<T> lists, one at a time, and no other', () => {
+  interface Order {
+    readonly id: string;
+    readonly customer: { readonly name: string; readonly address?: { readonly city: string } | null };
+    readonly lines: readonly { readonly sku: string }[];
+    readonly payment: { readonly by: 'card'; readonly last4: string } | { readonly by: 'transfer' };
+    readonly at: Date;
+  }
+  // Two definitions made apart, each the judge of the other: a list of all the paths, a walk along one.
+  assertType<Equal<Exclude<ValidPath<Order, Path<Order>>, Path<Order>>, never>>();
+  assertType<Equal<Exclude<Path<Order>, ValidPath<Order, Path<Order>>>, never>>();
+  // Of a path that enters nothing, what was expected where it stops, for the error of the compiler to name.
+  assertType<Equal<ValidPath<Order, readonly ['customer', 'nme']>, readonly ['customer', 'address' | 'name']>>();
+  type Entered<P extends Path> = P extends ValidPath<Order, P> ? true : false;
+  assertType<Equal<Entered<readonly ['at']>, true>>();
+  assertType<Equal<Entered<readonly ['at', 'getTime']>, false>>();
+  assertType<Equal<Entered<readonly ['lines', -1]>, false>>();
+  assertType<Equal<ValidPath<unknown, readonly ['any', 0]>, readonly ['any', 0]>>();
+  assertType<Equal<ValidPath<Order, readonly ['customer', string, 'x']>, readonly ['customer', string, 'x']>>();
+  // What is found, and what may be written, at the same places.
+  assertType<Equal<FoundAt<Order, ['customer', 'address', 'city']>, string>>();
+  assertType<Equal<FoundAt<Order, ['customer', 'address']>, { readonly city: string } | null>>();
+  assertType<Equal<FoundAt<Order, ['payment', 'last4']>, string>>();
+  assertType<Equal<FoundAt<Order, Path>, unknown>>();
+  assertType<Equal<TakenAt<Order, ['payment', 'by']>, never>>();
+  assertType<Equal<TakenAt<Order, ['lines', 0]>, { readonly sku: string }>>();
+  assertType<Equal<TakenAt<Order, Path>, unknown>>();
+  assertType<Equal<TakenAt<Order, []>, Order>>();
+  // A path that may lead to several places, the root included: what each holds, and what all of them take.
+  interface Pair {
+    readonly size: number;
+    readonly name: string;
+    readonly only: 7;
+  }
+  assertType<Equal<FoundAt<Pair, readonly ['size' | 'name']>, string | number>>();
+  assertType<Equal<TakenAt<Pair, readonly ['size' | 'name']>, never>>();
+  assertType<Equal<TakenAt<Pair, readonly ['size' | 'only']>, 7>>();
+  assertType<Equal<FoundAt<Pair, readonly [] | readonly ['size']>, Pair | number>>();
+  assertType<Equal<TakenAt<Pair, readonly [] | readonly ['size']>, Pair & number>>();
+});
+
 test('PathValue: what the path holds, with undefined where a step may hold nothing', () => {
   interface Order {
     readonly id: string;
@@ -437,6 +481,11 @@ test('PathValue: what the path holds, with undefined where a step may hold nothi
   assertType<Equal<PathValue<Order, ['nope']>, undefined>>();
   assertType<Equal<PathValue<Order, readonly PathSegment[]>, unknown>>();
   assertType<Equal<PathValue<Order, readonly ['id']>, string>>();
+  // Under what is not typed, or by a name known at run time only, nothing is known.
+  assertType<Equal<PathValue<{ readonly raw: unknown }, ['raw', 'a', 0]>, unknown>>();
+  assertType<Equal<PathValue<Order, ['customer', string]>, unknown>>();
+  assertType<Equal<PathValue<Readonly<Record<number, string>>, ['42']>, string | undefined>>();
+  assertType<Equal<PathValue<{ readonly 1: string }, ['1']>, string>>();
 });
 
 test('degradation: the untyped path, unknown and any, and past 6 segments', () => {

@@ -43,61 +43,306 @@ export type PathSegment = string | number | symbol | KeySegment;
 
 /**
  * Where a value sits in a structure, from its root; the empty path is the root itself. Without a type argument, any
- * path. `Path<T>` is every path `T` holds, down to 6 segments: an array element by its index or a key segment, an
- * optional or nullable field as what it holds. Beyond 6 segments, or under `unknown` and `any`, any segments are
- * accepted: the type says what it knows and stops there, and `PathValue` says `unknown`. A union gives the paths of
- * each of its members. The type lists every path, so its cost follows their number: `Path<T, 3>` stops typing after 3
- * segments, for a model too wide to list, and `Path<T, 8>` goes further, for a model that needs it.
+ * path. `Path<T>` is every path `T` holds, down to 6 segments: an array element by its index or a key segment, a tuple
+ * element by its own index, an optional or nullable field as what it holds, a numeric key by its text. Beyond 6
+ * segments, or under `unknown` and `any`, any segments are accepted: the type says what it knows and stops there, and
+ * `PathValue` says `unknown`. A union gives the paths of each of its members. The type lists every path, so its cost
+ * follows their number: `Path<T, 3>` stops typing after 3 segments, for a model too wide to list, and `Path<T, 8>` goes
+ * further, for a model that needs it. A parameter is better typed by `ValidPath`, which checks one path along itself,
+ * and refuses what a list cannot leave out: a negative index, or `'01'` for a numeric key.
  * @since 0.1
  * @experimental
  */
 export type Path<T = unknown, Depth extends 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 = 6> = unknown extends T
   ? readonly PathSegment[]
-  : readonly [] | PathsOf<NonNullable<T>, Fewer[Depth]>;
+  : readonly [] | PathsOf<T, Fewer[Depth]>;
 
-/** What ends a path: a value with no field a path reads. A method is not a place, so a function ends it too. */
-type PathLeaf = string | number | bigint | boolean | symbol | ((...args: never[]) => unknown) | Date | RegExp;
+/**
+ * What ends a path: a value with no field a path reads. A method is not a place, so a function ends it too; and an
+ * empty tuple has no element.
+ */
+type PathLeaf =
+  | null
+  | undefined
+  | string
+  | number
+  | bigint
+  | boolean
+  | symbol
+  | ((...args: never[]) => unknown)
+  | Date
+  | RegExp
+  | readonly [];
 
 /** Countdown of the segments left after this one, an index being a segment. */
 type Fewer = [never, 0, 1, 2, 3, 4, 5, 6, 7];
 
-type PathsOf<T, Depth extends number> = [Depth] extends [never]
-  ? readonly PathSegment[]
-  : T extends PathLeaf
-    ? never
-    : T extends readonly (infer Element)[]
-      ? ElementPath<Element, Fewer[Depth]>
-      : T extends object
-        ? { [K in keyof T & string]-?: FieldPath<K, T[K], Fewer[Depth]> }[keyof T & string]
-        : never;
+type PathsOf<T, Depth extends number> = T extends PathLeaf
+  ? never
+  : unknown extends T
+    ? readonly PathSegment[]
+    : [Depth] extends [never]
+      ? readonly PathSegment[]
+      : T extends readonly (infer Element)[]
+        ? number extends T['length']
+          ? StepPath<number | KeySegment, Element, Fewer[Depth]>
+          : | StepPath<KeySegment, Element, Fewer[Depth]>
+            | { [K in keyof T]-?: StepPath<IndexOf<K>, T[K], Fewer[Depth]> }[number]
+        : { [K in keyof T]-?: StepPath<NameOf<K>, T[K], Fewer[Depth]> }[keyof T];
 
-type ElementPath<Element, Depth extends number> =
-  readonly [number | KeySegment] | readonly [number | KeySegment, ...PathsOf<NonNullable<Element>, Depth>];
+type StepPath<Segment, Value, Depth extends number> = readonly [Segment, ...(readonly [] | PathsOf<Value, Depth>)];
 
-type FieldPath<K extends string, Value, Depth extends number> =
-  readonly [K] | readonly [K, ...PathsOf<NonNullable<Value>, Depth>];
+/** The segment that names a key: `'1'` for the key `1` of a record, since a number is an index. */
+type NameOf<Key> = Key extends number ? `${Key}` : Key;
+
+/** The index that a key of a tuple names, `1` for `'1'`. */
+type IndexOf<Key> = Key extends `${infer Index extends number}` ? Index : never;
 
 /**
- * The value at this path of `T`: `undefined` is added where a step may hold nothing (an optional or nullable field, an
- * array element, a field only some members of a union have); `unknown` for a path `T` does not type.
+ * The value at this path of `T`: `undefined` is added where a step may hold nothing (an optional or nullable field, a
+ * key of an index signature, an array element, a field only some members of a union have); `unknown` for a path `T`
+ * does not type.
  * @since 0.3
  * @experimental
  */
-export type PathValue<T, P extends readonly PathSegment[]> = P extends readonly []
-  ? T
-  : P extends readonly [infer Head, ...infer Rest extends readonly PathSegment[]]
-    ? PathValue<PathStep<T, Head>, Rest>
+export type PathValue<T, P extends Path> = P extends readonly [infer Segment, ...infer Rest extends Path]
+  ? PathValue<ValueIn<T, Segment>, Rest>
+  : P extends readonly []
+    ? T
     : unknown;
 
-type PathStep<T, Head> = T extends null | undefined
-  ? undefined
-  : T extends readonly (infer Element)[]
-    ? Head extends number | KeySegment
-      ? Element | undefined
-      : undefined
-    : Head extends keyof T
-      ? T[Head]
-      : undefined;
+/** What `T` holds at a segment, and `undefined` where some value of `T` may hold nothing there. */
+type ValueIn<T, Segment> = unknown extends T
+  ? unknown
+  : T extends PathLeaf
+    ? undefined
+    : T extends readonly unknown[]
+      ? `${Segment extends number ? Segment : ''}` extends infer Index extends keyof T
+        ? T[Index]
+        : Step<T, Segment>['is'] | undefined
+      : Segment extends keyof T
+        ? Segment extends number
+          ? undefined
+          : T[Segment] | Unlisted<T, Segment>
+        : Segment extends `${infer Key extends keyof T & number}`
+          ? number extends Key
+            ? unknown
+            : T[Key] | Unlisted<T, Key>
+          : Step<T, Segment>['is'] | undefined;
+
+/** `undefined` where `T` types a segment by an index signature only. */
+type Unlisted<T, Segment extends PropertyKey> = T extends { [Name in Segment]: unknown }
+  ? IsWide<Segment> extends true
+    ? undefined
+    : never
+  : undefined;
+
+/**
+ * `P` when each of its segments enters what `T` holds there, and otherwise what was expected in the place of each that
+ * does not, which is what the error of the compiler shows. The type of a parameter, `T` and `P` being inferred from the
+ * call: `<T, const P extends Path>(value: T, path: ValidPath<T, P>)`. Of a union of models, a segment enters one of
+ * them at least; of a union of segments or of paths, each has to enter. A numeric key is entered by its text as
+ * JavaScript writes it, `'1'` and not `'01'`. A segment known by its type only, `string` or `symbol`, is accepted where
+ * a field may be, and so is any segment under `unknown`: the caller vouches for them, as for what follows a segment
+ * whose type is a type parameter, which is compared with little.
+ * @since 0.3
+ * @experimental
+ */
+export type ValidPath<T, P extends Path> = Walk<T, P> extends readonly [unknown] ? P : NoInfer<Along<T, P>>;
+
+/** Where `P` leads, `[value]`, or `[never, 0]` when a segment does not enter what the one before holds. */
+type Walk<T, P> = P extends readonly [infer Segment, ...infer Rest]
+  ? [Segment, Segment] extends [PathSegment, Step<T, Segment>['at']]
+    ? Walk<Step<T, Segment>['is'], Rest>
+    : [never, 0]
+  : P extends readonly []
+    ? [T]
+    : [unknown];
+
+/** Each segment of `P` where it enters what the one before holds, and what enters it where it does not. */
+type Along<T, P> = P extends readonly [infer Segment, ...infer Rest]
+  ? readonly [
+      [PathSegment] extends [Segment]
+        ? Segment
+        : [Segment, Segment] extends [PathSegment, Step<T, Segment>['at']]
+          ? Segment
+          : Expected<T, Segment>,
+      ...Along<Step<T, Segment>['is'], Rest>,
+    ]
+  : P;
+
+/**
+ * What a segment had to be to enter `T`: anything after one that enters nothing, so that the error stops at the first.
+ * The two `keyof` add nothing for a known `T`: a segment is compared with them where a generic key leads to `T`.
+ */
+type Expected<T, Segment> = [T] extends [never]
+  ? PathSegment
+  : Entries<T, Segment> | (keyof Named<T> & `${string}`) | (2 extends Fit<Segment> ? never : keyof Listed<T> & number);
+
+type Entries<T, Segment> = T extends null | undefined
+  ? never
+  : T extends PathLeaf
+    ? EndOfPath
+    : T extends readonly unknown[]
+      ? KeySegment | (number extends T['length'] ? (2 extends Fit<Segment> ? 0 : number) : IndexOf<keyof T>)
+      : unknown extends T
+        ? PathSegment
+        : { [K in keyof T]-?: number extends K ? Spelt<Segment> : NameOf<K> }[keyof T];
+
+/** The text of any number, which `'01'` is one of for the compiler, and no key. */
+type Spelt<Segment> = Segment extends `${number}` ? CanonicalNumber : `${number}`;
+
+type Named<T> = T extends PathLeaf | readonly unknown[]
+  ? unknown
+  : { [K in keyof T as number extends K ? never : NameOf<K>]: K };
+type Listed<T> = T extends readonly unknown[] ? (number extends T['length'] ? T : unknown) : unknown;
+
+/** What the compiler names where a path goes on inside a text, a date or a function: a segment that no value is. */
+interface EndOfPath extends KeySegment {
+  readonly [end]: never;
+}
+declare const end: unique symbol;
+
+/** What the compiler names for the key of a number that is not written as JavaScript writes it: `'01'`, `'1.0'`. */
+interface CanonicalNumber extends KeySegment {
+  readonly [end]: never;
+}
+
+/** What enters `T` and what it finds there, for each member of `T` and each segment that enters it. */
+type Step<T, Segment> = unknown extends T
+  ? { at: Segment; is: unknown }
+  : T extends PathLeaf | readonly unknown[]
+    ? T extends PathLeaf
+      ? never
+      : Segment extends KeySegment
+        ? Each<T, Segment>
+        : Segment extends IndexIn<T, Segment>
+          ? number extends Segment
+            ? Each<T, Segment>
+            : { at: Segment; is: Own<T, Segment & keyof T> }
+          : never
+    : Segment extends keyof T
+      ? Segment extends number
+        ? never
+        : { at: Segment; is: Own<T, Segment> }
+      : Segment extends `${infer Key extends number}`
+        ? number extends Key
+          ? Wide<Segment>
+          : Key extends keyof T
+            ? { at: Segment; is: Own<T, Key> }
+            : never
+        : Wide<Segment>;
+
+/** Any of the elements, each apart: joined, one typed `unknown` would hide what the others take. */
+type Each<T, Segment> = { [K in keyof T]-?: { at: Segment; is: Own<T, K> } }[number & keyof T];
+
+type IndexIn<T, Segment> = number extends Segment | T['length' & keyof T]
+  ? Segment extends number
+    ? 1 extends (number extends Segment ? 1 : Fit<Segment>)
+      ? Segment
+      : never
+    : never
+  : Segment extends number
+    ? `${Segment}` extends keyof T
+      ? Segment
+      : never
+    : never;
+
+type Wide<Segment> = Segment extends string | symbol
+  ? IsWide<Segment> extends true
+    ? { at: Segment; is: unknown }
+    : never
+  : never;
+
+/**
+ * `1` for numbers that may all be an index, none negative, nor a fraction, nor written with an exponent: those of which
+ * the opposite is written as a `bigint` is.
+ */
+type Fit<Segment> = [`-${Segment & number}`] extends [`${bigint}`] ? 1 : 2;
+
+/** Whether a segment is known by its type only: `string`, `number`, a pattern of either, or `symbol`. */
+type IsWide<Segment> = { [K in never]: 1 } extends { [K in Segment & PropertyKey]: 1 } ? true : false;
+
+/** Whether `exactOptionalPropertyTypes` is set, without which an optional field may hold `undefined`. */
+type IsExact = { a: undefined } extends { a?: never } ? false : true;
+
+/** What a field or an element holds when it is there: under `exactOptionalPropertyTypes`, no `undefined` of its own. */
+type Own<T, Key extends keyof T> = undefined extends T[Key]
+  ? IsExact extends true
+    ? { [K in Key]-?: T[K] }[Key]
+    : T[Key]
+  : T[Key];
+
+/**
+ * What `get` finds at this path of `T`, a step that holds nothing being its error and not a value; `unknown` for a path
+ * `T` does not type. Of a path that may lead to several places, a union of paths or of segments, what each holds.
+ * @since 0.3
+ * @experimental
+ */
+export type FoundAt<T, P extends Path> = Walk<T, P>[0];
+
+/**
+ * What a write may leave at this path of `T`, whichever value `T` is and wherever the path leads: what every place it
+ * may lead to takes, the root for a path that may be empty. `never` where no value suits them all, and by an index that
+ * may lengthen a tuple: one known as `number` only where the tuple has no rest, any where it has elements after its
+ * rest. `unknown` for a path `T` does not type.
+ * @since 0.3
+ * @experimental
+ */
+export type TakenAt<T, P extends Path> = [Takers<T, P>] extends [never]
+  ? never
+  : Takers<T, P> extends (value: infer Value) => void
+    ? Value
+    : never;
+
+/** For each place `P` may lead to, a function of what it takes: inferred together, their parameters intersect. */
+type Takers<T, P> = P extends readonly [infer Segment, ...infer Rest]
+  ? Rest extends readonly []
+    ? unknown extends T
+      ? (value: unknown) => void
+      : T extends unknown
+        ? TakersAt<T, Step<T, Segment>>
+        : never
+    : TakersBelow<Step<T, Segment>, Rest>
+  : P extends readonly []
+    ? Taker<T>
+    : Taker<unknown>;
+
+type TakersBelow<Entry, Rest> = Entry extends { is: infer Held } ? Takers<Held, Rest> : never;
+
+type TakersAt<T, Entry> = Entry extends { at: infer Segment; is: infer Held }
+  ? T extends readonly unknown[]
+    ? TakersOfElements<T, Segment, Held>
+    : Segment extends keyof T
+      ? IsWide<Segment> extends true
+        ? TakersOfNames<T, Segment>
+        : Taker<Held>
+      : Taker<Held>
+  : never;
+
+/**
+ * A `{ key }` finds any element, and so does an index known as `number` only, which may also be the length: a write
+ * there makes a tuple longer, as only one whose rest comes last may be. With elements after its rest, no index says
+ * which of them it is.
+ */
+type TakersOfElements<T extends readonly unknown[], Segment, Held> = Segment extends KeySegment
+  ? Taker<Held>
+  : number extends Segment | T['length']
+    ? number extends T['length']
+      ? T extends readonly [...unknown[], unknown]
+        ? (value: never) => void
+        : Taker<Held>
+      : (value: never) => void
+    : Taker<Held>;
+
+/** A name known by its type only, in a record that types it by an index signature, may be any field it lists beside. */
+type TakersOfNames<T, Name extends keyof T> =
+  TakersOfNamed<T> extends Readonly<Record<Name, infer Each>> ? Each : never;
+
+type TakersOfNamed<T> = { [K in keyof T as NameOf<K>]-?: Taker<Own<T, K>> };
+
+/** A place typed `any` takes anything, and leaves what the others take as it is, which `any` would not. */
+type Taker<Value> = (value: unknown extends Value ? unknown : Value) => void;
 
 /**
  * Why a path could not be read, written as text, or used for a write. `path` is the path concerned, empty for a text

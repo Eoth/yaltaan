@@ -16,3 +16,6 @@ form	work	6.7	ADR 0058: measured 6.09
 form-array	ts7	21200	ADR 0044: measured 19182
 form-array	ts6	13900	ADR 0044: measured 12556
 form-array	work	7.4	ADR 0058: measured 6.65
+access	ts7	28500	ADR 0065: measured 28130
+access	ts6	19300	ADR 0065: measured 17685
+access	work	9.8	ADR 0065: measured 8.05

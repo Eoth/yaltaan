@@ -53,7 +53,7 @@ checkWritablePath(['__proto__', 'isAdmin']).ok; // → false
 
 The text form has one spelling per path: a name where the key is an ASCII identifier, an index in brackets, any other key as a JSON string in brackets (`["a.b"]`, `["3"]`, `["prénom"]`, `[""]`), so that every runtime reads and writes the same text whatever its Unicode version. `parsePath` reads untrusted text: 4,096 code units and 64 segments at most by default, a time linear in the length, and an issue that says where the text breaks the grammar, never a guess. A symbol or a `{ key }` segment has no text form: `formatPath` returns the issue `path.not_textual`. Before writing through a path that came from outside, `checkWritablePath` refuses `__proto__`, `constructor` and `prototype`.
 
-`Path<T>` is every path a type holds, down to 6 segments unless told otherwise, and `PathValue<T, P>` the value at a path: a typo in a field name is a compile error.
+`Path<T>` is every path a type holds, down to 6 segments unless told otherwise, and `PathValue<T, P>` the value at a path: a typo in a field name is a compile error. `ValidPath<T, P>` checks one path along itself, at a cost that does not follow the size of the model: the type of a parameter.
 
 ## `issue`
 
@@ -106,7 +106,7 @@ defaults({ retry: { count: 5 } }, { retry: { count: 3, delay: 100 } }); // → {
 mapValues({ apples: 3, pears: 5 }, (count) => count * 2); // → { apples: 6, pears: 10 }
 ```
 
-`get` reads a place of a value by a `Path`, telling a missing field from an `undefined` one; `set`, `update` and `remove` return a copy with that place changed, sharing the rest.
+`get` reads a place of a value by a `Path`, telling a missing field from an `undefined` one; `set`, `update` and `remove` return a copy with that place changed, sharing the rest. A path written in the call is checked by the compiler, which types what is found and what may be written.
 
 ```ts
 import { get, set } from '@yaltaan/core/object';

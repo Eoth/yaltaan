@@ -248,10 +248,14 @@ test('a refusal names the argument, the option or the mask entry it refuses, in 
       () => get({}, [], { keyOf }),
       () => has({}, [], { keyOf }),
       () => set({}, [], 1, { keyOf }),
-      () => update({}, [], same, { keyOf }),
+      () => update({} as unknown, [], same, { keyOf }),
       () => remove({}, [], { keyOf }),
     ],
-    ['createMissing: array', () => set({}, [], 1, { createMissing }), () => update({}, [], same, { createMissing })],
+    [
+      'createMissing: array',
+      () => set({}, [], 1, { createMissing }),
+      () => update({} as unknown, [], same, { createMissing }),
+    ],
   ];
   for (const [message, ...calls] of refusals) {
     for (const call of calls) {

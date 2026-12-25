@@ -12,12 +12,14 @@ Un chemin arrive souvent comme une donnée : le champ d'une erreur du serveur, l
 
 ```ts
 import { get, has } from '@yaltaan/core/object';
+import type { Path } from '@yaltaan/core/path';
 
 const order = { lines: [{ sku: 'A1', qty: 2 }], note: undefined };
 get(order, ['lines', 0, 'qty']); // → { ok: true, value: 2 }
 get(order, ['note']); // → { ok: true, value: undefined }
 get(order, ['lines', 3, 'qty']); // → { ok: false, error: { code: 'path.missing', path: ['lines', 3, 'qty'], params: { index: 1 } } }
-get(order, ['lines', 0, 'qty', 'unit']); // → { ok: false, error: { code: 'path.not_traversable', path: ['lines', 0, 'qty', 'unit'], params: { index: 3 } } }
+const fromServer: Path = ['lines', 0, 'qty', 'unit'];
+get(order, fromServer); // → { ok: false, error: { code: 'path.not_traversable', path: fromServer, params: { index: 3 } } }
 has(order, ['note']); // → true
 ```
 
@@ -33,7 +35,7 @@ import { remove, set, update } from '@yaltaan/core/object';
 const form = { user: { name: 'Ada' }, tags: ['a', 'b', 'c'] };
 set(form, ['user', 'name'], 'Grace'); // → { ok: true, value: { user: { name: 'Grace' }, tags: ['a', 'b', 'c'] } }
 set(form, ['tags', 3], 'd'); // → { ok: true, value: { user: { name: 'Ada' }, tags: ['a', 'b', 'c', 'd'] } }
-update(form, ['tags'], (tags) => (tags as string[]).length); // → { ok: true, value: { user: { name: 'Ada' }, tags: 3 } }
+update(form, ['tags'], (tags) => tags.slice(1)); // → { ok: true, value: { user: { name: 'Ada' }, tags: ['b', 'c'] } }
 remove(form, ['tags', 1]); // → { ok: true, value: { user: { name: 'Ada' }, tags: ['a', 'c'] } }
 ```
 
@@ -42,10 +44,17 @@ remove(form, ['tags', 1]); // → { ok: true, value: { user: { name: 'Ada' }, ta
 ```ts
 import { set, update } from '@yaltaan/core/object';
 
-set({}, ['address', 'city'], 'Lyon'); // → { ok: false, error: { code: 'path.missing', path: ['address', 'city'], params: { index: 0 } } }
-set({}, ['address', 'city'], 'Lyon', { createMissing: 'object' }); // → { ok: true, value: { address: { city: 'Lyon' } } }
-set({}, ['lines', 0, 'qty'], 1, { createMissing: 'array-if-numeric' }); // → { ok: true, value: { lines: [{ qty: 1 }] } }
-update({}, ['visits'], (n) => ((n as number | undefined) ?? 0) + 1, { createMissing: 'object' }); // → { ok: true, value: { visits: 1 } }
+interface Draft {
+  readonly address?: { readonly city: string };
+  readonly lines?: readonly { readonly qty: number }[];
+  readonly visits?: number;
+}
+
+const draft: Draft = {};
+set(draft, ['address', 'city'], 'Lyon'); // → { ok: false, error: { code: 'path.missing', path: ['address', 'city'], params: { index: 0 } } }
+set(draft, ['address', 'city'], 'Lyon', { createMissing: 'object' }); // → { ok: true, value: { address: { city: 'Lyon' } } }
+set(draft, ['lines', 0, 'qty'], 1, { createMissing: 'array-if-numeric' }); // → { ok: true, value: { lines: [{ qty: 1 }] } }
+update(draft, ['visits'], (n) => (n ?? 0) + 1, { createMissing: 'object' }); // → { ok: true, value: { visits: 1 } }
 ```
 
 ## Des éléments par identité : le segment { key }
@@ -69,7 +78,58 @@ remove(cart, ['lines', { key: 'x' }], { keyOf }); // → { ok: true, value: { li
 - `__proto__`, `constructor` et `prototype` sont refusés à l'écriture, avec l'issue `path.forbidden_segment`.
 - Retirer un élément d'un tableau le sort du tableau : les éléments suivants descendent d'un index.
 
-Le résultat de `set`, `update` et `remove` a le type de la valeur donnée : le compilateur ne suit pas le chemin, c'est vous qui garantissez que l'écriture garde sa forme.
+## Le compilateur suit le chemin
+
+Un chemin écrit dans l'appel est vérifié contre le type de la valeur, un segment après l'autre : un champ mal orthographié ne compile pas, l'erreur nomme les champs qui existent, et l'éditeur complète chaque segment. Ce qui est trouvé a le type de sa place, et une écriture n'accepte que ce que sa place accepte.
+
+```ts
+import { get, set, update } from '@yaltaan/core/object';
+
+interface Invoice {
+  readonly customer: { readonly name: string; readonly email?: string };
+  readonly lines: readonly { readonly sku: string; readonly qty: number }[];
+}
+
+const invoice: Invoice = { customer: { name: 'Ada' }, lines: [{ sku: 'A1', qty: 2 }] };
+const qty = get(invoice, ['lines', 0, 'qty']);
+const doubled: number = qty.ok ? qty.value * 2 : 0;
+doubled; // → 4
+update(invoice, ['lines', 0, 'qty'], (n) => n + 1).ok; // → true
+// @ts-expect-error « nmae » n'est ni « name » ni « email », et le compilateur le dit
+get(invoice, ['customer', 'nmae']);
+// @ts-expect-error une quantité est un nombre
+set(invoice, ['lines', 0, 'qty'], 'three');
+```
+
+Un chemin peut mener à plusieurs places : un segment qui est un champ ou un autre, ou un chemin choisi avant l'appel. Ce qui est trouvé est alors ce que contient l'une d'elles, et une écriture n'accepte que ce qui convient à toutes. Et `createMissing` fabrique un objet qui ne contient que ce que le chemin nomme : le compilateur le refuse là où le type de cet objet demande davantage.
+
+```ts
+import { set, update } from '@yaltaan/core/object';
+
+interface Box {
+  readonly width: number;
+  readonly height: number;
+  readonly unit: 'cm' | 'in';
+  readonly label?: { readonly text: string; readonly color: string };
+}
+
+const box: Box = { width: 1, height: 2, unit: 'cm' };
+const side = (vertical: boolean) => (vertical ? 'height' : 'width');
+// Les deux côtés sont des nombres.
+set(box, [side(true)], 3); // → { ok: true, value: { width: 1, height: 3, unit: 'cm' } }
+// @ts-expect-error le chemin peut mener à l'unité, qui n'accepte pas de nombre
+set(box, [side(true) as 'height' | 'unit'], 3);
+// @ts-expect-error une étiquette créée avec son seul texte n'aurait pas de couleur : « incomplete », dit le compilateur
+set(box, ['label', 'text'], 'fragile', { createMissing: 'object' });
+update(box, ['label'], (label) => ({ color: 'red', ...label, text: 'fragile' }), { createMissing: 'object' }).ok; // → true
+```
+
+- Un champ facultatif ou nullable se parcourt comme ce qu'il contient, puisque `get` dit par une issue qu'il n'y a rien.
+- Un chemin connu seulement à l'exécution, de type `Path` ou avec un segment de type `string`, est accepté tel quel, et ce qu'il trouve est `unknown` : vérifiez-le par un schéma. De même pour tout chemin d'une valeur `unknown`.
+- Une clé numérique d'un objet s'écrit comme JavaScript l'écrit : `['42']`, et ni `['042']` ni `[42]`, un nombre étant un index.
+- Le compilateur ne voit pas tout : un index au-delà de la fin, ou un champ d'une instance de classe, que ces fonctions ne parcourent pas, est une issue à l'exécution. Et `remove` rend le type reçu : c'est vous qui garantissez que la valeur peut se passer de ce champ.
+
+Pour prendre un tel chemin dans une fonction à vous, voir [`ValidPath`](path.md#une-fonction-qui-prend-un-chemin).
 
 ## Les lois qu'elles tiennent
 

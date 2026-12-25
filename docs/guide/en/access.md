@@ -12,12 +12,14 @@ A path often arrives as data: the field of a server error, the control of a form
 
 ```ts
 import { get, has } from '@yaltaan/core/object';
+import type { Path } from '@yaltaan/core/path';
 
 const order = { lines: [{ sku: 'A1', qty: 2 }], note: undefined };
 get(order, ['lines', 0, 'qty']); // → { ok: true, value: 2 }
 get(order, ['note']); // → { ok: true, value: undefined }
 get(order, ['lines', 3, 'qty']); // → { ok: false, error: { code: 'path.missing', path: ['lines', 3, 'qty'], params: { index: 1 } } }
-get(order, ['lines', 0, 'qty', 'unit']); // → { ok: false, error: { code: 'path.not_traversable', path: ['lines', 0, 'qty', 'unit'], params: { index: 3 } } }
+const fromServer: Path = ['lines', 0, 'qty', 'unit'];
+get(order, fromServer); // → { ok: false, error: { code: 'path.not_traversable', path: fromServer, params: { index: 3 } } }
 has(order, ['note']); // → true
 ```
 
@@ -33,7 +35,7 @@ import { remove, set, update } from '@yaltaan/core/object';
 const form = { user: { name: 'Ada' }, tags: ['a', 'b', 'c'] };
 set(form, ['user', 'name'], 'Grace'); // → { ok: true, value: { user: { name: 'Grace' }, tags: ['a', 'b', 'c'] } }
 set(form, ['tags', 3], 'd'); // → { ok: true, value: { user: { name: 'Ada' }, tags: ['a', 'b', 'c', 'd'] } }
-update(form, ['tags'], (tags) => (tags as string[]).length); // → { ok: true, value: { user: { name: 'Ada' }, tags: 3 } }
+update(form, ['tags'], (tags) => tags.slice(1)); // → { ok: true, value: { user: { name: 'Ada' }, tags: ['b', 'c'] } }
 remove(form, ['tags', 1]); // → { ok: true, value: { user: { name: 'Ada' }, tags: ['a', 'c'] } }
 ```
 
@@ -42,10 +44,17 @@ remove(form, ['tags', 1]); // → { ok: true, value: { user: { name: 'Ada' }, ta
 ```ts
 import { set, update } from '@yaltaan/core/object';
 
-set({}, ['address', 'city'], 'Lyon'); // → { ok: false, error: { code: 'path.missing', path: ['address', 'city'], params: { index: 0 } } }
-set({}, ['address', 'city'], 'Lyon', { createMissing: 'object' }); // → { ok: true, value: { address: { city: 'Lyon' } } }
-set({}, ['lines', 0, 'qty'], 1, { createMissing: 'array-if-numeric' }); // → { ok: true, value: { lines: [{ qty: 1 }] } }
-update({}, ['visits'], (n) => ((n as number | undefined) ?? 0) + 1, { createMissing: 'object' }); // → { ok: true, value: { visits: 1 } }
+interface Draft {
+  readonly address?: { readonly city: string };
+  readonly lines?: readonly { readonly qty: number }[];
+  readonly visits?: number;
+}
+
+const draft: Draft = {};
+set(draft, ['address', 'city'], 'Lyon'); // → { ok: false, error: { code: 'path.missing', path: ['address', 'city'], params: { index: 0 } } }
+set(draft, ['address', 'city'], 'Lyon', { createMissing: 'object' }); // → { ok: true, value: { address: { city: 'Lyon' } } }
+set(draft, ['lines', 0, 'qty'], 1, { createMissing: 'array-if-numeric' }); // → { ok: true, value: { lines: [{ qty: 1 }] } }
+update(draft, ['visits'], (n) => (n ?? 0) + 1, { createMissing: 'object' }); // → { ok: true, value: { visits: 1 } }
 ```
 
 ## Elements by identity: the { key } segment
@@ -69,7 +78,58 @@ remove(cart, ['lines', { key: 'x' }], { keyOf }); // → { ok: true, value: { li
 - `__proto__`, `constructor` and `prototype` are refused for a write, with the issue `path.forbidden_segment`.
 - Removing an array element splices it out: the elements after it move down one index.
 
-The result of `set`, `update` and `remove` has the type of the value given: the compiler does not follow the path, so you vouch that the write keeps its shape.
+## The compiler follows the path
+
+A path written in the call is checked against the type of the value, one segment after the other: a misspelt field does not compile, the error names the fields that exist, and the editor completes each segment. What is found has the type of its place, and a write takes only what its place takes.
+
+```ts
+import { get, set, update } from '@yaltaan/core/object';
+
+interface Invoice {
+  readonly customer: { readonly name: string; readonly email?: string };
+  readonly lines: readonly { readonly sku: string; readonly qty: number }[];
+}
+
+const invoice: Invoice = { customer: { name: 'Ada' }, lines: [{ sku: 'A1', qty: 2 }] };
+const qty = get(invoice, ['lines', 0, 'qty']);
+const doubled: number = qty.ok ? qty.value * 2 : 0;
+doubled; // → 4
+update(invoice, ['lines', 0, 'qty'], (n) => n + 1).ok; // → true
+// @ts-expect-error "nmae" is not "name" or "email", and the compiler says so
+get(invoice, ['customer', 'nmae']);
+// @ts-expect-error a quantity is a number
+set(invoice, ['lines', 0, 'qty'], 'three');
+```
+
+A path may lead to several places: a segment that is one field or another, or a path chosen before the call. What is found is then what any of them holds, and a write takes only what suits them all. And `createMissing` makes a container that holds nothing but what the path names: the compiler refuses it where the type of that container asks for more.
+
+```ts
+import { set, update } from '@yaltaan/core/object';
+
+interface Box {
+  readonly width: number;
+  readonly height: number;
+  readonly unit: 'cm' | 'in';
+  readonly label?: { readonly text: string; readonly color: string };
+}
+
+const box: Box = { width: 1, height: 2, unit: 'cm' };
+const side = (vertical: boolean) => (vertical ? 'height' : 'width');
+// Both sides are numbers.
+set(box, [side(true)], 3); // → { ok: true, value: { width: 1, height: 3, unit: 'cm' } }
+// @ts-expect-error the path may lead to the unit, which takes no number
+set(box, [side(true) as 'height' | 'unit'], 3);
+// @ts-expect-error a label made with its text only would have no color: "incomplete", says the compiler
+set(box, ['label', 'text'], 'fragile', { createMissing: 'object' });
+update(box, ['label'], (label) => ({ color: 'red', ...label, text: 'fragile' }), { createMissing: 'object' }).ok; // → true
+```
+
+- An optional or nullable field is walked as what it holds, since `get` says by an issue that nothing is there.
+- A path known at run time only, of type `Path` or with a segment of type `string`, is accepted as it is, and what it finds is `unknown`: check it with a schema. So is any path of an `unknown` value.
+- A numeric key of a record is written as JavaScript writes it: `['42']`, not `['042']` nor `[42]`, a number being an index.
+- The compiler does not see everything: an index past the end, or a field of a class instance, which these functions do not walk, is an issue at run time. And `remove` gives back the type it was given: you vouch that the value can do without that field.
+
+To take such a path in a function of your own, see [`ValidPath`](path.md#a-function-that-takes-a-path).
 
 ## Laws they keep
 

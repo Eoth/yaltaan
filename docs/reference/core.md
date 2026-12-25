@@ -1644,7 +1644,9 @@ Options of `set` and `update`.
 export interface WriteOptions extends AccessOptions {
     /**
      * Creates what the path misses instead of failing: `'object'` creates records, `'array-if-numeric'` an array where
-     * the next segment is a number. Never a hole: an index past the end still fails.
+     * the next segment is a number. Never a hole: an index past the end still fails. What is made holds only what the
+     * path names: by a path written in the call, the compiler refuses the option where one of those records or arrays
+     * would lack what its type requires, or lengthen a tuple, and names that type `incomplete`.
      */
     readonly createMissing?: 'object' | 'array-if-numeric';
 }
@@ -1686,10 +1688,10 @@ defaults({ retry: { count: 5 } }, { retry: { count: 3, delay: 9 } }) // { retry:
 
 A function.
 
-The value at `path` in `value`, or why there is none: a field that holds `undefined` is a value, a missing one is not. An empty path designates `value` itself.
+The value at `path` in `value`, or why there is none: a field that holds `undefined` is a value, a missing one is not. An empty path designates `value` itself. A path written in the call is checked against the type of `value`, and types what is found; one known at run time only (`Path`, a `string` segment) finds `unknown`.
 
 ```ts
-export declare function get(value: unknown, path: Path, options?: AccessOptions): Result<unknown, AccessIssue>;
+export declare function get<T, const P extends Path>(value: T, path: ValidPath<T, P>, options?: AccessOptions): Result<FoundAt<T, P>, AccessIssue>;
 ```
 
 | Contract | Value |
@@ -1715,7 +1717,7 @@ A function.
 Whether `path` designates a value in `value`: `get(value, path, options).ok`.
 
 ```ts
-export declare function has(value: unknown, path: Path, options?: AccessOptions): boolean;
+export declare function has<T, const P extends Path>(value: T, path: ValidPath<T, P>, options?: AccessOptions): boolean;
 ```
 
 | Contract | Value |
@@ -1903,10 +1905,10 @@ redact({ card: { number: '4970 1012', expiry: '12/29' } }, { card: { number: tru
 
 A function.
 
-A copy of `value` without what `path` designates: a field is dropped, an array element spliced out (the elements after it move down one index). A missing path fails, an empty one too: a value cannot be removed from itself.
+A copy of `value` without what `path` designates: a field is dropped, an array element spliced out (the elements after it move down one index). A missing path fails, an empty one too: a value cannot be removed from itself. The result is typed as `value`: the caller vouches that it can do without the field.
 
 ```ts
-export declare function remove<T>(value: T, path: Path, options?: AccessOptions): Result<T, WriteIssue>;
+export declare function remove<T, const P extends Path>(value: T, path: ValidPath<T, P>, options?: AccessOptions): Result<T, WriteIssue>;
 ```
 
 | Contract | Value |
@@ -1929,10 +1931,10 @@ remove({ tags: ['a', 'b', 'c'] }, ['tags', 1]) // { ok: true, value: { tags: ['a
 
 A function.
 
-A copy of `value` where `path` holds `next`; the records and arrays along the path are copied, everything else is shared, and `value` is returned itself when `path` already holds `next` (`Object.is`). The last segment may be new (a field, or the index equal to the length of an array); any other missing segment fails, unless `createMissing`. The result is typed as `value`: the caller vouches that the write keeps its shape.
+A copy of `value` where `path` holds `next`; the records and arrays along the path are copied, everything else is shared, and `value` is returned itself when `path` already holds `next` (`Object.is`). The last segment may be new (a field, or the index equal to the length of an array); any other missing segment fails, unless `createMissing`. The compiler checks a path written in the call, and that `next` is what its place takes, or every place it may lead to; by a path known at run time only, the caller vouches that the write keeps the shape of `value`.
 
 ```ts
-export declare function set<T>(value: T, path: Path, next: unknown, options?: WriteOptions): Result<T, WriteIssue>;
+export declare function set<T, const P extends Path>(value: T, path: ValidPath<T, P>, next: TakenAt<T, P>, options?: OptionsAt<T, P>): Result<T, WriteIssue>;
 ```
 
 | Contract | Value |
@@ -1955,10 +1957,10 @@ set({ user: { name: 'Ada' } }, ['user', 'name'], 'Grace')
 
 A function.
 
-A copy of `value` where `path` holds what `change` returns for its current value, copied as `set` does; `value` itself when `change` returns the current value (`Object.is`). A missing path fails, unless `createMissing`, which calls `change` with `undefined`.
+A copy of `value` where `path` holds what `change` returns for its current value, copied as `set` does; `value` itself when `change` returns the current value (`Object.is`). A missing path fails, unless `createMissing`, which calls `change` with `undefined`: the type of its argument says so when the options may hold it.
 
 ```ts
-export declare function update<T>(value: T, path: Path, change: (current: unknown) => unknown, options?: WriteOptions): Result<T, WriteIssue>;
+export declare function update<T, const P extends Path, Mode extends CreateMissing = never>(value: T, path: ValidPath<T, P>, change: (current: FoundAt<T, P> | (Mode extends never ? never : undefined)) => TakenAt<T, P>, options?: OptionsAt<T, P, Mode>): Result<T, WriteIssue>;
 ```
 
 | Contract | Value |
@@ -1974,10 +1976,25 @@ export declare function update<T>(value: T, path: Path, change: (current: unknow
 **Example**
 
 ```ts
-update({ count: 1 }, ['count'], (n) => (n as number) + 1) // { ok: true, value: { count: 2 } }
+update({ count: 1 }, ['count'], (n) => n + 1) // { ok: true, value: { count: 2 } }
 ```
 
 ## `@yaltaan/core/path`
+
+### `FoundAt`
+
+A type.
+
+What `get` finds at this path of `T`, a step that holds nothing being its error and not a value; `unknown` for a path `T` does not type. Of a path that may lead to several places, a union of paths or of segments, what each holds.
+
+```ts
+export type FoundAt<T, P extends Path> = Walk<T, P>[0];
+```
+
+| Contract | Value |
+|---|---|
+| `@since` | 0.3 |
+| `@experimental` | yes |
 
 ### `KeySegment`
 
@@ -2020,10 +2037,10 @@ export interface ParsePathOptions {
 
 A type.
 
-Where a value sits in a structure, from its root; the empty path is the root itself. Without a type argument, any path. `Path<T>` is every path `T` holds, down to 6 segments: an array element by its index or a key segment, an optional or nullable field as what it holds. Beyond 6 segments, or under `unknown` and `any`, any segments are accepted: the type says what it knows and stops there, and `PathValue` says `unknown`. A union gives the paths of each of its members. The type lists every path, so its cost follows their number: `Path<T, 3>` stops typing after 3 segments, for a model too wide to list, and `Path<T, 8>` goes further, for a model that needs it.
+Where a value sits in a structure, from its root; the empty path is the root itself. Without a type argument, any path. `Path<T>` is every path `T` holds, down to 6 segments: an array element by its index or a key segment, a tuple element by its own index, an optional or nullable field as what it holds, a numeric key by its text. Beyond 6 segments, or under `unknown` and `any`, any segments are accepted: the type says what it knows and stops there, and `PathValue` says `unknown`. A union gives the paths of each of its members. The type lists every path, so its cost follows their number: `Path<T, 3>` stops typing after 3 segments, for a model too wide to list, and `Path<T, 8>` goes further, for a model that needs it. A parameter is better typed by `ValidPath`, which checks one path along itself, and refuses what a list cannot leave out: a negative index, or `'01'` for a numeric key.
 
 ```ts
-export type Path<T = unknown, Depth extends 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 = 6> = unknown extends T ? readonly PathSegment[] : readonly [] | PathsOf<NonNullable<T>, Fewer[Depth]>;
+export type Path<T = unknown, Depth extends 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 = 6> = unknown extends T ? readonly PathSegment[] : readonly [] | PathsOf<T, Fewer[Depth]>;
 ```
 
 | Contract | Value |
@@ -2097,10 +2114,40 @@ export type PathSegment = string | number | symbol | KeySegment;
 
 A type.
 
-The value at this path of `T`: `undefined` is added where a step may hold nothing (an optional or nullable field, an array element, a field only some members of a union have); `unknown` for a path `T` does not type.
+The value at this path of `T`: `undefined` is added where a step may hold nothing (an optional or nullable field, a key of an index signature, an array element, a field only some members of a union have); `unknown` for a path `T` does not type.
 
 ```ts
-export type PathValue<T, P extends readonly PathSegment[]> = P extends readonly [] ? T : P extends readonly [infer Head, ...infer Rest extends readonly PathSegment[]] ? PathValue<PathStep<T, Head>, Rest> : unknown;
+export type PathValue<T, P extends Path> = P extends readonly [infer Segment, ...infer Rest extends Path] ? PathValue<ValueIn<T, Segment>, Rest> : P extends readonly [] ? T : unknown;
+```
+
+| Contract | Value |
+|---|---|
+| `@since` | 0.3 |
+| `@experimental` | yes |
+
+### `TakenAt`
+
+A type.
+
+What a write may leave at this path of `T`, whichever value `T` is and wherever the path leads: what every place it may lead to takes, the root for a path that may be empty. `never` where no value suits them all, and by an index that may lengthen a tuple: one known as `number` only where the tuple has no rest, any where it has elements after its rest. `unknown` for a path `T` does not type.
+
+```ts
+export type TakenAt<T, P extends Path> = [Takers<T, P>] extends [never] ? never : Takers<T, P> extends (value: infer Value) => void ? Value : never;
+```
+
+| Contract | Value |
+|---|---|
+| `@since` | 0.3 |
+| `@experimental` | yes |
+
+### `ValidPath`
+
+A type.
+
+`P` when each of its segments enters what `T` holds there, and otherwise what was expected in the place of each that does not, which is what the error of the compiler shows. The type of a parameter, `T` and `P` being inferred from the call: `<T, const P extends Path>(value: T, path: ValidPath<T, P>)`. Of a union of models, a segment enters one of them at least; of a union of segments or of paths, each has to enter. A numeric key is entered by its text as JavaScript writes it, `'1'` and not `'01'`. A segment known by its type only, `string` or `symbol`, is accepted where a field may be, and so is any segment under `unknown`: the caller vouches for them, as for what follows a segment whose type is a type parameter, which is compared with little.
+
+```ts
+export type ValidPath<T, P extends Path> = Walk<T, P> extends readonly [unknown] ? P : NoInfer<Along<T, P>>;
 ```
 
 | Contract | Value |

@@ -104,3 +104,25 @@ sku.length; // → 3
 ```
 
 Past 6 segments any segment is accepted (`Path<Order, 8>` goes further), and `PathValue` says `unknown`: the type says what it knows and stops there. It lists every path, so its cost follows their number: for a model with thousands of paths, `Path<Order, 3>` stops typing after 3 segments.
+
+## A function that takes a path
+
+`Path<T>` lists the paths of `T`; `ValidPath<T, P>` checks the one it is given, along itself. Its cost follows the length of the path and not the size of the model (the names of the fields are read only for the error of a path that is refused), and the function knows what the path leads to: `FoundAt<T, P>` is what [`get`](access.md) finds there, `TakenAt<T, P>` what a write may leave. `const` makes the compiler read the segments of the call as they are written.
+
+```ts
+import { get } from '@yaltaan/core/object';
+import type { FoundAt, Path, ValidPath } from '@yaltaan/core/path';
+
+function read<T, const P extends Path>(value: T, path: ValidPath<T, P>): FoundAt<T, P> | undefined {
+  const found = get(value, path);
+  return found.ok ? found.value : undefined;
+}
+
+const order = { customer: { name: 'Ada' }, lines: [{ sku: 'A1' }] };
+const name: string | undefined = read(order, ['customer', 'name']);
+name; // → 'Ada'
+// @ts-expect-error a line has no "sk"
+read(order, ['lines', 0, 'sk']);
+```
+
+Keep `Path<T>` for a path that stands alone, in a constant or a list. Both follow the same rule, with one difference: a list cannot leave out a negative index, nor `'01'` for the key of a number, which `ValidPath` refuses.

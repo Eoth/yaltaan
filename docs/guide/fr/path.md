@@ -104,3 +104,25 @@ sku.length; // → 3
 ```
 
 Au-delà de 6 segments, tout segment est accepté (`Path<Order, 8>` va plus loin), et `PathValue` dit `unknown` : le type dit ce qu'il sait et s'arrête là. Il liste chaque chemin, donc son coût suit leur nombre : pour un modèle de milliers de chemins, `Path<Order, 3>` cesse de typer après 3 segments.
+
+## Une fonction qui prend un chemin
+
+`Path<T>` liste les chemins de `T` ; `ValidPath<T, P>` vérifie celui qu'on lui donne, le long de lui-même. Son coût suit la longueur du chemin et non la taille du modèle (les noms des champs ne sont lus que pour l'erreur d'un chemin refusé), et la fonction sait où mène le chemin : `FoundAt<T, P>`, c'est ce que [`get`](access.md) y trouve, `TakenAt<T, P>` ce qu'une écriture peut y laisser. `const` fait lire au compilateur les segments de l'appel tels qu'ils sont écrits.
+
+```ts
+import { get } from '@yaltaan/core/object';
+import type { FoundAt, Path, ValidPath } from '@yaltaan/core/path';
+
+function read<T, const P extends Path>(value: T, path: ValidPath<T, P>): FoundAt<T, P> | undefined {
+  const found = get(value, path);
+  return found.ok ? found.value : undefined;
+}
+
+const order = { customer: { name: 'Ada' }, lines: [{ sku: 'A1' }] };
+const name: string | undefined = read(order, ['customer', 'name']);
+name; // → 'Ada'
+// @ts-expect-error une ligne n'a pas de « sk »
+read(order, ['lines', 0, 'sk']);
+```
+
+Gardez `Path<T>` pour un chemin qui tient seul, dans une constante ou une liste. Les deux suivent la même règle, à une différence près : une liste ne peut pas écarter un index négatif, ni `'01'` pour la clé d'un nombre, que `ValidPath` refuse.
