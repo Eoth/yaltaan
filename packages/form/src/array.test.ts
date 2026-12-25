@@ -415,6 +415,14 @@ test('a condition reads a field of its own item through { key: undefined }, and 
     { name: 'TypeError', message: 'a condition reads a path that names no node of this form' },
     'through an array that does not hold the condition',
   );
+  const lines = array(
+    group({ on: field(true), rate: field(0, { hidden: { reads: [['a', any, 'on']], when: (on) => !on } }) }),
+  );
+  assert.throws(
+    () => createForm(group({ a: lines, b: lines })),
+    { name: 'TypeError', message: 'a condition reads a path that names no node of this form' },
+    'through an array of the same description, elsewhere',
+  );
   for (const reads of [[['lines', any]], [['lines', 0, 'taxable']], [['lines', any, 'nothing']]]) {
     assert.throws(
       () => createForm(group({ lines: array(field(0)), other: field(0, { disabled: { reads, when: () => true } }) })),

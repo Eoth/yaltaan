@@ -550,32 +550,38 @@ export function build(
   return node;
 }
 
-// Checks every condition and rule of `spec` and below against the description, `root` the spec of the form and
-// `arrays` those that hold `spec`: a path of a condition names a node through group keys and, for an array that holds
-// the condition, a `{ key }` segment without a key; a rule's, as `readsOf` reads it; so that a condition or a rule of
-// an item fails when the form is built, not when an item is.
-function checkReads(spec: Spec, root: Spec, arrays: readonly Spec[]): void {
+// Checks every condition and rule of `spec` and below against the description, `root` the spec of the form and `place`
+// the keys that lead from it to `spec`, `undefined` for an array: a path of a condition names a node through group keys
+// and, for an array that holds the condition, a `{ key }` segment without a key; a rule's, as `readsOf` reads it; so
+// that a condition or a rule of an item fails when the form is built, not when an item is. An array holds the condition
+// when the path has followed `place` so far: one description may be used at two places.
+function checkReads(spec: Spec, root: Spec, place: readonly (string | undefined)[]): void {
   for (const read of CONDITIONS.flatMap((name) => spec.options[name]?.reads ?? NONE)) {
     check(Array.isArray(read), 'a condition reads paths');
     let at: Spec | undefined = root;
-    for (const key of read) {
-      at =
-        at?.kind === 'array'
-          ? isObject(key) && key['key'] === undefined && arrays.includes(at)
-            ? at.element
-            : undefined
-          : at?.kind === 'group' && typeof key === 'string' && Object.hasOwn(at.children, key)
+    let above = true;
+    for (const [index, key] of read.entries()) {
+      if (at?.kind === 'array') {
+        at = above && index < place.length && isObject(key) && key['key'] === undefined ? at.element : undefined;
+      } else {
+        at =
+          at?.kind === 'group' && typeof key === 'string' && Object.hasOwn(at.children, key)
             ? at.children[key]
             : undefined;
+        above &&= key === place[index];
+      }
     }
     check(at, 'a condition reads a path that names no node of this form');
   }
   for (const rule of spec.options.rules ?? NONE) {
     readsOf(spec, rule.reads);
   }
-  const inner = spec.kind === 'group' ? Object.values(spec.children) : spec.kind === 'array' ? [spec.element] : NONE;
-  for (const child of inner) {
-    checkReads(child, root, spec.kind === 'array' ? [...arrays, spec] : arrays);
+  if (spec.kind === 'array') {
+    checkReads(spec.element, root, [...place, undefined]);
+  } else if (spec.kind === 'group') {
+    for (const [key, child] of Object.entries(spec.children)) {
+      checkReads(child, root, [...place, key]);
+    }
   }
 }
 
@@ -657,17 +663,14 @@ export function resolve(node: Node, reads: Reads, deps: ReadableNode<unknown>[])
 // The node `path` names from the root, as `checkReads` checked it: through group keys and, for an array, the item
 // that holds `from`.
 function find(root: Node, path: Path, from: Node): Node {
+  const above: Node[] = [];
+  for (let at: Node | undefined = from; at; at = at.parent) {
+    above.push(at);
+  }
   let node = root;
-  for (const key of path) {
-    if (node.items) {
-      let at = from;
-      while (at.parent !== node) {
-        at = at.parent!;
-      }
-      node = at;
-    } else {
-      node = node.children![key as string]!;
-    }
+  for (const [index, key] of path.entries()) {
+    // Down to the last array of the path, its nodes are those above `from`, the root being the last of these.
+    node = node.items ? above.at(-2 - index)! : node.children![key as string]!;
   }
   return node;
 }

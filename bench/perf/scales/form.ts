@@ -75,6 +75,12 @@ const built = (write: Write, list: unknown, values: readonly unknown[], others: 
   return { before: () => form.set(others as never), call: () => write(form, values) };
 };
 
+/** `items` items, a field of each read by each of `rules` rules, set in one order and in the other. */
+function reversed(write: Write, items: number, rules: number): Prepared {
+  const rows = names(items).map((x) => ({ x }));
+  return built(write, createForm(crossed(items, rules, { identity: ['x'] })), rows.toReversed(), rows);
+}
+
 /** Each level is a schema that every node follows: few of them show. */
 const deeper = (at: WorkAt): SizedWork => ({ from: 32, at });
 
@@ -85,30 +91,33 @@ function writes(name: 'set' | 'reset', write: Write): Scales['works'] {
       .slice(from)
       .map((id) => ({ id }));
   return {
-    [`FormNode.${name}: n of O(n + b × d + b × r)`]: (n) => {
+    [`FormNode.${name}: n of O(n + r + b × d + b × r)`]: (n) => {
       const [form, values] = [listOf(n) as unknown as ArrayNode<Spec>, [names(n), names(n).reverse()]];
       let turn = 0;
       return () => write(form, values[(turn += 1) % 2]!);
     },
-    [`FormNode.${name}: b of O(n + b × d + b × r)`]: (b) => built(write, listOf(0), names(b)),
-    [`FormNode.${name}: b of O(n + b × d + b × r): a chain`]: (b) => {
+    [`FormNode.${name}: b of O(n + r + b × d + b × r)`]: (b) => built(write, listOf(0), names(b)),
+    [`FormNode.${name}: b of O(n + r + b × d + b × r): a chain`]: (b) => {
       const { spec, value } = chain(b);
       return built(write, createForm(array(spec)), [value]);
     },
-    [`FormNode.${name}: d of O(n + b × d + b × r)`]: deeper((d) => built(write, sunk(d, group(fields(8))), [{}])),
-    [`FormNode.${name}: r of O(n + b × d + b × r)`]: (r) => built(write, reading(group(fields(r))), names(8)),
-    [`FormNode.${name}: r of O(n + b × d + b × r): a chain`]: (r) => built(write, reading(chain(r).spec), names(8)),
-    [`FormNode.${name}: n, r of O(n + b × d + b × r)`]: (size) =>
+    [`FormNode.${name}: d of O(n + r + b × d + b × r)`]: deeper((d) => built(write, sunk(d, group(fields(8))), [{}])),
+    [`FormNode.${name}: r of O(n + r + b × d + b × r)`]: (r) => built(write, reading(group(fields(r))), names(8)),
+    [`FormNode.${name}: r of O(n + r + b × d + b × r): a chain`]: (r) => built(write, reading(chain(r).spec), names(8)),
+    [`FormNode.${name}: n, r of O(n + r + b × d + b × r)`]: (size) =>
       built(write, reading(group(fields(size)), names(size)), names(size + 1), names(size)),
-    [`FormNode.${name}: d, r of O(n + b × d + b × r)`]: deeper((size) =>
+    [`FormNode.${name}: r, d of O(n + r + b × d + b × r)`]: deeper((size) =>
       built(write, reading(group(fields(size)), [], size), names(8)),
     ),
     // As many new items as old ones, each looked for by its key.
-    [`FormNode.${name}: n, b of O(n + b × d + b × r)`]: (size) => {
+    [`FormNode.${name}: n, b of O(n + r + b × d + b × r)`]: (size) => {
       const form = createForm(array(group({ id: field('') }), { identity: ['id'], maxLength: 10_000 }));
       return built(write, form, rows(0, size), rows(size, size));
     },
-    [`FormNode.${name}: n, d of O(n + b × d + b × r)`]: deeper((size) => {
+    // The same items in another order: none is built, and each rule reads them again.
+    [`FormNode.${name}: r of O(n + r + b × d + b × r): the items reversed`]: (r) => reversed(write, 8, r),
+    [`FormNode.${name}: n, r of O(n + r + b × d + b × r): the items reversed`]: (size) => reversed(write, size, 8),
+    [`FormNode.${name}: n, d of O(n + r + b × d + b × r)`]: deeper((size) => {
       const form = sunk(size, field(''), names(size));
       return built(write, form, names(size + 1), names(size));
     }),
@@ -126,6 +135,23 @@ function lists(depth: number): { readonly spec: Spec; readonly path: Path } {
   return { spec, path: Array.from({ length: depth }, () => 0) };
 }
 
+/**
+ * Lists of one item, `depth` of them one in the other among 100 whatever the depth, and in the last 100 fields that
+ * each read the one beside them.
+ */
+function across(depth: number): Spec {
+  const reads = [[...names(depth).flatMap(() => ['x', { key: undefined }]), 'flag']];
+  const readers = names(100).map((name) => [name, field('', { hidden: { reads, when: () => false } })]);
+  const others = names(100 - depth).map((name) => [`${name}Empty`, array(field(''))]);
+  let spec: Spec = group({ flag: field(''), ...Object.fromEntries([...readers, ...others]) });
+  let value: unknown = Object.fromEntries(others.map(([name]) => [name, []]));
+  for (let level = 0; level < depth; level += 1) {
+    spec = group({ x: array(spec, { initial: [value as never] }) });
+    value = { x: [value] };
+  }
+  return spec;
+}
+
 /** `count` nodes, each in the one before, the last one a field; and a value for them. */
 function chain(count: number): { readonly spec: Spec; readonly value: unknown } {
   let [spec, value]: [Spec, unknown] = [field(0), 1];
@@ -141,11 +167,24 @@ const validated = (count: number) =>
 
 const last = field('', { validate: () => [] });
 
-/** The removal of the first item of a list of `count` groups, put back at its end before the next one. */
-function removed(children: Record<string, Spec>, count: number, raw: unknown = {}): Prepared {
-  const form = createForm(
-    array(group(children), { initial: names(count).map(() => raw) as never[], maxLength: 10_000 }),
-  );
+/** The move of the first item of a list to its end. */
+function moved(list: unknown, count: number): Prepared {
+  const form = list as ArrayNode<Spec>;
+  let first = form.items.get()[0]!;
+  return { before: () => (first = form.items.get()[0]!), call: () => form.move(first, count - 1) };
+}
+
+/** `rules` rules that each read the node at `path` in every item of a list. */
+const readers = (rules: number, path: Path) =>
+  names(rules).map((): Rule => ({ reads: [[0, ...path]], targets: [], check: () => [] }));
+
+/**
+ * The removal of the first item of a list of `count` groups, each holding `last`, which `rules` read, put back at its
+ * end before the next one.
+ */
+function removed(children: Record<string, Spec>, count: number, raw: unknown = {}, rules: Rule[] = []): Prepared {
+  const initial = names(count).map(() => raw) as never[];
+  const form = createForm(array(group(children), { initial, maxLength: 10_000, rules }));
   let first = form.items.get()[0]!;
   const before = (): void => {
     form.insert(form.items.get().length);
@@ -162,10 +201,21 @@ const ruled = (count: number) => ({
 });
 
 /** A list of `items`, each of whose `rules` reads a field of every item. */
-function crossed(items: number, rules: number): Spec {
-  const each = names(rules).map((): Rule => ({ reads: [[0, 'x']], targets: [], check: () => [] }));
+function crossed(items: number, rules: number, options: { readonly identity?: Path } = {}): Spec {
   const initial = names(items).map((x) => ({ x }));
-  return array(group({ x: field('') }), { initial, maxLength: 10_000, rules: each });
+  return array(group({ x: field('') }), {
+    initial,
+    maxLength: 10_000,
+    rules: readers(rules, ['x']),
+    ...options,
+  });
+}
+
+/** A list of eight items, each `count` nodes one in the other, and a rule that reads the last node of each. */
+function deep(count: number): Spec {
+  const { spec, value } = chain(count + 1);
+  const rules = readers(1, names(count).fill('x'));
+  return array(spec, { initial: names(8).map(() => value) as never[], rules });
 }
 
 /**
@@ -233,24 +283,21 @@ const scales: Scales = {
     },
     'ArrayNode.insert: d, r of O(n × d + m + r)': deeper((size) => inserted(reading(group(fields(size)), [], size))),
     'ArrayNode.insert: m, r of O(n × d + m + r)': (size) => inserted(reading(group(fields(size)), names(size))),
-    'ArrayNode.move: m of O(m)': (m) => {
-      const form = listOf(m);
-      let first = form.items.get()[0]!;
-      return { before: () => (first = form.items.get()[0]!), call: () => form.move(first, m - 1) };
-    },
-    'ArrayNode.remove: m of O(m + n)': (m) => {
-      const form = listOf(m);
-      let first = form.items.get()[0]!;
-      const before = (): void => {
-        form.insert(m, 'added');
-        first = form.items.get()[0]!;
-      };
-      return { before, call: () => form.remove(first) };
-    },
-    'ArrayNode.remove: n of O(m + n)': (n) => removed({ ...fields(n), last }, 1),
-    'ArrayNode.remove: n of O(m + n): a chain': (n) =>
+    'ArrayNode.move: m of O(m + r)': (m) => moved(createForm(list(m)), m),
+    'ArrayNode.move: r of O(m + r)': (r) => moved(createForm(crossed(8, r)), 8),
+    'ArrayNode.move: r of O(m + r): a chain': (r) => moved(createForm(deep(r)), 8),
+    'ArrayNode.move: m, r of O(m + r)': (size) => moved(createForm(crossed(size, 8)), size),
+    'ArrayNode.remove: m of O(m + n + r)': (m) => removed({ last }, m),
+    'ArrayNode.remove: n of O(m + n + r)': (n) => removed({ ...fields(n), last }, 1),
+    'ArrayNode.remove: n of O(m + n + r): a chain': (n) =>
       removed({ deep: chain(n).spec, last }, 1, { deep: chain(n).value }),
-    'ArrayNode.remove: m, n of O(m + n)': (size) => removed({ ...fields(size), last }, size),
+    'ArrayNode.remove: r of O(m + n + r)': (r) => removed({ last }, 8, {}, readers(r, ['last'])),
+    'ArrayNode.remove: r of O(m + n + r): a chain': (r) =>
+      removed({ last: chain(r).spec }, 8, { last: chain(r).value }, readers(1, ['last', ...names(r - 1).fill('x')])),
+    'ArrayNode.remove: m, n of O(m + n + r)': (size) => removed({ ...fields(size), last }, size),
+    'ArrayNode.remove: m, r of O(m + n + r)': (size) => removed({ last }, size, {}, readers(8, ['last'])),
+    'ArrayNode.remove: n, r of O(m + n + r)': (size) =>
+      removed({ ...fields(size), last }, 8, {}, readers(size, ['last'])),
     'Form.submit: n of O(n)': (n) => {
       const form = listOf(n);
       return () => form.submit();
@@ -310,6 +357,13 @@ const scales: Scales = {
       from: 16,
       at: (size) => {
         const spec = among(size, { list: crossed(8, size) });
+        return () => createForm(spec);
+      },
+    },
+    'createForm: d of O(n × d + r): conditions across lists': {
+      from: 16,
+      at: (depth) => {
+        const spec = across(depth);
         return () => createForm(spec);
       },
     },
