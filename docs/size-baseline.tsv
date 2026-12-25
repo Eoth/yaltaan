@@ -14,6 +14,8 @@ references/es-toolkit-map-async	esbuild	962	476	420	36de57aa971cae86
 references/es-toolkit-map-async	rollup	966	474	422	a9fbacf830f3f4d1
 references/es-toolkit-omit	esbuild	108	116	90	45d594c53e3c6de1
 references/es-toolkit-omit	rollup	112	116	97	51ad18dd0793fec6
+references/es-toolkit-rate	esbuild	865	433	381	14bd876bd000b64b
+references/es-toolkit-rate	rollup	889	439	392	400a37f486b37145
 references/es-toolkit-ten-primitives	esbuild	1665	732	657	66bab324ac6f5d6a
 references/es-toolkit-ten-primitives	rollup	1705	735	661	609032171bb1c757
 references/es-toolkit-to-path	esbuild	1142	600	533	227b976b58d5cebe
@@ -26,7 +28,7 @@ references/valibot-login	esbuild	3472	1408	1285	bbd0d9439e42b90b
 references/valibot-login	rollup	3354	1371	1254	7e92d1ca736dfefc
 yaltaan/angular-adapter	esbuild	3359	1645	1485	80d78c27ad4c9048
 yaltaan/angular-adapter	rollup	3433	1659	1499	6052e03074ebe5af
-yaltaan/core-async	esbuild	2930	1295	1183	6fccc1f57a75ca6c
+yaltaan/core-async	esbuild	2930	1293	1178	4d6eadd80cef6867
 yaltaan/core-async	rollup	2976	1309	1204	08fa19dc87765c48
 yaltaan/core-equal	esbuild	4680	1763	1595	6f7da9a91f6fee78
 yaltaan/core-equal	rollup	4738	1772	1604	098fa80884710aa5
@@ -40,6 +42,8 @@ yaltaan/core-omit	esbuild	1285	627	562	8391f5e298305129
 yaltaan/core-omit	rollup	1272	618	553	751ed319267ac548
 yaltaan/core-parse-path	esbuild	1260	718	639	b908885c6f439a46
 yaltaan/core-parse-path	rollup	1272	720	637	32a8c9059a48d577
+yaltaan/core-rate	esbuild	980	531	471	530dbfddcc2c410f
+yaltaan/core-rate	rollup	1000	541	491	33eec94f5d2d6d90
 yaltaan/core-reactive	esbuild	2382	1075	985	9ecfafbc5544ef1f
 yaltaan/core-reactive	rollup	2419	1080	992	7d88684b3393085e
 yaltaan/core-result	esbuild	209	144	122	bc01613afe908f27

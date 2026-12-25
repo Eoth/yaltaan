@@ -147,6 +147,94 @@ export type Limiter = <T>(task: (context: TaskContext) => T, options?: CallOptio
 | `@since` | 0.1 |
 | `@experimental` | yes |
 
+### `RateOptions`
+
+A type.
+
+When a function runs, and what stops it.
+
+```ts
+export interface RateOptions extends DelayOptions {
+    /** Whether it runs as a window opens, with the call that opens it: `false` for `debounce`, `true` for `throttle`. */
+    readonly leading?: boolean | undefined;
+    /** Whether it runs as a window ends, with the last call made in it that has not run: `true` by default. */
+    readonly trailing?: boolean | undefined;
+}
+```
+
+| Contract | Value |
+|---|---|
+| `@since` | 0.1 |
+| `@experimental` | yes |
+
+### `Rated`
+
+A type.
+
+A function that runs less often than it is called.
+
+```ts
+export interface Rated<A extends readonly unknown[]> {
+    (...args: A): void;
+    /**
+     * Forgets the call that waits, and ends the window: the next call opens another one.
+     * @mutates this
+     * @sharing none
+     * @complexity O(1)
+     * @throws never
+     */
+    cancel(): void;
+    /**
+     * Runs at once the call that waits, if there is one, as the end of the window would. The window of `debounce` goes
+     * on; that of `throttle` starts again.
+     * @mutates this
+     * @sharing none
+     * @complexity O(1), and the time the function takes
+     * @throws what the function throws, unchanged
+     */
+    flush(): void;
+}
+```
+
+| Contract | Value |
+|---|---|
+| `@since` | 0.1 |
+| `@experimental` | yes |
+
+#### `Rated.cancel`
+
+A member.
+
+Forgets the call that waits, and ends the window: the next call opens another one.
+
+```ts
+cancel(): void;
+```
+
+| Contract | Value |
+|---|---|
+| `@mutates` | this |
+| `@sharing` | none |
+| `@complexity` | O(1) |
+| `@throws` | never |
+
+#### `Rated.flush`
+
+A member.
+
+Runs at once the call that waits, if there is one, as the end of the window would. The window of `debounce` goes on; that of `throttle` starts again.
+
+```ts
+flush(): void;
+```
+
+| Contract | Value |
+|---|---|
+| `@mutates` | this |
+| `@sharing` | none |
+| `@complexity` | O(1), and the time the function takes |
+| `@throws` | what the function throws, unchanged |
+
 ### `RetryOptions`
 
 A type.
@@ -158,8 +246,8 @@ export interface RetryOptions extends DelayOptions {
     /** The most attempts, the first one included, a whole number from 1. */
     readonly attempts: number;
     /**
-     * Called after each failure but the last, once `retryIf` has agreed: the milliseconds to wait before the next attempt,
-     * from 0 to 2³¹ − 1. By default, 0: the next attempt starts at the next turn of the clock.
+     * Called after each failure but the last, once `retryIf` has agreed: the milliseconds to wait before the next
+     * attempt, from 0 to 2³¹ − 1. By default, 0: the next attempt starts at the next turn of the clock.
      * @supplied
      */
     readonly backoff?: ((failed: FailedAttempt) => number) | undefined;
@@ -245,6 +333,32 @@ export declare function createLimiter(concurrency: number): Limiter;
 
 ```ts
 const limit = createLimiter(4); await Promise.all(urls.map((url) => limit(() => fetch(url))));
+```
+
+### `debounce`
+
+A function.
+
+`fn`, run once `ms` milliseconds have passed without a call, with the arguments of the last one: the end of what someone types, of a window resized. With `leading`, it runs at the first call too. Calls that never stop never run it at the end: `throttle` bounds the wait. What `fn` throws goes to who called, or to the timer; what it gives is left.
+
+```ts
+export declare function debounce<A extends readonly unknown[]>(fn: (...args: A) => unknown, ms: number, options?: RateOptions): Rated<A>;
+```
+
+| Contract | Value |
+|---|---|
+| `@pure` | yes |
+| `@sharing` | none |
+| `@complexity` | O(1), and the time `fn` takes |
+| `@throws` | TypeError when `fn` is not a function, `signal` is not an `AbortSignal`, or neither edge is asked for |
+| `@throws` | RangeError when `ms` is not a number from 0 to 2³¹ − 1, the longest wait of a timer |
+| `@since` | 0.1 |
+| `@experimental` | yes |
+
+**Example**
+
+```ts
+const save = debounce((draft: Draft) => store(draft), 500);
 ```
 
 ### `dedupe`
@@ -350,6 +464,32 @@ export declare function retry<T>(task: (context: AttemptContext) => T, options: 
 
 ```ts
 await retry(load, { attempts: 4, backoff: ({ attempt }) => 250 * 2 ** attempt });
+```
+
+### `throttle`
+
+A function.
+
+`fn`, run at the first call, then every `ms` milliseconds at most while calls go on, with the arguments of the last one: a position while it scrolls, a progress. What `fn` throws goes to who called, or to the timer; what it gives is left.
+
+```ts
+export declare function throttle<A extends readonly unknown[]>(fn: (...args: A) => unknown, ms: number, options?: RateOptions): Rated<A>;
+```
+
+| Contract | Value |
+|---|---|
+| `@pure` | yes |
+| `@sharing` | none |
+| `@complexity` | O(1), and the time `fn` takes |
+| `@throws` | TypeError when `fn` is not a function, `signal` is not an `AbortSignal`, or neither edge is asked for |
+| `@throws` | RangeError when `ms` is not a number from 0 to 2³¹ − 1, the longest wait of a timer |
+| `@since` | 0.1 |
+| `@experimental` | yes |
+
+**Example**
+
+```ts
+const follow = throttle(() => draw(scrollY), 100);
 ```
 
 ### `withTimeout`

@@ -335,6 +335,8 @@ Each domain is described by its scope, its decisions, what it does not do, and i
 
 **Scope**: `delay`, `withTimeout`, `retry` (`attempts`, `backoff`, `retryIf`), `createLimiter(concurrency)`, `latest` (each call stops the previous one), `dedupe(task, key)` (one call for all those that ask the same thing while it runs), `debounce`, `throttle` (options `leading`/`trailing`, `cancel`, `flush`), and `createQueue`.
 
+**Does not do**: a promise for each call of a debounced function, which `latest` around a `delay` gives ([ADR 0073](docs/adr/0073-how-often-a-function-runs.md)).
+
 **Decisions** ([ADR 0072](docs/adr/0072-waiting-for-what-answers-later.md))
 
 - A caller waits for the first of the events that may end its wait, and hears no other: the answer of its task, its failure, a time limit, a later call, its `signal`.
@@ -344,7 +346,7 @@ Each domain is described by its scope, its decisions, what it does not do, and i
 - A concurrency below 1 throws a `RangeError` at construction. A limit bounds the tasks that run, whether somebody still waits for them or not.
 - No default hides a choice: `retry` asks for its number of attempts, and adds neither a wait nor a jitter of its own.
 
-**Invariants**: a stale result is never delivered; never a double resolution; an already-aborted signal rejects immediately without running the task; once a wait has ended, no listener nor timer is left.
+**Invariants**: a stale result is never delivered; never a double resolution; an already-aborted signal rejects immediately without running the task; once a wait has ended, no listener nor timer is left; two runs of a throttled function are its interval apart.
 
 ### 7.7 `core/cache`
 

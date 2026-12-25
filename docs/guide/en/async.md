@@ -1,6 +1,6 @@
 # Waiting: a time limit, attempts, the latest answer, and how often a function runs
 
-`import { delay, withTimeout, retry, createLimiter, latest, dedupe } from '@yaltaan/core/async';`
+`import { delay, withTimeout, retry, createLimiter, latest, dedupe, debounce, throttle } from '@yaltaan/core/async';`
 
 ## The problem
 
@@ -124,6 +124,63 @@ calls; // → 2
 The second function gives the key: two calls of one key share the task that runs. Whoever stops waiting leaves the others to their answer; the signal of the task is aborted when the last one has left. Nothing is kept once the task has answered: this is not a cache.
 
 All those who ask get the same object: whoever changes it changes it for the others.
+
+## How often a function runs
+
+For what is drawn, `requestAnimationFrame` is enough; `change` and `scrollend` already say that a gesture is over. The rest needs a timer:
+
+```ts
+import { debounce, delay, throttle } from '@yaltaan/core/async';
+
+const saved: string[] = [];
+const save = debounce((draft: string) => saved.push(draft), 20);
+save('a');
+save('ab');
+save('abc');
+saved; // → []
+await delay(60);
+saved; // → ['abc']
+
+const drawn: number[] = [];
+const draw = throttle((position: number) => drawn.push(position), 20);
+draw(1);
+draw(2);
+draw(3);
+drawn; // → [1]
+await delay(60);
+drawn; // → [1, 3]
+```
+
+`debounce` runs once the calls have stopped for a while: the end of what someone types. `throttle` runs at once, then once in each interval as long as calls go on, the last one included: a position, a progress. `leading` and `trailing` choose the edges.
+
+`flush()` runs at once the call that waits, when a page closes; `cancel()` forgets it, when a component goes. With a `signal` in the options, an abort cancels, and every later call does nothing.
+
+Neither gives an answer back. To wait for one, use `latest` with a `delay`, as above.
+
+## A queue
+
+A queue is made of what is above:
+
+- one task at a time, in order: `createLimiter(1)`;
+- empty it: give its calls one `signal`, and abort it;
+- wait until all is done: `await Promise.allSettled(calls)`;
+- hold back whoever fills it: [`mapConcurrent`](lazy.md), which reads its source only as fast as its results are read.
+
+```ts
+import { createLimiter, delay } from '@yaltaan/core/async';
+
+const oneAtATime = createLimiter(1);
+const sent: string[] = [];
+const send = (text: string, ms: number): Promise<void> =>
+  oneAtATime(async () => {
+    await delay(ms);
+    sent.push(text);
+  });
+
+const calls = [send('slow', 10), send('quick', 1)];
+await Promise.allSettled(calls);
+sent; // → ['slow', 'quick']
+```
 
 ## Test without waiting
 

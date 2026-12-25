@@ -1,6 +1,6 @@
 # Attendre : une limite de temps, des essais, la dernière réponse, et la fréquence d'une fonction
 
-`import { delay, withTimeout, retry, createLimiter, latest, dedupe } from '@yaltaan/core/async';`
+`import { delay, withTimeout, retry, createLimiter, latest, dedupe, debounce, throttle } from '@yaltaan/core/async';`
 
 ## Le problème
 
@@ -124,6 +124,63 @@ calls; // → 2
 La seconde fonction donne la clé : deux appels d'une même clé partagent la tâche en cours. Celui qui cesse d'attendre laisse aux autres leur réponse ; le signal de la tâche est annulé quand le dernier est parti. Rien n'est gardé une fois que la tâche a répondu : ce n'est pas un cache.
 
 Tous ceux qui demandent reçoivent le même objet : qui le modifie le modifie pour les autres.
+
+## La fréquence d'une fonction
+
+Pour ce qui se dessine, `requestAnimationFrame` suffit ; `change` et `scrollend` disent déjà qu'un geste est fini. Le reste demande un minuteur :
+
+```ts
+import { debounce, delay, throttle } from '@yaltaan/core/async';
+
+const saved: string[] = [];
+const save = debounce((draft: string) => saved.push(draft), 20);
+save('a');
+save('ab');
+save('abc');
+saved; // → []
+await delay(60);
+saved; // → ['abc']
+
+const drawn: number[] = [];
+const draw = throttle((position: number) => drawn.push(position), 20);
+draw(1);
+draw(2);
+draw(3);
+drawn; // → [1]
+await delay(60);
+drawn; // → [1, 3]
+```
+
+`debounce` s'exécute quand les appels ont cessé depuis un moment : la fin d'une frappe. `throttle` s'exécute tout de suite, puis une fois par intervalle tant que les appels continuent, le dernier compris : une position, une progression. `leading` et `trailing` choisissent les bords.
+
+`flush()` exécute aussitôt l'appel qui attend, quand une page se ferme ; `cancel()` l'oublie, quand un composant disparaît. Avec un `signal` dans les options, une annulation fait de même, et tout appel ultérieur ne fait rien.
+
+Aucune des deux ne rend de réponse. Pour en attendre une, prenez `latest` avec un `delay`, comme plus haut.
+
+## Une file d'attente
+
+Une file se compose avec ce qui précède :
+
+- une tâche à la fois, dans l'ordre : `createLimiter(1)` ;
+- la vider : donner un même `signal` à ses appels, et l'annuler ;
+- attendre que tout soit fini : `await Promise.allSettled(calls)` ;
+- retenir celui qui la remplit : [`mapConcurrent`](lazy.md), qui ne lit sa source qu'au rythme où ses résultats sont lus.
+
+```ts
+import { createLimiter, delay } from '@yaltaan/core/async';
+
+const oneAtATime = createLimiter(1);
+const sent: string[] = [];
+const send = (text: string, ms: number): Promise<void> =>
+  oneAtATime(async () => {
+    await delay(ms);
+    sent.push(text);
+  });
+
+const calls = [send('slow', 10), send('quick', 1)];
+await Promise.allSettled(calls);
+sent; // → ['slow', 'quick']
+```
 
 ## Tester sans attendre
 

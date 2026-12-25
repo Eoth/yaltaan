@@ -17,7 +17,7 @@ It holds one sub-path per domain, each imported on its own (`@yaltaan/core/resul
 | `number` | Strict parsing to a `Result` with explicit separators, bounds, comparison within explicit tolerances, rounding by the named modes of `Intl.NumberFormat`, exact conversions between `number` and `bigint`. |
 | `equal` | Configurable deep equality, on all fields or on those a mask selects. |
 | `diff` | Diffs and patches addressed by `Path`. |
-| `async` | Waits, time limits, attempts, concurrency limits, the latest of several calls, one call shared by all those that ask the same thing, each stopped by an `AbortSignal`, with an injectable clock. |
+| `async` | Waits, time limits, attempts, concurrency limits, the latest of several calls, one call shared by all those that ask the same thing, debouncing and throttling, each stopped by an `AbortSignal`, with an injectable clock. |
 | `cache` | Bounded caches, whose maximum size is mandatory, and memoization. |
 | `reactive` | Reactive nodes: sources and derived values in a graph instance, lazy, glitch-free and batched explicitly, behind the `get` and `subscribe` contract of React's `useSyncExternalStore`. |
 
@@ -161,7 +161,7 @@ normalizeWhitespace('  Jean \t\n Dupont '); // → 'Jean Dupont'
 
 ## `async`
 
-Wait with a time limit, try again, run a few tasks at once, keep only the latest answer, and share one call among all those that ask the same thing. An abort rejects at once with the reason of the signal, each task is told when nobody waits for it any more, and no timer or listener is left.
+Wait with a time limit, try again, run a few tasks at once, keep only the latest answer, share one call among all those that ask the same thing, and run a function less often than it is called. An abort rejects at once with the reason of the signal, each task is told when nobody waits for it any more, and no timer or listener is left.
 
 ```ts
 import { dedupe, retry, withTimeout } from '@yaltaan/core/async';

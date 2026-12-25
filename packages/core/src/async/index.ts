@@ -22,6 +22,7 @@ import type { CallOptions } from './signal.ts';
 import { follow, run, wait, type TaskContext, type Wait } from './wait.ts';
 
 export type { Clock, DelayOptions } from './clock.ts';
+export { debounce, throttle, type Rated, type RateOptions } from './rate.ts';
 export type { CallOptions } from './signal.ts';
 export type { TaskContext } from './wait.ts';
 

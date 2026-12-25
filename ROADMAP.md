@@ -29,7 +29,7 @@ Outillage de développement (empreinte installée, à ne laisser croître que pa
 
 Une version utilisable d'abord (décision du 2026-10-23, §3) : la 0.1.0 livre `@yaltaan/core`, les utilitaires que les équipes recodent, sur les contrats de §5 d'`ARCHITECTURE.md` ; la 0.2.0 ajoute schéma et règles, validés sur le formulaire pilote ; la 0.3.0 le formulaire et Angular. L'outillage qui reste attend d'être utile. Ces versions sont des jalons de travail : **rien n'est publié avant la v1** (décision du 2026-11-02, §3). Les contrats se gèlent après le pilote (T2.7), pas avant. Une itération peut prendre deux tickets S ou M d'un même domaine.
 
-**Avancement** : 95 étapes closes sur 137 ; prochaine : T2.10.
+**Avancement** : 96 étapes closes sur 137 ; prochaine : T2.10.
 
 | # | Lot | Tickets, dans l'ordre | Avancement | Sortie |
 |---|---|---|---|---|
@@ -39,7 +39,7 @@ Une version utilisable d'abord (décision du 2026-10-23, §3) : la 0.1.0 livre `
 | 4 | 0.2.0 — Schéma et règles sur le pilote | T2.1 a, b, T2.8, T2.2, T2.9, T2.3, T1.4 | 7 / 7 clos, terminé | Schéma Standard Schema minimal et règles relationnelles, scénarios du pilote verts sans `form`. |
 | 5 | 0.3.0 — Formulaire et Angular | T0.14, T1.6 a, T1.6 b, T2.4 a, b, c, d, e, T2.5, T2.12, T2.10, T2.11 a, b, T2.13, T2.11 c, T2.14 a, b, T2.6, T2.7 a, T2.16, T2.15, T2.17 a, b, T2.18, T2.19, T2.7 b | 22 / 26 clos ; prochain : T2.10 | Pilote de bout en bout dans Angular, mesures, **ADR go/no-go de `form`**, gel des contrats. |
 | 6 | Outillage reporté | T1.7, T0.18 a, b, T0.19, T0.21, T0.22, T0.24, T0.25, T0.26 a, b, T0.27, T0.28, T0.29, T0.30, T0.31, T0.32, T0.33, T0.34, T0.35, T0.36, T0.8, T0.9, T0.13, T0.15, T0.37, T0.38, T0.39, T0.40 | 25 / 28 clos ; prochain : T0.35 | Selon le besoin réel des versions précédentes. |
-| 7 | 3 — Données (suite) | T3.13, T3.3 c, T3.10, T3.11, T3.12 a, b, T3.14, T3.6 a, b, c, T3.7 a, b, c, T3.8, T3.9 | 9 / 15 clos ; prochain : T3.6 a | Modules `@experimental`. |
+| 7 | 3 — Données (suite) | T3.13, T3.3 c, T3.10, T3.11, T3.12 a, b, T3.14, T3.6 a, b, c, T3.7 a, b, c, T3.8, T3.9 | 10 / 15 clos ; prochain : T3.6 a | Modules `@experimental`. |
 | 8 | 4 — Temporal (suite) | T4.4, T4.8 | 0 / 2 clos ; prochain : T4.4 | Codecs des types Temporal, après T5.2 ; second polyfill. |
 | 9 | 5 — Schéma et règles complets | T5.1 a, b, T5.2, T5.3, T5.4, T5.5, T5.6, T5.7, T5.8, T5.9 | 2 / 10 clos ; prochain : T5.1 a | Interopérabilité Standard Schema vérifiée avec au moins deux moteurs tiers. |
 | 10 | 6 — Formulaire complet (si go) | T6.1, T6.2, T6.3, T6.4, T6.5, T6.6, T6.7, T6.8, T6.9 | 0 / 9 clos ; prochain : T6.1 | Second projet pilote. |
@@ -211,7 +211,7 @@ Une décision de produit (nom, licence, API publique, contrat transverse, exclus
 
 #### T3.7 — `core/async`
 - **Pourquoi** : annulation, limite de concurrence et résultat jamais périmé, réécrits à la main dans chaque application.
-- **Faire** : (a) `withTimeout`, `retry`, `createLimiter`, `latest`, `dedupe` ; (b) `debounce`, `throttle` ; (c) `createQueue` ; tout accepte un `AbortSignal`, annulation = rejet avec `signal.reason`, horloge injectable, aucun minuteur global.
+- **Faire** : (c) `createQueue` ; tout accepte un `AbortSignal`, annulation = rejet avec `signal.reason`, horloge injectable, aucun minuteur global.
 - **Où** : `packages/core/src/async/`.
 - **Accepté si** : jamais de résultat périmé ni de double résolution sous `fc.scheduler()` ; signal déjà aborté = rejet immédiat sans exécuter la tâche.
 - **Taille** L → (a) M, (b) M, (c) S · **Prio** P1 · **Dépend de** T0.5
@@ -521,3 +521,4 @@ Une ligne par ticket : `identifiant — commit — résultat mesuré — itérat
 | T3.10 | les mêmes | `get(x, ['a', 0])` typé comme `x.a[0]`, union, tuple, clé symbolique et clé numérique comprises ; un chemin qui peut mener à plusieurs places n'écrit que ce que toutes prennent, et `createMissing` est refusé là où il ferait un objet incomplet ; un chemin connu à l'exécution seulement rend `unknown`, comme avant. La règle entière est une table (ADR 0065) que `tests/types/` compare aux fonctions et aux deux compilateurs, avec et sans `exactOptionalPropertyTypes` : 2 272 cas croisés et des modèles tirés. Un premier `get` : 502 et 470 instanciations, le suivant 163 ; usage `access`, 28 130 et 17 685 (plafonds 28 500 et 19 300), travail de 7,94 fichiers. Rien ne change à l'exécution : code minifié identique. | 1 (M) |
 | T0.37 | `fix(verify): catch a fault declared without effect, and see a module that a file leaves` | Un chemin dont la classe porte un accesseur `1` attrape la faute que le registre de `core/path` disait sans effet : la ligne est retirée, 159 fautes, aucune manquée. Les autres raisons relues contre des lectures par accesseur : elles tiennent, un tableau typé et une chaîne n'ayant rien après leur fin. `--since` lit les deux chemins d'un renommage : un test sorti de son module fait rejuger ce module, vu rouge. | 0,25 (S) |
 | T3.7 a | `feat(core): wait for what answers later, with a time limit, attempts, a limiter and shared calls` | ADR 0072 : `delay`, `withTimeout`, `retry`, `createLimiter`, `latest`, `dedupe`, sous une seule règle : le premier événement qui peut finir une attente la finit. Annulation rejetée aussitôt avec la raison du signal ; la tâche a son propre signal, annulé quand plus personne n'attend ; ni minuteur ni écouteur laissé ; horloge = `setTimeout` et `clearTimeout` de `globalThis`, ou les siens. Jugés contre des modèles sans promesse ni minuteur, par une annulation au énième événement, sous `fc.scheduler()` et à côté d'es-toolkit. Octets brotli : 1 183 / 1 204 (budget 1 250). | 1 (M) |
+| T3.7 b | `feat(core): run a function less often than it is called, by debounce and throttle` | ADR 0073 : une fenêtre pour les deux, `leading`, `trailing`, `cancel`, `flush`, `signal` ; le dernier appel d'une fonction limitée part à une heure connue, là où es-toolkit le retarde ou le perd. Aucune promesse rendue : `latest` autour d'un `delay` en donne une. Modèle sur 3 000 programmes ; octets 471 / 491 (budget 510). `createQueue` passe en (c). | 0,5 (M) |
