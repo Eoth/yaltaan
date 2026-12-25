@@ -278,6 +278,9 @@ function firstExecuted(value: object): Breach | undefined {
       return child('argument') ?? { node: value, what: `a "${String(operator)}", which converts its operand` };
     }
     case 'BinaryExpression': {
+      if (isText(value)) {
+        return undefined;
+      }
       // Only the strict equalities never convert an operand nor call a trap.
       const operator: unknown = Reflect.get(value, 'operator');
       const breach = child('left') ?? child('right');
@@ -351,6 +354,16 @@ function isConstant(node: object): boolean {
     Reflect.get(argument ?? {}, 'type') === 'Literal' &&
     (typeof value === 'number' || typeof value === 'bigint')
   );
+}
+
+// A text written in several pieces, `'a' + 'b'`: nothing is converted, and both bundlers write it whole or drop it.
+function isText(node: object | undefined): boolean {
+  if (node === undefined) {
+    return false;
+  }
+  return Reflect.get(node, 'type') === 'BinaryExpression'
+    ? Reflect.get(node, 'operator') === '+' && isText(nodesOf(node, 'left')[0]) && isText(nodesOf(node, 'right')[0])
+    : Reflect.get(node, 'type') === 'Literal' && typeof Reflect.get(node, 'value') === 'string';
 }
 
 function firstNotConstant(nodes: readonly object[], what: string): Breach | undefined {
