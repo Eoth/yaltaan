@@ -97,13 +97,13 @@ Toute suite d'espaces au sens d'Unicode (tabulation, retours à la ligne, espace
 ```ts
 import { findHidden } from '@yaltaan/core/string';
 
-findHidden('user\u202Egnp.exe'); // → [{ index: 4, codePoint: 0x202e, kind: 'bidi' }]
-findHidden('admin\u200B'); // → [{ index: 5, codePoint: 0x200b, kind: 'invisible' }]
-findHidden('line\u0007'); // → [{ index: 4, codePoint: 7, kind: 'control' }]
-findHidden('Jean Dupont'); // → []
+[...findHidden('user\u202Egnp.exe')]; // → [{ index: 4, codePoint: 0x202e, kind: 'bidi' }]
+[...findHidden('admin\u200B')]; // → [{ index: 5, codePoint: 0x200b, kind: 'invisible' }]
+[...findHidden('line\u0007')]; // → [{ index: 4, codePoint: 7, kind: 'control' }]
+[...findHidden('Jean Dupont')]; // → []
 ```
 
-`findHidden` liste, dans l'ordre, les caractères qu'un lecteur ne voit pas ou qui réordonnent ce qu'il voit : les contrôles bidirectionnels des attaques Trojan Source (`bidi`), les autres caractères qu'Unicode demande de dessiner comme rien (`invisible` : espaces et liants sans chasse, gluon de mots, trait d'union conditionnel, sélecteurs de variante, étiquettes, U+FEFF…), et les caractères de contrôle autres que les espaces (`control`). `index` compte des unités de code, comme `slice`.
+`findHidden` donne un par un, dans l'ordre, les caractères qu'un lecteur ne voit pas ou qui réordonnent ce qu'il voit : les contrôles bidirectionnels des attaques Trojan Source (`bidi`), les autres caractères qu'Unicode demande de dessiner comme rien (`invisible` : espaces et liants sans chasse, gluon de mots, trait d'union conditionnel, sélecteurs de variante, étiquettes, U+FEFF…), et les caractères de contrôle autres que les espaces (`control`). `index` compte des unités de code, comme `slice`.
 
 Rien n'est exempté, parce que vous seul savez ce que votre champ accepte : une séquence d'emoji contient un liant sans chasse (U+200D) et souvent un sélecteur de variante (U+FE0F), et un mot persan un antiliant sans chasse (U+200C). Pour les accepter dans un champ de texte libre et refuser le reste :
 
@@ -111,11 +111,20 @@ Rien n'est exempté, parce que vous seul savez ce que votre champ accepte : une 
 import { findHidden } from '@yaltaan/core/string';
 
 const accepted = new Set([0x200c, 0x200d, 0xfe0f]);
-const refused = (text: string) => findHidden(text).filter(({ codePoint }) => !accepted.has(codePoint));
+function firstRefused(text: string) {
+  for (const hidden of findHidden(text)) {
+    if (!accepted.has(hidden.codePoint)) {
+      return hidden;
+    }
+  }
+  return undefined;
+}
 
-refused('\u{1F44D}\uFE0F'); // → []
-refused('pay\u202Eload'); // → [{ index: 3, codePoint: 0x202e, kind: 'bidi' }]
+firstRefused('\u{1F44D}\uFE0F'); // → undefined
+firstRefused('pay\u202Eload'); // → { index: 3, codePoint: 0x202e, kind: 'bidi' }
 ```
+
+Le texte est parcouru à mesure que vous demandez ses caractères, et aucun n'est gardé : arrêtez-vous au premier, comme ici, ou après les vingt que vous montrez, et un texte envoyé pour nuire ne coûte pas plus qu'un autre. `[...findHidden(text)]` les garde tous, environ 56 octets chacun : à faire sur un texte dont vous avez borné la longueur. Pour savoir s'il y en a : `findHidden(text).next().done === false`.
 
 ## Bon à savoir
 

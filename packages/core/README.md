@@ -156,7 +156,7 @@ graphemeLength('noe\u0308l'); // → 4
 truncate('Crème brûlée', { maxGraphemes: 8 }); // → 'Crème b…'
 slugify('Crème brûlée : 2 œufs'); // → 'creme-brulee-2-oeufs'
 normalizeWhitespace('  Jean \t\n Dupont '); // → 'Jean Dupont'
-findHidden('user\u202Egnp.exe'); // → [{ index: 4, codePoint: 0x202e, kind: 'bidi' }]
+[...findHidden('user\u202Egnp.exe')]; // → [{ index: 4, codePoint: 0x202e, kind: 'bidi' }]
 ```
 
 How to use each sub-path, in English and in French: the [guide](../../docs/guide/README.md). The contract of each export is in the [reference](../../docs/reference/core.md).

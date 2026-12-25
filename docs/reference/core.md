@@ -2772,17 +2772,17 @@ export type TruncateOptions = {
 
 A function.
 
-Lists, in order, the characters of `text` a reader cannot see or that reorder what is seen: the bidirectional controls of Trojan Source attacks (`bidi`, Unicode Bidi_Control), the other default-ignorable characters (`invisible`: zero-width characters, joiners, soft hyphen, variation selectors, tags, U+FEFF…), and control characters other than whitespace (`control`). An emoji sequence holds a zero-width joiner and a variation selector, a Persian word a zero-width non-joiner: the caller filters on `codePoint` what it accepts. Not reported: a character drawn blank that is not default-ignorable (U+2800, U+FFF9–U+FFFB), whitespace, line separators included (`normalizeWhitespace`), and lone surrogates (`isWellFormed`). One object per character found: a text of hidden characters only costs about 40 times its size.
+Gives one at a time, in order, the characters of `text` a reader cannot see or that reorder what is seen: the bidirectional controls of Trojan Source attacks (`bidi`, Unicode Bidi_Control), the other default-ignorable characters (`invisible`: zero-width characters, joiners, soft hyphen, variation selectors, tags, U+FEFF…), and control characters other than whitespace (`control`). Lazy: the text is searched as the characters are asked for, and none is kept; an array of them all, `[...findHidden(text)]`, takes some 56 bytes for each. An emoji sequence holds a zero-width joiner and a variation selector, a Persian word a zero-width non-joiner: the caller filters on `codePoint` what it accepts. Not reported: a character drawn blank that is not default-ignorable (U+2800, U+FFF9–U+FFFB), whitespace, line separators included (`normalizeWhitespace`), and lone surrogates (`isWellFormed`).
 
 ```ts
-export declare function findHidden(text: string): HiddenCharacter[];
+export declare function findHidden(text: string): Generator<HiddenCharacter, undefined, undefined>;
 ```
 
 | Contract | Value |
 |---|---|
 | `@pure` | yes |
 | `@sharing` | none |
-| `@complexity` | O(n) (n = length of the text) |
+| `@complexity` | O(n) (n = length of the text read, up to the last character asked for) |
 | `@throws` | TypeError when `text` is not a string |
 | `@since` | 0.1 |
 | `@experimental` | yes |
@@ -2790,7 +2790,7 @@ export declare function findHidden(text: string): HiddenCharacter[];
 **Example**
 
 ```ts
-findHidden('a\u202Eb') // [{ index: 1, codePoint: 0x202e, kind: 'bidi' }]
+[...findHidden('a\u202Eb')] // [{ index: 1, codePoint: 0x202e, kind: 'bidi' }]
 ```
 
 ### `graphemeLength`

@@ -116,18 +116,47 @@ test('normalizeWhitespace collapses runs of whitespace and trims both ends', () 
 });
 
 test('findHidden names bidirectional controls, invisible characters and controls', () => {
-  assert.deepEqual(findHidden('user\u202Egnp.exe'), [{ index: 4, codePoint: 0x202e, kind: 'bidi' }]);
-  assert.deepEqual(findHidden('a\u200Bb\u0000c\td\r\n'), [
-    { index: 1, codePoint: 0x200b, kind: 'invisible' },
-    { index: 3, codePoint: 0, kind: 'control' },
-  ]);
-  assert.deepEqual(findHidden('\u{E0041}'), [{ index: 0, codePoint: 0xe0041, kind: 'invisible' }]);
+  assert.deepEqual([...findHidden('user\u202Egnp.exe')], [{ index: 4, codePoint: 0x202e, kind: 'bidi' }]);
   assert.deepEqual(
-    findHidden(FAMILY).map(({ codePoint }) => codePoint),
+    [...findHidden('a\u200Bb\u0000c\td\r\n')],
+    [
+      { index: 1, codePoint: 0x200b, kind: 'invisible' },
+      { index: 3, codePoint: 0, kind: 'control' },
+    ],
+  );
+  assert.deepEqual([...findHidden('\u{E0041}')], [{ index: 0, codePoint: 0xe0041, kind: 'invisible' }]);
+  assert.deepEqual(
+    Array.from(findHidden(FAMILY), ({ codePoint }) => codePoint),
     [0x200d, 0x200d],
   );
-  assert.deepEqual(findHidden('\uD800'), []);
+  assert.deepEqual([...findHidden('\uD800')], []);
+  // At the call, before anything is read of the sequence.
   assert.throws(() => findHidden(0 as unknown as string), TypeError);
+});
+
+test('findHidden searches the text no further than the characters asked for', (t) => {
+  // Each search of the platform's matchAll calls `exec` on an expression of its own, that is global.
+  const exec = t.mock.method(RegExp.prototype, 'exec');
+  const searches = (): number => exec.mock.calls.filter((call) => (call.this as RegExp).global).length;
+  const found = findHidden('\u200B'.repeat(1000));
+  assert.equal(searches(), 0);
+  for (let asked = 1; asked <= 3; asked += 1) {
+    assert.deepEqual(found.next().value, { index: asked - 1, codePoint: 0x200b, kind: 'invisible' });
+    assert.equal(searches(), asked);
+  }
+  assert.deepEqual(found.return(undefined), { value: undefined, done: true });
+  assert.deepEqual([...found], []);
+  assert.equal(searches(), 3);
+});
+
+test('findHidden finds the first character in a time that does not depend on how many follow', () => {
+  const [short, long] = ['\u200B'.repeat(40_000), '\u200B'.repeat(4_000_000)];
+  assertScales(
+    'a hundred times the text',
+    () => findHidden(short).next(),
+    () => findHidden(long).next(),
+    { expected: 1, refused: 100 },
+  );
 });
 
 // Pieces of text where the grapheme rules disagree with code units and code points: each side of the simple ranges,
@@ -424,7 +453,7 @@ test('every function takes a time proportional to the text, on the texts that wo
     ['truncate', (value) => truncate(value, { maxLength: value.length - 1 }), (n) => 'a'.repeat(n) + '\u0301'],
     // One hidden character in 64: the scan is timed, not the collector, which one object per character would bring
     // in on a loaded machine.
-    ['findHidden', findHidden, (n) => ('a'.repeat(63) + '\u200b').repeat(n / 64)],
+    ['findHidden', (value) => [...findHidden(value)], (n) => ('a'.repeat(63) + '\u200b').repeat(n / 64)],
   ];
   for (const [name, run, make] of cases) {
     // Eight times the text: a linear cost takes eight times the time, backtracking 64 times.

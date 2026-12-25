@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { findHidden } from '../../packages/core/src/string/index.ts';
+import { findHidden, type HiddenCharacter } from '../../packages/core/src/string/index.ts';
 import { repositoryRoot, withRepo, type FixtureRepo, type RunResult } from './run-script.ts';
 
 // The check runs from this repository, so that it imports the library it judges by, on the fixture as the working
@@ -16,14 +16,14 @@ function check(repo: FixtureRepo, ...args: string[]): RunResult {
 }
 
 // Every code point the library reports, read from it rather than listed here.
-function everyHidden(): ReturnType<typeof findHidden> {
+function everyHidden(): HiddenCharacter[] {
   const parts: string[] = [];
   for (let codePoint = 0; codePoint <= 0x10ffff; codePoint += 1) {
     if (codePoint < 0xd800 || codePoint > 0xdfff) {
       parts.push(String.fromCodePoint(codePoint));
     }
   }
-  return findHidden(parts.join(''));
+  return [...findHidden(parts.join(''))];
 }
 
 test('hidden characters: clean files pass, escapes, tabs, line breaks and visible letters included', () => {

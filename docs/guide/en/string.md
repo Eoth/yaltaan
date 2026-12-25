@@ -97,13 +97,13 @@ Every run of whitespace, as Unicode defines it (tab, line breaks, no-break and n
 ```ts
 import { findHidden } from '@yaltaan/core/string';
 
-findHidden('user\u202Egnp.exe'); // → [{ index: 4, codePoint: 0x202e, kind: 'bidi' }]
-findHidden('admin\u200B'); // → [{ index: 5, codePoint: 0x200b, kind: 'invisible' }]
-findHidden('line\u0007'); // → [{ index: 4, codePoint: 7, kind: 'control' }]
-findHidden('Jean Dupont'); // → []
+[...findHidden('user\u202Egnp.exe')]; // → [{ index: 4, codePoint: 0x202e, kind: 'bidi' }]
+[...findHidden('admin\u200B')]; // → [{ index: 5, codePoint: 0x200b, kind: 'invisible' }]
+[...findHidden('line\u0007')]; // → [{ index: 4, codePoint: 7, kind: 'control' }]
+[...findHidden('Jean Dupont')]; // → []
 ```
 
-`findHidden` lists, in order, the characters a reader cannot see or that reorder what is seen: the bidirectional controls of Trojan Source attacks (`bidi`), the other characters Unicode says to draw as nothing (`invisible`: zero-width spaces and joiners, word joiner, soft hyphen, variation selectors, tags, U+FEFF…), and control characters other than whitespace (`control`). `index` counts code units, as `slice` does.
+`findHidden` gives one at a time, in order, the characters a reader cannot see or that reorder what is seen: the bidirectional controls of Trojan Source attacks (`bidi`), the other characters Unicode says to draw as nothing (`invisible`: zero-width spaces and joiners, word joiner, soft hyphen, variation selectors, tags, U+FEFF…), and control characters other than whitespace (`control`). `index` counts code units, as `slice` does.
 
 Nothing is exempted, because only you know what your field accepts: an emoji sequence holds a zero-width joiner (U+200D) and often a variation selector (U+FE0F), and a Persian word a zero-width non-joiner (U+200C). To accept them in a free-text field and refuse the rest:
 
@@ -111,11 +111,20 @@ Nothing is exempted, because only you know what your field accepts: an emoji seq
 import { findHidden } from '@yaltaan/core/string';
 
 const accepted = new Set([0x200c, 0x200d, 0xfe0f]);
-const refused = (text: string) => findHidden(text).filter(({ codePoint }) => !accepted.has(codePoint));
+function firstRefused(text: string) {
+  for (const hidden of findHidden(text)) {
+    if (!accepted.has(hidden.codePoint)) {
+      return hidden;
+    }
+  }
+  return undefined;
+}
 
-refused('\u{1F44D}\uFE0F'); // → []
-refused('pay\u202Eload'); // → [{ index: 3, codePoint: 0x202e, kind: 'bidi' }]
+firstRefused('\u{1F44D}\uFE0F'); // → undefined
+firstRefused('pay\u202Eload'); // → { index: 3, codePoint: 0x202e, kind: 'bidi' }
 ```
+
+The text is searched as you ask for its characters, and none is kept: stop at the first, as here, or after the twenty you show, and a text sent to hurt costs no more than another. `[...findHidden(text)]` keeps them all, some 56 bytes each: do it on a text whose length you have bounded. To know whether there is any: `findHidden(text).next().done === false`.
 
 ## Good to know
 

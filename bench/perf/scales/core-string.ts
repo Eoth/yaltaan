@@ -12,7 +12,11 @@ const scales: Scales = {
   works: {
     'findHidden: n of O(n)': (n) => {
       const text = 'a\u200Bb '.repeat(n);
-      return () => findHidden(text);
+      return () => Array.from(findHidden(text));
+    },
+    'findHidden: n of O(n): nothing hidden': (n) => {
+      const text = words(n);
+      return () => Array.from(findHidden(text));
     },
     'graphemeLength: n of O(n)': (n) => {
       const text = words(n);

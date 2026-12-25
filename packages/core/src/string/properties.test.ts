@@ -97,10 +97,10 @@ test('findHidden reports every code point the tables name, of the kind they name
       expected.push({ index: starts[at]!, codePoint, kind });
     }
   });
-  assert.deepEqual(findHidden(text), expected);
+  assert.deepEqual([...findHidden(text)], expected);
   // Each code point alone too: a match never depends on its neighbours.
   for (const { codePoint, kind } of expected) {
-    assert.deepEqual(findHidden(String.fromCodePoint(codePoint)), [{ index: 0, codePoint, kind }]);
+    assert.deepEqual([...findHidden(String.fromCodePoint(codePoint))], [{ index: 0, codePoint, kind }]);
   }
 });
 
@@ -163,17 +163,16 @@ test('normalizeWhitespace keeps the words of the text, in order, one space apart
 test('findHidden reports in order, at the index of each code point, and nothing once they are removed', () => {
   fc.assert(
     fc.property(text, (value) => {
-      const found = findHidden(value);
       let kept = '';
       let from = 0;
-      for (const { index, codePoint } of found) {
+      for (const { index, codePoint } of findHidden(value)) {
         assert.ok(index >= from);
         assert.equal(value.codePointAt(index), codePoint);
         kept += value.slice(from, index);
         from = index + String.fromCodePoint(codePoint).length;
       }
       kept += value.slice(from);
-      assert.deepEqual(findHidden(kept), []);
+      assert.deepEqual([...findHidden(kept)], []);
     }),
     { numRuns: 2000 },
   );

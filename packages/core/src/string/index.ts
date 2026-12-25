@@ -278,32 +278,34 @@ export function normalizeWhitespace(text: string): string {
   return collapsed.slice(start, end);
 }
 
-/**
- * Lists, in order, the characters of `text` a reader cannot see or that reorder what is seen: the bidirectional
- * controls of Trojan Source attacks (`bidi`, Unicode Bidi_Control), the other default-ignorable characters
- * (`invisible`: zero-width characters, joiners, soft hyphen, variation selectors, tags, U+FEFF…), and control
- * characters other than whitespace (`control`). An emoji sequence holds a zero-width joiner and a variation selector,
- * a Persian word a zero-width non-joiner: the caller filters on `codePoint` what it accepts. Not reported: a
- * character drawn blank that is not default-ignorable (U+2800, U+FFF9–U+FFFB), whitespace, line separators included
- * (`normalizeWhitespace`), and lone surrogates (`isWellFormed`). One object per character found: a text of hidden
- * characters only costs about 40 times its size.
- * @pure
- * @sharing none
- * @complexity O(n) (n = length of the text)
- * @throws TypeError when `text` is not a string
- * @since 0.1
- * @experimental
- * @example findHidden('a\u202Eb') // [{ index: 1, codePoint: 0x202e, kind: 'bidi' }]
- */
-export function findHidden(text: string): HiddenCharacter[] {
-  checkText('text', text);
-  const found: HiddenCharacter[] = [];
+function* hiddenOf(text: string): Generator<HiddenCharacter, undefined, undefined> {
   // Bidi_Control is a part of Default_Ignorable_Code_Point: one class finds both.
   for (const match of text.matchAll(/[\p{Default_Ignorable_Code_Point}\x00-\x08\x0e-\x1f\x7f-\x84\x86-\x9f]/gu)) {
     const character = match[0];
     const codePoint = character.codePointAt(0)!;
     const kind = codePoint < 0xa0 ? 'control' : /\p{Bidi_Control}/u.test(character) ? 'bidi' : 'invisible';
-    found.push({ index: match.index, codePoint, kind });
+    yield { index: match.index, codePoint, kind };
   }
-  return found;
+}
+
+/**
+ * Gives one at a time, in order, the characters of `text` a reader cannot see or that reorder what is seen: the
+ * bidirectional controls of Trojan Source attacks (`bidi`, Unicode Bidi_Control), the other default-ignorable
+ * characters (`invisible`: zero-width characters, joiners, soft hyphen, variation selectors, tags, U+FEFF…), and
+ * control characters other than whitespace (`control`). Lazy: the text is searched as the characters are asked for,
+ * and none is kept; an array of them all, `[...findHidden(text)]`, takes some 56 bytes for each. An emoji sequence
+ * holds a zero-width joiner and a variation selector, a Persian word a zero-width non-joiner: the caller filters on
+ * `codePoint` what it accepts. Not reported: a character drawn blank that is not default-ignorable (U+2800,
+ * U+FFF9–U+FFFB), whitespace, line separators included (`normalizeWhitespace`), and lone surrogates (`isWellFormed`).
+ * @pure
+ * @sharing none
+ * @complexity O(n) (n = length of the text read, up to the last character asked for)
+ * @throws TypeError when `text` is not a string
+ * @since 0.1
+ * @experimental
+ * @example [...findHidden('a\u202Eb')] // [{ index: 1, codePoint: 0x202e, kind: 'bidi' }]
+ */
+export function findHidden(text: string): Generator<HiddenCharacter, undefined, undefined> {
+  checkText('text', text);
+  return hiddenOf(text);
 }
