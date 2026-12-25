@@ -1,9 +1,11 @@
-// parseNumber, bigIntToNumber and numberToBigInt. Their judges come from outside the module: `String` and
-// `Intl.NumberFormat` write the declared formats that must read back; `Number` gives the value of every text the
-// grammar admits; a regular expression written from the grammar says which texts it admits, and a decimal expansion
-// in `bigint` arithmetic says which of them a number holds exactly.
-// Blind spots: the locales are the ones listed; the regular expression and the scanner were written from the same
-// grammar, so a reading both get wrong passes; texts of more than 320 significant digits are only read by example.
+// parseNumber, bigIntToNumber and numberToBigInt. Their judges come from outside the module: `String` writes texts that
+// must read back, and Intl.NumberFormat others, in tests/locales/number.test.ts; `Number` gives the value of every text
+// the grammar admits; a regular expression made from the parts of the grammar says which texts it admits, a second one,
+// made from the same parts, what an admitted text can start with, so where any other one breaks it; and a decimal
+// expansion in `bigint` arithmetic says which of them a number holds exactly.
+// Blind spots: the parts of the grammar and the scanner were written from the same text, so a reading both get wrong
+// passes; texts of more than 320 significant digits are only read by example; the time is judged by the works of
+// bench/perf/scales/core-number.ts.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
@@ -14,6 +16,8 @@ import { bigIntToNumber, numberToBigInt, parseNumber, type NumberIssue, type Par
 
 const SUBPATH = '@yaltaan/core/number';
 const PROPERTIES = { numRuns: 1000 };
+
+const escape = (unit: string): string => `\\u${unit.charCodeAt(0).toString(16).padStart(4, '0')}`;
 
 const finite = fc.double({ noNaN: true, noDefaultInfinity: true });
 
@@ -83,30 +87,169 @@ test('parseNumber reads groups of three only where they belong', () => {
   assert.deepEqual(parseNumber('0123', en), { ok: true, value: 123 });
 });
 
-// The code units up to U+22FF: ASCII, the digits of other scripts, the spaces and the minus sign locales write.
-const UNITS: readonly string[] = Array.from({ length: 0x2300 }, (_, code) => String.fromCharCode(code));
+test('parseNumber reads the groups and the numerals it is given, and no other', () => {
+  const hindi: ParseNumberOptions = { grouping: ',', groupSizes: [3, 2] };
+  const arabic: ParseNumberOptions = {
+    decimal: '\u066B',
+    grouping: '\u066C',
+    numerals: '\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669',
+  };
+  assert.deepEqual(parseNumber('12,34,567.5', hindi), { ok: true, value: 1234567.5 });
+  assert.deepEqual(parseNumber('1,000', hindi), { ok: true, value: 1000 });
+  assert.deepEqual(parseNumber('123456', hindi), { ok: true, value: 123456 });
+  assert.deepEqual(parseNumber('\u0661\u066C\u0662\u0663\u0664\u066B\u0665', arabic), { ok: true, value: 1234.5 });
+  assert.deepEqual(parseNumber('\u061C-\u0663', arabic), { ok: true, value: -3 });
+  assert.deepEqual(parseNumber('-\u0663e\u0662', arabic), { ok: true, value: -300 });
+  assert.deepEqual(parseNumber('\u2212\u0663', arabic), { ok: true, value: -3 });
+  // Numerals of two code units each, the second of one and the first of the next being no numeral.
+  const adlam: ParseNumberOptions = {
+    numerals: Array.from({ length: 10 }, (_, digit) => String.fromCodePoint(0x1e950 + digit)).join(''),
+  };
+  assert.deepEqual(parseNumber('\u{1E951}\u{1E950}.\u{1E955}', adlam), { ok: true, value: 10.5 });
+  const syntax = (text: string, index: number, options: ParseNumberOptions): void => {
+    assert.deepEqual(parseNumber(text, options), {
+      ok: false,
+      error: { code: 'number.syntax', path: [], params: { index } },
+    });
+  };
+  syntax('123,456', 3, hindi);
+  syntax('1,234,567', 5, hindi);
+  syntax('1,23,45', 7, hindi);
+  syntax('1,2345', 5, hindi);
+  syntax('0,00,123', 1, hindi);
+  syntax('1234', 0, arabic);
+  syntax('\u06612', 1, arabic);
+  syntax('\u061C\u0663', 1, arabic);
+  syntax('\u{1E951}5', 2, adlam);
+  // Half of a numeral starts one: the unit after it breaks the grammar, or the text stops too soon.
+  syntax('\u{1E951}\uD83A', 3, adlam);
+  syntax('\uD83A!', 1, adlam);
+  syntax('\uDD51\uD83A', 0, adlam);
+  // The marks of right-to-left locales, one at most on each side of a minus sign, and nowhere else.
+  for (const mark of ['\u061C', '\u200E', '\u200F']) {
+    assert.deepEqual(parseNumber(`${mark}-${mark}3`), { ok: true, value: -3 });
+    syntax(mark, 1, {});
+    syntax(`${mark}3`, 1, {});
+    syntax(`${mark}${mark}-3`, 1, {});
+    syntax(`-${mark}${mark}3`, 2, {});
+    syntax(`-3${mark}`, 2, {});
+    syntax(`1e-${mark}3`, 3, {});
+  }
+});
+
+/** What `text` reads as with these options, or `refused` when they are. */
+const readWith = (text: string, options: { readonly [Name in keyof ParseNumberOptions]: unknown }): unknown => {
+  try {
+    const result = parseNumber(text, options as ParseNumberOptions);
+    return result.ok ? result.value : result.error;
+  } catch (error) {
+    assert.ok(error instanceof RangeError, String(error));
+    return 'refused';
+  }
+};
+
+const HOLE = Symbol('hole');
+const sizes = fc.constantFrom<unknown>(1, 2, 3, 3, 40, 0, -3, 1.5, '3', null, undefined, Number.NaN, Infinity, HOLE);
+const structures = fc.array(sizes, { maxLength: 3 }).chain((given) => {
+  const array: unknown[] = Array.from({ length: given.length });
+  given.forEach((size, index) => {
+    if (size === HOLE) {
+      Reflect.deleteProperty(array, index);
+    } else {
+      array[index] = size;
+    }
+  });
+  const kinds: unknown[] = [array, array, array, new Set(given), { ...array, length: given.length }, String(given[0])];
+  return fc.constantFrom(...kinds, new Uint8Array([3, 2]), given.values(), null, 3);
+});
+
+test('group sizes are an array of one or two positive integers, and nothing that looks like one', () => {
+  fc.assert(
+    fc.property(structures, (groupSizes) => {
+      const valid =
+        Array.isArray(groupSizes) &&
+        (groupSizes.length === 1 || groupSizes.length === 2) &&
+        Array.from(
+          groupSizes,
+          (size, index) => index in groupSizes && Number.isInteger(size) && Number(size) > 0,
+        ).every(Boolean);
+      assert.equal(readWith('1', { groupSizes }) === 1, valid);
+    }),
+    PROPERTIES,
+  );
+});
+
+// The code units an option cannot give, whatever the others are: each has a role of its own in the grammar, or is half
+// of a character.
+const RESERVED = /^[-\u2212+eE\u061C\u200E\u200F\uD800-\uDFFF]$/;
+const ADLAM = '\u{1E950}\u{1E951}\u{1E952}\u{1E953}\u{1E954}\u{1E955}\u{1E956}\u{1E957}\u{1E958}\u{1E959}';
+const ARABIC = '\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669';
+// Ten characters of the engine's own that do not follow each other in Unicode, but for the first.
+const HANIDEC = '\u3007\u4E00\u4E8C\u4E09\u56DB\u4E94\u516D\u4E03\u516B\u4E5D';
+// Two code units each, the first of which is not the same in all of them.
+const TWO_PLANES = '\u{1E950}\u{1D7CF}\u{1E952}\u{1D7D1}\u{1E954}\u{1D7D3}\u{1E956}\u{1D7D5}\u{1E958}\u{1D7D7}';
+
+const UNITS: readonly string[] = Array.from({ length: 0x10000 }, (_, code) => String.fromCharCode(code));
+
+test('each code unit has one role: an option that gives it a second one is refused, in every place', () => {
+  for (const unit of UNITS) {
+    const free = !RESERVED.test(unit) && unit !== '.';
+    const digit = /[0-9]/.test(unit);
+    const [decimal, grouping, numeral] = [
+      readWith(`1${unit}234`, { decimal: unit }),
+      readWith(`1${unit}234`, { grouping: unit }),
+      readWith(`1${unit}3`, { numerals: `01234${unit}6789` }),
+    ];
+    if (
+      decimal !== ((free && !digit) || unit === '.' ? 1.234 : 'refused') ||
+      grouping !== (free && !digit ? 1234 : 'refused') ||
+      numeral !== (free && (!digit || unit === '5') ? 153 : 'refused')
+    ) {
+      assert.fail(`${escape(unit)}: ${JSON.stringify([decimal, grouping, numeral])}`);
+    }
+  }
+});
+
+test('no two characters of the options are the same, nor one of them two code units beside others of one', () => {
+  const pool = [...'0123456789.,', ' ', '-', '\u2212', '+', 'e', 'E', '\u061C', '\u200E', '\u200F', '\uD83A', '\uDD50'];
+  const anyUnit = fc.constantFrom(...pool, ...ARABIC, '\u{1E950}', '', ',,');
+  const drawn = fc.record({
+    base: fc.constantFrom('0123456789', ARABIC, ADLAM, HANIDEC, TWO_PLANES, '012345678', '01234567890123456789'),
+    changes: fc.array(fc.tuple(fc.nat(9), anyUnit), { maxLength: 1 }),
+    decimal: fc.oneof({ weight: 3, arbitrary: fc.constantFrom('.', '\u066B') }, anyUnit),
+    grouping: fc.oneof({ weight: 3, arbitrary: fc.constantFrom(',', '\u066C', undefined) }, anyUnit),
+  });
+  let valid = 0;
+  fc.assert(
+    fc.property(drawn, ({ base, changes, decimal, grouping }) => {
+      const each = [...base];
+      changes.forEach(([place, unit]) => (each[place] = unit));
+      const numerals = each.join('');
+      const digits = [...numerals];
+      const separators = grouping === undefined ? [decimal] : [decimal, grouping];
+      const every = [...digits, ...separators];
+      const expected =
+        digits.length === 10 &&
+        new Set(digits.map((digit) => digit.length)).size === 1 &&
+        separators.every((separator) => separator.length === 1) &&
+        new Set(every).size === every.length &&
+        !every.some((character) => RESERVED.test(character));
+      valid += expected ? 1 : 0;
+      const result = readWith(digits[1] ?? '', { numerals, decimal, ...(grouping !== undefined && { grouping }) });
+      assert.equal(result === 1, expected);
+    }),
+    PROPERTIES,
+  );
+  assert.ok(valid > 100, String(valid));
+});
 
 test('of the code units, only a digit, the decimal separator and an exponent mark are read inside a number', () => {
   for (const unit of UNITS) {
     const result = parseNumber(`1${unit}234`);
     if (/[0-9.eE]/.test(unit)) {
       assert.equal(unwrap(result), Number(`1${unit}234`));
-    } else {
-      assert.ok(!result.ok && result.error.code === 'number.syntax', escape(unit));
-      assert.equal(result.error.params.index, 1);
-    }
-  }
-});
-
-test('every code unit but a digit, a sign and an exponent mark can be the decimal or the group separator', () => {
-  for (const unit of UNITS) {
-    const text = `1${unit}234`;
-    if (/[0-9eE+\-\u2212]/.test(unit)) {
-      assert.throws(() => parseNumber(text, { decimal: unit }), RangeError, escape(unit));
-      assert.throws(() => parseNumber(text, { grouping: unit }), RangeError, escape(unit));
-    } else {
-      assert.equal(unwrap(parseNumber(text, { decimal: unit })), 1.234);
-      assert.equal(unwrap(parseNumber(text, { decimal: unit === '.' ? ',' : '.', grouping: unit })), 1234);
+    } else if (result.ok || result.error.code !== 'number.syntax' || result.error.params.index !== 1) {
+      assert.fail(`${escape(unit)}: ${JSON.stringify(result)}`);
     }
   }
 });
@@ -128,6 +271,16 @@ test('parseNumber refuses a text that says more than the number read keeps', () 
   const exact = exactDecimal(Number.MIN_VALUE);
   assert.equal(exact.digits.length, 751);
   assert.deepEqual(parseNumber(`${exact.digits}e${String(exact.exponent)}`), { ok: true, value: Number.MIN_VALUE });
+  // The most digits a number has, 767: one more, and no number is within half a unit of it.
+  const longest = exactDecimal(2 ** -1021 - Number.MIN_VALUE);
+  assert.equal(longest.digits.length, 767);
+  const [exponent, value] = [String(longest.exponent), 2 ** -1021 - Number.MIN_VALUE];
+  assert.deepEqual(parseNumber(`${longest.digits}e${exponent}`), { ok: true, value });
+  issue(`${longest.digits}1e${String(longest.exponent - 1)}`, {
+    code: 'number.inexact',
+    path: [],
+    params: { digits: 768 },
+  });
   // Exactly halfway between two decimals of 20 digits, each half a unit from 1 + 2^-20: both name it.
   assert.deepEqual(parseNumber('1.0000009536743164062'), { ok: true, value: 1 + 2 ** -20 });
   assert.deepEqual(parseNumber('1.0000009536743164063'), { ok: true, value: 1 + 2 ** -20 });
@@ -163,6 +316,8 @@ test('parseNumber bounds the length before reading, and refuses wrong separators
   assert.throws(() => parseNumber('1', { maxLength: -1 }), RangeError);
   assert.throws(() => parseNumber('1', { maxLength: 1.5 }), RangeError);
   assert.throws(() => parseNumber('1', { decimal: 1 as unknown as string }), TypeError);
+  assert.throws(() => parseNumber('1', { numerals: 123 as unknown as string }), TypeError);
+  assert.throws(() => parseNumber('1', { numerals: [...'0123456789'] as unknown as string }), TypeError);
   assert.throws(() => parseNumber('1e5', { exponent: 'no' as unknown as boolean }), TypeError);
   assert.throws(() => parseNumber('1e5', { exponent: 0 as unknown as boolean }), TypeError);
   assert.throws(() => parseNumber(1 as unknown as string), TypeError);
@@ -178,33 +333,6 @@ test('every finite number reads back from String(x)', () => {
     fc.property(finite, (x) => {
       // String writes -0 as "0": the format loses the sign, not the reading.
       assert.ok(Object.is(unwrap(parseNumber(String(x))), x === 0 ? 0 : x));
-    }),
-    PROPERTIES,
-  );
-});
-
-// The locales whose digits are ASCII and whose groups are of three; their separators and minus signs differ.
-const LOCALES = ['en-US', 'fr-FR', 'fr-CH', 'de-DE', 'de-CH', 'es-ES', 'pt-BR', 'sv-SE', 'pl-PL', 'ja-JP'];
-const formats = new Map<string, { readonly format: Intl.NumberFormat; readonly options: ParseNumberOptions }>();
-
-function formatOf(locale: string, useGrouping: boolean): { format: Intl.NumberFormat; options: ParseNumberOptions } {
-  const name = `${locale} ${String(useGrouping)}`;
-  let entry = formats.get(name);
-  if (entry === undefined) {
-    const format = new Intl.NumberFormat(locale, { maximumSignificantDigits: 17, useGrouping });
-    const parts = new Intl.NumberFormat(locale).formatToParts(-1234567.5);
-    const part = (type: string): string => parts.find((each) => each.type === type)!.value;
-    entry = { format, options: { decimal: part('decimal'), grouping: part('group') } };
-    formats.set(name, entry);
-  }
-  return entry;
-}
-
-test('every finite number reads back from Intl.NumberFormat at 17 significant digits, in each declared locale', () => {
-  fc.assert(
-    fc.property(finite, fc.constantFrom(...LOCALES), fc.boolean(), (x, locale, useGrouping) => {
-      const { format, options } = formatOf(locale, useGrouping);
-      assert.ok(Object.is(unwrap(parseNumber(format.format(x), options)), x), `${locale}: ${format.format(x)}`);
     }),
     PROPERTIES,
   );
@@ -297,11 +425,19 @@ const grammarText = fc.oneof(
   // On a tie: a number of few bits, whose exact expansion ends in 5, written one digit shorter, rounded down or up,
   // or one unit further.
   fc
-    .tuple(fc.integer({ min: 1, max: 2 ** 40 }), fc.integer({ min: 1, max: 60 }), fc.integer({ min: -1, max: 2 }))
-    .map(([odd, power, step]) => {
+    .tuple(
+      fc.integer({ min: 1, max: 2 ** 40 }),
+      fc.integer({ min: 1, max: 60 }),
+      fc.integer({ min: -1, max: 2 }),
+      fc.nat(3),
+    )
+    .map(([odd, power, step, zeros]) => {
       const { digits, exponent } = exactDecimal((2 * odd + 1) / 2 ** power);
-      const kept = BigInt(digits.slice(0, -1) || '0') + BigInt(step);
-      return `${kept.toString()}e${String(exponent + 1)}`;
+      const kept = String(BigInt(digits.slice(0, -1) || '0') + BigInt(step));
+      // As an integer, or as a fraction that starts with zeros.
+      return zeros === 0
+        ? `${kept}e${String(exponent + 1)}`
+        : `0.${'0'.repeat(zeros)}${kept}e${String(exponent + 1 + zeros + kept.length)}`;
     }),
 );
 
@@ -348,15 +484,61 @@ test('a text of more than 100 digits reads when it is the exact value of the num
   );
 });
 
-const escape = (unit: string): string => `\\u${unit.charCodeAt(0).toString(16).padStart(4, '0')}`;
+// A part of the grammar: the texts it admits, and what each of them can start with, as regular expressions. The second
+// is made with the first, by the rules below, from the parts of a part: every part admits a text, so what starts a text
+// of one can always be completed.
+interface Part {
+  readonly whole: string;
+  readonly start: string;
+}
+const NOTHING: Part = { whole: '', start: '' };
+const oneOf = (units: string): Part => ({ whole: units, start: `${units}?` });
+const either = (...parts: readonly Part[]): Part => ({
+  whole: `(?:${parts.map(({ whole }) => whole).join('|')})`,
+  start: `(?:${parts.map(({ start }) => start).join('|')})`,
+});
+// A text of a sequence stops in the first part, or has it whole and stops in the others.
+const sequence = (...parts: readonly Part[]): Part =>
+  parts.reduceRight(
+    (rest, part) => ({
+      whole: part.whole + rest.whole,
+      start: `(?:${part.start}|${part.whole}${rest.start})`,
+    }),
+    NOTHING,
+  );
+const optional = (part: Part): Part => either(part, NOTHING);
+const times = ({ whole, start }: Part, least: number, most?: number): Part =>
+  most === 0
+    ? NOTHING
+    : {
+        whole: `(?:${whole}){${String(least)},${String(most ?? '')}}`,
+        start: `(?:${whole}){0,${String(most === undefined ? '' : most - 1)}}${start}`,
+      };
 
-// The grammar, as a regular expression written apart from the scanner.
-function grammarOf(options: ParseNumberOptions): RegExp {
-  const decimal = escape(options.decimal ?? '.');
-  const integer =
-    options.grouping === undefined ? '[0-9]+' : `(?:[1-9][0-9]{0,2}(?:${escape(options.grouping)}[0-9]{3})+|[0-9]+)`;
-  const exponent = options.exponent === false ? '' : '(?:[eE][+-]?[0-9]+)?';
-  return new RegExp(`^[-\\u2212]?${integer}(?:${decimal}[0-9]+)?${exponent}$`);
+/** The grammar of ADR 0066 with these options: the texts admitted, and what they can start with. */
+function grammarOf(options: ParseNumberOptions): { readonly whole: RegExp; readonly start: RegExp } {
+  const { numerals = '0123456789', groupSizes = [3], decimal = '.', grouping } = options;
+  const units = (character: string): Part => sequence(...character.split('').map((unit) => oneOf(escape(unit))));
+  const each = [...numerals].map(units);
+  const digit = either(...each);
+  const digits = times(digit, 1);
+  const [last, others = last] = groupSizes;
+  const groups = (separator: Part): Part =>
+    sequence(
+      either(...each.slice(1)),
+      times(digit, 0, others - 1),
+      times(sequence(separator, times(digit, others, others)), 0),
+      separator,
+      times(digit, last, last),
+    );
+  const mark = optional(oneOf('[\\u061C\\u200E\\u200F]'));
+  const { whole, start } = sequence(
+    optional(sequence(mark, oneOf('[-\\u2212]'), mark)),
+    grouping === undefined ? digits : either(groups(units(grouping)), digits),
+    optional(sequence(units(decimal), digits)),
+    options.exponent === false ? NOTHING : optional(sequence(oneOf('[eE]'), optional(oneOf('[+-]')), digits)),
+  );
+  return { whole: new RegExp(`^${whole}$`), start: new RegExp(`^${start}$`) };
 }
 
 const OPTION_SETS: readonly ParseNumberOptions[] = [
@@ -366,44 +548,135 @@ const OPTION_SETS: readonly ParseNumberOptions[] = [
   { decimal: ',', grouping: ' ' },
   { decimal: ',', grouping: "'" },
   { exponent: false },
+  { grouping: ',', groupSizes: [3, 2] },
+  { grouping: ',', groupSizes: [2, 3] },
+  { grouping: ',', groupSizes: [1, 2] },
+  { grouping: ',', groupSizes: [2, 1] },
+  { decimal: ',', grouping: '.', groupSizes: [1] },
+  { grouping: ',', numerals: ARABIC },
+  { grouping: ',', groupSizes: [3, 2], numerals: ADLAM },
+  { grouping: ',', groupSizes: [1, 2], numerals: TWO_PLANES },
+  { grouping: ',', numerals: HANIDEC, exponent: false },
 ];
-const anyText = run("0123456789.,' -\u2212+eE_x", 14);
+const GRAMMARS = OPTION_SETS.map((options) => ({ options, ...grammarOf(options) }));
+
+const unitsOf = ({ decimal = '.', grouping = ',', numerals = '0123456789' }: ParseNumberOptions): readonly string[] => {
+  const digits = [...numerals].slice(0, 2).join('').split('');
+  return [...new Set([...digits, decimal, grouping, '-', '\u2212', '+', 'e', '\u200E', 'x'])];
+};
+
+test('the second expression of a grammar admits what the texts of the first start with, and nothing else', () => {
+  // Where the last group has two digits at most, a start of three code units has its number within five.
+  const small = GRAMMARS.filter(
+    ({ options: { grouping, groupSizes = [3], numerals } }) =>
+      (grouping === undefined || groupSizes[0] < 3) && numerals === undefined,
+  );
+  assert.equal(small.length, 6);
+  for (const { options, whole, start } of small) {
+    const units = unitsOf(options);
+    const every = [['']];
+    for (let length = 1; length <= 5; length += 1) {
+      every.push(every.at(-1)!.flatMap((text) => units.map((unit) => text + unit)));
+    }
+    const starts = new Set<string>();
+    for (const text of every.flat().filter((each) => whole.test(each))) {
+      Array.from(text, (_, index) => starts.add(text.slice(0, index)));
+      starts.add(text);
+    }
+    for (const text of every.slice(0, 4).flat()) {
+      assert.equal(start.test(text), starts.has(text), JSON.stringify(text));
+    }
+  }
+});
+
+/** Where the text breaks the grammar: the first code unit that no admitted text has there, after those before it. */
+function breaksAt(text: string, start: RegExp): number {
+  let index = 0;
+  while (index < text.length && start.test(text.slice(0, index + 1))) {
+    index += 1;
+  }
+  return index;
+}
+
+/** Judges whether the text is admitted, and where it breaks the grammar otherwise: `breaks`, when it is known. */
+function judgeSyntax(
+  text: string,
+  { options, whole, start }: (typeof GRAMMARS)[number],
+  breaks: number = breaksAt(text, start),
+): void {
+  const result = parseNumber(text, options);
+  const index = result.ok || result.error.code !== 'number.syntax' ? undefined : result.error.params.index;
+  if (index !== (whole.test(text) ? undefined : breaks)) {
+    const shown = text.split('').map((unit) => (/[ -~]/.test(unit) ? unit : escape(unit)));
+    assert.fail(`${shown.join('')} breaks at ${String(breaks)}, not at ${String(index)}`);
+  }
+}
+
+test('every short text is admitted, or refused at the first code unit that no admitted text has there', () => {
+  let judged = 0;
+  for (const grammar of GRAMMARS) {
+    const units = unitsOf(grammar.options);
+    // A text that breaks the grammar breaks it there whatever follows: only one that starts an admitted text grows, so
+    // that each other one breaks it at its last code unit.
+    let started = [''];
+    for (let length = 1; length <= 6; length += 1) {
+      const longer: string[] = [];
+      for (const text of started.flatMap((begun) => units.map((unit) => begun + unit))) {
+        const starts = grammar.start.test(text);
+        judgeSyntax(text, grammar, starts ? length : length - 1);
+        judged += 1;
+        if (starts) {
+          longer.push(text);
+        }
+      }
+      started = longer;
+    }
+  }
+  assert.ok(judged > 100_000, String(judged));
+});
+
+// Texts of any of these characters, and texts where most groups fall in their place. With numerals of its own, a set
+// of options reads the digits drawn as these numerals, but for the `x`, which stands for an ASCII digit. The `_` stands
+// for a mark of right-to-left locales, `<` and `>` for the two halves of the numeral of 1, when it has two.
+const anyText = fc.oneof(
+  run("0123456789.,' -\u2212+eE_x<>", 14),
+  fc
+    .tuple(
+      fc.constantFrom('', '-', '_-', '-_', '_'),
+      fc.array(fc.tuple(run('0123456789', 4), fc.constantFrom(',', ',', '.')), { maxLength: 4 }),
+      run('0123456789', 4),
+      fc.constantFrom('', '', '.5', 'e-7', '<', 'x', '_', '.'),
+    )
+    .map(([sign, groups, last, end]) => sign + groups.map((group) => group.join('')).join('') + last + end),
+);
+const written = (text: string, { numerals }: ParseNumberOptions): string => {
+  const marked = text.replaceAll('_', '\u200E');
+  if (numerals === undefined) {
+    return marked;
+  }
+  const one = [...numerals][1]!;
+  const halves = one.length === 2 ? { '<': one[0]!, '>': one[1]! } : { '<': '<', '>': '>' };
+  return marked.replace(/[0-9x<>]/g, (unit) =>
+    unit === 'x' ? '5' : unit === '<' || unit === '>' ? halves[unit] : [...numerals][Number(unit)]!,
+  );
+};
 
 test('parseNumber admits exactly the texts of the grammar, and reads each as Number reads its plain form', () => {
   fc.assert(
-    fc.property(anyText, fc.constantFrom(...OPTION_SETS), (text, options) => {
-      const result = parseNumber(text, options);
-      const admitted = grammarOf(options).test(text);
-      assert.equal(result.ok || result.error.code !== 'number.syntax', admitted, JSON.stringify(result));
-      if (admitted) {
-        let plain = text.replace('\u2212', '-');
+    fc.property(anyText, fc.constantFrom(...GRAMMARS), (drawn, grammar) => {
+      const { options, whole } = grammar;
+      const text = written(drawn, options);
+      judgeSyntax(text, grammar);
+      if (whole.test(text)) {
+        let plain = drawn.replaceAll('<>', '1').replace(/^_?[-\u2212]_?/, '-');
         if (options.grouping !== undefined) {
           plain = plain.replaceAll(options.grouping, '');
         }
         plain = plain.replace(options.decimal ?? '.', '.');
-        assert.deepEqual(result, expected(text, plain));
+        assert.deepEqual(parseNumber(text, options), expected(plain, plain));
       }
     }),
-    PROPERTIES,
-  );
-});
-
-// A text that the grammar can still complete: three zeros at most finish any part of it.
-function isPrefix(text: string, options: ParseNumberOptions): boolean {
-  const grammar = grammarOf(options);
-  return ['', '0', '00', '000'].some((end) => grammar.test(text + end));
-}
-
-test('a syntax issue names the first code unit after which no text of the grammar can follow', () => {
-  fc.assert(
-    fc.property(anyText, fc.constantFrom(...OPTION_SETS), (text, options) => {
-      const result = parseNumber(text, options);
-      fc.pre(!result.ok && result.error.code === 'number.syntax');
-      const { index } = (result.error as Extract<NumberIssue, { code: 'number.syntax' }>).params;
-      assert.ok(isPrefix(text.slice(0, index), options), `${text}: before ${String(index)}`);
-      assert.ok(index === text.length || !isPrefix(text.slice(0, index + 1), options), `${text}: at ${String(index)}`);
-    }),
-    PROPERTIES,
+    { numRuns: 3 * PROPERTIES.numRuns },
   );
 });
 
@@ -518,13 +791,10 @@ declareAdversarial(SUBPATH, 'parseNumber', {
     survives(() => parseNumber('1', value as ParseNumberOptions));
   },
   unicode: (text) => {
-    // Only ASCII digits, signs, separators and exponent marks are read: other digits, controls and invisible
-    // characters are issues, wherever they stand.
-    for (const options of OPTION_SETS) {
-      const result = parseNumber(text, options);
-      assert.ok(!result.ok || /^[-\u22120-9.,' eE+]+$/.test(text), text);
-      const after = parseNumber(`1${text}`, options);
-      assert.equal(after.ok || after.error.code !== 'number.syntax', grammarOf(options).test(`1${text}`));
+    // Whatever the characters are, those of the grammar with the options given are read, and nothing else.
+    for (const grammar of GRAMMARS) {
+      judgeSyntax(text, grammar);
+      judgeSyntax(`1${text}`, grammar);
     }
   },
   callbacks: { na: 'parseNumber takes no callback' },

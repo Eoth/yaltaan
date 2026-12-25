@@ -310,7 +310,7 @@ Each domain is described by its scope, its decisions, what it does not do, and i
 
 **Does not do**: arbitrary-precision decimal arithmetic (out of scope; left to a dedicated library).
 
-**Invariants**: no implicit conversion that loses precision; `parseNumber(format(x))` equals `x` for the declared formats: `String`, and `Intl.NumberFormat` at 17 significant digits in every locale and numbering system ([ADR 0066](docs/adr/0066-groups-and-numerals-of-a-locale.md)).
+**Invariants**: no implicit conversion that loses precision; `parseNumber(format(x))` equals `x` for the declared formats: `String`, and `Intl.NumberFormat` at 17 significant digits in every locale and numbering system but Azerbaijani with Arabic numerals, where the locale data write words before the number ([ADR 0066](docs/adr/0066-groups-and-numerals-of-a-locale.md)).
 
 ### 7.5 `core/equal` and `core/diff`
 

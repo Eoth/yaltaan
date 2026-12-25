@@ -5,12 +5,15 @@
 //
 // Text grammar of parseNumber, `decimal` and `grouping` being the separators of the options:
 //   number   = [sign] integer [decimal digits] [exponent]
-//   sign     = "-" | "−" (U+2212)
-//   integer  = digits | group 1*(grouping 3digit), group being 1 to 3 digits, the first not 0, when `grouping`
-//              is given
+//   sign     = [mark] ("-" | "−") [mark], "−" being U+2212 and mark U+061C, U+200E or U+200F, which right-to-left
+//              locales write around it
+//   integer  = digits | first *(grouping group) grouping last, when `grouping` is given; `last` has as many digits as
+//              the first of `groupSizes`, `group` as the second, and `first` from one to as many, not starting with 0
 //   exponent = ("e" | "E") ["+" | "-"] digits, unless `exponent: false`
-//   digits   = 1*[0-9]
-// One pass over the code units, no regular expression: the time is linear in a length bounded before the pass.
+//   digits   = 1*digit, one of the ten of `numerals`
+// One loop reads the text after its sign: each turn takes one code unit or two, and none is read again; the digits that
+// a number must keep are counted on the way. What the loop wrote is then cut once at its exponent and once at its
+// decimal separator, and 767 digits at most are compared exactly: the time is linear in the length.
 //
 // `round` rounds the shortest decimal of a number, the one `String` and `toExponential()` write, then reads back the
 // nearest number: the decimal a person reads is the one rounded, as Intl.NumberFormat rounds it, never the binary
@@ -32,7 +35,8 @@ import type { Path } from '../path/index.ts';
 
 /**
  * Why a number could not be read or converted:
- * - `number.syntax`: the text breaks the grammar at code unit `index`.
+ * - `number.syntax`: the text breaks the grammar at code unit `index`, the first one that no text of the grammar has
+ *   there after those before it; the length of a text that stops too soon.
  * - `number.too_long`: the text is `length` code units long, over `maximum`.
  * - `number.out_of_range`: the value is beyond the largest finite number, or not zero and nearer to zero than the
  *   smallest.
@@ -58,10 +62,14 @@ export type NumberIssue =
  * @experimental
  */
 export interface ParseNumberOptions {
-  /** The decimal separator, one code unit; `'.'` by default. */
+  /** The decimal separator, a character of one code unit; `'.'` by default. */
   readonly decimal?: string;
-  /** The group separator of the integer part, one code unit; none by default, so that no group is read. */
+  /** The group separator of the integer part, like the decimal one; none by default, so that no group is read. */
   readonly grouping?: string;
+  /** How many digits the last group holds, then each one before it: `[3, 2]` for `12,34,567`; `[3]` by default. */
+  readonly groupSizes?: readonly [last: number, others?: number];
+  /** The ten digits, from zero to nine, read in the place of `'0123456789'`: `'٠١٢٣٤٥٦٧٨٩'` for Arabic. */
+  readonly numerals?: string;
   /** Whether an exponent (`1.5e-7`) is read; true by default, so that every text of `String(x)` is. */
   readonly exponent?: boolean;
   /** Most code units of the text; 1,000 by default. */
@@ -119,11 +127,27 @@ export interface RoundOptions {
 const DEFAULT_MAX_LENGTH = 1000;
 // Any decimal of at most 15 significant digits reads back from the nearest normal number (DBL_DIG).
 const ALWAYS_EXACT_DIGITS = 15;
-// The most digits `toPrecision` writes.
-const MOST_PRECISE_DIGITS = 100;
+// The most digits `toExponential` writes.
+const MOST_WRITTEN_DIGITS = 101;
+// The most digits that the exact value of a number has: a decimal with more is a whole unit of its last digit away from
+// each of them, at least.
+const MOST_DIGITS = 767;
 const SMALLEST_NORMAL = 2.2250738585072014e-308;
 const ZERO = 48;
-const NINE = 57;
+const GROUPS_OF_THREE: readonly [last: number, others?: number] = [3];
+const NUMERALS = '0123456789';
+// What right-to-left locales write around a sign, so that it stays beside its number.
+const MARKS = '\u061C\u200E\u200F';
+// What has a role in every text, or is half of a character: no option gives it another one.
+const RESERVED = /[-\u2212+eE\u061C\u200E\u200F\uD800-\uDFFF]/u;
+// Ten characters, all of one code unit or all of two, none of them twice.
+const TEN_CHARACTERS = /^(?=[\0-\uFFFF]+$|[^\0-\uFFFF]+$)(?:(.)(?!.*\1)){10}$/su;
+// The parts of a number after its sign, in their order: the reading never goes back to one.
+const INTEGER = 0;
+const GROUP = 1;
+const FRACTION = 2;
+const EXPONENT = 3;
+const POWER = 4;
 // A literal, not `BigInt(Number.MAX_SAFE_INTEGER)`: a bundler keeps a call at the top of a module, used or not.
 const MAX_SAFE = 9_007_199_254_740_991n;
 // An array, not a Set: a module of the library runs nothing when it loads.
@@ -157,31 +181,34 @@ function checkNumber(name: string, value: unknown): void {
   }
 }
 
-function separator(name: string, value: string): number {
+// Refuses a separator, which `numerals` cannot hold, or the ten numerals.
+function checkCharacters(name: string, value: string, numerals?: string): void {
   if (typeof value !== 'string') {
     throw new TypeError(`${name} must be a string, not ${typeof value}`);
   }
-  if (value.length !== 1 || /[0-9eE+\-\u2212]/.test(value)) {
-    throw new RangeError(`${name} must be one code unit, neither a digit, a sign nor an exponent mark`);
+  const asked = numerals === undefined ? TEN_CHARACTERS.test(value) : value.length === 1 && !numerals.includes(value);
+  if (!asked || RESERVED.test(value)) {
+    throw new RangeError(
+      `${name} must be ${numerals === undefined ? 'ten different characters of one length' : 'one code unit'}, ` +
+        'with no other role in a number',
+    );
   }
-  return value.charCodeAt(0);
-}
-
-function isDigit(code: number): boolean {
-  return code >= ZERO && code <= NINE;
 }
 
 /**
  * Reads a number written as the grammar of this module says (`-1234.5`, `1.5e-7`, `1 234,5` with the separators of a
  * locale), or says why not. The text is untrusted: its length is bounded, a departure from the grammar is an issue at
- * the code unit where it is, and a text that says more than the number read keeps (beyond the finite numbers, below
- * the smallest, more significant digits than it holds) is refused, never rounded in silence.
+ * the first code unit that no text of the grammar has there, and a text that says more than the number read keeps
+ * (beyond the finite numbers, below the smallest, more significant digits than it holds) is refused, never rounded in
+ * silence.
  * @pure
  * @sharing none
  * @complexity O(n) (n = length of the text)
- * @throws TypeError when `text` or a separator is not a string, or `exponent` is not a boolean
- * @throws RangeError when a separator is not one code unit, is a digit, a sign or `e`, or both are the same, or
- *   when `maxLength` is neither a non-negative integer nor Infinity
+ * @throws TypeError when `text`, a separator or `numerals` is not a string, or `exponent` is not a boolean
+ * @throws RangeError when a separator is not a character of one code unit, or `numerals` not ten different characters
+ *   of one length; when a character of the options has two roles, as a digit, a separator, a sign, an exponent mark
+ *   or a mark of direction; when `groupSizes` is not an array of one or two positive integers; when `maxLength` is
+ *   neither a non-negative integer nor Infinity
  * @since 0.1
  * @experimental
  * @example parseNumber('1 234,5', { decimal: ',', grouping: ' ' }) // { ok: true, value: 1234.5 }
@@ -190,175 +217,167 @@ export function parseNumber(text: string, options: ParseNumberOptions = {}): Res
   if (typeof text !== 'string') {
     throw new TypeError(`parseNumber reads a string, not ${typeof text}`);
   }
-  const { decimal = '.', grouping, exponent = true, maxLength = DEFAULT_MAX_LENGTH } = options;
-  const decimalCode = separator('decimal', decimal);
-  const groupCode = grouping === undefined ? -1 : separator('grouping', grouping);
-  if (groupCode === decimalCode) {
+  const { decimal = '.', grouping, groupSizes = GROUPS_OF_THREE, numerals = NUMERALS } = options;
+  const { exponent = true, maxLength = DEFAULT_MAX_LENGTH } = options;
+  const { isInteger } = Number;
+  if (numerals !== NUMERALS) {
+    checkCharacters('numerals', numerals);
+  }
+  checkCharacters('decimal', decimal, numerals);
+  if (grouping !== undefined) {
+    checkCharacters('grouping', grouping, numerals);
+  }
+  if (grouping === decimal) {
     throw new RangeError('decimal and grouping must differ');
+  }
+  const sizes = Array.isArray(groupSizes) ? groupSizes : [];
+  const last = sizes[0]!;
+  const others = sizes.at(-1)!;
+  if (sizes.length > 2 || !(isInteger(last) && last > 0 && isInteger(others) && others > 0)) {
+    throw new RangeError('groupSizes must be an array of one or two positive integers');
   }
   if (typeof exponent !== 'boolean') {
     throw new TypeError(`exponent must be a boolean, not ${typeof exponent}`);
   }
-  if (!(Number.isInteger(maxLength) && maxLength >= 0) && maxLength !== Number.POSITIVE_INFINITY) {
+  if (!(isInteger(maxLength) && maxLength >= 0) && maxLength !== Infinity) {
     throw new RangeError(`maxLength must be a non-negative integer or Infinity, not ${String(maxLength)}`);
   }
   const { length } = text;
   if (length > maxLength) {
     return err({ code: 'number.too_long', path: [], params: { length, maximum: maxLength } });
   }
+  const width = numerals.length / 10;
   let index = 0;
-  let canonical = true;
-  const negative = text[0] === '-' || text[0] === '\u2212';
-  if (negative) {
-    canonical = text[0] === '-';
+  if (MARKS.includes(text[0]!)) {
     index = 1;
   }
-  const leading = digitsFrom(text, index) - index;
-  index += leading;
-  if (leading === 0) {
-    return syntax(index);
-  }
-  if (text.charCodeAt(index) === groupCode) {
-    // A first group that starts with 0 is a decimal written in another locale (`0,123`), never 123.
-    if (leading > 3 || text.charCodeAt(index - leading) === ZERO) {
-      return syntax(index);
-    }
-    canonical = false;
-    while (text.charCodeAt(index) === groupCode) {
-      const end = digitsFrom(text, index + 1);
-      if (end - index - 1 !== 3) {
-        return syntax(Math.min(end, index + 4));
-      }
-      index = end;
-    }
-  }
-  if (text.charCodeAt(index) === decimalCode) {
-    canonical &&= decimal === '.';
-    const end = digitsFrom(text, index + 1);
-    if (end === index + 1) {
-      return syntax(end);
-    }
-    index = end;
-  }
-  const mantissaEnd = index;
-  const mark = text.charCodeAt(index);
-  if (exponent && (mark === 101 || mark === 69)) {
+  const negative = '-\u2212'.includes(text[index]!);
+  if (negative) {
     index += 1;
-    const sign = text.charCodeAt(index);
-    if (sign === 43 || sign === 45) {
+    if (MARKS.includes(text[index]!)) {
       index += 1;
     }
-    const end = digitsFrom(text, index);
-    if (end === index) {
-      return syntax(end);
-    }
-    index = end;
-  }
-  if (index !== length) {
+  } else if (index > 0) {
     return syntax(index);
   }
-  const plain = canonical ? text : plainText(text, negative, mantissaEnd, decimalCode);
-  const value = Number(plain);
-  if (!Number.isFinite(value)) {
-    return issue('number.out_of_range');
-  }
-  const digits = significantDigits(text, mantissaEnd);
-  if (digits === 0) {
-    return ok(value);
-  }
-  if (value === 0) {
-    return issue('number.out_of_range');
-  }
-  if (digits <= ALWAYS_EXACT_DIGITS && Math.abs(value) >= SMALLEST_NORMAL) {
-    return ok(value);
-  }
-  // `toPrecision` rounds the number to the text's digits, which is the text in all but two cases: a text exactly
-  // halfway between two decimals of its length, which `toPrecision` breaks upward, and more than 100 digits, which
-  // it does not write. The exact comparison decides those.
-  const magnitude = Math.abs(value);
-  if (
-    (digits > MOST_PRECISE_DIGITS || significant(magnitude.toPrecision(digits)) !== significant(plain)) &&
-    !isWithinHalfUnit(magnitude, plain)
-  ) {
-    return inexact(digits);
-  }
-  return ok(value);
-}
-
-// The end of the run of ASCII digits that starts at `index`.
-function digitsFrom(text: string, index: number): number {
-  let end = index;
-  while (isDigit(text.charCodeAt(end))) {
-    end += 1;
-  }
-  return end;
-}
-
-// How many digits of the mantissa run from its first non-zero digit to its last one, separators skipped.
-function significantDigits(text: string, mantissaEnd: number): number {
-  let digit = 0;
-  let first = -1;
-  let last = -1;
-  for (let index = 0; index < mantissaEnd; index += 1) {
-    const code = text.charCodeAt(index);
-    if (isDigit(code)) {
-      if (code !== ZERO) {
-        first = first === -1 ? digit : first;
-        last = digit;
+  // What `Number` reads, ASCII digits, no group and `.` for the decimal separator, up to `copied`; from there on, the
+  // text is already so.
+  let plain = '';
+  let copied = index;
+  let part = INTEGER;
+  // The digits read since the part, or the group, started, and whether they can end there.
+  let count = 0;
+  let whole = false;
+  // The digits before the exponent: since the first that is not zero, and up to the last that is not.
+  let since = 0;
+  let kept = 0;
+  while (index < length) {
+    const unit = text[index]!;
+    const digit = digitAt(text, index, numerals);
+    let written = '';
+    let size = 1;
+    if (digit >= 0 && !(part === GROUP && count === Math.max(last, others))) {
+      if (digit > 9) {
+        return syntax(index + 1);
       }
-      digit += 1;
+      // A first group that starts with 0 is a decimal written in another locale (`0,123`), never 123: it is as long as
+      // no group can be.
+      count += part === INTEGER && count === 0 && digit === 0 ? Infinity : 1;
+      if (part < EXPONENT && since + digit > 0) {
+        since += 1;
+        kept = digit > 0 ? since : kept;
+      }
+      written = String(digit);
+      size = width;
+    } else if (unit === decimal && whole && part < FRACTION) {
+      part = FRACTION;
+      count = 0;
+      written = '.';
+    } else if (
+      unit === grouping &&
+      (part === INTEGER ? whole && count <= others : part === GROUP && count === others)
+    ) {
+      part = GROUP;
+      count = 0;
+    } else if (exponent && 'eE'.includes(unit) && whole && part < EXPONENT) {
+      part = EXPONENT;
+      count = 0;
+      written = 'e';
+    } else if ('+-'.includes(unit) && part === EXPONENT && count === 0) {
+      part = POWER;
+      written = unit;
+    } else {
+      return syntax(index);
+    }
+    if (written !== unit) {
+      plain += text.slice(copied, index) + written;
+      copied = index + size;
+    }
+    index += size;
+    whole = part === GROUP ? count === last : count > 0;
+  }
+  if (!whole) {
+    return syntax(index);
+  }
+  plain += text.slice(copied);
+  const magnitude = Number(plain);
+  if (magnitude === Infinity || (magnitude === 0 && kept > 0)) {
+    return issue('number.out_of_range');
+  }
+  if (kept > ALWAYS_EXACT_DIGITS || (kept > 0 && magnitude < SMALLEST_NORMAL)) {
+    if (kept > MOST_DIGITS) {
+      return inexact(kept);
+    }
+    const [mantissa, power = ''] = plain.split('e') as [string, string?];
+    const [integer, fraction = ''] = mantissa.split('.') as [string, string?];
+    const digits = (integer + fraction).slice(-since).slice(0, kept);
+    // The number rounded to as many digits, which are the text's in all but two cases: a text exactly halfway between
+    // two decimals of its length, where `toExponential` takes the upper one, and more digits than it writes. The exact
+    // comparison decides those.
+    const nearest = kept <= MOST_WRITTEN_DIGITS ? magnitude.toExponential(kept - 1).replace('.', '') : '';
+    if (
+      !nearest.startsWith(digits) &&
+      !isWithinHalfUnit(magnitude, digits, Number(power) - fraction.length + since - kept)
+    ) {
+      return inexact(kept);
     }
   }
-  return first === -1 ? 0 : last - first + 1;
+  return ok(negative ? -magnitude : magnitude);
 }
 
-// The text with `-` for its sign, its groups taken out and `.` for its decimal separator: what `Number` reads.
-function plainText(text: string, negative: boolean, mantissaEnd: number, decimalCode: number): string {
-  let plain = negative ? '-' : '';
-  for (let index = 0; index < mantissaEnd; index += 1) {
-    const code = text.charCodeAt(index);
-    if (isDigit(code)) {
-      plain += text[index];
-    } else if (code === decimalCode) {
-      plain += '.';
-    }
+// The digit, 0 to 9, that `numerals` has at `index` of the text; 10 where the text only has the first of the two code
+// units of one; a negative number where no numeral starts.
+function digitAt(text: string, index: number, numerals: string): number {
+  if (numerals === NUMERALS) {
+    const digit = text.charCodeAt(index) - ZERO;
+    return digit <= 9 ? digit : -1;
   }
-  return plain + text.slice(mantissaEnd);
+  const first = numerals.indexOf(text[index]!);
+  if (numerals.length === 10) {
+    return first;
+  }
+  if (first % 2 !== 0) {
+    return -1;
+  }
+  const numeral = numerals.indexOf(text[index]! + text[index + 1]!);
+  return numeral < 0 ? 10 : numeral / 2;
 }
 
-// The significant digits of a number written by `toPrecision` or of a plain text: its mantissa without sign,
-// separator, leading or trailing zeros.
-function significant(written: string): string {
-  const end = written.search(/[eE]/);
-  const mantissa = (end === -1 ? written : written.slice(0, end)).replace(/^-|\./g, '');
-  return mantissa.replace(/^0+|0+$/g, '');
-}
-
-// Whether the plain text lies within half a unit of its last significant digit from the exact value of `magnitude`,
-// a positive finite number: with `magnitude` = y / 2^shift and the text d × 10^e, whether 2 |d × 10^e - y / 2^shift|
-// <= 10^e, in exact bigint arithmetic. Doubling a number is exact, so `y` is found without rounding. With no fraction
-// in the text, there is none in the nearest number: from 10^0 up, the shift is 0.
-function isWithinHalfUnit(magnitude: number, plain: string): boolean {
+// Whether the decimal `digits` × 10^`exponent` lies within half a unit of its last digit from the exact value of
+// `magnitude`, a positive finite number: with `magnitude` = y / 2^shift, whether 2 |digits × 10^exponent - y / 2^shift|
+// <= 10^exponent, in exact bigint arithmetic. Doubling a number is exact, so `y` is found without rounding. From 10^0
+// up, the shift is 0.
+function isWithinHalfUnit(magnitude: number, digits: string, exponent: number): boolean {
   let y = magnitude;
   let shift = 0;
   while (!Number.isInteger(y)) {
     y *= 2;
     shift += 1;
   }
-  const end = plain.search(/[eE]/);
-  const mantissa = end === -1 ? plain : plain.slice(0, end);
-  const point = mantissa.indexOf('.');
-  const all = mantissa.replace(/^-|\./g, '');
-  const digits = all.replace(/0+$/, '');
-  const exponent =
-    (end === -1 ? 0 : Number(plain.slice(end + 1))) -
-    (point === -1 ? 0 : mantissa.length - point - 1) +
-    all.length -
-    digits.length;
   const scale = 2n ** BigInt(shift);
-  const power = 10n ** BigInt(Math.abs(exponent));
-  const difference = exponent >= 0 ? BigInt(digits) * power - BigInt(y) : BigInt(digits) * scale - BigInt(y) * power;
-  return 2n * (difference < 0n ? -difference : difference) <= (exponent >= 0 ? power : scale);
+  const tens = 10n ** BigInt(Math.abs(exponent));
+  const difference = exponent >= 0 ? BigInt(digits) * tens - BigInt(y) : BigInt(digits) * scale - BigInt(y) * tens;
+  return 2n * (difference < 0n ? -difference : difference) <= (exponent >= 0 ? tens : scale);
 }
 
 // Two bounds, not an array of them: an array would be allocated on every call.
@@ -576,7 +595,13 @@ export function bigIntToNumber(value: bigint): Result<number, NumberIssue> {
     return issue('number.out_of_range');
   }
   if (BigInt(number) !== value) {
-    return inexact(significant(String(value)).length);
+    // Its digits but the zeros that end it.
+    const written = String(value);
+    let end = written.length;
+    while (written[end - 1] === '0') {
+      end -= 1;
+    }
+    return inexact(value < 0n ? end - 1 : end);
   }
   return ok(number);
 }

@@ -28,17 +28,40 @@ parseNumber('9007199254740993'); // → { ok: false, error: { code: 'number.inex
 
 Le texte est lu en entier : pas d'espace, pas de `+`, pas de `0x`, pas d'`Infinity`, des chiffres des deux côtés du séparateur décimal. Les séparateurs sont explicites : `'.'` pour la décimale par défaut et aucun séparateur de groupes, si bien que `1,5` n'est jamais lu 15 par accident. Avec un séparateur de groupes, les groupes sont de trois chiffres à partir du séparateur décimal, le premier ne commençant pas par 0, ou il n'y en a pas : `0,123` est une décimale d'une autre langue, jamais 123. Un texte qui dit plus que ce qu'un nombre retient est refusé : trop grand, trop petit, ou plus de chiffres significatifs qu'il n'en garde.
 
-Pour lire ce qu'écrit une langue, prendre ses séparateurs dans `Intl.NumberFormat` :
+L'`index` de `number.syntax` est la première unité de code qu'aucun nombre n'a à cette place : ce qui la précède peut encore devenir un nombre, et un texte qui s'arrête seulement trop tôt, `1e` ou un texte vide, donne sa longueur.
+
+Pour lire ce qu'écrit une langue, demandez à `Intl.NumberFormat` comment il l'écrit : ses séparateurs, la taille de ses groupes et ses chiffres.
 
 ```ts
-import { parseNumber } from '@yaltaan/core/number';
+import { parseNumber, type ParseNumberOptions } from '@yaltaan/core/number';
 
-const parts = new Intl.NumberFormat('fr-FR').formatToParts(1234.5);
-const separator = (type: string): string => parts.find((part) => part.type === type)!.value;
-parseNumber('1\u202F234,5', { decimal: separator('decimal'), grouping: separator('group') }); // → { ok: true, value: 1234.5 }
+function writtenIn(locale: string): ParseNumberOptions {
+  const parts = new Intl.NumberFormat(locale).formatToParts(1234567890.5);
+  const part = (type: string): string | undefined => parts.find((each) => each.type === type)?.value;
+  const groups = parts.filter((each) => each.type === 'integer').map((each) => [...each.value]);
+  const digits = groups.flat();
+  const grouping = part('group');
+  const groupSizes = [groups.at(-1)?.length ?? 3, groups.at(-2)?.length ?? 3] as const;
+  return {
+    decimal: part('decimal') ?? '.',
+    ...(grouping === undefined ? {} : { grouping, groupSizes }),
+    // L'entier s'écrit de 1 à 9, puis 0.
+    numerals: [...digits.slice(-1), ...digits.slice(0, -1)].join(''),
+  };
+}
+
+parseNumber('1\u202F234,5', writtenIn('fr-FR')); // → { ok: true, value: 1234.5 }
+parseNumber('12,34,567.5', writtenIn('hi-IN')); // → { ok: true, value: 1234567.5 }
+parseNumber('123,456', writtenIn('hi-IN')).ok; // → false
+parseNumber('١٬٢٣٤٫٥', writtenIn('ar-EG')); // → { ok: true, value: 1234.5 }
 ```
 
-Le français écrit ses groupes avec une espace fine insécable (U+202F) ; un utilisateur peut taper une espace ordinaire : la remplacer avant la lecture si le champ accepte les deux. Tout nombre écrit par `String(x)`, ou par `Intl.NumberFormat` avec `maximumSignificantDigits: 17` dans une langue aux chiffres ASCII et aux groupes de trois, se relit en le même nombre.
+- `groupSizes` donne la taille du dernier groupe, puis celle des autres : `[3, 2]` en Inde.
+- `numerals` remplace les chiffres `0` à `9` : avec ceux de l'arabe, `1234` est refusé. Un champ où l'on tape les uns ou les autres se lit deux fois, d'abord avec les chiffres de la langue, puis sans.
+- Un signe moins se lit entre les marques invisibles que l'arabe, l'hébreu ou le persan écrivent autour de lui.
+- Chaque caractère a un seul rôle : une option qui en donne un second à un chiffre, un séparateur, un signe, le `e` d'un exposant ou une de ces marques est un `RangeError`.
+
+Le français écrit ses groupes avec une espace fine insécable (U+202F) ; un utilisateur peut taper une espace ordinaire : la remplacer avant la lecture si le champ accepte les deux. Tout nombre écrit par `String(x)`, ou par `Intl.NumberFormat` avec `maximumSignificantDigits: 17`, quels que soient la langue et ses chiffres, se relit en le même nombre, sauf dans une langue : avec les chiffres arabes (`az-u-nu-arab`, `az-u-nu-arabext`), les données de langue des moteurs contiennent des mots d'azéri, `standart onluq kəsr`, à la place du motif d'un nombre, et `Intl.NumberFormat` les écrit avant les chiffres. Ce texte est refusé.
 
 ## Bornes
 
@@ -94,6 +117,6 @@ Chaque conversion est exacte ou dit pourquoi elle ne l'est pas : un `bigint` ent
 
 ## Bon à savoir
 
-- `parseNumber` lit au plus 1 000 unités de code par défaut (`maxLength`), en une passe et sans expression régulière : son temps est proportionnel à la longueur.
+- `parseNumber` lit au plus 1 000 unités de code par défaut (`maxLength`), chacune une seule fois : son temps est proportionnel à la longueur, quels que soient le texte et la limite.
 - `-0` se lit `-0`, et `round` garde le signe d'une valeur arrondie à zéro : `round(-0.4, { mode: 'halfExpand' })` vaut `-0`.
-- Les chiffres autres qu'ASCII (arabes-indiens, pleine chasse) et les groupes de l'Inde (`12,34,567`) ne sont pas encore lus.
+- Non lus : un signe après le nombre, un nombre entre parenthèses, des chiffres de deux sortes dans un même texte.

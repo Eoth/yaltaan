@@ -1024,7 +1024,7 @@ export interface Bounds {
 
 A type.
 
-Why a number could not be read or converted: - `number.syntax`: the text breaks the grammar at code unit `index`. - `number.too_long`: the text is `length` code units long, over `maximum`. - `number.out_of_range`: the value is beyond the largest finite number, or not zero and nearer to zero than the smallest. - `number.inexact`: the value has `digits` significant digits, more than the nearest number keeps. - `number.not_integer`: a `bigint` was asked of a fraction, `NaN` or an infinity.
+Why a number could not be read or converted: - `number.syntax`: the text breaks the grammar at code unit `index`, the first one that no text of the grammar has there after those before it; the length of a text that stops too soon. - `number.too_long`: the text is `length` code units long, over `maximum`. - `number.out_of_range`: the value is beyond the largest finite number, or not zero and nearer to zero than the smallest. - `number.inexact`: the value has `digits` significant digits, more than the nearest number keeps. - `number.not_integer`: a `bigint` was asked of a fraction, `NaN` or an infinity.
 
 ```ts
 export type NumberIssue = {
@@ -1068,10 +1068,14 @@ What `parseNumber` reads.
 
 ```ts
 export interface ParseNumberOptions {
-    /** The decimal separator, one code unit; `'.'` by default. */
+    /** The decimal separator, a character of one code unit; `'.'` by default. */
     readonly decimal?: string;
-    /** The group separator of the integer part, one code unit; none by default, so that no group is read. */
+    /** The group separator of the integer part, like the decimal one; none by default, so that no group is read. */
     readonly grouping?: string;
+    /** How many digits the last group holds, then each one before it: `[3, 2]` for `12,34,567`; `[3]` by default. */
+    readonly groupSizes?: readonly [last: number, others?: number];
+    /** The ten digits, from zero to nine, read in the place of `'0123456789'`: `'٠١٢٣٤٥٦٧٨٩'` for Arabic. */
+    readonly numerals?: string;
     /** Whether an exponent (`1.5e-7`) is read; true by default, so that every text of `String(x)` is. */
     readonly exponent?: boolean;
     /** Most code units of the text; 1,000 by default. */
@@ -1288,7 +1292,7 @@ numberToBigInt(2 ** 60) // { ok: true, value: 1152921504606846976n }
 
 A function.
 
-Reads a number written as the grammar of this module says (`-1234.5`, `1.5e-7`, `1 234,5` with the separators of a locale), or says why not. The text is untrusted: its length is bounded, a departure from the grammar is an issue at the code unit where it is, and a text that says more than the number read keeps (beyond the finite numbers, below the smallest, more significant digits than it holds) is refused, never rounded in silence.
+Reads a number written as the grammar of this module says (`-1234.5`, `1.5e-7`, `1 234,5` with the separators of a locale), or says why not. The text is untrusted: its length is bounded, a departure from the grammar is an issue at the first code unit that no text of the grammar has there, and a text that says more than the number read keeps (beyond the finite numbers, below the smallest, more significant digits than it holds) is refused, never rounded in silence.
 
 ```ts
 export declare function parseNumber(text: string, options?: ParseNumberOptions): Result<number, NumberIssue>;
@@ -1299,8 +1303,8 @@ export declare function parseNumber(text: string, options?: ParseNumberOptions):
 | `@pure` | yes |
 | `@sharing` | none |
 | `@complexity` | O(n) (n = length of the text) |
-| `@throws` | TypeError when `text` or a separator is not a string, or `exponent` is not a boolean |
-| `@throws` | RangeError when a separator is not one code unit, is a digit, a sign or `e`, or both are the same, or when `maxLength` is neither a non-negative integer nor Infinity |
+| `@throws` | TypeError when `text`, a separator or `numerals` is not a string, or `exponent` is not a boolean |
+| `@throws` | RangeError when a separator is not a character of one code unit, or `numerals` not ten different characters of one length; when a character of the options has two roles, as a digit, a separator, a sign, an exponent mark or a mark of direction; when `groupSizes` is not an array of one or two positive integers; when `maxLength` is neither a non-negative integer nor Infinity |
 | `@since` | 0.1 |
 | `@experimental` | yes |
 

@@ -28,17 +28,40 @@ parseNumber('9007199254740993'); // → { ok: false, error: { code: 'number.inex
 
 The text is read whole: no whitespace, no `+`, no `0x`, no `Infinity`, digits on both sides of the decimal separator. Separators are explicit: `'.'` for the decimal by default and no group separator, so `1,5` is never read as 15 by accident. With a group separator, groups are of three digits from the decimal separator, the first not starting with 0, or there are none: `0,123` is a decimal of another locale, never 123. A text that says more than a number holds is refused: too large, too small, or more significant digits than are kept.
 
-To read what a locale writes, take its separators from `Intl.NumberFormat`:
+The `index` of `number.syntax` is the first code unit that no number has there: what stands before it can still become a number, and a text that only stops too soon, `1e` or an empty one, gives its length.
+
+To read what a locale writes, ask `Intl.NumberFormat` how it writes: its separators, the size of its groups and its numerals.
 
 ```ts
-import { parseNumber } from '@yaltaan/core/number';
+import { parseNumber, type ParseNumberOptions } from '@yaltaan/core/number';
 
-const parts = new Intl.NumberFormat('fr-FR').formatToParts(1234.5);
-const separator = (type: string): string => parts.find((part) => part.type === type)!.value;
-parseNumber('1\u202F234,5', { decimal: separator('decimal'), grouping: separator('group') }); // → { ok: true, value: 1234.5 }
+function writtenIn(locale: string): ParseNumberOptions {
+  const parts = new Intl.NumberFormat(locale).formatToParts(1234567890.5);
+  const part = (type: string): string | undefined => parts.find((each) => each.type === type)?.value;
+  const groups = parts.filter((each) => each.type === 'integer').map((each) => [...each.value]);
+  const digits = groups.flat();
+  const grouping = part('group');
+  const groupSizes = [groups.at(-1)?.length ?? 3, groups.at(-2)?.length ?? 3] as const;
+  return {
+    decimal: part('decimal') ?? '.',
+    ...(grouping === undefined ? {} : { grouping, groupSizes }),
+    // The integer is written from 1 to 9, then 0.
+    numerals: [...digits.slice(-1), ...digits.slice(0, -1)].join(''),
+  };
+}
+
+parseNumber('1\u202F234,5', writtenIn('fr-FR')); // → { ok: true, value: 1234.5 }
+parseNumber('12,34,567.5', writtenIn('hi-IN')); // → { ok: true, value: 1234567.5 }
+parseNumber('123,456', writtenIn('hi-IN')).ok; // → false
+parseNumber('١٬٢٣٤٫٥', writtenIn('ar-EG')); // → { ok: true, value: 1234.5 }
 ```
 
-French writes its groups with a narrow no-break space (U+202F); a user may type an ordinary space: replace it before reading if the field allows both. Every number written by `String(x)`, or by `Intl.NumberFormat` with `maximumSignificantDigits: 17` in a locale whose digits are ASCII and whose groups are of three, reads back to the same number.
+- `groupSizes` holds the size of the last group, then that of the others: `[3, 2]` in India.
+- `numerals` replaces the digits `0` to `9`: with those of Arabic, `1234` is refused. A field where users type either is read twice, first with the numerals of the locale, then without.
+- A minus sign is read between the invisible marks that Arabic, Hebrew or Persian write around it.
+- Each character has one role: an option that gives a second one to a digit, a separator, a sign, the `e` of an exponent or one of these marks is a `RangeError`.
+
+French writes its groups with a narrow no-break space (U+202F); a user may type an ordinary space: replace it before reading if the field allows both. Every number written by `String(x)`, or by `Intl.NumberFormat` with `maximumSignificantDigits: 17`, whatever the locale and its numerals, reads back to the same number, but in one language: with Arabic numerals (`az-u-nu-arab`, `az-u-nu-arabext`), the locale data of the engines hold words of Azerbaijani, `standart onluq kəsr`, in the place of the pattern of a number, and `Intl.NumberFormat` writes them before the digits. That text is refused.
 
 ## Bounds
 
@@ -94,6 +117,6 @@ Each conversion is exact or says why not: a `bigint` between two numbers is `num
 
 ## Good to know
 
-- `parseNumber` reads at most 1,000 code units by default (`maxLength`), in one pass and without a regular expression: its time is linear in the length.
+- `parseNumber` reads at most 1,000 code units by default (`maxLength`), each of them once: its time is linear in the length, whatever the text and the limit.
 - `-0` reads as `-0`, and `round` keeps the sign of a value rounded to zero: `round(-0.4, { mode: 'halfExpand' })` is `-0`.
-- Digits other than ASCII (Arabic-Indic, full width) and the grouping of India (`12,34,567`) are not read yet.
+- Not read: a sign after the number, a number between parentheses, digits of two kinds in one text.

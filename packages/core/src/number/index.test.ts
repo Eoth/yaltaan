@@ -54,6 +54,15 @@ test('a refusal says which argument it refuses, by its name first', () => {
     [() => parseNumber('1', { grouping: one }), TypeError, 'grouping must be a string'],
     [() => parseNumber('1', { grouping: '' }), RangeError, 'grouping must be one code unit'],
     [() => parseNumber('1', { grouping: '.' }), RangeError, 'decimal and grouping must differ'],
+    [() => parseNumber('1', { numerals: one }), TypeError, 'numerals must be a string'],
+    [() => parseNumber('1', { numerals: '01' }), RangeError, 'numerals must be ten different characters'],
+    ...[[3, undefined], [3, ,], new Set([3]), null, []].map(
+      (groupSizes): [() => unknown, typeof RangeError, string] => [
+        () => parseNumber('1', { groupSizes: groupSizes as unknown as [number] }),
+        RangeError,
+        'groupSizes must be an array of one or two positive integers',
+      ],
+    ),
     [() => parseNumber('1', { exponent: one as unknown as boolean }), TypeError, 'exponent must be a boolean'],
     [() => parseNumber('1', { maxLength: -1 }), RangeError, 'maxLength must be a non-negative integer'],
     [() => clamp(text, {}), TypeError, 'value: not a number'],
