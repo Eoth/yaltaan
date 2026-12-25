@@ -29,7 +29,7 @@ Outillage de développement (empreinte installée, à ne laisser croître que pa
 
 Une version utilisable d'abord (décision du 2026-10-23, §3) : la 0.1.0 livre `@yaltaan/core`, les utilitaires que les équipes recodent, sur les contrats de §5 d'`ARCHITECTURE.md` ; la 0.2.0 ajoute schéma et règles, validés sur le formulaire pilote ; la 0.3.0 le formulaire et Angular. L'outillage qui reste attend d'être utile. Ces versions sont des jalons de travail : **rien n'est publié avant la v1** (décision du 2026-11-02, §3). Les contrats se gèlent après le pilote (T2.7), pas avant. Une itération peut prendre deux tickets S ou M d'un même domaine.
 
-**Avancement** : 84 étapes closes sur 130 ; prochaine : T2.10.
+**Avancement** : 84 étapes closes sur 135 ; prochaine : T2.10.
 
 | # | Lot | Tickets, dans l'ordre | Avancement | Sortie |
 |---|---|---|---|---|
@@ -38,8 +38,8 @@ Une version utilisable d'abord (décision du 2026-10-23, §3) : la 0.1.0 livre `
 | 3 | Temporal devant (décision du 2026-11-03, §3) | T4.5, T0.20 b, T4.6, T4.1, T4.2, T4.3, T4.7 | 7 / 7 clos, terminé | Juge test262 et comparateur dayjs d'abord, puis `@yaltaan/temporal` et un kit d'archives pour les bêta-testeurs, rien de publié. |
 | 4 | 0.2.0 — Schéma et règles sur le pilote | T2.1 a, b, T2.8, T2.2, T2.9, T2.3, T1.4 | 7 / 7 clos, terminé | Schéma Standard Schema minimal et règles relationnelles, scénarios du pilote verts sans `form`. |
 | 5 | 0.3.0 — Formulaire et Angular | T0.14, T1.6 a, T1.6 b, T2.4 a, b, c, d, e, T2.5, T2.12, T2.10, T2.11 a, b, T2.13, T2.11 c, T2.14 a, b, T2.6, T2.7 a, T2.16, T2.15, T2.17 a, b, T2.18, T2.7 b | 21 / 25 clos ; prochain : T2.10 | Pilote de bout en bout dans Angular, mesures, **ADR go/no-go de `form`**, gel des contrats. |
-| 6 | Outillage reporté | T1.7, T0.18 a, b, T0.19, T0.21, T0.22, T0.24, T0.25, T0.26 a, b, T0.27, T0.28, T0.29, T0.30, T0.31, T0.32, T0.33, T0.34, T0.35, T0.36, T0.8, T0.9, T0.13, T0.15 | 20 / 24 clos ; prochain : T1.7 | Selon le besoin réel des versions précédentes. |
-| 7 | 3 — Données (suite) | T3.13, T3.3 c, T3.10, T3.11, T3.12 a, b, T3.6 a, b, c, T3.7 a, b, T3.8, T3.9 | 6 / 13 clos ; prochain : T3.10 | Modules `@experimental`. |
+| 6 | Outillage reporté | T1.7, T0.18 a, b, T0.19, T0.21, T0.22, T0.24, T0.25, T0.26 a, b, T0.27, T0.28, T0.29, T0.30, T0.31, T0.32, T0.33, T0.34, T0.35, T0.36, T0.8, T0.9, T0.13, T0.15, T0.37, T0.38, T0.39, T0.40 | 20 / 28 clos ; prochain : T1.7 | Selon le besoin réel des versions précédentes. |
+| 7 | 3 — Données (suite) | T3.13, T3.3 c, T3.10, T3.11, T3.12 a, b, T3.14, T3.6 a, b, c, T3.7 a, b, T3.8, T3.9 | 6 / 14 clos ; prochain : T3.10 | Modules `@experimental`. |
 | 8 | 4 — Temporal (suite) | T4.4, T4.8 | 0 / 2 clos ; prochain : T4.4 | Codecs des types Temporal, après T5.2 ; second polyfill. |
 | 9 | 5 — Schéma et règles complets | T5.1 a, b, T5.2, T5.3, T5.4, T5.5, T5.6, T5.7, T5.8, T5.9 | 0 / 10 clos ; prochain : T5.1 a | Interopérabilité Standard Schema vérifiée avec au moins deux moteurs tiers. |
 | 10 | 6 — Formulaire complet (si go) | T6.1, T6.2, T6.3, T6.4, T6.5, T6.6, T6.7, T6.8, T6.9 | 0 / 9 clos ; prochain : T6.1 | Second projet pilote. |
@@ -167,6 +167,34 @@ Une décision de produit (nom, licence, API publique, contrat transverse, exclus
 - **Accepté si** : ADR accepté ; le test des budgets juge la règle qu'il écrit, sur la mesure reliée.
 - **Taille** S · **Prio** P2 · **Dépend de** T2.7 b
 
+#### T0.37 — Juge des mutations : une faute déclarée sans effet qui en a un, un module renommé qu'il oublie
+- **Pourquoi** : la dernière ligne de `tests/mutation/core-path.tsv` dit que lire un segment après la fin d'un chemin donne toujours `undefined` ; un chemin dont la classe porte un accesseur `1` prouve le contraire, et la faute survit. Et `--since` ne voit que l'arrivée d'un renommage : un test sorti de son module laisse ce module sans juge, et le passage reste vert.
+- **Faire** : un test qui attrape la faute, la ligne retirée, les autres raisons du registre relues contre des lectures par accesseur ; `--since` lit les deux chemins d'un renommage (`--no-renames`).
+- **Où** : `packages/core/src/path/`, `tests/mutation/`, `scripts/mutate.ts`.
+- **Accepté si** : la faute est attrapée par un test, le renommage d'un test hors de son module rougit `--since`.
+- **Taille** S · **Prio** P1 · **Dépend de** —
+
+#### T0.38 — Juge de la plateforme : ce qu'une classe étend, ce qu'une boucle décompose
+- **Pourquoi** : `scripts/lib/platform.ts` passe sur `class Encoder extends AudioEncoder {}` et sur `for ({ startViewTransition: start } of pages)`, deux interfaces hors de la base qu'il refuse quand elles sont nommées directement.
+- **Faire** : une clause `extends` d'une classe est une valeur, pas un type ; le type d'un élément décomposé se lit de l'itération (`Iterable`, tableau, chaîne), pas d'un indice numérique ; une table des façons d'atteindre une interface, tirée par un générateur sur les nœuds du langage.
+- **Où** : `scripts/lib/platform.ts`, `scripts/tests/`.
+- **Accepté si** : les deux fichiers refusés, chaque façon de la table vue rouge.
+- **Taille** S · **Prio** P2 · **Dépend de** —
+
+#### T0.39 — Trois juges qui laissent passer : référence infinie, travail compté deux fois, exemples de même nom
+- **Pourquoi** : `scripts/check-load.ts` garde une référence `Infinity`, sous laquelle toute mesure passe ; `scripts/lib/scales.ts` compte deux fois le même travail comme deux formes de données ; `tests/interop/templates.mjs` donne le même nom à l'exemple de `docs/a-b.md` et à celui de `docs/a/b.md`, si bien qu'un exemple faux n'est pas compilé.
+- **Faire** : un nombre de la référence est fini et positif ; deux travaux d'une forme ont deux noms et deux sources ; le nom d'un exemple garde son dossier.
+- **Où** : `scripts/check-load.ts`, `scripts/lib/scales.ts`, `tests/interop/templates.mjs`, leurs tests.
+- **Accepté si** : les trois cas vus rouges.
+- **Taille** S · **Prio** P2 · **Dépend de** —
+
+#### T0.40 — Deux lectures de texte qui perdent un cas : lien échappé, nom de scénario
+- **Pourquoi** : `scripts/lib/plain-markdown.ts` lit comme visible le code placé dans la destination d'un lien qui contient `\)`, et le journal des versions peut annoncer ce que personne ne lit ; un scénario de `perf-count` dont le nom contient un caractère nul ou un substitut isolé se perd entre deux processus.
+- **Faire** : la destination d'un lien lue par la règle de CommonMark, échappements compris, jugée contre un moteur Markdown sur des textes tirés ; les noms passés d'un processus à l'autre en JSON.
+- **Où** : `scripts/lib/plain-markdown.ts`, `scripts/perf-count.ts`, `scripts/lib/perf-runner.ts`.
+- **Accepté si** : les deux cas vus rouges, tirages verts.
+- **Taille** S · **Prio** P3 · **Dépend de** —
+
 ### Lot 1 — Colonne vertébrale
 
 #### T1.7 — Vérifier un chemin le long de lui-même, pour un modèle trop large à lister
@@ -236,6 +264,13 @@ Une décision de produit (nom, licence, API publique, contrat transverse, exclus
 - **Où** : `packages/core/src/path/`, `packages/core/src/object/access.ts`.
 - **Accepté si** : un segment mal orthographié dans un chemin littéral est une erreur de compilation ; `get(x, ['a', 0])` typé comme `x.a[0]` ; coût des types dans son seuil, nombre d'instanciations par usage publié.
 - **Taille** M · **Prio** P1 · **Dépend de** T3.2
+
+#### T3.14 — `pick`, `omit`, `redact` : les trous d'un tableau comptent
+- **Pourquoi** : un tableau creux est parcouru indice par indice : le coût publié ne compte que les clés et les entrées du masque, qui restent les mêmes quand la longueur double.
+- **Faire** : écrire la longueur des tableaux atteints dans `@complexity`, ou ne parcourir que les indices présents si la mesure le permet sans ralentir un tableau plein ; un travail d'échelle sur un tableau creux.
+- **Où** : `packages/core/src/object/`, `bench/perf/scales/core-object.ts`.
+- **Accepté si** : `scripts/check-scales.ts` tient le coût publié sur un tableau creux, à n, 2n et 4n.
+- **Taille** S · **Prio** P2 · **Dépend de** T3.1
 
 ### Lot 4 — Temporal
 
