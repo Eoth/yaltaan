@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import { assertType, declareAdversarial, fc, HostileError, type Equal } from '@yaltaan/testing';
+import { build } from 'esbuild-wasm';
 
 import { equal } from '../equal/index.ts';
 import type { Path } from '../path/index.ts';
@@ -255,6 +258,66 @@ test('a refusal names the argument, the option or the mask entry it refuses, in 
       assert.throws(call, { name: 'TypeError', message }, String(call));
     }
   }
+});
+
+test('a key that Object.prototype holds is written as any other, hardened or not, module or script', async () => {
+  const { outputFiles } = await build({
+    entryPoints: [fileURLToPath(new URL('./index.ts', import.meta.url))],
+    bundle: true,
+    write: false,
+    format: 'iife',
+    globalName: 'object',
+    // Without the settings of this repository, by which esbuild writes "use strict" before a script.
+    tsconfigRaw: {},
+  });
+  assert.doesNotMatch(outputFiles[0]!.text, /use strict/);
+  const module = "import * as object from './index.ts';";
+  const hardenings = [
+    '',
+    'Object.freeze(Object.prototype);',
+    "Object.defineProperty(Object.prototype, 'toString', { writable: false });",
+  ];
+  const copies = `
+    const { defaults, mapKeys, mapValues, merge, omit, pick, redact, set, update } = object;
+    const input = JSON.parse('{ "toString": 1, "__proto__": 2, "a": 3 }');
+    const same = (value) => value;
+    console.log(JSON.stringify([
+      omit(input, {}), pick(input, { toString: true, ['__proto__']: true, a: true }), mapValues(input, same),
+      mapKeys(input, same), merge(input, { a: 3 }, { arrays: 'replace' }), defaults({ a: 3 }, input),
+      redact(input, {}), set(input, ['a'], 3).value, update({ ...input }, ['toString'], () => 1).value,
+    ]));
+  `;
+  for (const hardening of hardenings) {
+    for (const [type, code] of [
+      ['module', module],
+      ['commonjs', outputFiles[0]!.text],
+    ] as const) {
+      const run = spawnSync(process.execPath, [`--input-type=${type}`, '--no-warnings', '-'], {
+        cwd: fileURLToPath(new URL('.', import.meta.url)),
+        encoding: 'utf8',
+        input: `${code}\n${hardening}\n${copies}`,
+      });
+      assert.equal(run.status, 0, run.stderr);
+      const written = JSON.parse(run.stdout) as Record<string, unknown>[];
+      assert.equal(written.length, 9);
+      for (const copy of written) {
+        const fields = [
+          ['__proto__', 2],
+          ['a', 3],
+          ['toString', 1],
+        ];
+        assert.deepEqual(Object.entries(copy).toSorted(), fields, `${type}: ${hardening}`);
+      }
+    }
+  }
+});
+
+test('an array is copied by its elements, whatever fields and methods it carries of its own', () => {
+  const array = Object.assign([{ id: 1, name: 'Ada' }], { forEach() {}, map() {}, length2: 1 });
+  assert.deepEqual(omit(array, { name: true }), [{ id: 1 }]);
+  assert.deepEqual(pick(array, { id: true }), [{ id: 1 }]);
+  assert.deepEqual(redact(array, { name: true }), [{ id: 1, name: '***' }]);
+  assert.deepEqual(merge({ list: array }, { list: array }, { arrays: 'concat' }).list, [...array, ...array]);
 });
 
 test('a "__proto__" field is copied as any other one: writable, enumerable and configurable', () => {

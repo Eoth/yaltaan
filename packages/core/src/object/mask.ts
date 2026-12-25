@@ -1,7 +1,5 @@
-// What the functions of the module share: which values they walk, which keys they read, and how a mask entry is read.
-// Internal to the package: no sub-path exports it. The copy helpers (`blank`, `put`) are not here: each module that
-// calls them in a loop keeps its own, since a function imported from another module is not inlined by V8 there, and
-// costs a wide `omit` about 1.8 % more instructions per call.
+// What the functions of the module share: which values they walk, which keys they read, how a mask entry is read, and
+// how a copy is written. Internal to the package: no sub-path exports it.
 
 /** A record: an object whose prototype is `Object.prototype` or `null`. */
 export function isRecord(value: unknown): value is Readonly<Record<PropertyKey, unknown>> {
@@ -51,4 +49,29 @@ export function maskEntry(mask: object, key: PropertyKey): object | true | undef
   }
   const entry: unknown = (mask as Readonly<Record<PropertyKey, unknown>>)[key];
   return entry === true || entry === undefined ? entry : checkRecord(entry, key);
+}
+
+/** An empty record with the prototype of `record`, so that a dictionary without prototype stays one. */
+export function blank(record: object): Record<PropertyKey, unknown> {
+  return Object.getPrototypeOf(record) === null ? (Object.create(null) as Record<PropertyKey, unknown>) : {};
+}
+
+// The code of a class is strict wherever a bundler puts it, in a script as well, where an assignment that is refused
+// would say nothing and lose the field.
+export class Copy {
+  /** Writes a field in the copy of a record. */
+  static put(copy: Record<PropertyKey, unknown>, key: PropertyKey, value: unknown): void {
+    // Assigning "__proto__" would replace the prototype.
+    if (key !== '__proto__') {
+      try {
+        copy[key] = value;
+        return;
+      } catch {
+        // "toString", or another name of a prototype that an application has frozen: asking of each key whether the
+        // prototype holds it takes `omit` 10 to 17 % more instructions, the attempt 1 % at most.
+      }
+    }
+    // A computed key of a literal is always a field, writable as an assigned one is.
+    Object.defineProperty(copy, key, Object.getOwnPropertyDescriptor({ [key]: value }, key) as PropertyDescriptor);
+  }
 }

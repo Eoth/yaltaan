@@ -26,7 +26,7 @@
 import type { KeySegment, Path, PathIssue } from '../path/index.ts';
 import { checkWritablePath } from '../path/index.ts';
 import { err, ok, type Result } from '../result/index.ts';
-import { isPlainArray, isRecord, keysOf } from './mask.ts';
+import { blank, Copy, isPlainArray, isRecord, keysOf } from './mask.ts';
 
 /**
  * Why a path designates nothing in a value; `index` is the segment where the walk stopped, `path` the path given.
@@ -75,21 +75,6 @@ export interface WriteOptions extends AccessOptions {
    * the next segment is a number. Never a hole: an index past the end still fails.
    */
   readonly createMissing?: 'object' | 'array-if-numeric';
-}
-
-// The same copy helpers as the selection functions', kept in this module for the reason the shared helpers give.
-/** An empty record with the prototype of `record`, so that a dictionary without prototype stays one. */
-function blank(record: object): Record<PropertyKey, unknown> {
-  return Object.getPrototypeOf(record) === null ? (Object.create(null) as Record<PropertyKey, unknown>) : {};
-}
-
-// A data property, never a setter: assigning "__proto__" on an ordinary object would replace its prototype instead.
-function put(target: Record<PropertyKey, unknown>, key: PropertyKey, value: unknown): void {
-  if (key === '__proto__') {
-    Object.defineProperty(target, key, { value, writable: true, enumerable: true, configurable: true });
-  } else {
-    target[key] = value;
-  }
 }
 
 type Container = Readonly<Record<PropertyKey, unknown>> | readonly unknown[];
@@ -228,13 +213,13 @@ function replaced(container: Container, slot: Slot, change: Change): Container {
   const copy = blank(record);
   for (const key of keysOf(record, true)) {
     if (key !== slot.key) {
-      put(copy, key, record[key]);
+      Copy.put(copy, key, record[key]);
     } else if (change !== REMOVE) {
-      put(copy, key, change.value);
+      Copy.put(copy, key, change.value);
     }
   }
   if (!slot.present && change !== REMOVE) {
-    put(copy, slot.key, change.value);
+    Copy.put(copy, slot.key, change.value);
   }
   return copy;
 }
@@ -249,7 +234,7 @@ function created(segments: Path, from: number, leaf: unknown, mode: 'object' | '
     const segment = segments[index];
     if (typeof segment === 'string' || typeof segment === 'symbol') {
       const record: Record<PropertyKey, unknown> = {};
-      put(record, segment, child);
+      Copy.put(record, segment, child);
       child = record;
     } else if (typeof segment === 'number' && mode === 'array-if-numeric') {
       if (segment !== 0) {

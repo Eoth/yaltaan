@@ -37,7 +37,7 @@ export {
   type WriteIssue,
   type WriteOptions,
 } from './access.ts';
-import { checkRecord, isPlainArray, isRecord, keysOf, maskEntry } from './mask.ts';
+import { blank, checkRecord, Copy, isPlainArray, isRecord, keysOf, maskEntry } from './mask.ts';
 
 // The values a mask cannot walk into: a mask names them whole. A built-in that has a `Symbol.toStringTag` (Map, Set,
 // typed arrays, Temporal objects, promises) is one, as are dates, regular expressions and functions.
@@ -184,26 +184,16 @@ function symbolsOf(options: KeyOptions): boolean {
   return symbols;
 }
 
-/** An empty record with the prototype of `record`, so that a dictionary without prototype stays one. */
-function blank(record: object): Record<PropertyKey, unknown> {
-  return Object.getPrototypeOf(record) === null ? (Object.create(null) as Record<PropertyKey, unknown>) : {};
-}
-
-// A data property, never a setter: assigning "__proto__" on an ordinary object would replace its prototype instead.
-function put(target: Record<PropertyKey, unknown>, key: PropertyKey, value: unknown): void {
-  if (key === '__proto__') {
-    Object.defineProperty(target, key, { value, writable: true, enumerable: true, configurable: true });
-  } else {
-    target[key] = value;
-  }
-}
-
-/** Applies `walk` to each element of an array, holes kept. */
-function each(array: readonly unknown[], walk: (element: unknown) => unknown): unknown[] {
-  const copy = new Array<unknown>(array.length);
+/** Writes in `copy`, from `start` on, what `walk` gives for each element of an array, holes kept. */
+function each(
+  array: readonly unknown[],
+  walk: (element: unknown) => unknown,
+  copy = new Array<unknown>(array.length),
+  start = 0,
+): unknown[] {
   for (let index = 0; index < array.length; index += 1) {
     if (index in array) {
-      copy[index] = walk(array[index]);
+      copy[start + index] = walk(array[index]);
     }
   }
   return copy;
@@ -220,14 +210,14 @@ function choose(value: unknown, mask: object, symbols: boolean): unknown {
   for (const key of keysOf(mask, symbols)) {
     const entry = maskEntry(mask, key);
     if (entry !== undefined && Object.prototype.propertyIsEnumerable.call(value, key)) {
-      put(copy, key, entry === true ? value[key] : choose(value[key], entry, symbols));
+      Copy.put(copy, key, entry === true ? value[key] : choose(value[key], entry, symbols));
     }
   }
   return copy;
 }
 
 // omit and redact walk alike: a field named `true` is dropped, or replaced when `redacting`.
-function strip(value: unknown, mask: object, symbols: boolean, redacting: boolean, replacement: unknown): unknown {
+function strip(value: unknown, mask: object, symbols: boolean, redacting: boolean, replacement?: unknown): unknown {
   if (isPlainArray(value)) {
     return each(value, (element) => strip(element, mask, symbols, redacting, replacement));
   }
@@ -238,9 +228,9 @@ function strip(value: unknown, mask: object, symbols: boolean, redacting: boolea
   for (const key of keysOf(value, symbols)) {
     const entry = maskEntry(mask, key);
     if (entry !== true) {
-      put(copy, key, entry === undefined ? value[key] : strip(value[key], entry, symbols, redacting, replacement));
+      Copy.put(copy, key, entry === undefined ? value[key] : strip(value[key], entry, symbols, redacting, replacement));
     } else if (redacting) {
-      put(copy, key, replacement);
+      Copy.put(copy, key, replacement);
     }
   }
   return copy;
@@ -290,7 +280,7 @@ export function omit<T, const M extends Mask<T>>(
   options: MaskOptions = {},
 ): Omitted<T, M> {
   const symbols = symbolsOf(options);
-  return strip(value, checkRecord(mask, 'mask'), symbols, false, undefined) as Omitted<T, M>;
+  return strip(value, checkRecord(mask, 'mask'), symbols, false) as Omitted<T, M>;
 }
 
 /**
@@ -429,7 +419,7 @@ export function mapValues<T extends object, U>(
   const source = checkRecord(record, 'record');
   const copy = blank(source);
   for (const key of keysOf(source, symbolsOf(options))) {
-    put(copy, key, (map as (value: unknown, key: PropertyKey) => U)(source[key], key));
+    Copy.put(copy, key, (map as (value: unknown, key: PropertyKey) => U)(source[key], key));
   }
   return copy as { [K in keyof T]: U };
 }
@@ -455,38 +445,28 @@ export function mapKeys<T extends object, K extends PropertyKey>(
   const copy = blank(source);
   for (const key of keysOf(source, symbolsOf(options))) {
     const value = source[key];
-    put(copy, checkKey((rename as (key: PropertyKey, value: unknown) => unknown)(key, value)), value);
+    Copy.put(copy, checkKey((rename as (key: PropertyKey, value: unknown) => unknown)(key, value)), value);
   }
   return copy as Partial<Record<K, T[keyof T]>>;
 }
 
 // Both arrays are plain: the copy is built by index, so that no Symbol.isConcatSpreadable or species of the data runs.
 function join(first: readonly unknown[], second: readonly unknown[]): unknown[] {
-  const joined = new Array<unknown>(first.length + second.length);
-  for (let index = 0; index < first.length; index += 1) {
-    if (index in first) {
-      joined[index] = first[index];
-    }
-  }
-  for (let index = 0; index < second.length; index += 1) {
-    if (index in second) {
-      joined[first.length + index] = second[index];
-    }
-  }
-  return joined;
+  const itself = (element: unknown): unknown => element;
+  return each(second, itself, each(first, itself, new Array(first.length + second.length)), first.length);
 }
 
 function combine(base: unknown, overrides: unknown, concat: boolean, symbols: boolean): unknown {
   if (isRecord(base) && isRecord(overrides)) {
     const copy = blank(base);
     for (const key of keysOf(base, symbols)) {
-      put(copy, key, base[key]);
+      Copy.put(copy, key, base[key]);
     }
     // The copy, never the base, answers whether a key is there: a getter of the base is read once, and a key the base
     // inherits ("constructor", "__proto__") is no field to merge into.
     for (const key of keysOf(overrides, symbols)) {
       const value = overrides[key];
-      put(
+      Copy.put(
         copy,
         key,
         Object.prototype.propertyIsEnumerable.call(copy, key) ? combine(copy[key], value, concat, symbols) : value,
@@ -529,11 +509,15 @@ function fill(value: unknown, fallback: unknown, symbols: boolean): unknown {
   const copy = blank(value);
   for (const key of keysOf(value, symbols)) {
     const own = value[key];
-    put(copy, key, Object.prototype.propertyIsEnumerable.call(fallback, key) ? fill(own, fallback[key], symbols) : own);
+    Copy.put(
+      copy,
+      key,
+      Object.prototype.propertyIsEnumerable.call(fallback, key) ? fill(own, fallback[key], symbols) : own,
+    );
   }
   for (const key of keysOf(fallback, symbols)) {
     if (!Object.prototype.hasOwnProperty.call(copy, key)) {
-      put(copy, key, fallback[key]);
+      Copy.put(copy, key, fallback[key]);
     }
   }
   return copy;
