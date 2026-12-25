@@ -1,7 +1,7 @@
 # ADR 0028 — Strings: graphemes, truncation, slugs, whitespace, hidden characters
 
 - Date: 2026-10-31
-- Status: accepted
+- Status: accepted; its table of letters and what `findHidden` returns are replaced by [ADR 0069](0069-latin-letters-and-a-lazy-search.md)
 
 ## Context
 
