@@ -71,7 +71,7 @@ The codes the package produces are listed in its [registry](../../docs/issue-cod
 
 ## `equal`
 
-Deep equality, by SameValueZero (or `Object.is` with `equality: 'SameValue'`): plain objects by their own enumerable string keys in any order, arrays, `Map`, `Set`, `Date`, typed arrays, and Temporal objects through their `equals`; anything else, class instances included, by identity.
+Deep equality, by SameValueZero (or `Object.is` with `equality: 'SameValue'`): plain objects by their own enumerable string keys in any order, arrays, `Map`, `Set`, `Date`, buffers and the views of them, regular expressions, errors, URLs, `Headers`, `FormData`, `Intl.Locale`, wrapper objects, and Temporal objects through their `equals`; anything else, class instances included, by identity.
 
 ```ts
 import { equal } from '@yaltaan/core/equal';

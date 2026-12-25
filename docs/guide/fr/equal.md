@@ -32,7 +32,13 @@ L'ordre des clés ne compte jamais ; l'ordre des éléments d'un tableau, si.
 | `Date` | Même valeur de temps ; deux dates invalides sont égales. |
 | Tableaux typés (`Uint8Array`…) | Même type, même longueur, nombres égaux. |
 | Objets Temporal | Leur propre `equals` le dit ; un `Temporal.Duration`, qui n'en a pas, a les mêmes dix champs. |
-| Tout le reste : instances de classe, fonctions, `RegExp`, `ArrayBuffer`… | C'est le même objet. |
+| `ArrayBuffer`, `SharedArrayBuffer`, `DataView` | Ils donnent accès aux mêmes octets, où que ceux-ci soient dans leur tampon. |
+| `RegExp` | Même motif, mêmes drapeaux. `lastIndex`, l'endroit où une recherche s'est arrêtée, ne compte pas. |
+| `Error` et ses sous-classes natives, `DOMException` | Même type, même nom, même message, mêmes `cause`, `errors` et champs propres (`code`…), comparés en profondeur. La pile d'appels ne compte pas. |
+| `URL`, `URLSearchParams`, `Intl.Locale` | Même texte. L'ordre des paramètres compte : appelez d'abord `sort()` s'il ne veut rien dire pour vous. |
+| `Headers`, `FormData` | Les mêmes entrées, dans le même ordre (`Headers` trie les siennes). Un `File` n'est égal qu'à lui-même. |
+| Objets enveloppes (`Object(1)`) | Ils contiennent la même primitive. Aucun n'est égal à la primitive elle-même. |
+| Tout le reste : instances de classe, fonctions, `Promise`, `Blob`, `WeakMap`… | C'est le même objet. |
 
 Un `Set` contient les objets par identité : deux ensembles d'objets ne sont égaux que s'ils contiennent les mêmes objets. C'est ce que `Set` lui-même entend par « le même élément ».
 
@@ -45,7 +51,19 @@ equal(new Set([{ id: 1 }]), new Set([{ id: 1 }])); // → false
 equal({ draft: undefined }, {}); // → false
 ```
 
-Une instance de classe se compare par identité, parce que seule sa classe sait ce qui rend deux instances identiques : appelez sa propre méthode, ou comparez les données qu'elle contient.
+Une instance de classe se compare par identité, parce que seule sa classe sait ce qui rend deux instances identiques : appelez sa propre méthode, ou comparez les données qu'elle contient. La classe de vos propres erreurs en est une : `class NotFound extends Error {}` donne des objets qui ne sont égaux qu'à eux-mêmes.
+
+```ts
+import { equal } from '@yaltaan/core/equal';
+
+const failed = (status: number) => new Error('Not saved', { cause: { status } });
+equal(failed(409), failed(409)); // → true
+equal(failed(409), failed(500)); // → false
+equal(/a+/g, /a+/g); // → true
+equal(new Uint8Array([1, 2]).buffer, new Uint8Array([1, 2]).buffer); // → true
+```
+
+Un objet natif n'est égal qu'à lui-même quand son contenu ne se lit pas sur-le-champ (`Promise`, `Blob`, `File`, `Response`), quand il ne peut pas être énuméré (`WeakMap`, `WeakRef`), quand l'objet fait quelque chose plutôt que de contenir quelque chose (`AbortController`, `Intl.NumberFormat`, un flux), ou quand des navigateurs ne l'ont pas encore (`URLPattern`, `SuppressedError`).
 
 ## Options
 
@@ -102,4 +120,4 @@ Les structures très profondes (des dizaines de milliers de niveaux) se comparen
 
 ## Ce que ça coûte
 
-`equal` seul pèse environ 1,3 Ko minifié et compressé par brotli, masques compris. Comparer deux petites valeurs (les données d'un formulaire) n'alloue aucune table en mémoire ; une table des paires déjà comparées n'apparaît qu'au-delà de quelques dizaines d'objets, là où elle commence à faire gagner du temps.
+`equal` seul pèse environ 1,6 Ko minifié et compressé par brotli, masques compris. Comparer deux petites valeurs (les données d'un formulaire) n'alloue aucune table en mémoire ; une table des paires déjà comparées n'apparaît qu'au-delà de quelques dizaines d'objets, là où elle commence à faire gagner du temps.

@@ -76,6 +76,27 @@ fc.assert(fc.property(adversarial.unicode.arbitrary, ({ value }) => value.length
 - `testOnEach(name, check)`: a test per implementation, with `globalThis.Temporal` set to it, which is what the package reads when called;
 - `OTHER_IMPLEMENTATION`: the native one and the polyfill together, for a test that mixes them; `undefined` under a Node without Temporal.
 
+## The native types
+
+`constructorsOf(globalThis)` gives every constructor of the runtime by its name, those of `Intl`, `Temporal` and `WebAssembly` included, so that a table of the native types can be held to be complete. `NATIVE_DATA` says, for each type whose content is data, what is drawn of it and how an object that holds it is built, with an `aside` that changes what is no part of the content; `drawnPair(type)` draws the data of two objects, the same, apart, or apart in one field. Two objects hold the same when their data are the same, which Node says of plain values:
+
+```ts
+import assert from 'node:assert/strict';
+import { isDeepStrictEqual } from 'node:util';
+
+import { drawnPair, fc, NATIVE_DATA } from '@yaltaan/testing';
+
+// Stands for the function under test: whether two dates hold the same time.
+const sameTime = (a: object, b: object): boolean => Object.is(Number(a), Number(b));
+
+const type = NATIVE_DATA['Date']!;
+fc.assert(
+  fc.property(drawnPair(type), ([left, right]) => {
+    assert.equal(sameTime(type.build(left, 0), type.build(right, 1)), isDeepStrictEqual(left, right));
+  }),
+);
+```
+
 ## The reporter
 
 `npm test` runs `node:test` with the reporter of this package (`@yaltaan/testing/reporter`): Node's `spec` report and, when the gate sets `YALTAAN_ADVERSARIAL_RECORDS=1`, one record line per adversarial category test that finished. `scripts/check-adversarial.ts` reads those lines. On GitHub Actions, it also writes one annotation per test that fails (file, line, name, message), which the job shows without its log.

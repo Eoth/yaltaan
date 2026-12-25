@@ -7,7 +7,8 @@
 //   //   - pick, mapValues: a dictionary without prototype stays one, where es-toolkit
 //   //     returns an `Object` instance
 //
-// A line indented two more spaces continues the one above.
+// A line indented two more spaces continues the one above. A module of Node (`node:util`) is named without a version:
+// its answers are those of every line of Node the tests run on.
 // The judge ties that text to the code both ways: a difference of a comparison must be a line of the block naming its
 // function, and when the test file ends, every line of the block must have been claimed by a comparison of the file.
 // An input a difference applies to is left out of the comparison, and each difference must apply to at least one
@@ -19,7 +20,7 @@
 // disagreements inside it.
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
+import { createRequire, isBuiltin } from 'node:module';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -155,14 +156,20 @@ export function checkClaimed(documented: ReadonlySet<string>, claimed: ReadonlyS
   }
 }
 
+/** How a block names `reference`: with the version installed, unless Node gives it. */
+export function namedInBlock(reference: string, from: URL): string {
+  return isBuiltin(reference) ? reference : `${reference} ${installedVersion(reference, from)}`;
+}
+
 /**
- * A judge of the module at `module` against `reference`, a package installed at the root of the workspace. Its block
- * must name the installed version: an update of the reference shows up in the module before it is believed.
+ * A judge of the module at `module` against `reference`, a package installed at the root of the workspace, or a module
+ * of Node. The block of a package must name the installed version: an update of the reference shows up in the module
+ * before it is believed.
  */
 export function createJudge(module: URL, reference: string): Judge {
   const documented = documentedDifferences(
     readFileSync(fileURLToPath(module), 'utf8'),
-    `${reference} ${installedVersion(reference, module)}`,
+    namedInBlock(reference, module),
   );
   const claimed = new Set<string>();
   after(() => checkClaimed(documented, claimed));

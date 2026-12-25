@@ -29,7 +29,7 @@ Outillage de développement (empreinte installée, à ne laisser croître que pa
 
 Une version utilisable d'abord (décision du 2026-10-23, §3) : la 0.1.0 livre `@yaltaan/core`, les utilitaires que les équipes recodent, sur les contrats de §5 d'`ARCHITECTURE.md` ; la 0.2.0 ajoute schéma et règles, validés sur le formulaire pilote ; la 0.3.0 le formulaire et Angular. L'outillage qui reste attend d'être utile. Ces versions sont des jalons de travail : **rien n'est publié avant la v1** (décision du 2026-11-02, §3). Les contrats se gèlent après le pilote (T2.7), pas avant. Une itération peut prendre deux tickets S ou M d'un même domaine.
 
-**Avancement** : 83 étapes closes sur 130 ; prochaine : T2.10.
+**Avancement** : 84 étapes closes sur 130 ; prochaine : T2.10.
 
 | # | Lot | Tickets, dans l'ordre | Avancement | Sortie |
 |---|---|---|---|---|
@@ -39,7 +39,7 @@ Une version utilisable d'abord (décision du 2026-10-23, §3) : la 0.1.0 livre `
 | 4 | 0.2.0 — Schéma et règles sur le pilote | T2.1 a, b, T2.8, T2.2, T2.9, T2.3, T1.4 | 7 / 7 clos, terminé | Schéma Standard Schema minimal et règles relationnelles, scénarios du pilote verts sans `form`. |
 | 5 | 0.3.0 — Formulaire et Angular | T0.14, T1.6 a, T1.6 b, T2.4 a, b, c, d, e, T2.5, T2.12, T2.10, T2.11 a, b, T2.13, T2.11 c, T2.14 a, b, T2.6, T2.7 a, T2.16, T2.15, T2.17 a, b, T2.18, T2.7 b | 21 / 25 clos ; prochain : T2.10 | Pilote de bout en bout dans Angular, mesures, **ADR go/no-go de `form`**, gel des contrats. |
 | 6 | Outillage reporté | T1.7, T0.18 a, b, T0.19, T0.21, T0.22, T0.24, T0.25, T0.26 a, b, T0.27, T0.28, T0.29, T0.30, T0.31, T0.32, T0.33, T0.34, T0.35, T0.36, T0.8, T0.9, T0.13, T0.15 | 20 / 24 clos ; prochain : T1.7 | Selon le besoin réel des versions précédentes. |
-| 7 | 3 — Données (suite) | T3.13, T3.3 c, T3.10, T3.11, T3.12 a, b, T3.6 a, b, c, T3.7 a, b, T3.8, T3.9 | 5 / 13 clos ; prochain : T3.10 | Modules `@experimental`. |
+| 7 | 3 — Données (suite) | T3.13, T3.3 c, T3.10, T3.11, T3.12 a, b, T3.6 a, b, c, T3.7 a, b, T3.8, T3.9 | 6 / 13 clos ; prochain : T3.10 | Modules `@experimental`. |
 | 8 | 4 — Temporal (suite) | T4.4, T4.8 | 0 / 2 clos ; prochain : T4.4 | Codecs des types Temporal, après T5.2 ; second polyfill. |
 | 9 | 5 — Schéma et règles complets | T5.1 a, b, T5.2, T5.3, T5.4, T5.5, T5.6, T5.7, T5.8, T5.9 | 0 / 10 clos ; prochain : T5.1 a | Interopérabilité Standard Schema vérifiée avec au moins deux moteurs tiers. |
 | 10 | 6 — Formulaire complet (si go) | T6.1, T6.2, T6.3, T6.4, T6.5, T6.6, T6.7, T6.8, T6.9 | 0 / 9 clos ; prochain : T6.1 | Second projet pilote. |
@@ -229,13 +229,6 @@ Une décision de produit (nom, licence, API publique, contrat transverse, exclus
 - **Où** : `packages/core/src/cache/`.
 - **Accepté si** : éviction LRU déterministe (propriété contre un modèle de référence) ; aucune croissance au-delà du maximum.
 - **Taille** M · **Prio** P1 · **Dépend de** T3.7
-
-#### T3.9 — `equal` : autres types natifs
-- **Pourquoi** : `equal` compare par identité `RegExp`, `ArrayBuffer`, `DataView`, `Error`, `URL` et les objets enveloppes (`new Number(1)`), alors qu'es-toolkit et Node comparent au moins les deux premiers par contenu (ADR 0020).
-- **Faire** : pour chaque type, trancher ce qui fait son contenu (`lastIndex` d'une expression régulière, `cause` d'une erreur, octets d'un tampon), l'ajouter au tableau de support ou motiver son identité ; mesurer les octets ajoutés au scénario `yaltaan/core-equal`.
-- **Où** : `packages/core/src/equal/`, `docs/guide/{en,fr}/equal.md`.
-- **Accepté si** : chaque type listé est comparé par contenu ou porte sa raison dans le tableau de support ; budget de 1 750 o tenu ; mêmes propriétés que T1.5 (réflexivité, symétrie).
-- **Taille** S · **Prio** P2 · **Dépend de** T1.5
 
 #### T3.10 — Chemins typés : `Path<T>` et `PathValue<T, P>`
 - **Pourquoi** : `get` rend `unknown` et `set`, `update`, `remove` le type de leur entrée sans suivre le chemin (ADR 0023) ; `ARCHITECTURE.md` §5.3 promet des chemins typés, à profondeur bornée, qui rendraient ces types exacts.
@@ -544,3 +537,4 @@ Une ligne par ticket : `identifiant — commit — résultat mesuré — itérat
 | T3.11 | `docs(adr): read the groups and the numerals of any locale, given by the caller` ; `feat(core): read numbers grouped by two, in other digits, or with a marked minus sign` | ADR 0066 : options `groupSizes` (`[3, 2]` en Inde) et `numerals` (les dix chiffres, donnés par l'appelant), et le signe moins entre les marques invisibles que l'arabe, l'hébreu ou le persan écrivent autour de lui, illisible jusque-là. Chaque caractère n'a qu'un rôle, et l'indice d'une erreur est le premier où aucun texte admis ne peut continuer. Juges : `Intl.NumberFormat` dans les 246 langues du moteur, 31 régions et 78 systèmes de chiffres, aller-retour exact sauf l'azéri en chiffres arabes, dont les données écrivent des mots devant le nombre ; deux expressions régulières tirées de la grammaire, sur tous les textes courts. Octets brotli, esbuild / Rollup : `parseNumber` 1 233 / 1 238 → 1 406 / 1 422, module 2 155 / 2 164 → 2 372 / 2 379. Deux temps au carré corrigés, 20 000 zéros entre deux chiffres (115 ms) et 20 000 uns puis autant de zéros (52 ms) : moins de 1 ms chacun ; la porte compte la croissance sur 45 textes fabriqués. | 0,3 (S) |
 | T3.12 a | `docs(adr): spell the Latin letters of living languages, and search hidden characters one at a time` ; `feat(core): spell the Latin letters of living languages in a slug` | ADR 0069 : `slugify` épelle les 68 lettres latines des alphabets principaux des langues vivantes (CLDR 48, gflanguages) au lieu de 13, table écrite par `scripts/latin-letters.ts` depuis une liste où chaque lettre a ses langues ou sa raison de séparer ; juges : toutes les lettres latines du moteur, les deux sources, la collation racine (65 sur 68, trois exceptions écrites). Octets brotli, esbuild / Rollup : `slugify` 366 / 367 → 425 / 440, module 1 257 / 1 273 → 1 303 / 1 332. | 0,2 (S) |
 | T3.12 b | le même ADR ; `feat(core): give the hidden characters of a text one at a time` | `findHidden` rend ses caractères un par un : 4 millions de caractères cachés, 227 Mo → 0,1 Mo gardés, 0,4 ms si l'appelant s'arrête au premier. Une limite et un prédicat refusés, avec leurs raisons. 281 fautes plantées dans le module, aucune manquée. | 0,1 (S) |
+| T3.9 | `docs(adr): compare native objects by what they hold` ; `feat(core): compare errors, patterns, buffers and web objects by what they hold in equal` | ADR 0068 : `RegExp` (sans `lastIndex`), tampons et `DataView`, erreurs natives (`cause`, `errors`, champs propres, sans la pile), `URL`, `URLSearchParams`, `Headers`, `FormData`, `Intl.Locale`, `DOMException` et objets enveloppes comparés par contenu ; les autres par identité, chacun avec sa raison. Table de tous les constructeurs de Node (118 sous 24), un absent rougit ; objets bâtis sur des données tirées que Node juge ; es-toolkit et `node:util` sur 4 000 paires chacun. Asymétrie corrigée entre un tableau et un objet qui en emprunte le prototype. Octets brotli, esbuild / Rollup : `core-equal` 1 292 / 1 304 → 1 595 / 1 604 (budget 1 750), `form-array` 9 613 / 9 669 → 9 907 / 9 964 (budget 10 000). 392 fautes plantées, aucune manquée. | 0,5 (S) |

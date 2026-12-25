@@ -220,7 +220,7 @@ test('typed arrays compare element by element, of the same type only', () => {
   assert.equal(equal(new Uint8Array([1]), [1]), false);
 });
 
-test('class instances, functions and unlisted built-ins compare by identity', () => {
+test('class instances and functions compare by identity', () => {
   class Point {
     readonly x: number;
     constructor(x: number) {
@@ -231,10 +231,10 @@ test('class instances, functions and unlisted built-ins compare by identity', ()
   assert.equal(equal(point, point), true);
   assert.equal(equal(new Point(1), new Point(1)), false);
   assert.equal(equal({ at: point }, { at: point }), true);
-  assert.equal(equal(/a/g, /a/g), false);
-  assert.equal(equal(new ArrayBuffer(1), new ArrayBuffer(1)), false);
-  assert.equal(equal(new DataView(new ArrayBuffer(1)), new DataView(new ArrayBuffer(1))), false);
-  assert.equal(equal(new Error('a'), new Error('a')), false);
+  class Failure extends Error {}
+  assert.equal(equal(new Failure('a'), new Failure('a')), false);
+  class View extends DataView<ArrayBuffer> {}
+  assert.equal(equal(new View(new ArrayBuffer(1)), new View(new ArrayBuffer(1))), false);
   assert.equal(
     equal(
       () => 1,

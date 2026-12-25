@@ -32,7 +32,13 @@ The order of the keys never matters; the order of array elements does.
 | `Date` | Same time value; two invalid dates are equal. |
 | Typed arrays (`Uint8Array`…) | Same type, same length, equal numbers. |
 | Temporal objects | Their own `equals` says so; a `Temporal.Duration`, which has none, has the same ten fields. |
-| Anything else: class instances, functions, `RegExp`, `ArrayBuffer`… | They are the same object. |
+| `ArrayBuffer`, `SharedArrayBuffer`, `DataView` | They give access to the same bytes, wherever these are in their buffer. |
+| `RegExp` | Same source, same flags. `lastIndex`, the place where a search stopped, does not count. |
+| `Error` and its native subclasses, `DOMException` | Same type, name, message, `cause`, `errors` and own fields (`code`…), compared deeply. The stack does not count. |
+| `URL`, `URLSearchParams`, `Intl.Locale` | Same text. The order of the parameters counts: call `sort()` first if it means nothing to you. |
+| `Headers`, `FormData` | The same entries, in the same order (`Headers` sorts its own). A `File` equals itself only. |
+| Wrapper objects (`Object(1)`) | They hold the same primitive. None equals the primitive itself. |
+| Anything else: class instances, functions, `Promise`, `Blob`, `WeakMap`… | They are the same object. |
 
 A `Set` holds objects by identity, so two sets of objects are equal only if they hold the same objects: this is what `Set` itself means by "the same element".
 
@@ -45,7 +51,19 @@ equal(new Set([{ id: 1 }]), new Set([{ id: 1 }])); // → false
 equal({ draft: undefined }, {}); // → false
 ```
 
-A class instance is compared by identity because only its class knows what makes two instances the same: call its own method, or compare the data it holds.
+A class instance is compared by identity because only its class knows what makes two instances the same: call its own method, or compare the data it holds. The class of your own errors is one: `class NotFound extends Error {}` gives objects that equal themselves only.
+
+```ts
+import { equal } from '@yaltaan/core/equal';
+
+const failed = (status: number) => new Error('Not saved', { cause: { status } });
+equal(failed(409), failed(409)); // → true
+equal(failed(409), failed(500)); // → false
+equal(/a+/g, /a+/g); // → true
+equal(new Uint8Array([1, 2]).buffer, new Uint8Array([1, 2]).buffer); // → true
+```
+
+A native object equals only itself when its content cannot be read at once (`Promise`, `Blob`, `File`, `Response`), cannot be listed (`WeakMap`, `WeakRef`), when it does something rather than holds something (`AbortController`, `Intl.NumberFormat`, a stream), or when some browsers do not have it yet (`URLPattern`, `SuppressedError`).
 
 ## Options
 
@@ -102,4 +120,4 @@ Very deep structures (tens of thousands of levels) are compared without overflow
 
 ## What it costs
 
-`equal` alone weighs about 1.3 kB minified and compressed with brotli, masks included. Comparing two small values (a form's worth of data) allocates no memory table; a table of the pairs already compared appears only past a few dozen objects, where it starts saving time.
+`equal` alone weighs about 1.6 kB minified and compressed with brotli, masks included. Comparing two small values (a form's worth of data) allocates no memory table; a table of the pairs already compared appears only past a few dozen objects, where it starts saving time.

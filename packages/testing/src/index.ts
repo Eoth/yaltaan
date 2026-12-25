@@ -13,6 +13,7 @@ export { declareAdversarial, type Check, type Coverage, type Declaration, type D
 export { HostileError } from './hostile.ts';
 export { drawnIterator, outcomeOf, sourceOf, type DrawnIterator } from './iterators.ts';
 export { createJudge, type Comparison, type Difference, type Judge } from './judge.ts';
+export { constructorsOf, drawnPair, NATIVE_DATA, type NativeData } from './natives.ts';
 export { assertScales, type Growth } from './scale.ts';
 export { DEEP, WIDE } from './structures.ts';
 export { assertType, type Equal } from './types.ts';

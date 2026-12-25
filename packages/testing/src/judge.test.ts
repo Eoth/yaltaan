@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 import fc from 'fast-check';
 
-import { checkClaimed, documentedDifferences, runComparison } from './judge.ts';
+import { checkClaimed, documentedDifferences, namedInBlock, runComparison } from './judge.ts';
 
 const MODULE = `// A module.
 //
@@ -29,6 +29,13 @@ test('documentedDifferences reads one pair per function and line, continuations 
 
 test('documentedDifferences throws when the block of the reference version is missing', () => {
   assert.throws(() => documentedDifferences(MODULE, 'lib 2.0.0'), /no line "\/\/ Differences from lib 2.0.0"/);
+});
+
+test('a block names the installed version of a package, and none of a module of Node', () => {
+  const here = new URL(import.meta.url);
+  assert.match(namedInBlock('es-toolkit', here), /^es-toolkit \d+\.\d+\.\d+$/);
+  assert.equal(namedInBlock('node:util', here), 'node:util');
+  assert.throws(() => namedInBlock('absent', here), /absent is not installed/);
 });
 
 test('checkClaimed throws on a documented pair that no comparison claimed', () => {

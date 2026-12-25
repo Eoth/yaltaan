@@ -14,6 +14,15 @@ function ring(length: number, ahead = 1): Link {
   return links[0]!;
 }
 
+/** `length` errors, each the cause of the one before it. */
+function causes(length: number): Error {
+  let error = new Error('last');
+  for (let index = 1; index < length; index += 1) {
+    error = new TypeError('failed', { cause: error });
+  }
+  return error;
+}
+
 const scales: Scales = {
   specifier: '@yaltaan/core/equal',
   works: {
@@ -27,6 +36,26 @@ const scales: Scales = {
     },
     'equal: n of O(n): a map of sets': (n) => {
       const [a, b] = [0, 1].map(() => new Map(names(n).map((name) => [name, new Set([name])])));
+      return () => equal(a, b);
+    },
+    'equal: n of O(n): the bytes of a buffer': (n) => {
+      const [a, b] = [new ArrayBuffer(n), new ArrayBuffer(n)];
+      return () => equal(a, b);
+    },
+    'equal: n of O(n): a chain of errors': (n) => {
+      const [a, b] = [causes(n), causes(n)];
+      return () => equal(a, b);
+    },
+    // The platform writes the text in a few instructions a parameter, beside some thousands for the call.
+    'equal: n of O(n): the parameters of a search': {
+      from: 8192,
+      at: (n) => {
+        const [a, b] = [0, 1].map(() => new URLSearchParams(names(n).map((name): [string, string] => [name, name])));
+        return () => equal(a, b);
+      },
+    },
+    'equal: n of O(n): headers': (n) => {
+      const [a, b] = [0, 1].map(() => new Headers(names(n).map((name): [string, string] => [name, name])));
       return () => equal(a, b);
     },
     // Two rings whose lengths have no common divisor: each object of one meets each object of the other.

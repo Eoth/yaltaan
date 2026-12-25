@@ -145,7 +145,8 @@ function namesOf(declaration: ts.Node): string {
   for (let at = declaration; !ts.isSourceFile(at); at = at.parent) {
     const { name } = at as { readonly name?: ts.Node };
     if (name !== undefined) {
-      names.unshift(name.getText());
+      // The declarations of TypeScript write some names between quotes: `readonly "prototype": RegExp`.
+      names.unshift(ts.isStringLiteral(name) ? name.text : name.getText());
     }
   }
   return names.join('.');

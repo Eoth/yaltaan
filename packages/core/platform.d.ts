@@ -17,3 +17,10 @@ interface AbortController {
 }
 
 declare var AbortController: new () => AbortController;
+
+// The native types whose content `equal` reads (src/equal/content.ts), of which it asks the prototype only.
+declare var URL: { readonly prototype: object };
+declare var URLSearchParams: { readonly prototype: object };
+declare var Headers: { readonly prototype: object };
+declare var FormData: { readonly prototype: object };
+declare var DOMException: { readonly prototype: object };

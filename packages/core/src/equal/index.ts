@@ -9,8 +9,18 @@
 //   Set                                            same size, elements by SameValueZero (`has`)
 //   Date                                           time values, as numbers
 //   typed arrays                                   length, then each element, as numbers
+//   ArrayBuffer, SharedArrayBuffer, DataView       the bytes they give access to
+//   wrapper objects (`Object(1)`)                  the primitive they hold
+//   RegExp                                         source and flags; `lastIndex` is where a search stopped, not data
+//   URL, URLSearchParams, Intl.Locale              their text, in which the order of the parameters counts
+//   Headers, FormData                              their entries, in order; a `File` in one by identity
+//   Error, its native subclasses, DOMException     name, message, cause, errors, then own fields as a record; no stack
 //   Temporal objects                               their `equals`; Temporal.Duration, which has none, field by field
-//   anything else (class instances, functions, RegExp, ArrayBuffer, objects of another realm)  identity
+//   anything else                                  identity: class instances, functions, objects of another realm, and
+//                                                  the native types whose content no synchronous code can read
+//                                                  (Promise, Blob, WeakMap), that do something (AbortController,
+//                                                  Intl formatters) or that the baseline lacks (SuppressedError)
+// The tests hold the table of every constructor that Node gives, with the reason of each identity (ADR 0068).
 // A `pick` or `omit` mask (ADR 0021) walks into records and arrays only: under any other value it compares it whole.
 // The memory of pairs is kept per mask, since one pair may be equal under one mask and differ under another.
 //
@@ -18,8 +28,28 @@
 //   - equal: a hole of an array differs from `undefined`, as a missing key from an `undefined` field; es-toolkit takes
 //     both alike
 //   - equal: elements of a `Set` match by SameValueZero, as `has` reads them; es-toolkit also pairs equal objects
+//   - equal: a wrapper object differs from the primitive it holds; es-toolkit takes both alike
+//   - equal: a `DataView` holds the bytes it reads; es-toolkit compares its place, and none of them
+//   - equal: an error holds all it says and carries; es-toolkit reads its name and its message only
+//   - equal: two native objects that hold the same are equal; es-toolkit takes `BigInt` objects, `Float16Array`,
+//     `SharedArrayBuffer`, `Intl.Locale`, and the types of the web and of Temporal by identity
+//   - equal: an instance of a class is equal to itself only; es-toolkit compares its fields
+//   - equal: a buffer whose bytes were transferred holds none; es-toolkit throws
+//
+// Differences from node:util, whose `isDeepStrictEqual` is judged against `equality: 'SameValue'`:
+//   - equal: elements of a `Set` match by SameValueZero, as `has` reads them; Node also pairs equal objects
+//   - equal: keys of a `Map` match by SameValueZero, as `has` reads them; Node also pairs equal objects
+//   - equal: a record without prototype is a record as any other; Node tells them apart
+//   - equal: the fields added to a native object, and the `lastIndex` of a regular expression, are no part of it; Node
+//     reads them
+//   - equal: a `URLSearchParams`, `Headers`, `FormData`, `Intl.Locale` or Temporal object holds what it gives; Node
+//     takes any two alike
+//   - equal: an object whose content is out of reach is equal to itself only; Node compares its fields, if any
+//   - equal: an absent `cause` reads as `undefined`; Node tells them apart
+//   - equal: a buffer whose bytes were transferred holds none; Node throws
 import type { Mask } from '../object/index.ts';
 import { checkRecord, keysOf, maskEntry } from '../object/mask.ts';
+import { contentOf } from './content.ts';
 
 /**
  * Options of `equal`.
@@ -136,7 +166,7 @@ function compare(
     return false;
   }
   if (Array.isArray(x)) {
-    return array(x, y as unknown[], same, pending, mask, mode);
+    return Array.isArray(y) && array(x, y, same, pending, mask, mode);
   }
   if (prototype === Map.prototype) {
     return map(x as Map<unknown, unknown>, y as Map<unknown, unknown>, same, pending, mode);
@@ -147,13 +177,13 @@ function compare(
   if (prototype === Date.prototype) {
     return same((x as Date).getTime(), (y as Date).getTime());
   }
-  if (ArrayBuffer.isView(x)) {
+  if (ArrayBuffer.isView(x) && 'BYTES_PER_ELEMENT' in x) {
     return (
-      'BYTES_PER_ELEMENT' in x &&
-      typedArray(x as unknown as ArrayLike<unknown>, y as unknown as ArrayLike<unknown>, same)
+      ArrayBuffer.isView(y) && typedArray(x as unknown as ArrayLike<unknown>, y as unknown as ArrayLike<unknown>, same)
     );
   }
-  return temporal(x, y);
+  const held = contentOf(x, prototype);
+  return held === undefined ? temporal(x, y) : array(held, contentOf(y, prototype)!, same, pending, undefined, mode);
 }
 
 /**
@@ -334,9 +364,10 @@ function metUnder(mask: object, x: object, y: object, masked: Map<object, Memory
 
 /**
  * Whether `a` and `b` hold the same data: primitives by SameValueZero (or `Object.is`), records, arrays, `Map`, `Set`,
- * `Date`, typed arrays and Temporal objects by content, anything else by identity. Two structures are equal when
- * walking them in step never finds a difference, so cycles end and an aliased subtree is not compared again on every
- * path. A `pick` or `omit` mask, checked against the type of `a`, restricts the fields of records compared.
+ * `Date`, buffers and views of them, regular expressions, errors, URLs, `Headers`, `FormData`, `Intl.Locale`, wrapper
+ * and Temporal objects by content, anything else by identity. Two structures are equal when walking them in step never
+ * finds a difference, so cycles end and an aliased subtree is not compared again on every path. A `pick` or `omit`
+ * mask, checked against the type of `a`, restricts the fields of records compared.
  * @pure
  * @sharing none
  * @complexity O(n) (n = values reached), O(n × m) at worst between two cyclic graphs (m = objects of `b`)
@@ -344,7 +375,8 @@ function metUnder(mask: object, x: object, y: object, masked: Map<object, Memory
  * @throws TypeError when both `pick` and `omit` are given
  * @throws TypeError when a mask or an entry read is neither `true` nor a plain object; `undefined` names no field
  * @throws what a getter, a Proxy trap or the `equals` method of a Temporal object throws, unchanged
- * @throws TypeError when an object borrows the prototype of `Map`, `Set` or `Date` without being one
+ * @throws TypeError when an object borrows the prototype of a type compared by content without being one, or when a
+ *   `DataView` lies past the end of its buffer, made shorter since
  * @since 0.1
  * @experimental
  * @example equal({ tags: ['a'], at: new Date(0) }, { tags: ['a'], at: new Date(0) }) // true

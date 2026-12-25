@@ -754,7 +754,7 @@ export interface EqualOptions {
 
 A function.
 
-Whether `a` and `b` hold the same data: primitives by SameValueZero (or `Object.is`), records, arrays, `Map`, `Set`, `Date`, typed arrays and Temporal objects by content, anything else by identity. Two structures are equal when walking them in step never finds a difference, so cycles end and an aliased subtree is not compared again on every path. A `pick` or `omit` mask, checked against the type of `a`, restricts the fields of records compared.
+Whether `a` and `b` hold the same data: primitives by SameValueZero (or `Object.is`), records, arrays, `Map`, `Set`, `Date`, buffers and views of them, regular expressions, errors, URLs, `Headers`, `FormData`, `Intl.Locale`, wrapper and Temporal objects by content, anything else by identity. Two structures are equal when walking them in step never finds a difference, so cycles end and an aliased subtree is not compared again on every path. A `pick` or `omit` mask, checked against the type of `a`, restricts the fields of records compared.
 
 ```ts
 export declare function equal<T>(a: T, b: unknown, options?: EqualOptions & EqualMasks<NoInfer<T>>): boolean;
@@ -769,7 +769,7 @@ export declare function equal<T>(a: T, b: unknown, options?: EqualOptions & Equa
 | `@throws` | TypeError when both `pick` and `omit` are given |
 | `@throws` | TypeError when a mask or an entry read is neither `true` nor a plain object; `undefined` names no field |
 | `@throws` | what a getter, a Proxy trap or the `equals` method of a Temporal object throws, unchanged |
-| `@throws` | TypeError when an object borrows the prototype of `Map`, `Set` or `Date` without being one |
+| `@throws` | TypeError when an object borrows the prototype of a type compared by content without being one, or when a `DataView` lies past the end of its buffer, made shorter since |
 | `@since` | 0.1 |
 | `@experimental` | yes |
 

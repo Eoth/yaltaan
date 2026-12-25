@@ -86,6 +86,7 @@ test('what is Widely available, the types, and the fields of what the platform g
     'export const type = (value: Temporal.PlainDate | undefined) => value === undefined;',
     "export const first = (text: string) => [...new Intl.Segmenter('en').segment(text)][0]?.segment;",
     'export const own = (value: { map: () => number }) => value.map();',
+    'export const isPattern = (value: object) => Object.getPrototypeOf(value) === RegExp.prototype;',
     'export const signal = () => AbortSignal.any([AbortSignal.timeout(1)]);',
     "export const own = { ['startViewTransition']: 1, 'try': 2 };",
     'export const step = (from: Iterator<number>) => (from.return?.(), from.next().done);',
