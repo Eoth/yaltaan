@@ -10,16 +10,15 @@
 //   added. A count does not move with what the machine does meanwhile, where the check time of the same code
 //   ran from +706 to +895 %.
 // The work is what an instantiation count leaves out: relations between types, the overloads of a call. Check time and
-// memory are printed, not judged. A project with a usage in each of its REFERENCE_FILES files is checked under
-// TypeScript 7 with exactOptionalPropertyTypes only: under 6.0 it would take 12 s of the step for a count nothing
-// judges, and a cost that appears only at that size, only under 6.0, is not seen; nor is a work that only a larger
-// project than the counted ones shows. Projects are written under node_modules/.cache/, where module resolution finds
-// the workspace packages, and removed afterwards.
+// memory are printed, not judged: everything runs side by side. A project with a usage in each of its REFERENCE_FILES
+// files is checked under TypeScript 7 with exactOptionalPropertyTypes only: a cost that appears only at that size, only
+// under 6.0, is not seen; nor is a work that only a larger project than the counted ones shows. Projects are written
+// under node_modules/.cache/, where module resolution finds the workspace packages, and removed afterwards.
 //
 // Exit status 0, 1 when a check fails, 3 when valgrind is not installed: all but the work is then checked.
 //
 // Usage: node scripts/type-cost.ts [--update]
-import { execFile, spawnSync } from 'node:child_process';
+import { execFile, type ExecFileException } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
@@ -27,6 +26,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 
 import { valgrindVersion } from './lib/perf-count.ts';
+import type { Checked } from './lib/type-count-ts6.ts';
 import { generateProject, type Usage } from './lib/type-project.ts';
 import { describeError, repositoryRoot } from './lib/workspace.ts';
 
@@ -35,13 +35,15 @@ export const USAGE_DIR = 'bench/types/usages';
 export const CEILING_FILE = 'bench/types/ceilings.tsv';
 export const BASELINE_FILE = 'docs/type-cost-baseline.tsv';
 export const WORK_DIR = 'node_modules/.cache/yaltaan-type-cost';
-export const REFERENCE_FILES = 2000;
+/** From 10 files to 2,000, each file added counts for as many instantiations: more files say nothing more. */
+export const REFERENCE_FILES = 400;
 export const FIXTURE_FILES = 10;
 /**
  * The two sizes of the projects whose instructions are counted. A file of the reference project costs the compiler
  * seven times less than one with a usage: its projects differ by more files, for a difference as sure.
  */
-export const COUNTED_FILES = { reference: [10, 410], usage: [10, 110] } as const;
+export const COUNTED_FILES = { reference: [10, 210], usage: [10, 40] } as const;
+const TS6_CHECK = path.join(repositoryRoot, 'scripts', 'lib', 'type-count-ts6.ts');
 
 export const COMPILERS = ['ts7', 'ts6'] as const;
 export type CompilerName = (typeof COMPILERS)[number];
@@ -273,7 +275,8 @@ function readUsages(root: string): Usage[] {
     .map((entry) => ({ name: entry.slice(0, -'.ts'.length), source: readFileSync(path.join(dir, entry), 'utf8') }));
 }
 
-function writeProject(dir: string, files: ReadonlyMap<string, string>): void {
+/** Writes a project and its settings, one file for each set of options. */
+export function writeProject(dir: string, files: ReadonlyMap<string, string>): void {
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
   for (const [name, text] of files) {
@@ -297,20 +300,45 @@ function writeProject(dir: string, files: ReadonlyMap<string, string>): void {
   }
 }
 
-function check(compiler: Compiler, dir: string, options: OptionSet): Diagnostics | string {
-  const config = path.join(dir, `tsconfig.${options}.json`);
-  const result = spawnSync(process.execPath, [compiler.bin, '-p', config, '--extendedDiagnostics'], {
-    cwd: dir,
-    encoding: 'utf8',
-  });
-  const output = `${result.stdout}${result.stderr}`;
+const run = promisify(execFile);
+
+/** Runs a compiler to its end, whatever its exit status. */
+async function outputOf(command: string, args: readonly string[], dir: string): Promise<[string, number | string]> {
+  try {
+    const { stdout } = await run(command, args, { cwd: dir, maxBuffer: 64 * 1024 * 1024 });
+    return [stdout, 0];
+  } catch (error) {
+    const { stdout, stderr, code, signal } = error as ExecFileException & { stdout?: string; stderr?: string };
+    return [`${stdout ?? ''}${stderr ?? ''}`, code ?? signal ?? describeError(error)];
+  }
+}
+
+const refusal = (status: number | string, lines: readonly string[]): string =>
+  `the compiler exited with ${status}: ${lines.slice(0, 3).join(' | ')}`;
+
+export const configOf = (dir: string, options: OptionSet): string => path.join(dir, `tsconfig.${options}.json`);
+
+async function checkWithTs7(native: string, dir: string, options: OptionSet): Promise<Diagnostics | string> {
+  const [output, status] = await outputOf(native, ['-p', configOf(dir, options), '--extendedDiagnostics'], dir);
   const diagnostics = parseDiagnostics(output);
-  if (result.status !== 0 || diagnostics === undefined) {
+  if (status !== 0 || diagnostics === undefined) {
     const errors = output.split('\n').filter((line) => line.includes('error TS'));
-    const shown = errors.length > 0 ? errors.slice(0, 3) : output.trim().split('\n').slice(0, 3);
-    return `the compiler exited with ${result.status}: ${shown.join(' | ')}`;
+    return refusal(status, errors.length > 0 ? errors : output.trim().split('\n'));
   }
   return diagnostics;
+}
+
+/** Checks projects with one TypeScript 6.0, one after the other. */
+export async function checkWithTs6(configs: readonly string[]): Promise<(Diagnostics | string)[]> {
+  const [output, status] = await outputOf(process.execPath, [TS6_CHECK, ...configs], repositoryRoot);
+  const lines = output.trim().split('\n');
+  return configs.map((_, index) => {
+    if (status !== 0) {
+      return refusal(status, lines.slice(-3));
+    }
+    const checked = JSON.parse(lines[index] ?? '{"errors":[]}') as Checked;
+    return 'errors' in checked ? refusal(2, checked.errors) : checked;
+  });
 }
 
 /** The native compiler that `tsc` of TypeScript 7 runs. */
@@ -328,11 +356,10 @@ function nativeOf(compiler: Compiler): string {
  */
 async function countInstructions(native: string, dir: string): Promise<number> {
   const args = ['--tool=cachegrind', '--cache-sim=no', '--cachegrind-out-file=/dev/null', native];
-  const { stderr } = await promisify(execFile)(
-    'valgrind',
-    [...args, '-p', path.join(dir, 'tsconfig.exact.json'), '--singleThreaded'],
-    { cwd: dir, env: { ...process.env, GOGC: 'off', GOMAXPROCS: '1', GODEBUG: 'asyncpreemptoff=1' } },
-  );
+  const { stderr } = await run('valgrind', [...args, '-p', path.join(dir, 'tsconfig.exact.json'), '--singleThreaded'], {
+    cwd: dir,
+    env: { ...process.env, GOGC: 'off', GOMAXPROCS: '1', GODEBUG: 'asyncpreemptoff=1' },
+  });
   const count = /I\s+refs:\s+([\d,]+)/.exec(stderr)?.[1];
   if (count === undefined) {
     throw new Error(`cachegrind gave no count: ${stderr.slice(-500)}`);
@@ -340,28 +367,87 @@ async function countInstructions(native: string, dir: string): Promise<number> {
   return Number(count.replaceAll(',', ''));
 }
 
-/** The work of a file with each usage, in files of the reference project, eight counts at a time. */
-async function countWorks(work: string, compiler: Compiler, model: string, usages: readonly Usage[]) {
-  const native = nativeOf(compiler);
-  const projects = [undefined, ...usages].flatMap((usage) =>
-    COUNTED_FILES[usage === undefined ? 'reference' : 'usage'].map((files) => ({ usage, files })),
-  );
-  const counts: number[] = [];
-  let next = 0;
-  const worker = async (): Promise<void> => {
-    for (let index = next++; index < projects.length; index = next++) {
-      const { usage, files } = projects[index]!;
-      const dir = path.join(work, `counted-${index}`);
-      writeProject(dir, generateProject(files, model, usage === undefined ? [] : [usage]));
-      counts[index] = await countInstructions(native, dir);
+/** Starts tasks in the order they come, `slots` at most at once. */
+function sideBySide(slots: number): <T>(task: () => Promise<T>) => Promise<T> {
+  const waiting: (() => void)[] = [];
+  let free = slots;
+  return async (task) => {
+    if (free > 0) {
+      free -= 1;
+    } else {
+      // The task that ends hands its slot over.
+      await new Promise<void>((start) => waiting.push(start));
+    }
+    try {
+      return await task();
+    } finally {
+      const next = waiting.shift();
+      if (next === undefined) {
+        free += 1;
+      } else {
+        next();
+      }
     }
   };
-  await Promise.all(Array.from({ length: Math.min(8, os.availableParallelism()) }, worker));
-  const reference = workOf([counts[0]!, counts[1]!], COUNTED_FILES.reference);
-  return usages.map(({ name }, index): UsageWork => {
-    const instructions = workOf([counts[2 * index + 2]!, counts[2 * index + 3]!], COUNTED_FILES.usage);
-    return { usage: name, instructions, files: instructions / reference };
-  });
+}
+
+type Start = ReturnType<typeof sideBySide>;
+
+/** The work of a file with each usage, in files of the reference project. */
+async function countWorks(start: Start, work: string, native: string, model: string, usages: readonly Usage[]) {
+  const countOf = async (files: number, usage?: Usage): Promise<number> => {
+    const dir = path.join(work, `counted-${files}-${usage?.name ?? 'reference'}`);
+    writeProject(dir, generateProject(files, model, usage === undefined ? [] : [usage]));
+    return await start(async () => await countInstructions(native, dir));
+  };
+  const workOfFile = async (sizes: readonly [number, number], usage?: Usage): Promise<number> => {
+    // The longer one first: it is what the others wait for at the end.
+    const [large, small] = await Promise.all([countOf(sizes[1], usage), countOf(sizes[0], usage)]);
+    return workOf([small, large], sizes);
+  };
+  const [reference, ...works] = await Promise.all([
+    workOfFile(COUNTED_FILES.reference),
+    ...usages.map(async (usage) => await workOfFile(COUNTED_FILES.usage, usage)),
+  ]);
+  return usages.map(({ name }, index): UsageWork => ({
+    usage: name,
+    instructions: works[index]!,
+    files: works[index]! / reference,
+  }));
+}
+
+interface Subject {
+  readonly name: string;
+  readonly dir: string;
+}
+
+/** What each compiler says of each subject, under each set of options, side by side. */
+async function checkAll(start: Start, compilers: readonly Compiler[], subjects: readonly Subject[]) {
+  const checks = compilers.flatMap((compiler) =>
+    OPTION_SETS.flatMap((options) =>
+      subjects
+        .filter(({ name }) => !name.startsWith('reference+') || (compiler.name === 'ts7' && options === 'exact'))
+        .map((subject) => ({ compiler, options, subject })),
+    ),
+  );
+  const measured = new Map<(typeof checks)[number], Diagnostics | string>();
+  const of = (name: CompilerName) => checks.filter(({ compiler }) => compiler.name === name);
+  await Promise.all([
+    // One TypeScript 6.0 for each set of options.
+    ...OPTION_SETS.map(async (options) => {
+      const group = of('ts6').filter((check) => check.options === options);
+      if (group.length > 0) {
+        const configs = group.map(({ subject }) => configOf(subject.dir, options));
+        const results = await start(async () => await checkWithTs6(configs));
+        group.forEach((check, index) => measured.set(check, results[index]!));
+      }
+    }),
+    ...of('ts7').map(async (check) => {
+      const { compiler, options, subject } = check;
+      measured.set(check, await start(async () => await checkWithTs7(nativeOf(compiler), subject.dir, options)));
+    }),
+  ]);
+  return checks.map((check) => ({ ...check, measured: measured.get(check)! }));
 }
 
 export interface TypeCostOptions {
@@ -401,42 +487,41 @@ export async function runTypeCost(root: string, options: TypeCostOptions = {}): 
         subjects.set(`usage/${usage.name}`, generateProject(fixtureFiles, model, [usage]));
       }
     }
-    const dirs = new Map<string, string>();
-    for (const [subject, files] of subjects) {
-      const dir = path.join(work, subject.replace('/', '-'));
+    const written = [...subjects].map(([name, files]): Subject => {
+      const dir = path.join(work, name.replace('/', '-'));
       writeProject(dir, files);
-      dirs.set(subject, dir);
-    }
+      return { name, dir };
+    });
 
-    for (const compiler of compilers) {
-      for (const optionSet of OPTION_SETS) {
-        for (const [subject, dir] of dirs) {
-          if (subject.startsWith('reference+') && (compiler.name !== 'ts7' || optionSet !== 'exact')) {
-            continue;
-          }
-          const measured = check(compiler, dir, optionSet);
-          if (typeof measured === 'string') {
-            problems.push(`${subject} under ${compiler.name} ${compiler.version} (${optionSet}): ${measured}`);
-            continue;
-          }
-          rows.push({ subject, compiler: compiler.name, options: optionSet, instantiations: measured.instantiations });
-          lines.push(
-            [
-              subject.padEnd(24),
-              compiler.name,
-              optionSet.padEnd(5),
-              `${String(measured.instantiations).padStart(10)} instantiations`,
-              ` check ${measured.checkTime.toFixed(3)} s`,
-              ` memory ${Math.round(measured.memory / 1024)} MB`,
-            ].join(' '),
-          );
-        }
-      }
-    }
-
+    const start = sideBySide(os.availableParallelism());
     const ts7 = compilers.find((compiler) => compiler.name === 'ts7');
-    if (ts7 !== undefined && options.works !== false && valgrindVersion() !== undefined) {
-      works = usages.length === 0 ? [] : await countWorks(work, ts7, model, usages);
+    const counted = ts7 !== undefined && options.works !== false && valgrindVersion() !== undefined;
+    const [counts, checks] = await Promise.all([
+      counted && usages.length > 0 ? countWorks(start, work, nativeOf(ts7), model, usages) : [],
+      checkAll(start, compilers, written),
+    ]);
+    works = counted ? counts : undefined;
+    for (const { compiler, options: optionSet, subject, measured } of checks) {
+      if (typeof measured === 'string') {
+        problems.push(`${subject.name} under ${compiler.name} ${compiler.version} (${optionSet}): ${measured}`);
+        continue;
+      }
+      rows.push({
+        subject: subject.name,
+        compiler: compiler.name,
+        options: optionSet,
+        instantiations: measured.instantiations,
+      });
+      lines.push(
+        [
+          subject.name.padEnd(24),
+          compiler.name,
+          optionSet.padEnd(5),
+          `${String(measured.instantiations).padStart(10)} instantiations`,
+          ` check ${measured.checkTime.toFixed(3)} s`,
+          ` memory ${Math.round(measured.memory / 1024)} MB`,
+        ].join(' '),
+      );
     }
 
     const ceilingPath = path.join(root, CEILING_FILE);
@@ -454,12 +539,12 @@ export async function runTypeCost(root: string, options: TypeCostOptions = {}): 
     const recorded = existsSync(baselinePath) ? readFileSync(baselinePath, 'utf8') : '';
     const actual = formatBaseline(rows);
     const changes = describeChanges(parseBaseline(recorded), rows);
-    let written = false;
+    let recordedNow = false;
     if (actual !== recorded) {
       if (options.update === true && problems.length === 0) {
         mkdirSync(path.dirname(baselinePath), { recursive: true });
         writeFileSync(baselinePath, actual);
-        written = true;
+        recordedNow = true;
       } else if (options.update !== true) {
         problems.push(
           `${BASELINE_FILE} differs from this measurement: run node scripts/type-cost.ts --update, then explain each ` +
@@ -468,7 +553,7 @@ export async function runTypeCost(root: string, options: TypeCostOptions = {}): 
       }
     }
     lines.push(`compilers: ${compilers.map((compiler) => `${compiler.name} ${compiler.version}`).join(', ')}`);
-    return { rows, works, lines, problems, changes, awaiting: ceilingCheck.awaiting, written };
+    return { rows, works, lines, problems, changes, awaiting: ceilingCheck.awaiting, written: recordedNow };
   } catch (error) {
     problems.push(describeError(error));
     return { rows, works, lines, problems, changes: [], awaiting: [], written: false };

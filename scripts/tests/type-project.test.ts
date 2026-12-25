@@ -10,14 +10,14 @@ test('the same request gives the same project, byte for byte', () => {
   assert.deepEqual([...generateProject(25, MODEL, [usage])], [...generateProject(25, MODEL, [usage])]);
 });
 
-test('a project holds the shared model, then one file per application file importing the one ten times lower', () => {
+test('a project holds the shared model, then a file per application file, importing the one of half its number', () => {
   const project = generateProject(25, MODEL, []);
   assert.deepEqual([...project.keys()], ['base.ts', ...Array.from({ length: 25 }, (_, file) => `m${file}.ts`)]);
   assert.equal(project.get('base.ts'), MODEL);
   assert.ok(!project.get('m0.ts')?.includes("from './m"));
   assert.ok(project.get('m0.ts')?.includes('readonly parent?: undefined;'));
-  assert.ok(project.get('m9.ts')?.includes("import type { Model as Parent } from './m0.ts';"));
-  assert.ok(project.get('m24.ts')?.includes("import type { Model as Parent } from './m2.ts';"));
+  assert.ok(project.get('m1.ts')?.includes("import type { Model as Parent } from './m0.ts';"));
+  assert.ok(project.get('m24.ts')?.includes("import type { Model as Parent } from './m12.ts';"));
   assert.ok(project.get('m24.ts')?.includes("readonly kind: 'm24';"));
   assert.throws(() => generateProject(0, MODEL, []), /at least one file/);
 });

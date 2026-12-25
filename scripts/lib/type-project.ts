@@ -3,8 +3,9 @@
 //
 // Every file declares its own `Model`, which extends the shared model of bench/types/model.ts (copied as base.ts) with
 // a field whose literal type is unique to the file (so the compiler can reuse nothing between two files, as between
-// the models of a real application) and a link to the model of another file. File `i` imports file `floor(i / 10)`:
-// a tree of imports ten wide, as deep as an application's feature folders.
+// the models of a real application) and a link to the model of another file. File `i` imports file `floor(i / 2)`: a
+// tree of imports, eight models one above the other in a project of 400 files and five in one of 40, where a cost that
+// grows along a chain of types shows.
 //
 // A usage, a file of bench/types/usages/, is application code that exercises the public types of the library on a
 // `Model` imported from '../model.ts'. The generator appends its code to each file of the project, where `Model` is
@@ -63,7 +64,7 @@ export function splitUsage(usage: Usage): SplitUsage {
 }
 
 function applicationCode(file: number): string {
-  const parent = Math.floor(file / 10);
+  const parent = Math.floor(file / 2);
   const lines = [
     file === 0 ? '' : `import type { Model as Parent } from './m${parent}.ts';`,
     "import type { Model as Base } from './base.ts';",

@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 
 import { valgrindVersion } from '../lib/perf-count.ts';
+import { generateProject } from '../lib/type-project.ts';
 import { repositoryRoot } from '../lib/workspace.ts';
 import {
   BASELINE_FILE,
@@ -16,7 +18,9 @@ import {
   USAGE_DIR,
   WORK_DIR,
   checkCeilings,
+  checkWithTs6,
   checkWorks,
+  configOf,
   describeChanges,
   findCompilers,
   formatBaseline,
@@ -25,8 +29,10 @@ import {
   parseDiagnostics,
   runTypeCost,
   workOf,
+  writeProject,
   type CountRow,
   type TypeCostReport,
+  COUNTED_FILES,
 } from '../type-cost.ts';
 
 const temporaryRoots: string[] = [];
@@ -193,6 +199,64 @@ test('the two compilers are TypeScript 7 and 6.0, found from the repository', ()
       ['ts6', '6'],
     ],
   );
+});
+
+test('one TypeScript 6.0 for several projects counts what tsc6 counts for each alone', async () => {
+  const work = path.join(repositoryRoot, WORK_DIR);
+  fs.mkdirSync(work, { recursive: true });
+  const dir = fs.mkdtempSync(path.join(work, 'alone-'));
+  temporaryRoots.push(dir);
+  const model = fs.readFileSync(path.join(repositoryRoot, MODEL_FILE), 'utf8');
+  const usage = (name: string): { name: string; source: string } => ({
+    name,
+    source: fs.readFileSync(path.join(repositoryRoot, USAGE_DIR, `${name}.ts`), 'utf8'),
+  });
+  const configs = [[], [usage('path')], [usage('form-array')]].map((usages, index) => {
+    const project = path.join(dir, String(index));
+    writeProject(project, generateProject(3, model, usages));
+    return configOf(project, 'exact');
+  });
+  const { bin } = findCompilers().find((compiler) => compiler.name === 'ts6')!;
+  const alone = configs.map((config) => {
+    const { stdout } = spawnSync(process.execPath, [bin, '-p', config, '--extendedDiagnostics'], { encoding: 'utf8' });
+    return parseDiagnostics(stdout)?.instantiations;
+  });
+  const together = await checkWithTs6(configs);
+  assert.deepEqual(
+    together.map((checked) => (typeof checked === 'string' ? checked : checked.instantiations)),
+    alone,
+  );
+  assert.ok(alone[0]! > 0 && alone[1]! > alone[0]! && alone[2]! > alone[1]!, String(alone));
+});
+
+test('a cost that shows on the fourth model above only is counted, in the smallest project of a work', async () => {
+  const work = path.join(repositoryRoot, WORK_DIR);
+  fs.mkdirSync(work, { recursive: true });
+  const dir = fs.mkdtempSync(path.join(work, 'above-'));
+  temporaryRoots.push(dir);
+  const model = fs.readFileSync(path.join(repositoryRoot, MODEL_FILE), 'utf8');
+  const usage = (depth: number) => ({
+    name: 'above',
+    source: [
+      "import type { Model } from '../model.ts';",
+      'type Above<M> = M extends { readonly parent?: infer P } ? NonNullable<P> : never;',
+      "type Kind = Above<Above<Above<Above<Model>>>>['kind'];",
+      'type Times<K, N, T extends unknown[] = []> =',
+      "  [K] extends [never] ? 0 : T['length'] extends N ? 1 : Times<K, N, [...T, K]>;",
+      `export const above = (given: Times<Kind, ${depth}>): 0 | 1 => given;`,
+    ].join('\n'),
+  });
+  const [, largest] = COUNTED_FILES.usage;
+  const configs = [1, 40].map((depth) => {
+    const project = path.join(dir, String(depth));
+    writeProject(project, generateProject(largest, model, [usage(depth)]));
+    return configOf(project, 'exact');
+  });
+  const [shallow, deep] = (await checkWithTs6(configs)).map((checked) => {
+    assert.ok(typeof checked !== 'string', String(checked));
+    return checked.instantiations;
+  });
+  assert.ok(deep! > shallow! + 24 * 39, `${shallow} to ${deep}: 24 files have a fourth model above`);
 });
 
 test('too deep a recursion fails its ceiling, an unbounded one fails the check, under both compilers', async () => {
