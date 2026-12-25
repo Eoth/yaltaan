@@ -1829,7 +1829,7 @@ export declare function omit<T, const M extends Mask<T>>(value: T, mask: M & Exa
 |---|---|
 | `@pure` | yes |
 | `@sharing` | structural |
-| `@complexity` | O(n) (n = keys of the records walked) |
+| `@complexity` | O(n) (n = keys of the records walked, and length of the arrays, holes included) |
 | `@throws` | TypeError when `mask` or an entry read is neither `true` nor a plain object; `undefined` names no field |
 | `@throws` | TypeError when `symbols` is not a boolean |
 | `@throws` | what a getter or a Proxy trap throws, unchanged |
@@ -1857,7 +1857,7 @@ export declare function pick<T, const M extends Mask<T>>(value: T, mask: M & Exa
 |---|---|
 | `@pure` | yes |
 | `@sharing` | structural |
-| `@complexity` | O(m) (m = mask entries reached, over every element of the arrays walked) |
+| `@complexity` | O(n + m) (n = length of the arrays walked, holes included, m = mask entries reached, over each element) |
 | `@throws` | TypeError when `mask` or one of its entries is neither `true` nor a plain object; `undefined` names no field |
 | `@throws` | TypeError when `symbols` is not a boolean |
 | `@throws` | what a getter or a Proxy trap throws, unchanged |
@@ -1885,7 +1885,7 @@ export declare function redact<T, const M extends Mask<T>, const R = '***'>(valu
 |---|---|
 | `@pure` | yes |
 | `@sharing` | structural |
-| `@complexity` | O(n) (n = keys of the records walked) |
+| `@complexity` | O(n) (n = keys of the records walked, and length of the arrays, holes included) |
 | `@throws` | TypeError when `mask` or an entry read is neither `true` nor a plain object; `undefined` names no field |
 | `@throws` | TypeError when `symbols` is not a boolean |
 | `@throws` | what a getter or a Proxy trap throws, unchanged |

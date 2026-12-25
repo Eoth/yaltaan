@@ -50,6 +50,13 @@ const searched =
     return () => access(rows, [{ key: `key${n - 1}` }]);
   };
 
+/** An array of `n` places, all holes but the last: only its length says what walking it costs. */
+const holes = (n: number): { readonly key0?: number }[] => {
+  const rows = new Array<{ readonly key0?: number }>(n);
+  rows[n - 1] = { key0: 1 };
+  return rows;
+};
+
 const getIn: Access = (value, path) => get(value, path, { keyOf });
 const hasIn: Access = (value, path) => has(value, path, { keyOf });
 const setIn: Access = (value, path) => set(value, path, 2);
@@ -95,14 +102,28 @@ const scales: Scales = {
       const [value, mask] = [nested(n, 1), nested(n, true)];
       return () => omit(value, mask as never);
     },
-    'pick: m of O(m)': onRecord((m) => {
+    'omit: n of O(n): holes': (n) => {
+      const value = holes(n);
+      return () => omit(value, { key0: true });
+    },
+    'pick: n of O(n + m)': (n) => {
+      const value = holes(n);
+      return () => pick(value, { key0: true });
+    },
+    'pick: m of O(n + m)': onRecord((m) => {
       const [value, mask] = [record(5000, 1), record(m, true as const)];
       return () => pick(value, mask);
     }),
-    'pick: m of O(m): a chain': (m) => {
+    'pick: m of O(n + m): a chain': (m) => {
       const [value, mask] = [nested(m, 1), nested(m, true)];
       return () => pick(value, mask as never);
     },
+    // One element, whose fields the mask names.
+    'pick: n, m of O(n + m)': onRecord((size) => {
+      const [value, mask] = [holes(size) as object[], record(size, true as const)];
+      value[size - 1] = record(size, 1);
+      return () => pick(value, mask as never);
+    }),
     'redact: n of O(n)': onRecord((n) => {
       const value = record(n, 1);
       return () => redact(value, { key0: true });
@@ -110,6 +131,10 @@ const scales: Scales = {
     'redact: n of O(n): a chain': (n) => {
       const [value, mask] = [nested(n, 1), nested(n, true)];
       return () => redact(value, mask as never);
+    },
+    'redact: n of O(n): holes': (n) => {
+      const value = holes(n);
+      return () => redact(value, { key0: true });
     },
     'remove: d of O(d + w)': deeper(removeIn),
     'remove: w of O(d + w)': wider(removeIn),
