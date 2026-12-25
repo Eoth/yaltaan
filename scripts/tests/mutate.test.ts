@@ -6,7 +6,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 
 import { REGISTRY_DIR } from '../check-issue-codes.ts';
-import { LOADED, OUTSIDE, secondsOf, verdictOf, type Ending } from '../lib/mutation.ts';
+import { LOADED, OUTSIDE, secondsOf, verdictOf, WAITING, type Ending, type Verdict } from '../lib/mutation.ts';
 import {
   changedSince,
   contentOf,
@@ -135,6 +135,56 @@ test('nothing', () => {});
     '4:8 arithmetic: -= → +=': 'the processor',
     '4:11 number: 1 → 2': 'the file, which no longer runs',
   });
+});
+
+test('a fault that leaves a test waiting is caught when nothing can wake it, not because it waits long', async () => {
+  const packages = [
+    write('waits', {
+      'index.ts': `export const later = (tell: () => void): void => {
+  queueMicrotask(tell);
+};
+export const wait = (tell: () => void, slow = false): void => {
+  setTimeout(tell, slow ? 1500 : 0);
+};
+export const signal = (tell: () => void, slow = false): void => {
+  AbortSignal.timeout(slow ? 1500 : 1).addEventListener('abort', tell);
+};
+`,
+      'index.test.ts': `import { test } from 'node:test';
+import { later, signal, wait } from './index.ts';
+test('told', () => new Promise<void>((resolve) => later(resolve)));
+test('told by a timer', () => new Promise<void>((resolve) => wait(resolve)));
+test('told by a timer that holds nothing', () => new Promise<void>((resolve) => signal(resolve)));
+`,
+    }),
+  ];
+  const verdicts: string[] = [];
+  const tell = (fault: string, verdict: Verdict): void => {
+    verdicts.push(`${fault.replace(/^.*?: /, '')} ${verdict.kind}${'by' in verdict ? ` by ${verdict.by}` : ''}`);
+  };
+  await judgeAll(root, { packages, equivalents: none, tell });
+  const never = 'caught by a test that waits for what never comes';
+  assert.deepEqual(verdicts.toSorted(), [
+    `'abort' → '' ${never}`,
+    '0 → 1 missed',
+    '1 → 2 missed',
+    '1500 → 1501 missed',
+    '1500 → 1501 missed',
+    `AbortSignal.timeout(slow ? 1500 : 1).addEventListener('abort', tell); →  ${never}`,
+    'false → true missed',
+    'false → true missed',
+    `queueMicrotask(tell); →  ${never}`,
+    `setTimeout(tell, slow ? 1500 : 0); →  ${never}`,
+    'slow → false missed',
+    'slow → false missed',
+    'slow → true missed',
+    'slow → true missed',
+  ]);
+});
+
+test('a run that ends itself while something may still come says nothing of the fault', () => {
+  const ending = { status: 1, signal: null, stdout: `${WAITING}60 s, for Timeout\n`, stderr: `${LOADED}0.1\n` };
+  assert.deepEqual(verdictOf(ending, 1), { kind: 'broken', why: `${WAITING}60 s, for Timeout` });
 });
 
 test('a test file that fails without a fault is refused, and only what changed is judged', async () => {

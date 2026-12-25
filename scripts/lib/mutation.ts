@@ -9,6 +9,8 @@ export const LOADED = 'mutation: loaded ';
 export const OUTSIDE = 97;
 export const FAILED = 'mutation: failed ';
 export const PASSED = 'mutation: passed ';
+/** What a run writes that ends itself while it waits for what may still come: it says nothing of the fault. */
+export const WAITING = 'mutation: still waiting after ';
 
 /** A fault, and the module it is in. */
 export interface Planted {
@@ -58,6 +60,10 @@ export function verdictOf(ending: Ending, passing: number): Verdict {
   const failed = stdout.split('\n').find((line) => line.startsWith(FAILED));
   if (failed !== undefined) {
     return { kind: 'caught', by: failed.slice(FAILED.length) };
+  }
+  const waiting = stdout.split('\n').find((line) => line.startsWith(WAITING));
+  if (waiting !== undefined) {
+    return { kind: 'broken', why: waiting };
   }
   if (status !== 0) {
     return { kind: 'caught', by: 'the file, which no longer runs' };
