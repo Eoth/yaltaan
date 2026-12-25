@@ -52,10 +52,33 @@ slugify('Crème brûlée : 2 œufs'); // → 'creme-brulee-2-oeufs'
 slugify('Straße, Łódź'); // → 'strasse-lodz'
 slugify('ﬁne art²'); // → 'fine-art2'
 slugify('camelCase'); // → 'camelcase'
+slugify('Azərbaycan, Ɓauchi ɗan ƙasa'); // → 'azerbaycan-bauchi-dan-kasa'
 slugify('Привет'); // → ''
 ```
 
-Les règles sont écrites, donc un slug ne dépend jamais d'une supposition : formes de compatibilité décomposées (NFKD : `ﬁ` donne `fi`, `²` donne `2`), minuscules, tout accent retiré, `æ ð ø þ ß đ ħ ı ĸ ł ŋ œ ŧ` écrits `ae d o th ss d h i k l n oe t`, et toute autre suite de caractères devient un seul `-`, aucun aux deux bouts. Un slug ne contient que `a`–`z`, `0`–`9` et `-` : il tient dans une URL sans encodage en pourcentage, et le `slugify` d'un slug est le même slug. Toute autre lettre sépare, latines hors de la table comprises (`ə`, `ɓ`, `ɛ`), et un texte qui ne laisse aucune lettre ni aucun chiffre ASCII donne `''` : décidez alors ce que fait votre application, un identifiant par exemple.
+Les règles sont écrites, donc un slug ne dépend jamais d'une supposition : formes de compatibilité décomposées (NFKD : `ﬁ` donne `fi`, `²` donne `2`), minuscules, tout accent retiré, les lettres latines qui restent écrites en ASCII, et toute autre suite de caractères devient un seul `-`, aucun aux deux bouts. Un slug ne contient que `a`–`z`, `0`–`9` et `-` : il tient dans une URL sans encodage en pourcentage, et le `slugify` d'un slug est le même slug. Un texte qui ne laisse aucune lettre ni aucun chiffre ASCII donne `''` : décidez alors ce que fait votre application, un identifiant par exemple.
+
+Les lettres écrites en ASCII sont celles des alphabets de langues vivantes, 68 en tout, majuscules de même :
+
+| Écriture | Lettres | Écriture | Lettres |
+|---|---|---|---|
+| `a` | ɑ ʌ ⱥ | `oe` | œ |
+| `ae` | æ | `ou` | ȣ |
+| `b` | ƀ ɓ | `p` | ƥ ᵽ |
+| `c` | ƈ ȼ | `q` | ɋ |
+| `d` | ð đ ɖ ɗ ꟈ | `r` | ɍ ɽ ʀ |
+| `e` | ǝ ɇ ə ɛ ɤ | `s` | ʃ |
+| `f` | ƒ | `ss` | ß |
+| `g` | ǥ ɠ ɣ | `t` | ŧ ƭ ⱦ |
+| `h` | ħ ɦ | `th` | þ |
+| `i` | ı ɨ ɩ ɪ | `u` | ɥ ɯ ʉ ʊ ꞹ |
+| `j` | ɉ ʝ | `v` | ʋ |
+| `k` | ĸ ƙ | `w` | ⱳ |
+| `l` | ł ƚ ƛ ɫ ɬ ⱡ ꟛ | `y` | ƴ ɏ |
+| `n` | ŋ ɲ | `z` | ʒ |
+| `o` | ø ɔ ɵ | | |
+
+Une lettre s'écrit par sa lettre simple, pas par son son : le `ɗ` haoussa donne `d`, le `ʒ` du same skolt `z`. Toute autre lettre sépare : les signes d'un coup de glotte ou d'un clic (`ʔ`, `ꞌ`, `ǃ`), comme le fait une apostrophe, les lettres de la phonétique et des manuscrits anciens, et celles des autres écritures.
 
 ## Espaces
 
@@ -98,4 +121,4 @@ refused('pay\u202Eload'); // → [{ index: 3, codePoint: 0x202e, kind: 'bidi' }]
 
 - Chaque fonction est linéaire en la longueur du texte, quoi qu'il contienne : aucune expression régulière ici ne peut revenir en arrière.
 - Un substitut isolé n'est pas un caractère caché : `isWellFormed()` le teste, et `toWellFormed()` le remplace.
-- Pas encore ici : couper à une frontière de mot, retirer les caractères cachés, des slugs dans d'autres écritures ou avec l'orthographe d'une langue (l'allemand `ä` en `ae`).
+- Pas encore ici : couper à une frontière de mot, retirer les caractères cachés, des slugs dans d'autres écritures ou avec l'orthographe d'une langue (l'allemand `ä` en `ae`, `ʃ` en `sh`).

@@ -1,7 +1,8 @@
 // graphemeLength, truncate, slugify, normalizeWhitespace and findHidden. The judge of graphemes is the platform:
 // Intl.Segmenter segments every text the laws draw, so the walk by simple code units, and its hand-over to the
 // segmenter, are checked against it; the judges of whitespace and hidden characters are the tables of the Unicode
-// Character Database (properties.test.ts), and es-toolkit judges truncate and slugify (judge.test.ts).
+// Character Database (properties.test.ts), es-toolkit judges truncate and slugify (judge.test.ts), and the alphabets of
+// living languages the letters slugify spells (latin-letters.test.ts).
 // Blind spots: a grapheme rule no generator draws, and a segmenter that is itself wrong.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -410,21 +411,14 @@ test('slugify of two texts a space apart joins their slugs', () => {
   );
 });
 
-test('slugify spells every letter of U+00C0 to U+017F in ASCII letters', () => {
-  for (let codePoint = 0xc0; codePoint <= 0x17f; codePoint += 1) {
-    const letter = String.fromCodePoint(codePoint);
-    if (/\p{L}/u.test(letter)) {
-      assert.match(slugify(letter), /^[a-z]+$/, `U+${codePoint.toString(16)}`);
-    }
-  }
-});
-
 test('every function takes a time proportional to the text, on the texts that would make it backtrack', () => {
   const cases: readonly [string, (value: string) => unknown, (n: number) => string][] = [
     ['normalizeWhitespace', normalizeWhitespace, (n) => ' '.repeat(n) + 'x'],
     ['normalizeWhitespace', normalizeWhitespace, (n) => ' x'.repeat(n / 2)],
     ['slugify', slugify, (n) => '-'.repeat(n) + 'x'],
     ['slugify', slugify, (n) => '\u0301'.repeat(n)],
+    ['slugify', slugify, (n) => '\u0259'.repeat(n)],
+    ['slugify', slugify, (n) => '\u0294'.repeat(n)],
     ['graphemeLength', graphemeLength, (n) => `e${'\u0301'.repeat(n)}`],
     ['graphemeLength', graphemeLength, (n) => 'a'.repeat(n) + '\u0301'],
     ['truncate', (value) => truncate(value, { maxLength: value.length - 1 }), (n) => 'a'.repeat(n) + '\u0301'],

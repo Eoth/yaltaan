@@ -56,6 +56,8 @@ judge.compare('truncate', {
 const LETTERS =
   '\u00e9\u00e8\u00e0\u00e7\u00f1\u00fc\u00c9\u00c7' +
   '\u00e6\u00c6\u0153\u00df\u00f8\u0142\u0111\u00fe\u00f0\u0127\u0131\u0138\u014b\u0167';
+// Beyond U+017F, which es-toolkit's deburr leaves as they are.
+const BEYOND = ['\u0259', '\u0253', '\u025b', '\u0186', '\u0294'];
 
 const slugText = fc.string({
   unit: fc.oneof(
@@ -77,6 +79,7 @@ const slugText = fc.string({
         '\u6f22',
         '\u{1F680}',
         '\u00a9',
+        ...BEYOND,
       ),
       weight: 1,
     },

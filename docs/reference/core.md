@@ -2847,7 +2847,7 @@ normalizeWhitespace('  Jean \t\n Dupont ') // 'Jean Dupont'
 
 A function.
 
-Turns `text` into a slug of ASCII letters and digits separated by `-`: compatibility forms decomposed (NFKD), lower case, marks removed, æ ð ø þ ß đ ħ ı ĸ ł ŋ œ ŧ spelt ae d o th ss d h i k l n oe t, and every other run of characters one `-`, none at either end. Any other letter separates, Latin ones beyond U+017F included (ə, ɓ, ɛ), and a text that leaves no ASCII letter or digit gives `''`; NFKD turns some symbols into ASCII (™ gives tm).
+Turns `text` into a slug of ASCII letters and digits separated by `-`: compatibility forms decomposed (NFKD), lower case, marks removed, each Latin letter of a living language that is left spelt in ASCII (æ ae, ß ss, þ th, ŋ n, ə e, ɓ b, ɛ e, ɔ o: 68 letters, listed in the guide), and every other run of characters one `-`, none at either end. The signs of a glottal stop or a click separate, as an apostrophe does, and so does a letter of phonetics or of old manuscripts. A text that leaves no ASCII letter or digit gives `''`; NFKD turns some symbols into ASCII (™ gives tm).
 
 ```ts
 export declare function slugify(text: string): string;

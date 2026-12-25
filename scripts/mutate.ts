@@ -42,10 +42,10 @@ const HEAP = 512;
 const TOOLS = pathToFileURL(import.meta.dirname).href;
 /** What Node keeps of the code it compiled, most of it the same from one fault to the next. */
 const COMPILED = 'node_modules/.cache/yaltaan-mutation';
-/** What the tests of a module load or read outside its folder, besides the packages: the registry of issue codes. */
+/** What the tests of a module load or read outside its folder, besides the packages: issue codes, a list of letters. */
 const READ_ELSEWHERE = [
   'packages/{core,testing}/src/**/*.ts',
-  'scripts/{mutate,test-env,check-issue-codes}.ts',
+  'scripts/{mutate,test-env,check-issue-codes,latin-letters}.ts',
   'scripts/lib/{mut*,internal-packages,workspace}.ts',
   `${REGISTRY_DIR}/*.md`,
   'package-lock.json',

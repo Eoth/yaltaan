@@ -52,10 +52,33 @@ slugify('Crème brûlée : 2 œufs'); // → 'creme-brulee-2-oeufs'
 slugify('Straße, Łódź'); // → 'strasse-lodz'
 slugify('ﬁne art²'); // → 'fine-art2'
 slugify('camelCase'); // → 'camelcase'
+slugify('Azərbaycan, Ɓauchi ɗan ƙasa'); // → 'azerbaycan-bauchi-dan-kasa'
 slugify('Привет'); // → ''
 ```
 
-The rules are written, so a slug never depends on a guess: compatibility forms decomposed (NFKD: `ﬁ` is `fi`, `²` is `2`), lower case, every accent removed, `æ ð ø þ ß đ ħ ı ĸ ł ŋ œ ŧ` spelt `ae d o th ss d h i k l n oe t`, and every other run of characters one `-`, none at either end. A slug only holds `a`–`z`, `0`–`9` and `-`: it fits in a URL without percent-encoding, and `slugify` of a slug is the same slug. Any other letter separates, Latin ones beyond the table included (`ə`, `ɓ`, `ɛ`), and a text that leaves no ASCII letter or digit gives `''`: decide what your application does then, an identifier for example.
+The rules are written, so a slug never depends on a guess: compatibility forms decomposed (NFKD: `ﬁ` is `fi`, `²` is `2`), lower case, every accent removed, the Latin letters left spelt in ASCII, and every other run of characters one `-`, none at either end. A slug only holds `a`–`z`, `0`–`9` and `-`: it fits in a URL without percent-encoding, and `slugify` of a slug is the same slug. A text that leaves no ASCII letter or digit gives `''`: decide what your application does then, an identifier for example.
+
+The letters spelt are those of the alphabets of living languages, 68 of them, capitals alike:
+
+| Spelling | Letters | Spelling | Letters |
+|---|---|---|---|
+| `a` | ɑ ʌ ⱥ | `oe` | œ |
+| `ae` | æ | `ou` | ȣ |
+| `b` | ƀ ɓ | `p` | ƥ ᵽ |
+| `c` | ƈ ȼ | `q` | ɋ |
+| `d` | ð đ ɖ ɗ ꟈ | `r` | ɍ ɽ ʀ |
+| `e` | ǝ ɇ ə ɛ ɤ | `s` | ʃ |
+| `f` | ƒ | `ss` | ß |
+| `g` | ǥ ɠ ɣ | `t` | ŧ ƭ ⱦ |
+| `h` | ħ ɦ | `th` | þ |
+| `i` | ı ɨ ɩ ɪ | `u` | ɥ ɯ ʉ ʊ ꞹ |
+| `j` | ɉ ʝ | `v` | ʋ |
+| `k` | ĸ ƙ | `w` | ⱳ |
+| `l` | ł ƚ ƛ ɫ ɬ ⱡ ꟛ | `y` | ƴ ɏ |
+| `n` | ŋ ɲ | `z` | ʒ |
+| `o` | ø ɔ ɵ | | |
+
+A spelling is the plain letter, not a sound: Hausa `ɗ` is `d`, Skolt Sami `ʒ` is `z`. Every other letter separates: the signs of a glottal stop or a click (`ʔ`, `ꞌ`, `ǃ`), as an apostrophe does, the letters of phonetics and of old manuscripts, and those of other scripts.
 
 ## Whitespace
 
@@ -98,4 +121,4 @@ refused('pay\u202Eload'); // → [{ index: 3, codePoint: 0x202e, kind: 'bidi' }]
 
 - Every function is linear in the length of the text, whatever it holds: no regular expression here can backtrack.
 - A lone surrogate is not a hidden character: `isWellFormed()` tests it, and `toWellFormed()` replaces it.
-- Not here yet: cutting at a word boundary, removing hidden characters, slugs in other scripts or with a language's own spelling (German `ä` as `ae`).
+- Not here yet: cutting at a word boundary, removing hidden characters, slugs in other scripts or with a language's own spelling (German `ä` as `ae`, `ʃ` as `sh`).

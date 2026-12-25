@@ -1,0 +1,101 @@
+# The Latin letters that NFKD, lower case and the removal of marks leave outside ASCII, and what `slugify` writes for each:
+# its spelling, or `-` when it separates, and why. A letter is spelt when it is in the main alphabet of a living language,
+# one that is written today, in the exemplar characters of CLDR 48 or in Google Fonts' gflanguages 0.7.12
+# (docs/adr/0069-latin-letters-and-a-lazy-search.md); the languages named are examples.
+# `node scripts/latin-letters.ts --update` writes the table of index.ts from this file.
+letters	spelling	languages or reason
+ß	ss	German
+æ	ae	Danish, Norwegian, Icelandic
+ð	d	Icelandic, Faroese
+ø	o	Danish, Norwegian, Faroese
+þ	th	Icelandic
+đ	d	Vietnamese, Croatian, Northern Sami
+ħ	h	Maltese
+ı	i	Turkish, Azerbaijani
+ĸ	k	Greenlandic, in its former spelling
+ł	l	Polish, Sorbian, Navajo
+ŋ	n	Northern Sami, Ewe, Wolof, Lakota
+œ	oe	French
+ŧ	t	Northern Sami
+ƀ	b	Jarai
+ƈ	c	Serer
+ƒ	f	Ewe, Avatime
+ƙ	k	Hausa, Karekare
+ƚ	l	Saanich, Kwak'wala
+ƛ	l	Nuu-chah-nulth, Thompson, Kwak'wala
+ƥ	p	Serer
+ƭ	t	Serer
+ƴ	y	Hausa, Fula, Serer
+ǝ	e	Kanuri, Tamajaq, Yom
+ǥ	g	Skolt Sami, Kwak'wala
+ȣ	ou	Algonquin
+ȼ	c	Kutenai, Saanich
+ɇ	e	Central Mazahua
+ɉ	j	Bassari
+ɋ	q	Kâte
+ɍ	r	Kanuri
+ɏ	y	Lubuagan Kalinga
+ɑ	a	Medumba, Fe'fe'
+ɓ	b	Hausa, Fula, Serer
+ɔ	o	Twi, Ewe, Lingala, Bambara
+ɖ	d	Ewe, Fon
+ɗ	d	Hausa, Fula, Serer
+ə	e	Azerbaijani, Temne, Ewondo
+ɛ	e	Twi, Ewe, Lingala, Bambara
+ɠ	g	Pular, Toma
+ɣ	g	Ewe, Kabyle, Dinka
+ɤ	e	Dan, Goo
+ɥ	u	Dan of Liberia
+ɦ	h	Masana, Ndrulo, Nawdm
+ɨ	i	Maasai, Teso, Dagbani
+ɩ	i	Mossi, Kabiye
+ɪ	i	Kulango, Sukuma, beside ʊ
+ɫ	l	Heiltsuk
+ɬ	l	Halkomelem, Comox
+ɯ	u	Dan
+ɲ	n	Bambara, Zarma, Pular
+ɵ	o	Dan of Liberia
+ɽ	r	Koalib, Moro
+ʀ	r	Alutiiq
+ʃ	s	Fang, Bassari
+ʉ	u	Maasai, Teso, Medumba
+ʊ	u	Tem, Yom, Anii
+ʋ	v	Ewe, Mossi, Kabiye
+ʌ	a	Temne, Ibibio, Oneida
+ʒ	z	Dagbani, Skolt Sami, Laz
+ʝ	j	Ik
+ᵽ	p	Bandial
+ⱡ	l	Kutenai
+ⱥ	a	Central Mazahua, Saanich
+ⱦ	t	Saanich
+ⱳ	w	Lobi, Phuie
+ꞹ	u	Central Mazahua
+ꟈ	d	Moro
+ꟛ	l	Heiltsuk
+ǀǁǂǃʘ𝼋𝼌𝼍𝼎𝼏𝼐ʇʖʗʞ𝼀	-	the signs of clicks, in Khoekhoe and its neighbours or in phonetics: a name written in ASCII leaves them out
+ʔʕɂꞌʡʢ꟏ꞏ	-	the signs of glottal and pharyngeal sounds, for which the same languages also write an apostrophe
+ʼʾːˑ	-	no letters of the Latin script: what NFKD leaves of a letter with an apostrophe, a half ring or a length mark
+ƃƞɐʈꞵꭓ	-	in no main alphabet of a living language that the sources give, a second one at most
+ꞷɜʂɱɡ	-	letters with a capital, for African languages or others, in no alphabet that the sources give
+ƅƌƨƽ	-	the old spelling of Zhuang, and former ones of the Soviet Union
+ƣƶꞑꞓⱨⱪⱬ	-	the Latin alphabets of the Turkic languages before the present ones
+ꭠꭡꭢꭣ	-	historic spellings of Sakha
+ꞡꞣꞥꞧꞩẜ	-	the spelling of Latvian before 1921, and of Lower Sorbian before 1950
+ꞗ	-	Middle Vietnamese
+ꞙȿɀ	-	the old spelling of Ewe, and African linguistics
+ꞛꞝꞟ	-	the archaic spelling of Volapük
+ꟍ	-	Luiseño, historical for gflanguages
+ȝƿꟁꟃꟑꟓꟕꟗꟙȥẝẟỻỽỿ	-	medieval English, Scots, Welsh, German and Polish
+ꜰꜱꜳꜵꜷꜹꜻꜽꜿꝁꝃꝅꝇꝉꝋꝍꝏꝑꝓꝕꝗꝙꝛꝝꝟꝡꝣꝥꝧꝩꝫꝭꝯꝱꝲꝳꝴꝵꝶꝷꝸ	-	abbreviations and ligatures of medieval manuscripts
+ᵹꝺꝼꝿꞁꞃꞅꞇ	-	insular letters, for old Irish and for the study of Celtic languages
+ꟊꟶꟷⅎↄⱶꟻꟼꟽꟾꟿ	-	inscriptions of Gaul and of Rome
+ƕ	-	the transliteration of Gothic
+ꜣꜥꞻꞽꞿ	-	the transliteration of Egyptian and Ugaritic
+ꜧꜩꜫꜭꜯ	-	the study of old Mayan texts
+𝼥𝼦𝼧𝼨𝼩𝼪	-	the transliteration of Malayalam
+ȷ	-	a j made to carry an accent, in typography
+ƍƪƫƹƺƻƾȡȴȵȶȸȹɒɕɘɚɝɞɟɢɧɭɮɰɳɴɶɷɸɹɺɻɼɾɿʁʄʅʆʍʎʏʐʑʓʙʚʛʜʟʠʣʤʥʦʧʨʩʪʫʬʭʮʯ𝼈𝼉𝼊	-	phonetic notation: the International Phonetic Alphabet, its extensions and its older letters
+ᴀᴁᴂᴃᴄᴅᴆᴇᴈᴉᴊᴋᴌᴍᴎᴏᴐᴑᴒᴓᴔᴕᴖᴗᴘᴙᴚᴛᴜᴝᴞᴟᴠᴡᴢᴣᴤᴥᴯᴻᵎᵫᵷᵺᵻᵼᵾᵿ	-	phonetic notation: small capitals, turned letters and dictionaries
+ᵬᵭᵮᵯᵰᵱᵲᵳᵴᵵᵶᶀᶁᶂᶃᶄᶅᶆᶇᶈᶉᶊᶋᶌᶍᶎᶏᶐᶑᶒᶓᶔᶕᶖᶗᶘᶙᶚ	-	phonetic notation: letters with a tilde or a hook
+ⱱⱴⱷⱸⱹⱺⱻꞎꞔꞕꞯꟺꭤꭦꭧꭨ𐞀𝼁𝼂𝼃𝼄𝼅𝼆𝼇𝼑𝼒𝼓𝼔𝼕𝼖𝼗𝼘𝼙𝼚𝼛𝼜𝼝𝼞	-	phonetic notation: Uralic, Lithuanian, Chinese, Japanese, Scots, disordered speech
+ꬰꬱꬲꬳꬴꬵꬶꬷꬸꬹꬺꬻꬼꬽꬾꬿꭀꭁꭂꭃꭄꭅꭆꭇꭈꭉꭊꭋꭌꭍꭎꭏꭐꭑꭒꭔꭕꭖꭗꭘꭙꭚ	-	phonetic notation: the dialects of German

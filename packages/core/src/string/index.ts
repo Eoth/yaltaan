@@ -1,5 +1,5 @@
-// Strings, ARCHITECTURE.md §7.3 and ADR 0028: length and truncation by grapheme, slugs by written rules, whitespace
-// collapsed, and the characters a reader cannot see or that reorder what is seen.
+// Strings, ARCHITECTURE.md §7.3, ADR 0028 and ADR 0069: length and truncation by grapheme, slugs by written rules,
+// whitespace collapsed, and the characters a reader cannot see or that reorder what is seen.
 //
 // A grapheme is an extended grapheme cluster of UAX #29, as Intl.Segmenter segments it. Building a segmenter costs
 // about 4 µs and segmenting about 120 ns a character, so a text is walked by code unit as long as its code units are
@@ -8,9 +8,9 @@
 // looks further back than one character joins them: the segmenter takes over from the last simple code unit before
 // the first that is not, and a segmenter is built at the first such text, never when the module loads.
 //
-// Every regular expression here is a character class repeated once, with no anchor: each match is accepted as soon
-// as it is found, so the time is linear in the text. An end anchor (`\p{White_Space}+$`) retries every run of
-// whitespace to its end, 700 ms on 40 000 spaces.
+// Every regular expression here is a character class, alone or repeated with no anchor after it: each match is accepted
+// or refused at once, so the time is linear in the text. An end anchor after a repetition (`\p{White_Space}+$`)
+// retries every run of whitespace to its end, 700 ms on 40 000 spaces.
 //
 // Differences from es-toolkit 1.53.2, each checked on generated inputs by the judge of the tests:
 //   - truncate: graphemes are counted, so an emoji sequence, a flag or a letter and its accents are kept whole or
@@ -56,11 +56,15 @@ export type TruncateOptions =
 const CR = 13;
 const LF = 10;
 const SPACE = 32;
-// The letters NFKD leaves outside ASCII once their marks are removed, among U+00C0–U+017F, and what each becomes.
-const FOLDABLE = '\u00e6\u00f0\u00f8\u00fe\u00df\u0111\u0127\u0131\u0138\u0142\u014b\u0153\u0167';
-const FOLDED: readonly string[] = ['ae', 'd', 'o', 'th', 'ss', 'd', 'h', 'i', 'k', 'l', 'n', 'oe', 't'];
+// The Latin letters of living languages that NFKD, lower case and the removal of marks leave outside ASCII: for each,
+// how far it is from the one before, in code units, then its spelling. The list, with the language or the reason of
+// each letter, is latin-letters.tsv; `node scripts/latin-letters.ts --update` writes this line from it.
+const LATIN =
+  '223ss7ae10d8o6th19d22h10i7k10l9n8oe20t25b8c10f7k1l1l10p8t7y41e8g62ou25c11e2j2q2r2y2a2b1o2d1d2e2e5g3g' +
+  '1e1u1h2i1i1i1l1l3u3n3o8r3r3s6u1u1v1a6z11j6880p3812l4a1t13w31558u15d19l';
 
 let segmenter: Intl.Segmenter | undefined;
+let spellings: ReadonlyMap<number, string> | undefined;
 
 function checkText(name: string, text: unknown): void {
   if (typeof text !== 'string') {
@@ -219,11 +223,23 @@ export function truncate(text: string, options: TruncateOptions): string {
   return text;
 }
 
+// Read at the first slug, never when the module loads.
+function readSpellings(): ReadonlyMap<number, string> {
+  const read = new Map<number, string>();
+  let unit = 0;
+  for (const [, distance, spelling] of LATIN.matchAll(/(\d+)(\D+)/g)) {
+    unit += Number(distance);
+    read.set(unit, spelling!);
+  }
+  return read;
+}
+
 /**
  * Turns `text` into a slug of ASCII letters and digits separated by `-`: compatibility forms decomposed (NFKD), lower
- * case, marks removed, æ ð ø þ ß đ ħ ı ĸ ł ŋ œ ŧ spelt ae d o th ss d h i k l n oe t, and every other run of
- * characters one `-`, none at either end. Any other letter separates, Latin ones beyond U+017F included (ə, ɓ, ɛ),
- * and a text that leaves no ASCII letter or digit gives `''`; NFKD turns some symbols into ASCII (™ gives tm).
+ * case, marks removed, each Latin letter of a living language that is left spelt in ASCII (æ ae, ß ss, þ th, ŋ n, ə e,
+ * ɓ b, ɛ e, ɔ o: 68 letters, listed in the guide), and every other run of characters one `-`, none at either end. The
+ * signs of a glottal stop or a click separate, as an apostrophe does, and so does a letter of phonetics or of old
+ * manuscripts. A text that leaves no ASCII letter or digit gives `''`; NFKD turns some symbols into ASCII (™ gives tm).
  * @pure
  * @sharing none
  * @complexity O(n) (n = length of the text)
@@ -234,27 +250,13 @@ export function truncate(text: string, options: TruncateOptions): string {
  */
 export function slugify(text: string): string {
   checkText('text', text);
-  const folded = text
+  return text
     .normalize('NFKD')
     .toLowerCase()
-    .replace(/\p{M}+/gu, '');
-  let slug = '';
-  let separated = false;
-  for (let index = 0; index < folded.length; index += 1) {
-    const unit = folded.charCodeAt(index);
-    const isAscii = (unit >= 0x61 && unit <= 0x7a) || (unit >= 0x30 && unit <= 0x39);
-    // Every letter of the table lies in U+00DF–U+017F: a text of another script never looks it up. FOLDED[-1] would be
-    // a named property looked up on the array, 17 times slower.
-    const at = unit < 0xdf || unit > 0x17f ? -1 : FOLDABLE.indexOf(folded.charAt(index));
-    const kept = isAscii ? folded.charAt(index) : at === -1 ? undefined : FOLDED[at];
-    if (kept === undefined) {
-      separated = slug !== '';
-    } else {
-      slug += separated ? `-${kept}` : kept;
-      separated = false;
-    }
-  }
-  return slug;
+    .replace(/\p{M}+/gu, '')
+    .replace(/[^\0-\x7f]/g, (letter) => (spellings ??= readSpellings()).get(letter.charCodeAt(0)) ?? '-')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
 }
 
 /**

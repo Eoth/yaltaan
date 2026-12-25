@@ -34,6 +34,10 @@ const scales: Scales = {
       const text = words(n);
       return () => slugify(text);
     },
+    'slugify: n of O(n): letters to spell': (n) => {
+      const text = '\u0259\u0253\u01C3 '.repeat(n / 4);
+      return () => slugify(text);
+    },
     'slugify: n of O(n): nothing to keep': (n) => {
       const text = '- '.repeat(n);
       return () => slugify(text);
