@@ -333,7 +333,7 @@ Each domain is described by its scope, its decisions, what it does not do, and i
 
 ### 7.6 `core/async`
 
-**Scope**: `delay`, `withTimeout`, `retry` (`attempts`, `backoff`, `retryIf`), `createLimiter(concurrency)`, `latest` (each call stops the previous one), `dedupe(task, key)` (one call for all those that ask the same thing while it runs), `debounce`, `throttle` (options `leading`/`trailing`, `cancel`, `flush`), and `createQueue`.
+**Scope**: `delay`, `withTimeout`, `retry` (`attempts`, `backoff`, `retryIf`), `createLimiter(concurrency)`, `latest` (each call stops the previous one), `dedupe(task, key)` (one call for all those that ask the same thing while it runs), `debounce`, `throttle` (options `leading`/`trailing`, `cancel`, `flush`), and `createQueue`, not written ([ADR 0076](docs/adr/0076-a-queue-from-a-limiter.md)).
 
 **Does not do**: a promise for each call of a debounced function, which `latest` around a `delay` gives ([ADR 0073](docs/adr/0073-how-often-a-function-runs.md)).
 

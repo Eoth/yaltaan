@@ -102,6 +102,7 @@ Une décision de produit (nom, licence, API publique, contrat transverse, exclus
 | Budgets calibrés sur le pilote (ADR 0051) | Quelle base remplace l'hypothèse des budgets des règles, du formulaire, des ponts, de `Result` et d'`Issue`, maintenant que le formulaire pilote est mesuré face au même formulaire écrit avec Angular Signal Forms seul ? | **Décidé le 2026-12-11 (choix technique interne)** : le pilote lui-même, base `pilot`, pour `Result`, `Issue`, les règles, les deux scénarios du formulaire et le pont Angular ; valeurs inchangées : leur référence est le même formulaire écrit avec Signal Forms seul, pris à son minimum (16 133 o sous Rollup, sans le module des formulaires classiques), dont une fois et demie (24 199 o) reste au-dessus des six budgets ensemble (21 850 o), règle de l'ADR 0010 ; un test vérifie à chaque passage de la porte que le pilote embarque les modules de ces budgets et que la règle tient ; le pont React garde son hypothèse jusqu'à T6.4, qui mesure son propre scénario. |
 | Gel des contrats et décision du formulaire (ADR 0052) | Que gèle-t-on des contrats transverses de `ARCHITECTURE.md` §5, dont trois phrases disent ce que le code ne fait pas, et `@yaltaan/form` se décide-t-il sur les mesures du pilote (ADR 0051) ? | **Proposé** : gel de `Result`, `Issue`, `Path`, Standard Schema v1, `ReadableNode`, de ce que §5 en promet, des tags de contrat et des conventions, tels que le code les tient : toute modification par ADR, et majeure dès la v1 ; les tags de stabilité restent à T7.4 ; §5.5 (un cycle ne peut pas se construire), §5.6 (une fonction ne modifie que ce que nomment ses `@mutates`) et §5.7 (trois arguments positionnels au plus) corrigés ; la porte tient le gel (T2.16). Le formulaire se décide après T2.17 : le pilote le compare à Signal Forms seul, pas au produit qu'un no-go laisse (Signal Forms avec le schéma et les règles de la librairie), et ses octets sont à égalité avec ceux de Signal Forms, à quelques centaines près selon ce qu'on compte. |
 | Le formulaire à l'essai jusqu'à React (ADR 0053) | `@yaltaan/form` reste-t-il, sachant ce que laisse un no-go, Signal Forms sur le schéma et les règles de la librairie (T2.17) ? | **Proposé** : gardé à l'essai, `@experimental` ; le pont React (T6.4) puis le formulaire du pilote sous React (T6.5) passent avant le reste du lot, et `node bench/pilot/cross-framework.ts` décide : mêmes scénarios verts, moins de lignes pour les deux applications que les deux moteurs natifs aidés des mêmes états, pas plus d'octets, budgets tenus ; sinon le formulaire est retiré avant la v1. Sous Angular seul, l'avance est de 236 lignes sur Signal Forms tel quel, de 31 si le pont donnait les états que le pilote écrit à la main. |
+| File d'attente (ADR 0076) | `createQueue` reste-t-elle au périmètre de `core/async` ? | **Proposé** : non ; une tâche à la fois, la vider, attendre qu'elle soit finie ou retenir celui qui la remplit s'écrivent chacun en une ligne sur ce qui existe, et le guide donne les quatre ; une priorité et une pause, que rien d'autre ne donne, n'ont pas d'usage à ce jour. L'ajouter plus tard ne casse rien. |
 
 ## 4. Non-objectifs (exclusions motivées)
 
@@ -211,10 +212,10 @@ Une décision de produit (nom, licence, API publique, contrat transverse, exclus
 
 #### T3.7 — `core/async`
 - **Pourquoi** : annulation, limite de concurrence et résultat jamais périmé, réécrits à la main dans chaque application.
-- **Faire** : (c) `createQueue` ; tout accepte un `AbortSignal`, annulation = rejet avec `signal.reason`, horloge injectable, aucun minuteur global.
-- **Où** : `packages/core/src/async/`.
-- **Accepté si** : jamais de résultat périmé ni de double résolution sous `fc.scheduler()` ; signal déjà aborté = rejet immédiat sans exécuter la tâche.
-- **Taille** L → (a) M, (b) M, (c) S · **Prio** P1 · **Dépend de** T0.5
+- **Faire** : (c) `createQueue`, ou sa sortie du périmètre au profit d'une recette sur `createLimiter`, un `signal`, `Promise.allSettled` et `mapConcurrent` (ADR 0076, §3).
+- **Où** : `packages/core/src/async/`, `ARCHITECTURE.md` §7.6.
+- **Accepté si** : (c) la fonction écrite, ou §7.6 et l'ADR d'accord sur son absence.
+- **Taille** L → (a) M, (b) M, (c) S · **Prio** P1 · **Dépend de** T0.5, (c) ADR 0076 tranché
 
 #### T3.8 — `core/cache`
 - **Pourquoi** : un cache non borné est une fuite de mémoire différée.
