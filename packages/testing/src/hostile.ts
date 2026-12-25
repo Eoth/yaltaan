@@ -54,7 +54,14 @@ const wrappers: readonly ((value: object) => object)[] = [
   (value) => new Proxy(value, {}),
 ];
 
-const dangerousKey = fc.constantFrom('__proto__', 'constructor', 'prototype');
+const REFUSED_NAMES = ['__proto__', 'constructor', 'prototype'];
+const dangerousKey = fc.constantFrom(...REFUSED_NAMES);
+
+/**
+ * Whether a text is one of the names that nothing here writes or declares, since they lead to a prototype: a random
+ * text is one of them, once in a few thousand.
+ */
+export const isRefusedName = (text: string): boolean => REFUSED_NAMES.includes(text);
 
 export const hostile: Category<object> = defineCategory<object>(
   'hostile',

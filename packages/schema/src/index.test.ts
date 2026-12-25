@@ -6,7 +6,15 @@ import { isDeepStrictEqual } from 'node:util';
 import { runInNewContext } from 'node:vm';
 
 import { fromStandardIssue } from '@yaltaan/core/issue';
-import { assertScales, type Callback, declareAdversarial, fc, type Growth, HostileError } from '@yaltaan/testing';
+import {
+  assertScales,
+  type Callback,
+  declareAdversarial,
+  fc,
+  type Growth,
+  HostileError,
+  isRefusedName,
+} from '@yaltaan/testing';
 import {
   fromShape,
   placesOf,
@@ -1108,7 +1116,11 @@ declareAdversarial(SUBPATH, 'object', {
     }),
   unicode: (text) => {
     const input = { [text]: 1 };
-    assert.deepStrictEqual(parse(object({ [text]: number() }), input), { ok: true, value: input });
+    if (isRefusedName(text)) {
+      assert.throws(() => object({ [text]: number() }), TypeError);
+    } else {
+      assert.deepStrictEqual(parse(object({ [text]: number() }), input), { ok: true, value: input });
+    }
     assert.deepStrictEqual(issuesOf(object({}, { unknownKeys: 'reject' }), input), [
       { code: 'schema.unknown_key', path: [text] },
     ]);

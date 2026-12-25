@@ -1,0 +1,48 @@
+name: Fuzz
+
+# The laws of the packages on inputs never drawn before, the readers of texts and of values from outside first
+# (scripts/fuzz.ts). Apart from CI: what it finds was there before the last push, and does not judge it. A failure names
+# the file and the seed that play it again, in the annotation of the run, readable without a token.
+#
+# Actions are pinned to commit SHAs, the version in the comment: a tag can be moved, a commit cannot.
+
+on:
+  schedule:
+    - cron: '7 2 * * 6'
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: How long to draw
+        default: '45'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  laws:
+    name: Laws on new inputs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts
+      # Some laws read the packages as they are built.
+      - run: bash scripts/build.sh
+      - name: Draw
+        env:
+          # Not in the command itself, which a value would then be able to change.
+          MINUTES: ${{ inputs.minutes || '45' }}
+        run: node scripts/fuzz.ts --minutes "$MINUTES"

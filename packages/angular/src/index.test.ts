@@ -41,7 +41,7 @@ import type { KeySegment, Path } from '@yaltaan/core/path';
 import { createGraph, type ReadableNode } from '@yaltaan/core/reactive';
 import { array, createForm, field, group } from '@yaltaan/form';
 import { allOrNone, anyElement, checkRules, each, requiredIf, requiredPaths, unique, type Rule } from '@yaltaan/rules';
-import { CallbackError, declareAdversarial, fc, HostileError, type Callback } from '@yaltaan/testing';
+import { CallbackError, declareAdversarial, fc, HostileError, isRefusedName, type Callback } from '@yaltaan/testing';
 
 import { fromNode, signalsOf, validateRules } from './index.ts';
 
@@ -52,6 +52,17 @@ getTestBed().initTestEnvironment(BrowserTestingModule, platformBrowserTesting())
 TestBed.configureTestingModule({ providers: [{ provide: RendererFactory2, useValue: null }] });
 const environment = TestBed.inject(EnvironmentInjector);
 const child = (): EnvironmentInjector => createEnvironmentInjector([], environment);
+/** A check of drawn values with an injector of its own: a form made in that of the tests stays as long as they do. */
+const inChild =
+  <Drawn extends unknown[]>(check: (injector: EnvironmentInjector, ...drawn: Drawn) => void) =>
+  (...drawn: Drawn): void => {
+    const injector = child();
+    try {
+      check(injector, ...drawn);
+    } finally {
+      injector.destroy();
+    }
+  };
 
 // A field of Angular's tree, and a node of the form or the view of one, walked by key: the generated models decide
 // their shape, which no static type follows.
@@ -369,7 +380,7 @@ const initial = (): Company => ({
   ],
 });
 const isEmpty = (value: unknown): boolean => value === '' || value === undefined || value === null;
-const threeForms = () => {
+const threeForms = (injector = environment) => {
   const handModel = signal(initial());
   const hand = form(
     handModel,
@@ -392,10 +403,10 @@ const threeForms = () => {
         ),
       );
     },
-    { injector: environment },
+    { injector },
   );
   const bridgeModel = signal(initial());
-  const bridge = form(bridgeModel, (at) => validateRules(at, rulesOf('bridge')), { injector: environment });
+  const bridge = form(bridgeModel, (at) => validateRules(at, rulesOf('bridge')), { injector });
   const yaltaan = createForm(
     group(
       {
@@ -469,54 +480,61 @@ const readAll = ({ hand, bridge, yaltaan }: ReturnType<typeof threeForms>): void
 
 test('validateRules places what the form places, and checks a rule again only when a value it reads changes', () => {
   fc.assert(
-    fc.property(fc.array(ruleWrite, { maxLength: 15 }), (writes) => {
-      const forms = threeForms();
-      const { hand, handModel, bridge, bridgeModel, yaltaan } = forms;
-      readAll(forms);
-      for (const { keys, value } of writes) {
-        const before = valueAt(bridgeModel(), keys);
-        if (keys.length === 3 && (keys[1] as number) >= bridgeModel().contacts.length) {
-          continue;
-        }
-        const bridgeBefore = { ...counts.bridge };
-        if (!Object.is(before, value)) {
-          bridgeModel.update((model) => written(model, keys, value));
-          handModel.update((model) => written(model, keys, value));
-          keys
-            .reduce<Node>(
-              (node, key) => (typeof key === 'number' ? node.items!.get()[key]! : node.children![key]!),
-              nodeOf(yaltaan),
-            )
-            .set(value);
-        }
-        TestBed.tick();
+    fc.property(
+      fc.array(ruleWrite, { maxLength: 15 }),
+      inChild((injector, writes) => {
+        const forms = threeForms(injector);
+        const { hand, handModel, bridge, bridgeModel, yaltaan } = forms;
         readAll(forms);
-        for (const [node, tree] of pairs(nodeOf(yaltaan), treeOf(bridge))) {
-          const where = JSON.stringify(node.path);
-          const shown = kinds(tree()).filter((kind) => kind !== 'app.placed');
-          assert.deepEqual(shown.sort(), codes(node).sort(), `errors of ${where}`);
-          assert.equal(tree().required(), stateOf(node, 'required').get(), `required of ${where}`);
-        }
-        const named = labels(treeOf(bridge), bridgeModel());
-        assert.deepEqual(
-          bridge()
-            .errorSummary()
-            .filter((error) => error.kind === 'app.placed')
-            .map((error) => named.get(error.fieldTree)),
-          bridgeModel().country === 'DE' ? [landing(bridgeModel(), ['contacts', 0, 'email'])] : [],
-        );
-        assert.equal(hand.siren().required(), bridge.siren().required());
-        const changed = !Object.is(before, value);
-        for (const [name, points] of Object.entries(POINTS)) {
-          const reads = changed && points.some((point) => point.every((key, index) => keys[index] === key));
-          assert.equal(counts.bridge[name]! > bridgeBefore[name]!, reads, `${name} checked again on ${keys.join('.')}`);
-          if (`${name}.required` in counts.bridge) {
-            const again = counts.bridge[`${name}.required`]! > bridgeBefore[`${name}.required`]!;
-            assert.equal(again, reads, `${name} required again on ${keys.join('.')}`);
+        for (const { keys, value } of writes) {
+          const before = valueAt(bridgeModel(), keys);
+          if (keys.length === 3 && (keys[1] as number) >= bridgeModel().contacts.length) {
+            continue;
+          }
+          const bridgeBefore = { ...counts.bridge };
+          if (!Object.is(before, value)) {
+            bridgeModel.update((model) => written(model, keys, value));
+            handModel.update((model) => written(model, keys, value));
+            keys
+              .reduce<Node>(
+                (node, key) => (typeof key === 'number' ? node.items!.get()[key]! : node.children![key]!),
+                nodeOf(yaltaan),
+              )
+              .set(value);
+          }
+          TestBed.tick();
+          readAll(forms);
+          for (const [node, tree] of pairs(nodeOf(yaltaan), treeOf(bridge))) {
+            const where = JSON.stringify(node.path);
+            const shown = kinds(tree()).filter((kind) => kind !== 'app.placed');
+            assert.deepEqual(shown.sort(), codes(node).sort(), `errors of ${where}`);
+            assert.equal(tree().required(), stateOf(node, 'required').get(), `required of ${where}`);
+          }
+          const named = labels(treeOf(bridge), bridgeModel());
+          assert.deepEqual(
+            bridge()
+              .errorSummary()
+              .filter((error) => error.kind === 'app.placed')
+              .map((error) => named.get(error.fieldTree)),
+            bridgeModel().country === 'DE' ? [landing(bridgeModel(), ['contacts', 0, 'email'])] : [],
+          );
+          assert.equal(hand.siren().required(), bridge.siren().required());
+          const changed = !Object.is(before, value);
+          for (const [name, points] of Object.entries(POINTS)) {
+            const reads = changed && points.some((point) => point.every((key, index) => keys[index] === key));
+            assert.equal(
+              counts.bridge[name]! > bridgeBefore[name]!,
+              reads,
+              `${name} checked again on ${keys.join('.')}`,
+            );
+            if (`${name}.required` in counts.bridge) {
+              const again = counts.bridge[`${name}.required`]! > bridgeBefore[`${name}.required`]!;
+              assert.equal(again, reads, `${name} required again on ${keys.join('.')}`);
+            }
           }
         }
-      }
-    }),
+      }),
+    ),
     { numRuns: RUNS },
   );
 });
@@ -589,17 +607,20 @@ const errorsWhereTheyLand = (rules: readonly Rule[], bridge: Tree, value: unknow
 
 test('validateRules reads through values absent, null or no object, then objects again', () => {
   fc.assert(
-    fc.property(fc.array(nullable, { minLength: 1, maxLength: 6 }), (models) => {
-      for (const rules of [nullableRules, readUnderBilling, placedUnderBilling]) {
-        const model: WritableSignal<unknown> = signal(models[0]);
-        const bridge = form(model, (at) => validateRules(at, rules), { injector: environment });
-        for (const value of models) {
-          model.set(value);
-          TestBed.tick();
-          errorsWhereTheyLand(rules, treeOf(bridge), value);
+    fc.property(
+      fc.array(nullable, { minLength: 1, maxLength: 6 }),
+      inChild((injector, models) => {
+        for (const rules of [nullableRules, readUnderBilling, placedUnderBilling]) {
+          const model: WritableSignal<unknown> = signal(models[0]);
+          const bridge = form(model, (at) => validateRules(at, rules), { injector });
+          for (const value of models) {
+            model.set(value);
+            TestBed.tick();
+            errorsWhereTheyLand(rules, treeOf(bridge), value);
+          }
         }
-      }
-    }),
+      }),
+    ),
     { numRuns: RUNS },
   );
 });
@@ -686,11 +707,11 @@ test('validateRules follows keyed elements that move, by the index the rule give
       fc.array(product, { minLength: 4, maxLength: 4 }),
       fc.array(fc.constantFrom('a', 'b', 'c', 'd'), { maxLength: 4 }),
       fc.constantFrom({}, { resolveKey }),
-      (keys, values, order, options) => {
+      inChild((injector, keys, values, order, options) => {
         const list = keys.map((key, index) => ({ key, ...values[index]! }));
         const model = signal({ products: list });
         const bridge = form(model, (at) => validateRules(at, productRules, options), {
-          injector: environment,
+          injector,
         });
         const yaltaan = createForm(
           group({ products: array(productNode(), { ...keyed, initial: list }) }, { rules: productRules }),
@@ -703,7 +724,7 @@ test('validateRules follows keyed elements that move, by the index the rule give
         yaltaan.children.products.set(moved);
         TestBed.tick();
         sameAsTheForm(yaltaan, bridge);
-      },
+      }),
     ),
     { numRuns: RUNS },
   );
@@ -711,27 +732,31 @@ test('validateRules follows keyed elements that move, by the index the rule give
 
 test('rules on each item of a list, and on a group below the root, compare the paths of their own fields', () => {
   fc.assert(
-    fc.property(fc.array(product, { maxLength: 4 }), fc.constantFrom('', 'C-1'), (values, number) => {
-      const list = values.map((value, index) => ({ key: String(index), ...value }));
-      const itemRules = [requiredIf({ reads: [['taxable']], when: (taxable) => taxable === true }, [['vatRate']])];
-      const contractRules = [allOrNone([['number'], ['signedOn']])];
-      const model = signal({ products: list, contract: { number, signedOn: '' } });
-      const bridge = form(
-        model,
-        (at) => {
-          applyEach(at.products, (item) => validateRules(item, itemRules));
-          validateRules(at.contract, contractRules);
-        },
-        { injector: environment },
-      );
-      const yaltaan = createForm(
-        group({
-          products: array(group(productNode().children, { rules: itemRules }), { initial: list }),
-          contract: group({ number: field(number), signedOn: field('') }, { rules: contractRules }),
-        }),
-      );
-      sameAsTheForm(yaltaan, bridge);
-    }),
+    fc.property(
+      fc.array(product, { maxLength: 4 }),
+      fc.constantFrom('', 'C-1'),
+      inChild((injector, values, number) => {
+        const list = values.map((value, index) => ({ key: String(index), ...value }));
+        const itemRules = [requiredIf({ reads: [['taxable']], when: (taxable) => taxable === true }, [['vatRate']])];
+        const contractRules = [allOrNone([['number'], ['signedOn']])];
+        const model = signal({ products: list, contract: { number, signedOn: '' } });
+        const bridge = form(
+          model,
+          (at) => {
+            applyEach(at.products, (item) => validateRules(item, itemRules));
+            validateRules(at.contract, contractRules);
+          },
+          { injector },
+        );
+        const yaltaan = createForm(
+          group({
+            products: array(group(productNode().children, { rules: itemRules }), { initial: list }),
+            contract: group({ number: field(number), signedOn: field('') }, { rules: contractRules }),
+          }),
+        );
+        sameAsTheForm(yaltaan, bridge);
+      }),
+    ),
     { numRuns: RUNS },
   );
 });
@@ -1058,7 +1083,7 @@ declareAdversarial(SUBPATH, 'signalsOf', {
       }
     }),
   unicode: (text) => {
-    const key = ['__proto__', 'constructor', 'prototype'].includes(text) ? 'x' : text || 'x';
+    const key = isRefusedName(text) ? 'x' : text || 'x';
     const injector = child();
     const view = viewOf(signalsOf(createForm(group({ [key]: field(text) })), { injector }));
     assert.equal(signalOf(view.children[key]!, 'raw')(), text);
@@ -1123,7 +1148,7 @@ declareAdversarial(SUBPATH, 'validateRules', {
     ),
   unicode: (text) =>
     within((injector) => {
-      const key = ['__proto__', 'constructor', 'prototype'].includes(text) ? 'x' : text || 'x';
+      const key = isRefusedName(text) ? 'x' : text || 'x';
       const model = signal<Values>({ [key]: '', other: 'filled' });
       const rule = allOrNone([[key], ['other']]);
       const bridge = form(model, (at) => validateRules(at, [rule]), { injector });

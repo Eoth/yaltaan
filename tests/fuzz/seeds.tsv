@@ -1,0 +1,4 @@
+# Runs that found something, played first by scripts/fuzz.ts: each has its test too, which holds the input itself.
+file	seed	factor	found
+packages/form/src/index.test.ts	787275208	20	the test of createForm named a field "prototype", which a group refuses
+packages/schema/src/index.test.ts	2122420533	20	the test of object declared a field "__proto__", which object refuses

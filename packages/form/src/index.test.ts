@@ -7,7 +7,14 @@ import type { Issue } from '@yaltaan/core/issue';
 import { createGraph } from '@yaltaan/core/reactive';
 import type { Result } from '@yaltaan/core/result';
 import { number, object, picklist, string, type StandardResult, type StandardSchema } from '@yaltaan/schema';
-import { assertScales, type Callback, CallbackError, declareAdversarial, HostileError } from '@yaltaan/testing';
+import {
+  assertScales,
+  type Callback,
+  CallbackError,
+  declareAdversarial,
+  HostileError,
+  isRefusedName,
+} from '@yaltaan/testing';
 import * as v from 'valibot';
 
 import { createForm, field, group, type FormNode } from './index.ts';
@@ -780,7 +787,8 @@ declareAdversarial(SUBPATH, 'createForm', {
       form.set(value as never);
     }),
   unicode: (text) => {
-    const form = createForm(group({ [text === '__proto__' ? 'x' : text || 'x']: field(text) }));
+    const name = text === '' || isRefusedName(text) ? 'x' : text;
+    const form = createForm(group({ [name]: field(text) }));
     assert.deepEqual(Object.values(form.raw.get()), [text]);
   },
   callbacks: (callback: Callback) => {
@@ -825,7 +833,7 @@ declareAdversarial(SUBPATH, 'group', {
   structures: (value) => ownErrorOnly(() => void group(value as never)),
   hostile: (value) => ownErrorOnly(() => void group({ a: field(0) }, value as never)),
   unicode: (text) => {
-    if (!['__proto__', 'constructor', 'prototype'].includes(text)) {
+    if (!isRefusedName(text)) {
       assert.deepEqual(Object.keys(group({ [text]: field(0) }).children), [text]);
     }
   },

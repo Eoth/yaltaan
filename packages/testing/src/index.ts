@@ -11,7 +11,7 @@ export { CATEGORY_NAMES, type Category, type CategoryName, type Drawn, type Name
 export { outcomeOfPromise, TestClock, turn, type Outcome } from './clock.ts';
 export { assertCovers } from './coverage.ts';
 export { declareAdversarial, type Check, type Coverage, type Declaration, type DeclareOptions } from './declare.ts';
-export { HostileError } from './hostile.ts';
+export { HostileError, isRefusedName } from './hostile.ts';
 export { drawnIterator, outcomeOf, sourceOf, type DrawnIterator } from './iterators.ts';
 export { createJudge, type Comparison, type Difference, type Judge } from './judge.ts';
 export { constructorsOf, drawnPair, NATIVE_DATA, type NativeData } from './natives.ts';

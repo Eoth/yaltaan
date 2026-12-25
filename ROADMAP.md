@@ -29,7 +29,7 @@ Outillage de développement (empreinte installée, à ne laisser croître que pa
 
 Une version utilisable d'abord (décision du 2026-10-23, §3) : la 0.1.0 livre `@yaltaan/core`, les utilitaires que les équipes recodent, sur les contrats de §5 d'`ARCHITECTURE.md` ; la 0.2.0 ajoute schéma et règles, validés sur le formulaire pilote ; la 0.3.0 le formulaire et Angular. L'outillage qui reste attend d'être utile. Ces versions sont des jalons de travail : **rien n'est publié avant la v1** (décision du 2026-11-02, §3). Les contrats se gèlent après le pilote (T2.7), pas avant. Une itération peut prendre deux tickets S ou M d'un même domaine.
 
-**Avancement** : 99 étapes closes sur 137 ; prochaine : T2.10 ; premiers tickets que rien ne retient : T0.9, T3.6 a, T3.8.
+**Avancement** : 100 étapes closes sur 137 ; prochaine : T2.10 ; premiers tickets que rien ne retient : T0.9, T3.6 a, T3.8.
 
 | # | Lot | Tickets, dans l'ordre | Avancement | Sortie |
 |---|---|---|---|---|
@@ -43,7 +43,7 @@ Une version utilisable d'abord (décision du 2026-10-23, §3) : la 0.1.0 livre `
 | 8 | 4 — Temporal (suite) | T4.4, T4.8 | 0 / 2 clos ; prochain : T4.4 | Codecs des types Temporal, après T5.2 ; second polyfill. |
 | 9 | 5 — Schéma et règles complets | T5.1 a, b, T5.2, T5.3, T5.4, T5.5, T5.6, T5.7, T5.8, T5.9 | 2 / 10 clos ; prochain : T5.1 a | Interopérabilité Standard Schema vérifiée avec au moins deux moteurs tiers. |
 | 10 | 6 — Formulaire complet (si go) | T6.1, T6.2, T6.3, T6.4, T6.5, T6.6, T6.7, T6.8, T6.9 | 0 / 9 clos ; prochain : T6.1 | Second projet pilote. |
-| 11 | 7 — Durcissement | T0.11, T0.12, T7.1, T7.2, T7.3, T7.6, T1.8, T7.4, T7.5, T0.23 | 3 / 10 clos ; prochain : T7.1 | 1.0 = uniquement des modules `@stable`. |
+| 11 | 7 — Durcissement | T0.11, T0.12, T7.1, T7.2, T7.3, T7.6, T1.8, T7.4, T7.5, T0.23 | 4 / 10 clos ; prochain : T7.2 | 1.0 = uniquement des modules `@stable`. |
 
 `core/async` et `core/cache` (`ARCHITECTURE.md` §7.6, §7.7) n'avaient pas de phase : ils entrent au lot 3 (T3.7, T3.8). La validation asynchrone du formulaire n'en a pas eu besoin (T2.4 c, ADR 0045 : un délai qui respecte le signal suffit à attendre) : T3.7 a reste au lot 3.
 
@@ -345,13 +345,6 @@ Une décision de produit (nom, licence, API publique, contrat transverse, exclus
 
 ### Lot 7 — Durcissement vers 1.0
 
-#### T7.1 — Fuzz continu
-- **Pourquoi** : les parseurs (chemins, nombres, dates, schémas) lisent des entrées non fiables.
-- **Faire** : campagne de fuzz planifiée en CI sur chaque parseur, graines rejouables committées.
-- **Où** : `.github/workflows/`, `tests/fuzz/`.
-- **Accepté si** : une graine qui fait échouer un parseur devient un test de non-régression.
-- **Taille** M · **Prio** P1
-
 #### T7.2 — Documentation complète
 - **Pourquoi** : « ce que ça ne fait pas » est aussi utile que l'API.
 - **Faire** : référence générée (T0.6), guides par domaine (amorcés en anglais et en français dans `docs/guide/`, tenus à jour par chaque ticket, §8 ; reste : un guide par paquet au-delà de `core`), recettes (formateur d'issues livré ; résolution de locale, configuration), équivalents natifs documentés.
@@ -506,3 +499,4 @@ Une ligne par ticket : `identifiant — commit — résultat mesuré — itérat
 | T0.11 | `ci: look for vulnerable dependencies and secrets with scanners shown to refuse` | `scripts/check-supply-chain.sh` : osv-scanner sur le verrou (91 paquets, aucun avis) et gitleaks sur chaque commit de chaque branche, en deux jobs de la CI, à chaque poussée et chaque semaine ; chacun refuse d'abord un cas planté (lodash 4.17.11, une clé AWS qu'un second commit retire), sans quoi le contrôle est rouge : vu avec un scanner qui ne trouve rien et un autre qui plante. CodeQL et Dependabot ajoutés (§3). Le premier passage de ces trois-là sur GitHub se lit après la poussée. | 0,25 (S) |
 | T7.6 | `docs(adr): lower the budget of the ten primitives to what a size pass measured` | ADR 0079 : quinze réécritures mesurées une à une. Celles qui ne changent aucun comportement rapportent 2 octets au mieux, et regrouper une expression répétée en coûte 3 à 18, brotli l'écrivant déjà en deux ou trois : le code reste tel quel. Le scénario était passé de 1 472 / 1 466 à 1 431 / 1 430 octets par les correctifs d'avant ; budget abaissé de 1 480 à 1 440. | 0,25 (M) |
 | T0.12 | `test(verify): name in the roadmap the first tickets that nothing holds` | La ligne d'avancement de §2, déjà calculée depuis §9 et refusée par la porte si elle est périmée, nomme les trois premiers tickets dont tout ce qu'ils attendent est fait : `Dépend de` lu ticket par ticket, un ADR encore `proposed` retient ceux qui le citent, une condition que rien ici ne vérifie aussi. Pas de second tableau en tête du fichier : deux décomptes devraient s'accorder. | 0,3 (S) |
+| T7.1 | `test(verify): draw the laws of the packages on new inputs, once a week` | `scripts/fuzz.ts` rejoue les fichiers de test qui tirent leurs cas, lecteurs de textes et de valeurs extérieures d'abord, vingt fois plus de tirages qu'à un commit et des graines jamais vues : les cibles sont les lois et leurs juges externes déjà écrits, pas un second jeu de règles. Un échec donne la commande qui le rejoue ; l'entrée réduite devient un test et la graine une ligne de `tests/fuzz/seeds.tsv`, rejouée d'abord. Vu rouge sur un défaut d'une entrée sur 2 000 et sur une boucle sans fin, arrêtée à 900 s de calcul comptées par le système. Première campagne, 90 passages des 45 fichiers : rien dans les paquets, trois défauts dans des tests, corrigés : deux prenaient pour nom de champ un texte tiré que `group` ou `object` refuse (`prototype`, `__proto__`), et quatre lois du pont Angular gardaient chaque formulaire tiré (436 Mo à la fin du fichier → 89). Passage planifié chaque samedi, à lire après la poussée. | 0,5 (M) |

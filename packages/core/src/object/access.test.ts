@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { assertType, CallbackError, declareAdversarial, fc, HostileError, type Equal } from '@yaltaan/testing';
+import {
+  assertType,
+  CallbackError,
+  declareAdversarial,
+  fc,
+  HostileError,
+  isRefusedName,
+  type Equal,
+} from '@yaltaan/testing';
 
 import type { FoundAt, Path, ValidPath } from '../path/index.ts';
 import type { Result } from '../result/index.ts';
@@ -701,7 +709,7 @@ for (const name of ['get', 'has', 'set', 'update', 'remove'] as const) {
       assert.deepEqual(get(value, [text]), { ok: true, value: 1 });
       assert.equal(has(value, [text.normalize('NFD')]), text === text.normalize('NFD'));
       const written = set(value, [text], 2);
-      if (['__proto__', 'constructor', 'prototype'].includes(text)) {
+      if (isRefusedName(text)) {
         assert.equal(!written.ok && written.error.code, 'path.forbidden_segment');
       } else {
         assert.deepEqual(written, { ok: true, value: { [text]: 2 } });

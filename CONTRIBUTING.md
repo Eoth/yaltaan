@@ -40,6 +40,7 @@ A verdict from an in-house checker counts only once a second, independent method
 - Levels, as their tooling arrives:
   - unit tests for every public export, nominal and boundary cases;
   - property-based tests, with fast-check imported from `@yaltaan/testing`, for everything with an invariant (parsers, codecs, dates, paths, diff): the invariants written in [ARCHITECTURE.md](ARCHITECTURE.md) are tests, not intentions, and a race found becomes a test replayable from its seed;
+  - the same properties on inputs never drawn before, once a week and by hand (`node scripts/fuzz.ts --minutes 10 core/src/path`): what fails prints the command that plays it again; the input, shrunk, becomes a test of the package, and the seed a line of `tests/fuzz/seeds.tsv`;
   - type tests: the inference expected, and the compilation errors expected with `@ts-expect-error`, their messages read for clarity;
   - faults planted in the code of `@yaltaan/core` (`node scripts/mutate.ts`, [ADR 0059](docs/adr/0059-mutation-testing-in-house.md)): each turns a test red, or has its line in `tests/mutation/` with the reason why none can. `--since <commit>` judges the modules changed, a regular expression on `<file>:<line>` a part of one, and `--lines` prints the lines to complete;
   - bundle checks: import leaks between packages, side effects, size budgets;

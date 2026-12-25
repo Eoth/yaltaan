@@ -537,6 +537,8 @@ Each public export that runs (a function, a constant that can be called, a class
 
 With fast-check, where applicable: idempotence, round trip, inverse, conservation, absence of mutation, determinism, stability, associativity, commutativity, monotonicity, consistency with the platform and between equivalent APIs. The invariants listed in §7 are tests, not intentions. A function with an equivalent in es-toolkit is also run beside it on the same generated inputs, from its first test ([ADR 0022](docs/adr/0022-es-toolkit-as-a-differential-judge.md)): every disagreement is a defect or a difference the module documents, which the judge reads and checks. A schema of `@yaltaan/schema` is judged the same way against valibot, on generated schemas and inputs ([ADR 0031](docs/adr/0031-judges-of-the-schema.md)). The Temporal implementations `@yaltaan/temporal` stands on are judged by the official test262 suite, each result recorded and replayed ([ADR 0035](docs/adr/0035-test262-judge.md)).
 
+The same laws are the targets of the weekly fuzzing campaign, the readers of untrusted texts and values first: each draws many more inputs than on a commit, from seeds never tried (`scripts/fuzz.ts`). What it finds becomes a test that holds the input, and its seed is kept and played again.
+
 ### 10.3 Race tests
 
 Clock and scheduling are injectable; async interleavings are explored with fast-check's `fc.scheduler()`. A race that is found becomes a test, replayable from its seed.
