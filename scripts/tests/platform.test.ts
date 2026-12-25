@@ -88,6 +88,9 @@ test('what is Widely available, the types, and the fields of what the platform g
     'export const own = (value: { map: () => number }) => value.map();',
     'export const signal = () => AbortSignal.any([AbortSignal.timeout(1)]);',
     "export const own = { ['startViewTransition']: 1, 'try': 2 };",
+    'export const step = (from: Iterator<number>) => (from.return?.(), from.next().done);',
+    'export const later = async (from: AsyncIterator<number>) => (await from.next()).value;',
+    "export const hear = (signal: AbortSignal, end: () => void) => signal.addEventListener('abort', end);",
   ];
   const files = Object.fromEntries(accepted.map((source, index) => [`packages/core/src/plain-${index}.ts`, source]));
   const peer = { 'packages/temporal/src/planted.ts': 'export const today = () => Temporal.Now.plainDateISO();' };

@@ -36,7 +36,7 @@ for (const [key, work] of Object.entries(scales.works)) {
   });
   for (const { before, call } of [...sizes, ...sizes]) {
     before?.();
-    call();
+    await call();
   }
   for (let round = 0; round < Number(rounds); round++) {
     for (const { before, call } of sizes) {
@@ -45,7 +45,11 @@ for (const [key, work] of Object.entries(scales.works)) {
       collect({ type: 'minor' });
       collect({ type: 'minor' });
       os.getPriority();
-      call();
+      const given = call();
+      // What a call does later is its own as well; one that ends at once is not made to wait.
+      if (given instanceof Promise) {
+        await given;
+      }
       os.getPriority();
     }
   }

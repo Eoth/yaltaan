@@ -4,6 +4,8 @@
 scenario	compile	run
 references/es-toolkit-compat-omit	123.2	1.0
 references/es-toolkit-is-equal	49.2	0.8
+references/es-toolkit-lazy	13.8	0.5
+references/es-toolkit-map-async	21.3	2.6
 references/es-toolkit-omit	8.3	0.7
 references/es-toolkit-ten-primitives	31.8	0.7
 references/es-toolkit-to-path	19.4	0.7
@@ -13,6 +15,8 @@ references/valibot-login	45.0	29.6
 yaltaan/angular-adapter	52.5	0.6
 yaltaan/core-equal	53.3	0.6
 yaltaan/core-issue	16.0	0.5
+yaltaan/core-lazy	29.4	0.5
+yaltaan/core-map-concurrent	55.7	2.3
 yaltaan/core-omit	21.4	0.5
 yaltaan/core-parse-path	19.1	0.8
 yaltaan/core-reactive	38.3	2.8

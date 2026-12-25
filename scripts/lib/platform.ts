@@ -262,8 +262,13 @@ export function usesIn(root: string, files: readonly string[]): readonly Use[] {
   return uses;
 }
 
-/** What has no key of its own: the fields of a record that a function of the platform gives, there when it is. */
-const FIELDS = /^(?:ArrayLike|PropertyDescriptor|Intl\.SegmentData|RegExpExecArray)\.\w+$|\.prototype$/;
+/**
+ * What has no key of its own: the fields of a record that a function of the platform gives, there when it is, and the
+ * methods an iterator answers to, as old as the loops and the generators that call them.
+ */
+const FIELDS =
+  /^(?:ArrayLike|PropertyDescriptor|Intl\.SegmentData|RegExpExecArray|Iterator\w+Result)\.\w+$|\.prototype$/;
+const PROTOCOL = /^(?:Async)?Iterator\.(?:next|return|throw)$/;
 
 /** The keys a name of the declarations of TypeScript can have. */
 function keysOf(name: string): readonly string[] {
@@ -271,6 +276,8 @@ function keysOf(name: string): readonly string[] {
     .replace(/^global\./, '')
     .replace(/^CallableFunction\b/, 'Function')
     .replace(/^IteratorObject\b/, 'Iterator')
+    // Declared again on each target of events, with the events it sends.
+    .replace(/^\w+(?=\.(?:add|remove)EventListener$)/, 'EventTarget')
     .replace(/^Readonly(?=(?:Array|Map|Set)\b)/, '')
     .replace(/Constructor\b/, '')
     .replace(/\[Symbol\.(\w+)\]/, '@@$1');
@@ -284,7 +291,7 @@ const isPeer = ({ name, file }: Use): boolean => /^Temporal\b/.test(name) && fil
 export function judgeUses(uses: readonly Use[], { version, statuses }: Platform): readonly string[] {
   const found = new Map<string, string>();
   for (const use of uses) {
-    if (isPeer(use) || FIELDS.test(use.name) || found.has(use.name)) {
+    if (isPeer(use) || FIELDS.test(use.name) || PROTOCOL.test(use.name) || found.has(use.name)) {
       continue;
     }
     const status = keysOf(use.name)

@@ -136,6 +136,46 @@ export interface KeyOptions {
 | `@since` | 0.1 |
 | `@experimental` | yes |
 
+### `MapConcurrentOptions`
+
+A type.
+
+How many calls run at once, and what stops them.
+
+```ts
+export interface MapConcurrentOptions {
+    /** The most calls that run at once, a whole number from 1. */
+    readonly concurrency: number;
+    /** An `AbortSignal`: aborted, it ends the iteration at once with its `reason`, whatever runs then. */
+    readonly signal?: Signal | undefined;
+}
+```
+
+| Contract | Value |
+|---|---|
+| `@since` | 0.1 |
+| `@experimental` | yes |
+
+### `MapContext`
+
+A type.
+
+What the mapper is given beside the element.
+
+```ts
+export interface MapContext {
+    /** The place of the element, from 0. */
+    readonly index: number;
+    /** An `AbortSignal`, aborted when the iteration stops before this call has answered; made when read, for it alone. */
+    readonly signal: Signal;
+}
+```
+
+| Contract | Value |
+|---|---|
+| `@since` | 0.1 |
+| `@experimental` | yes |
+
 ### `Page`
 
 A type.
@@ -204,6 +244,86 @@ export type SortKey = number | bigint | boolean | string | null | undefined;
 |---|---|
 | `@since` | 0.1 |
 | `@experimental` | yes |
+
+### `WindowsOptions`
+
+A type.
+
+What `windows` gives of a source shorter than a window.
+
+```ts
+export interface WindowsOptions {
+    /** Nothing (`'only-full'`, the default), or one window of all its elements (`'allow-partial'`). */
+    readonly undersized?: 'only-full' | 'allow-partial' | undefined;
+}
+```
+
+| Contract | Value |
+|---|---|
+| `@since` | 0.1 |
+| `@experimental` | yes |
+
+### `ZipLongestOptions`
+
+A type.
+
+`zip` goes on to the end of the longest source, and puts in the place of each that has ended the element of `padding` at its position, or `undefined`.
+
+```ts
+export interface ZipLongestOptions<P extends readonly unknown[] = readonly []> {
+    readonly mode: 'longest';
+    readonly padding?: Readonly<P> | undefined;
+}
+```
+
+| Contract | Value |
+|---|---|
+| `@since` | 0.1 |
+| `@experimental` | yes |
+
+### `ZipOptions`
+
+A type.
+
+Where `zip` stops: with the shortest source, the others closed (the default), or where all end at once, any other length a `TypeError`.
+
+```ts
+export interface ZipOptions {
+    readonly mode?: 'shortest' | 'strict' | undefined;
+}
+```
+
+| Contract | Value |
+|---|---|
+| `@since` | 0.1 |
+| `@experimental` | yes |
+
+### `chunks`
+
+A function.
+
+The elements by groups of `size`, in order; the last group holds what is left. Lazy: the elements are read as the groups are asked for, and the source is closed when the iteration stops early.
+
+```ts
+export declare function chunks<T>(items: Iterable<T>, size: number): Generator<T[], undefined, undefined>;
+```
+
+| Contract | Value |
+|---|---|
+| `@pure` | yes |
+| `@sharing` | structural |
+| `@complexity` | O(n) (n = elements read) |
+| `@throws` | TypeError when `size` is not an integer, or `items` is not iterable |
+| `@throws` | RangeError when `size` is not from 1 to 4,294,967,295 |
+| `@throws` | what the iteration throws, unchanged, at the group that needs the element |
+| `@since` | 0.1 |
+| `@experimental` | yes |
+
+**Example**
+
+```ts
+[...chunks([1, 2, 3, 4, 5], 2)] // [[1, 2], [3, 4], [5]]
+```
 
 ### `countBy`
 
@@ -307,6 +427,34 @@ export declare function intersectionBy<T, U>(items: Iterable<T>, others: Iterabl
 
 ```ts
 intersectionBy([{ id: 1 }, { id: 2 }], [{ id: 2 }], (item) => item.id)
+```
+
+### `mapConcurrent`
+
+A function.
+
+What `mapper` answers for each element, in the order of the elements, with at most `concurrency` calls at a time. Lazy: the source is read and calls start while a result is asked for, and nothing before the first one is. An iteration that stops before the end, by its reader, a failure or `signal`, aborts the signal of the calls that run and closes the source. `signal` is what stops a wait: a reader that asks to stop while a result is awaited gets that result first, as from every asynchronous generator.
+
+```ts
+export declare function mapConcurrent<T, U>(items: Iterable<T> | AsyncIterable<T>, mapper: (item: T, context: MapContext) => U, options: MapConcurrentOptions): AsyncGenerator<Awaited<U>, undefined, undefined>;
+```
+
+| Contract | Value |
+|---|---|
+| `@pure` | yes |
+| `@sharing` | none |
+| `@complexity` | O(n) (n = elements read), and O(c) memory (c = `concurrency`) |
+| `@throws` | TypeError when `items` is not iterable, `mapper` is not a function or `signal` is not an `AbortSignal` |
+| `@throws` | RangeError when `concurrency` is not a whole number from 1 |
+| `@throws` | what the source or `mapper` throws or rejects with, unchanged, when the result is asked for |
+| `@throws` | the reason of `signal`, once it is aborted |
+| `@since` | 0.1 |
+| `@experimental` | yes |
+
+**Example**
+
+```ts
+for await (const page of mapConcurrent(urls, (url) => fetch(url), { concurrency: 4 })) {}
 ```
 
 ### `maxBy`
@@ -492,6 +640,65 @@ export declare function uniqueBy<T>(items: Iterable<T>, key: (item: T, index: nu
 
 ```ts
 uniqueBy([1.2, 1.7, 2.1], Math.floor)
+```
+
+### `windows`
+
+A function.
+
+Each run of `size` neighbours, in order, the next starting one element further. Lazy, as `chunks` is.
+
+```ts
+export declare function windows<T>(items: Iterable<T>, size: number, options?: WindowsOptions): Generator<T[], undefined, undefined>;
+```
+
+| Contract | Value |
+|---|---|
+| `@pure` | yes |
+| `@sharing` | structural |
+| `@complexity` | O(n × s) (n = elements read, s = `size`) |
+| `@throws` | TypeError when `size` is not an integer, `undersized` is unknown, or `items` is not iterable |
+| `@throws` | RangeError when `size` is not from 1 to 4,294,967,295 |
+| `@throws` | what the iteration throws, unchanged, at the window that needs the element |
+| `@since` | 0.1 |
+| `@experimental` | yes |
+
+**Example**
+
+```ts
+[...windows([1, 2, 3, 4], 2)] // [[1, 2], [2, 3], [3, 4]]
+```
+
+### `zip`
+
+A function.
+
+The first elements of each source together, then the second ones, and so on: an array for each position, in the order of the sources. Lazy: the sources are read side by side, and those left open are closed when one ends or the iteration stops.
+
+```ts
+export declare function zip<S extends readonly Source[] | readonly []>(iterables: S, options?: ZipOptions): Generator<{
+    -readonly [K in keyof S]: ElementOf<S[K]>;
+}, undefined, undefined>;
+export declare function zip<S extends readonly Source[] | readonly [], P extends readonly unknown[] | readonly [] = readonly []>(iterables: S, options: ZipLongestOptions<P>): Generator<{
+    -readonly [K in keyof S]: ElementOf<S[K]> | PaddingAt<P, K>;
+}, undefined, undefined>;
+```
+
+| Contract | Value |
+|---|---|
+| `@pure` | yes |
+| `@sharing` | structural |
+| `@complexity` | O(n × k) (n = arrays given, k = sources) |
+| `@throws` | TypeError when `iterables` or one of its elements is not an iterable object, or `mode` is unknown |
+| `@throws` | TypeError in strict mode, when a source ends before another |
+| `@throws` | what an iteration throws, unchanged, the other sources closed |
+| `@since` | 0.1 |
+| `@experimental` | yes |
+
+**Example**
+
+```ts
+[...zip([['a', 'b'], [1, 2]])] // [['a', 1], ['b', 2]]
 ```
 
 ## `@yaltaan/core/equal`

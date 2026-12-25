@@ -28,6 +28,10 @@
 //     number
 import { err, ok, type Result } from '../result/index.ts';
 import type { Path } from '../path/index.ts';
+import { checkCount, checkFunction } from './check.ts';
+
+export { chunks, windows, zip, type WindowsOptions, type ZipLongestOptions, type ZipOptions } from './lazy.ts';
+export { mapConcurrent, type MapConcurrentOptions, type MapContext } from './concurrent.ts';
 
 /**
  * The failure of `indexBy`:
@@ -52,12 +56,6 @@ export interface KeyOptions {
 }
 
 type KeyOf = (key: unknown) => unknown;
-
-function checkFunction(name: string, value: unknown): void {
-  if (typeof value !== 'function') {
-    throw new TypeError(`${name}: not a function`);
-  }
-}
 
 function keyOf(options: KeyOptions): KeyOf {
   const { equality = 'SameValueZero' } = options;
@@ -596,12 +594,6 @@ export function topK<T>(items: Iterable<T>, k: number, compare: (a: T, b: T) => 
     first.push(undefined as T);
   }
   return first;
-}
-
-function checkCount(name: string, value: unknown, least: number): void {
-  if (!Number.isSafeInteger(value) || (value as number) < least) {
-    throw new RangeError(`${name}: ${String(value)}`);
-  }
 }
 
 /**

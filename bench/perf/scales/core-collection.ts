@@ -1,8 +1,10 @@
 import {
+  chunks,
   countBy,
   differenceBy,
   indexBy,
   intersectionBy,
+  mapConcurrent,
   maxBy,
   minBy,
   paginate,
@@ -10,8 +12,10 @@ import {
   sortBy,
   topK,
   uniqueBy,
+  windows,
+  zip,
 } from '@yaltaan/core/collection';
-import { names, shuffled, type Scales } from '../scale.ts';
+import { names, readAll, shuffled, type Scales } from '../scale.ts';
 
 const itself = <T>(item: T): T => item;
 const ascending = (a: number, b: number): number => a - b;
@@ -20,6 +24,14 @@ const fallen = (count: number): number[] => shuffled(count).sort((a, b) => b - a
 const scales: Scales = {
   specifier: '@yaltaan/core/collection',
   works: {
+    'chunks: n of O(n)': (n) => {
+      const items = names(n);
+      return () => Array.from(chunks(items, 10));
+    },
+    'chunks: n of O(n): one group': (n) => {
+      const items = names(n);
+      return () => Array.from(chunks(items, n));
+    },
     'countBy: n of O(n)': (n) => {
       const items = names(n);
       return () => countBy(items, itself);
@@ -55,6 +67,14 @@ const scales: Scales = {
     'intersectionBy: n, m of O(n + m)': (n) => {
       const [items, others] = [names(n), names(n)];
       return () => intersectionBy(items, others, itself);
+    },
+    'mapConcurrent: n of O(n)': (n) => {
+      const items = names(n);
+      return () => readAll(mapConcurrent(items, itself, { concurrency: 4 }));
+    },
+    'mapConcurrent: n of O(n): all at once': (n) => {
+      const items = names(n);
+      return () => readAll(mapConcurrent(items, itself, { concurrency: n }));
     },
     'maxBy: n of O(n)': (n) => {
       const items = shuffled(n);
@@ -103,6 +123,26 @@ const scales: Scales = {
     'uniqueBy: n of O(n): one key': (n) => {
       const items = names(n);
       return () => uniqueBy(items, () => 'key');
+    },
+    'windows: n of O(n × s)': (n) => {
+      const items = names(n);
+      return () => Array.from(windows(items, 10));
+    },
+    // A hundred windows at each size, past the width up to which V8 copies an element at a lesser cost.
+    'windows: s of O(n × s)': {
+      from: 2048,
+      at: (s) => {
+        const items = names(100 + s);
+        return () => Array.from(windows(items, s));
+      },
+    },
+    'zip: n of O(n × k)': (n) => {
+      const sources = [names(n), names(n)];
+      return () => Array.from(zip(sources));
+    },
+    'zip: k of O(n × k)': (k) => {
+      const sources = Array.from({ length: k }, () => names(10));
+      return () => Array.from(zip(sources));
     },
   },
 };

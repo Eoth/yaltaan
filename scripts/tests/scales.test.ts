@@ -117,6 +117,12 @@ test('a work counts one call, or one on what this call gives, and nothing beside
   assert.match(besideCall(String(() => (turn > 0 ? form.reset() : form.touch()))) ?? '', /^is not one call/);
   assert.match(besideCall(String(() => turn)) ?? '', /^is not one call/);
   assert.match(besideCall('(unused = other(1)) => use()') ?? '', /^takes a parameter/);
+  for (const reading of ['Array.from(chunks(items, 10))', 'readAll(mapConcurrent(items, itself, options))']) {
+    assert.equal(besideCall(`() => ${reading}`), undefined, reading);
+  }
+  for (const reading of ['Array.from(items, other(1))', 'Array.from(chunks(other(1)))', 'readAll(readAll(use()))']) {
+    assert.match(besideCall(`() => ${reading}`) ?? '', /^calls another function in an argument/, reading);
+  }
   assert.equal(kept, undefined);
 });
 

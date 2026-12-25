@@ -43,6 +43,13 @@ export interface Scales {
   readonly works: Readonly<Record<string, WorkAt | SizedWork>>;
 }
 
+/** Reads to its end what an asynchronous function gives one at a time. */
+export async function readAll(sequence: AsyncIterable<unknown>): Promise<void> {
+  for await (const _ of sequence) {
+    // Read, and left.
+  }
+}
+
 export function names(count: number): string[] {
   return Array.from({ length: count }, (_, index) => `key${index}`);
 }

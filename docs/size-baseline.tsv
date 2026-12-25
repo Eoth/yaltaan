@@ -6,6 +6,10 @@ references/es-toolkit-compat-omit	esbuild	8571	2984	2729	bdea2da161e6a9cc
 references/es-toolkit-compat-omit	rollup	8648	2990	2737	f7bf5163fe907597
 references/es-toolkit-is-equal	esbuild	3369	1311	1183	757100799e57ead7
 references/es-toolkit-is-equal	rollup	3389	1312	1176	91e089bd39a70c39
+references/es-toolkit-lazy	esbuild	745	394	342	ce468863fc7fe0f3
+references/es-toolkit-lazy	rollup	755	398	340	641f277b478008d4
+references/es-toolkit-map-async	esbuild	962	476	420	36de57aa971cae86
+references/es-toolkit-map-async	rollup	966	474	422	a9fbacf830f3f4d1
 references/es-toolkit-omit	esbuild	108	116	90	45d594c53e3c6de1
 references/es-toolkit-omit	rollup	112	116	97	51ad18dd0793fec6
 references/es-toolkit-ten-primitives	esbuild	1665	732	657	66bab324ac6f5d6a
@@ -24,6 +28,10 @@ yaltaan/core-equal	esbuild	3595	1420	1292	f819d8c7f78df44d
 yaltaan/core-equal	rollup	3649	1429	1304	9f39c5e492b2ec6a
 yaltaan/core-issue	esbuild	1072	580	487	4e3e828ba9784eb9
 yaltaan/core-issue	rollup	1096	592	498	7879e301a9213d01
+yaltaan/core-lazy	esbuild	2099	936	855	91f4d850df0820bb
+yaltaan/core-lazy	rollup	2143	945	862	e2c60448d78d1689
+yaltaan/core-map-concurrent	esbuild	3239	1328	1213	a074a5cf45c0aaec
+yaltaan/core-map-concurrent	rollup	3276	1332	1227	c79300ef5df20e76
 yaltaan/core-omit	esbuild	1285	627	562	8391f5e298305129
 yaltaan/core-omit	rollup	1272	618	553	751ed319267ac548
 yaltaan/core-parse-path	esbuild	1260	718	639	b908885c6f439a46
@@ -32,8 +40,8 @@ yaltaan/core-reactive	esbuild	2382	1075	985	9ecfafbc5544ef1f
 yaltaan/core-reactive	rollup	2419	1080	992	7d88684b3393085e
 yaltaan/core-result	esbuild	209	144	122	bc01613afe908f27
 yaltaan/core-result	rollup	209	145	121	c9a07d6a9aeb4b45
-yaltaan/core-ten-primitives	esbuild	3821	1581	1435	79c2476340441f8c
-yaltaan/core-ten-primitives	rollup	3884	1577	1437	ec3a02a890c2cc18
+yaltaan/core-ten-primitives	esbuild	3821	1578	1428	f0f6a696e49f0f73
+yaltaan/core-ten-primitives	rollup	3884	1575	1430	d0374ad8863239e5
 yaltaan/form-array	esbuild	28557	10550	9613	05c2149f3be2e8eb
 yaltaan/form-array	rollup	29006	10617	9669	a6b21f7680624a6c
 yaltaan/form-realistic	esbuild	22051	8355	7616	080b60962ff6244a

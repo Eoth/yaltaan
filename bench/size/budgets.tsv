@@ -6,6 +6,8 @@
 scenario	brotli	basis
 yaltaan/core-equal	1750	references/es-toolkit-is-equal
 yaltaan/core-issue	550	pilot
+yaltaan/core-lazy	900	references/es-toolkit-lazy
+yaltaan/core-map-concurrent	1400	references/es-toolkit-map-async
 yaltaan/core-omit	600	references/es-toolkit-compat-omit
 yaltaan/core-parse-path	750	references/es-toolkit-to-path
 yaltaan/core-result	150	pilot

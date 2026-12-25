@@ -158,9 +158,19 @@ function runs(node: ts.Node): boolean {
   return called || (ts.forEachChild(node, (child) => runs(child) || undefined) ?? false);
 }
 
+/** What reads to its end the sequence a call gives, and has nothing to do when it gives none. */
+const READERS: ReadonlySet<string> = new Set(['Array.from', 'readAll']);
+
+/** The call whose sequence is read to its end, `call(…)` in `Array.from(call(…))`; the expression itself otherwise. */
+function readFrom(at: ts.Expression): ts.Expression {
+  const [sequence, ...others] = ts.isCallExpression(at) && READERS.has(at.expression.getText()) ? at.arguments : [];
+  return sequence !== undefined && others.length === 0 && ts.isCallExpression(sequence) ? sequence : at;
+}
+
 /**
  * What a work counts beside the call it is named after, in the source of the function that is counted; nothing when it
- * is one call, or a call on what this one gives. Anything else would grow in its place, were it to do nothing.
+ * is one call, a call on what this one gives, or the reading of the sequence it gives. Anything else would grow in its
+ * place, were it to do nothing.
  */
 export function besideCall(source: string): string | undefined {
   const file = ts.createSourceFile('work.ts', `(${source.trim()})`, ts.ScriptTarget.ESNext, true);
@@ -176,7 +186,7 @@ export function besideCall(source: string): string | undefined {
   // `(kept = call(…))` keeps what the call gives, for the work done before the next one.
   const keeps =
     ts.isBinaryExpression(body) && body.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isIdentifier(body.left);
-  let at = keeps ? bare(body.right) : body;
+  let at = readFrom(keeps ? bare(body.right) : body);
   const call = at.getText(file);
   do {
     if (!ts.isCallExpression(at)) {
