@@ -577,7 +577,8 @@ An `@experimental` API can change in a minor version; a `@stable` API follows Se
 ## 11. Supply chain and publishing
 
 - Zero third-party runtime dependencies in `core`, `temporal`, `schema`, `rules` and `form`: a package depends only on the packages below it in the graph (§6). The adapters also have peer dependencies on their framework.
-- Lockfile under version control; no Git dependency; licence check; vulnerability scan; secret detection.
+- Lockfile under version control; no Git dependency; licence check.
+- Known vulnerabilities in the lockfile (osv-scanner) and secrets in the whole history (gitleaks) are looked for at every push and once a week, by scanners that first have to refuse something planted (`scripts/check-supply-chain.sh`); CodeQL reads the code and the workflows. Dependabot proposes newer versions once a month, out for a week at least, merged by hand.
 - The repository's `.npmrc` enforces part of this at install time: no dependency lifecycle script runs, versions are saved exactly, nothing is installed from Git, and a version published less than seven days ago is never picked.
 - Publishing through trusted publishing (OIDC) with npm provenance, by a release workflow that rehearses on every change and publishes only a release tag; no npm token exists; an SBOM with every release; two-factor authentication mandatory ([ADR 0029](docs/adr/0029-release-workflow.md)).
 - CI runs `publint` and inspects the actual content of the published tarball: it holds exactly what the targets of `exports` reach, and two builds of the same commit give the same tarball to the byte ([ADR 0029](docs/adr/0029-release-workflow.md)). The published types are compiled by TypeScript 7 and 6.0 from the installed tarball; `arethetypeswrong` is not installed: it judges with a compiler outside the supported versions ([ADR 0030](docs/adr/0030-arethetypeswrong.md)).

@@ -149,11 +149,34 @@ jobs:
           tar -xzf "$archive" -C gitleaks gitleaks
           echo "$RUNNER_TEMP/gitleaks" >> "$GITHUB_PATH"
       - name: Scan every commit
-        run: gitleaks detect --source . --redact --verbose
+        run: bash scripts/check-supply-chain.sh secrets
+
+  advisories:
+    name: Known vulnerabilities (osv-scanner, lock file)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # One file, which nothing runs before it matches the SHA-256 written here.
+      - name: Install osv-scanner
+        run: |
+          version=2.7.1
+          sum=fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8
+          mkdir "$RUNNER_TEMP/osv-scanner"
+          cd "$RUNNER_TEMP/osv-scanner"
+          release="https://github.com/google/osv-scanner/releases/download/v$version"
+          curl -fsSL -o osv-scanner "$release/osv-scanner_linux_amd64"
+          echo "$sum  osv-scanner" | sha256sum --check --strict
+          chmod +x osv-scanner
+          echo "$PWD" >> "$GITHUB_PATH"
+      - name: Read the lock file against the advisories
+        run: bash scripts/check-supply-chain.sh advisories
 
   ci-passed:
     name: CI passed
-    needs: [verify, test, mutation, secrets]
+    needs: [verify, test, mutation, secrets, advisories]
     # Branch protection takes a skipped required check as passed: this job runs whatever became of the others, and
     # anything but a success (failure, cancellation, skip) fails it.
     if: always()

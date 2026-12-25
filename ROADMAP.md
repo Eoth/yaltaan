@@ -29,7 +29,7 @@ Outillage de développement (empreinte installée, à ne laisser croître que pa
 
 Une version utilisable d'abord (décision du 2026-10-23, §3) : la 0.1.0 livre `@yaltaan/core`, les utilitaires que les équipes recodent, sur les contrats de §5 d'`ARCHITECTURE.md` ; la 0.2.0 ajoute schéma et règles, validés sur le formulaire pilote ; la 0.3.0 le formulaire et Angular. L'outillage qui reste attend d'être utile. Ces versions sont des jalons de travail : **rien n'est publié avant la v1** (décision du 2026-11-02, §3). Les contrats se gèlent après le pilote (T2.7), pas avant. Une itération peut prendre deux tickets S ou M d'un même domaine.
 
-**Avancement** : 96 étapes closes sur 137 ; prochaine : T2.10.
+**Avancement** : 97 étapes closes sur 137 ; prochaine : T2.10.
 
 | # | Lot | Tickets, dans l'ordre | Avancement | Sortie |
 |---|---|---|---|---|
@@ -43,7 +43,7 @@ Une version utilisable d'abord (décision du 2026-10-23, §3) : la 0.1.0 livre `
 | 8 | 4 — Temporal (suite) | T4.4, T4.8 | 0 / 2 clos ; prochain : T4.4 | Codecs des types Temporal, après T5.2 ; second polyfill. |
 | 9 | 5 — Schéma et règles complets | T5.1 a, b, T5.2, T5.3, T5.4, T5.5, T5.6, T5.7, T5.8, T5.9 | 2 / 10 clos ; prochain : T5.1 a | Interopérabilité Standard Schema vérifiée avec au moins deux moteurs tiers. |
 | 10 | 6 — Formulaire complet (si go) | T6.1, T6.2, T6.3, T6.4, T6.5, T6.6, T6.7, T6.8, T6.9 | 0 / 9 clos ; prochain : T6.1 | Second projet pilote. |
-| 11 | 7 — Durcissement | T0.11, T0.12, T7.1, T7.2, T7.3, T7.6, T1.8, T7.4, T7.5, T0.23 | 0 / 10 clos ; prochain : T0.11 | 1.0 = uniquement des modules `@stable`. |
+| 11 | 7 — Durcissement | T0.11, T0.12, T7.1, T7.2, T7.3, T7.6, T1.8, T7.4, T7.5, T0.23 | 1 / 10 clos ; prochain : T0.12 | 1.0 = uniquement des modules `@stable`. |
 
 `core/async` et `core/cache` (`ARCHITECTURE.md` §7.6, §7.7) n'avaient pas de phase : ils entrent au lot 3 (T3.7, T3.8). La validation asynchrone du formulaire n'en a pas eu besoin (T2.4 c, ADR 0045 : un délai qui respecte le signal suffit à attendre) : T3.7 a reste au lot 3.
 
@@ -103,6 +103,7 @@ Une décision de produit (nom, licence, API publique, contrat transverse, exclus
 | Gel des contrats et décision du formulaire (ADR 0052) | Que gèle-t-on des contrats transverses de `ARCHITECTURE.md` §5, dont trois phrases disent ce que le code ne fait pas, et `@yaltaan/form` se décide-t-il sur les mesures du pilote (ADR 0051) ? | **Proposé** : gel de `Result`, `Issue`, `Path`, Standard Schema v1, `ReadableNode`, de ce que §5 en promet, des tags de contrat et des conventions, tels que le code les tient : toute modification par ADR, et majeure dès la v1 ; les tags de stabilité restent à T7.4 ; §5.5 (un cycle ne peut pas se construire), §5.6 (une fonction ne modifie que ce que nomment ses `@mutates`) et §5.7 (trois arguments positionnels au plus) corrigés ; la porte tient le gel (T2.16). Le formulaire se décide après T2.17 : le pilote le compare à Signal Forms seul, pas au produit qu'un no-go laisse (Signal Forms avec le schéma et les règles de la librairie), et ses octets sont à égalité avec ceux de Signal Forms, à quelques centaines près selon ce qu'on compte. |
 | Le formulaire à l'essai jusqu'à React (ADR 0053) | `@yaltaan/form` reste-t-il, sachant ce que laisse un no-go, Signal Forms sur le schéma et les règles de la librairie (T2.17) ? | **Proposé** : gardé à l'essai, `@experimental` ; le pont React (T6.4) puis le formulaire du pilote sous React (T6.5) passent avant le reste du lot, et `node bench/pilot/cross-framework.ts` décide : mêmes scénarios verts, moins de lignes pour les deux applications que les deux moteurs natifs aidés des mêmes états, pas plus d'octets, budgets tenus ; sinon le formulaire est retiré avant la v1. Sous Angular seul, l'avance est de 236 lignes sur Signal Forms tel quel, de 31 si le pont donnait les états que le pilote écrit à la main. |
 | File d'attente (ADR 0076) | `createQueue` reste-t-elle au périmètre de `core/async` ? | **Proposé** : non ; une tâche à la fois, la vider, attendre qu'elle soit finie ou retenir celui qui la remplit s'écrivent chacun en une ligne sur ce qui existe, et le guide donne les quatre ; une priorité et une pause, que rien d'autre ne donne, n'ont pas d'usage à ce jour. L'ajouter plus tard ne casse rien. |
+| Alertes sur les dépendances (T0.11) | Qui dit qu'une dépendance a un avis de sécurité, et comment les versions avancent-elles ? | **Décidé le 2026-12-25 (choix technique interne)** : osv-scanner 2.7.1 sur le verrou et gitleaks 8.30.1 sur tout l'historique, à chaque poussée et chaque semaine, téléchargés et vérifiés par somme, chacun devant d'abord refuser une version vulnérable et une clé plantées ; CodeQL (`security-extended`) sur le code et les workflows, dont les alertes ne rougissent pas une poussée ; Dependabot une fois par mois, une proposition groupée pour npm et une pour les actions, versions d'une semaine au moins, jamais fusionnées d'elles-mêmes. |
 
 ## 4. Non-objectifs (exclusions motivées)
 
@@ -132,13 +133,6 @@ Une décision de produit (nom, licence, API publique, contrat transverse, exclus
 - **Où** : `.github/workflows/`, `scripts/`.
 - **Accepté si** : un test qui dépend du fuseau de la machine échoue en CI comme en local ; chaque runtime exécute le même nombre de tests.
 - **Taille** M · **Prio** P1 · **Dépend de** T0.1
-
-#### T0.11 — Chaîne d'approvisionnement continue
-- **Pourquoi** : un audit ponctuel vieillit ; les alertes doivent arriver d'elles-mêmes.
-- **Faire** : osv-scanner sur le verrou et gitleaks sur tout l'historique en CI (téléchargés, somme vérifiée) ; Dependabot (propositions groupées mensuelles, jamais fusionnées automatiquement, délai de 7 jours) ; CodeQL une fois le dépôt public. Recommandations écrites en §3 avant mise en place.
-- **Où** : `.github/`.
-- **Accepté si** : une dépendance vulnérable fabriquée dans un verrou de test fait échouer le job ; un secret fabriqué fait échouer gitleaks.
-- **Taille** S · **Prio** P2 · **Dépend de** T0.1
 
 #### T0.12 — Tableau de bord du carnet
 - **Pourquoi** : savoir ce qui reste par jalon sans recompter à la main.
@@ -523,3 +517,4 @@ Une ligne par ticket : `identifiant — commit — résultat mesuré — itérat
 | T0.37 | `fix(verify): catch a fault declared without effect, and see a module that a file leaves` | Un chemin dont la classe porte un accesseur `1` attrape la faute que le registre de `core/path` disait sans effet : la ligne est retirée, 159 fautes, aucune manquée. Les autres raisons relues contre des lectures par accesseur : elles tiennent, un tableau typé et une chaîne n'ayant rien après leur fin. `--since` lit les deux chemins d'un renommage : un test sorti de son module fait rejuger ce module, vu rouge. | 0,25 (S) |
 | T3.7 a | `feat(core): wait for what answers later, with a time limit, attempts, a limiter and shared calls` | ADR 0072 : `delay`, `withTimeout`, `retry`, `createLimiter`, `latest`, `dedupe`, sous une seule règle : le premier événement qui peut finir une attente la finit. Annulation rejetée aussitôt avec la raison du signal ; la tâche a son propre signal, annulé quand plus personne n'attend ; ni minuteur ni écouteur laissé ; horloge = `setTimeout` et `clearTimeout` de `globalThis`, ou les siens. Jugés contre des modèles sans promesse ni minuteur, par une annulation au énième événement, sous `fc.scheduler()` et à côté d'es-toolkit. Octets brotli : 1 183 / 1 204 (budget 1 250). | 1 (M) |
 | T3.7 b | `feat(core): run a function less often than it is called, by debounce and throttle` | ADR 0073 : une fenêtre pour les deux, `leading`, `trailing`, `cancel`, `flush`, `signal` ; le dernier appel d'une fonction limitée part à une heure connue, là où es-toolkit le retarde ou le perd. Aucune promesse rendue : `latest` autour d'un `delay` en donne une. Modèle sur 3 000 programmes ; octets 471 / 491 (budget 510). `createQueue` passe en (c). | 0,5 (M) |
+| T0.11 | `ci: look for vulnerable dependencies and secrets with scanners shown to refuse` | `scripts/check-supply-chain.sh` : osv-scanner sur le verrou (91 paquets, aucun avis) et gitleaks sur chaque commit de chaque branche, en deux jobs de la CI, à chaque poussée et chaque semaine ; chacun refuse d'abord un cas planté (lodash 4.17.11, une clé AWS qu'un second commit retire), sans quoi le contrôle est rouge : vu avec un scanner qui ne trouve rien et un autre qui plante. CodeQL et Dependabot ajoutés (§3). Le premier passage de ces trois-là sur GitHub se lit après la poussée. | 0,25 (S) |

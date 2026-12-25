@@ -1,0 +1,31 @@
+# Proposals to move the tools and the actions forward, once a month, in one request for each kind: read, then merged by
+# hand once CI has passed, never by themselves. A version is proposed a week after it is out, as .npmrc and the
+# workflows ask, the time a compromised release usually takes to be found and withdrawn.
+#
+# The packages have no dependency at run time but each other: what moves here is what builds and judges them.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      tools:
+        patterns: ['*']
+    commit-message:
+      prefix: build
+      include: scope
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ['*']
+    commit-message:
+      prefix: ci
+      include: scope
