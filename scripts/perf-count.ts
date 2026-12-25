@@ -64,7 +64,7 @@ import {
   type CountRow,
   valgrindVersion,
 } from './lib/perf-count.ts';
-import { namesIn } from './lib/names.ts';
+import { namesIn, textOfNames } from './lib/names.ts';
 
 const repo = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const root = process.env['PERF_COUNT_ROOT'] ?? path.join(os.homedir(), '.cache', 'yaltaan-perf-count');
@@ -237,8 +237,8 @@ function linkDependencies(dir: string): void {
 }
 
 /**
- * The file of every name the scenarios and the packages of these trees can write, a NUL between them. The two sides of
- * a comparison read the same one: a name that one of them alone holds moves no other.
+ * The file of every name the scenarios and the packages of these trees can write. The two sides of a comparison read
+ * the same one: a name that one of them alone holds moves no other.
  */
 function namesFile(dirs: readonly string[]): string {
   const names = new Set<string>();
@@ -248,7 +248,7 @@ function namesFile(dirs: readonly string[]): string {
       namesIn(fs.readFileSync(path.join(dir, file), 'utf8')).forEach((name) => names.add(name));
     }
   }
-  const text = [...names].sort().join('\0');
+  const text = textOfNames([...names].sort());
   const file = path.join(root, 'names', `${createHash('sha256').update(text).digest('hex').slice(0, 16)}.txt`);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, text);

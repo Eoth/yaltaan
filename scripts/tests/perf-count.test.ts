@@ -1,5 +1,11 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
+
+import { fc } from '@yaltaan/testing';
 
 import {
   callgrindTotal,
@@ -18,7 +24,9 @@ import {
   workPerCall,
   type CountRow,
 } from '../lib/perf-count.ts';
-import { namesIn } from '../lib/names.ts';
+import { namesIn, textOfNames } from '../lib/names.ts';
+
+const RUNNER = path.join(import.meta.dirname, '../lib/perf-runner.ts');
 
 test('a variant name is a side and a known dataset', () => {
   assert.deepEqual(parseVariant('native/micro'), { side: 'native', dataset: 'micro' });
@@ -242,5 +250,38 @@ test('the names a module can write are its identifiers and its strings, whatever
     'a\nb',
   ]) {
     assert.ok(names.includes(name), `${name}, in ${names.join(' | ')}`);
+  }
+});
+
+test('the counted process reads every name that the count writes, whatever its characters', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'yaltaan-names-'));
+  try {
+    const scenario = path.join(dir, 'scenario.ts');
+    writeFileSync(
+      scenario,
+      'const names = Object.keys((globalThis as any).placement[0]);\n' +
+        'export default { calls: {}, variants: { names: () => () => console.log(JSON.stringify(names)) } };\n',
+    );
+    const unit = fc.oneof(
+      fc.constantFrom('\0', '\\', '\ud83d', '\ude00', '0', 'd'),
+      fc.string({ unit: 'binary', maxLength: 3 }),
+    );
+    const names = fc.uniqueArray(
+      // Not a whole number, which an object holds before its other names.
+      fc.array(unit, { maxLength: 6 }).map((units) => `n${units.join('')}`),
+      { minLength: 1, maxLength: 200 },
+    );
+    fc.assert(
+      fc.property(names, (written) => {
+        const file = path.join(dir, 'names.txt');
+        writeFileSync(file, textOfNames(written));
+        const output = execFileSync(process.execPath, ['--expose-gc', RUNNER, scenario, 'names', '0', '0', file]);
+        const read = JSON.parse(output.toString()) as string[];
+        assert.deepEqual(read.sort(), [...written].sort());
+      }),
+      { numRuns: 15 },
+    );
+  } finally {
+    rmSync(dir, { recursive: true });
   }
 });

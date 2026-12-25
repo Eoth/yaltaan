@@ -19,21 +19,27 @@ export function unseenIn(markdown: string): string[] {
     ...found,
     ...(DEFINITION.test(unfenced) ? ['the definition of a link'] : []),
     ...(DESTINATION.test(unfenced) ? ['the destination of a link'] : []),
+    ...(FENCED.test(unfenced) ? ['the line of a fence'] : []),
   ].map((what) => `${what} can hold what a check counts and no reader sees: remove it`);
 }
 
 // A fence closes by itself at the end of the text, as in CommonMark; a code span closes on its line.
-const CODE = /^ *(`{3,}|~{3,})[^\n]*\n([\s\S]*?)(?:^ *\1[`~]*[ \t]*$|(?![\s\S]))|(`+)(?!`)([^\n]*?[^`\n])\3(?!`)/gm;
+const CODE =
+  /^ *(`{3,}|~{3,})[^\n]*\n([\s\S]*?)(?:^ *\1[`~]*[ \t]*$|(?![\s\S]))|(?<!`)(`+)(?!`)([^\n]*?[^`\n])\3(?!`)/gm;
 
 const CONSTRUCTS: readonly (readonly [string, RegExp])[] = [
   ['HTML', /<[a-z!/?]/i],
   ['an HTML entity', /&#?[a-z0-9]+;/i],
-  // All that follows the address, up to the end of the link; an address that holds a parenthesis writes it `%28`.
-  ['the title of a link', /\]\((?![^\s()<]*\))/],
+  // All that follows the address, up to the end of the link. An address writes the parenthesis it holds `%28`, and has
+  // no backslash: `\)` would not end it.
+  ['the title of a link', /\]\((?![^\s()<\\]*\))/],
 ];
 
 // Where a link leads: what is between backquotes there is no code.
 const DESTINATION = /\]\([^()`]*`/;
+
+// What follows the tildes that open a block names its language: nobody reads it, and no code starts there.
+const FENCED = /~~~[^\n]*`/;
 
 // At the start of a line, or of what a quote or a list holds; its label may take several lines. It is looked for with
 // the code spans in place: a definition is read before them, and one in its label or its title makes no code.

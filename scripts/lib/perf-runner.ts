@@ -68,8 +68,13 @@ if (args[0] === '--list' && args[1] !== undefined) {
     process.stderr.write(`calls and placement are integers from 0, got ${callsText} and ${placementText}\n`);
     process.exit(2);
   }
-  // Not as JSON: its parser writes the short strings where it reads them, in the order of the file.
-  const names = readFileSync(namesFile, 'utf8').split('\0');
+  // What textOfNames (scripts/lib/names.ts) writes. Not as JSON: its parser writes the short strings where it reads
+  // them, in the order of the file.
+  const names = readFileSync(namesFile, 'utf8')
+    .split('\0')
+    .map((name) =>
+      name.replaceAll(/\\(.{4})/g, (_, digits: string) => String.fromCharCode(Number.parseInt(digits, 16))),
+    );
   (globalThis as { placement?: unknown }).placement = place(names, placement);
   const scenario = await load(file);
   const prepare = scenario.variants[variant];
