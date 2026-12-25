@@ -159,6 +159,17 @@ test('checkWritablePath refuses the keys that reach a prototype, and returns the
   }
 });
 
+test('checkWritablePath reads no segment past the end, which a class may have an accessor for', () => {
+  class Segments extends Array<string> {
+    get 1(): string {
+      return 'constructor';
+    }
+  }
+  const path = Segments.of('name');
+  assert.equal(path[1], 'constructor');
+  assert.equal(checkWritablePath(path).ok, true);
+});
+
 // Any string, lone surrogates included, and any index.
 const textualSegment: fc.Arbitrary<string | number> = fc.oneof(
   fc.string({ unit: 'binary' }),

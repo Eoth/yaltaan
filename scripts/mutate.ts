@@ -134,8 +134,10 @@ function modulesOf(root: string, packages: readonly string[]): readonly Module[]
 
 /** The files changed since a commit, in the commits after it and in the working tree. */
 export function changedSince(root: string, commit: string): readonly string[] {
-  // -z: a name outside ASCII comes quoted and escaped otherwise, and names no file.
-  const diff = spawnSync('git', ['diff', '--name-only', '-z', commit, '--'], { cwd: root, encoding: 'utf8' });
+  // -z: a name outside ASCII comes quoted and escaped otherwise, and names no file. --no-renames: a file moved out of
+  // its module changes the module it left.
+  const options = ['--name-only', '--no-renames', '-z'];
+  const diff = spawnSync('git', ['diff', ...options, commit, '--'], { cwd: root, encoding: 'utf8' });
   const others = ['ls-files', '--others', '--exclude-standard', '-z'];
   const untracked = spawnSync('git', others, { cwd: root, encoding: 'utf8' });
   if (diff.status !== 0 || untracked.status !== 0) {

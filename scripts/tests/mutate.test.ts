@@ -252,6 +252,13 @@ test('a name outside ASCII is among what changed since a commit, untracked or no
   fs.writeFileSync(path.join(repository, 'a "quoted"\nname.ts'), '');
   assert.deepEqual(changedSince(repository, 'HEAD'), ['été.ts', 'a "quoted"\nname.ts']);
   assert.throws(() => changedSince(repository, 'nowhere'), /git cannot compare with nowhere/);
+
+  // Moved, a file changes the folder it leaves too: its module has lost a test.
+  git('add', '.');
+  git('commit', '--quiet', '--no-gpg-sign', '--message', 'two');
+  fs.mkdirSync(path.join(repository, 'elsewhere'));
+  git('mv', 'été.ts', 'elsewhere/été.ts');
+  assert.deepEqual(changedSince(repository, 'HEAD'), ['elsewhere/été.ts', 'été.ts']);
 });
 
 test('what a module is remembered by changes with each file its tests can read', () => {

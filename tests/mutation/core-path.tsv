@@ -5,4 +5,3 @@ file	function	line	planted	reason
 packages/core/src/path/index.ts	parsePath	segments.push(«typeof segment === 'number'» ? segment : (JSON.parse(segment) as string));	false	speed only: JSON.parse reads a safe integer from its own text, and gives it back
 packages/core/src/path/index.ts	parsePath	segments.push(typeof segment === «'number'» ? segment : (JSON.parse(segment) as string));	''	speed only: JSON.parse reads a safe integer from its own text, and gives it back
 packages/core/src/path/index.ts	formatPath	} else if («typeof segment === 'number'» && Number.isSafeInteger(segment) && segment >= 0) {	true	for the type checker: Number.isSafeInteger is false for what is no number
-packages/core/src/path/index.ts	checkWritablePath	for (let index = 0; index «<» path.length; index += 1) {	<=	the segment past the end is undefined, none of the three keys refused

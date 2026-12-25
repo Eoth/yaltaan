@@ -29,7 +29,7 @@ Outillage de développement (empreinte installée, à ne laisser croître que pa
 
 Une version utilisable d'abord (décision du 2026-10-23, §3) : la 0.1.0 livre `@yaltaan/core`, les utilitaires que les équipes recodent, sur les contrats de §5 d'`ARCHITECTURE.md` ; la 0.2.0 ajoute schéma et règles, validés sur le formulaire pilote ; la 0.3.0 le formulaire et Angular. L'outillage qui reste attend d'être utile. Ces versions sont des jalons de travail : **rien n'est publié avant la v1** (décision du 2026-11-02, §3). Les contrats se gèlent après le pilote (T2.7), pas avant. Une itération peut prendre deux tickets S ou M d'un même domaine.
 
-**Avancement** : 93 étapes closes sur 136 ; prochaine : T2.10.
+**Avancement** : 94 étapes closes sur 136 ; prochaine : T2.10.
 
 | # | Lot | Tickets, dans l'ordre | Avancement | Sortie |
 |---|---|---|---|---|
@@ -38,7 +38,7 @@ Une version utilisable d'abord (décision du 2026-10-23, §3) : la 0.1.0 livre `
 | 3 | Temporal devant (décision du 2026-11-03, §3) | T4.5, T0.20 b, T4.6, T4.1, T4.2, T4.3, T4.7 | 7 / 7 clos, terminé | Juge test262 et comparateur dayjs d'abord, puis `@yaltaan/temporal` et un kit d'archives pour les bêta-testeurs, rien de publié. |
 | 4 | 0.2.0 — Schéma et règles sur le pilote | T2.1 a, b, T2.8, T2.2, T2.9, T2.3, T1.4 | 7 / 7 clos, terminé | Schéma Standard Schema minimal et règles relationnelles, scénarios du pilote verts sans `form`. |
 | 5 | 0.3.0 — Formulaire et Angular | T0.14, T1.6 a, T1.6 b, T2.4 a, b, c, d, e, T2.5, T2.12, T2.10, T2.11 a, b, T2.13, T2.11 c, T2.14 a, b, T2.6, T2.7 a, T2.16, T2.15, T2.17 a, b, T2.18, T2.19, T2.7 b | 22 / 26 clos ; prochain : T2.10 | Pilote de bout en bout dans Angular, mesures, **ADR go/no-go de `form`**, gel des contrats. |
-| 6 | Outillage reporté | T1.7, T0.18 a, b, T0.19, T0.21, T0.22, T0.24, T0.25, T0.26 a, b, T0.27, T0.28, T0.29, T0.30, T0.31, T0.32, T0.33, T0.34, T0.35, T0.36, T0.8, T0.9, T0.13, T0.15, T0.37, T0.38, T0.39, T0.40 | 24 / 28 clos ; prochain : T0.35 | Selon le besoin réel des versions précédentes. |
+| 6 | Outillage reporté | T1.7, T0.18 a, b, T0.19, T0.21, T0.22, T0.24, T0.25, T0.26 a, b, T0.27, T0.28, T0.29, T0.30, T0.31, T0.32, T0.33, T0.34, T0.35, T0.36, T0.8, T0.9, T0.13, T0.15, T0.37, T0.38, T0.39, T0.40 | 25 / 28 clos ; prochain : T0.35 | Selon le besoin réel des versions précédentes. |
 | 7 | 3 — Données (suite) | T3.13, T3.3 c, T3.10, T3.11, T3.12 a, b, T3.14, T3.6 a, b, c, T3.7 a, b, T3.8, T3.9 | 8 / 14 clos ; prochain : T3.6 a | Modules `@experimental`. |
 | 8 | 4 — Temporal (suite) | T4.4, T4.8 | 0 / 2 clos ; prochain : T4.4 | Codecs des types Temporal, après T5.2 ; second polyfill. |
 | 9 | 5 — Schéma et règles complets | T5.1 a, b, T5.2, T5.3, T5.4, T5.5, T5.6, T5.7, T5.8, T5.9 | 2 / 10 clos ; prochain : T5.1 a | Interopérabilité Standard Schema vérifiée avec au moins deux moteurs tiers. |
@@ -166,13 +166,6 @@ Une décision de produit (nom, licence, API publique, contrat transverse, exclus
 - **Où** : `docs/adr/`, `bench/pilot/report.ts`, `bench/pilot/report.test.ts`, `bench/size/budgets.tsv`.
 - **Accepté si** : ADR accepté ; le test des budgets juge la règle qu'il écrit, sur la mesure reliée.
 - **Taille** S · **Prio** P2 · **Dépend de** T2.7 b
-
-#### T0.37 — Juge des mutations : une faute déclarée sans effet qui en a un, un module renommé qu'il oublie
-- **Pourquoi** : la dernière ligne de `tests/mutation/core-path.tsv` dit que lire un segment après la fin d'un chemin donne toujours `undefined` ; un chemin dont la classe porte un accesseur `1` prouve le contraire, et la faute survit. Et `--since` ne voit que l'arrivée d'un renommage : un test sorti de son module laisse ce module sans juge, et le passage reste vert.
-- **Faire** : un test qui attrape la faute, la ligne retirée, les autres raisons du registre relues contre des lectures par accesseur ; `--since` lit les deux chemins d'un renommage (`--no-renames`).
-- **Où** : `packages/core/src/path/`, `tests/mutation/`, `scripts/mutate.ts`.
-- **Accepté si** : la faute est attrapée par un test, le renommage d'un test hors de son module rougit `--since`.
-- **Taille** S · **Prio** P1 · **Dépend de** —
 
 ### Lot 1 — Colonne vertébrale
 
@@ -526,3 +519,4 @@ Une ligne par ticket : `identifiant — commit — résultat mesuré — itérat
 | T5.8 | `docs(adr): name an element of a list by its key and by its index` ; `feat(rules): give the index of an element beside its key` | ADR 0071 : `unique` et `each` nomment un élément `{ key, index }`, l'indice qu'ils ont en main ; `refine` et `validateRules` le lisent, et `resolveKey` ne sert plus qu'à une règle de l'application qui donne une clé seule. Le pilote dans Angular tourne sans `resolveKey`, une erreur deux listes plus bas tombe sur son champ. Vérification proportionnelle au nombre d'éléments, chronométrée à 1 et 8 fois. Octets brotli, esbuild / Rollup : `rules-five` 1 533 / 1 548 → 1 537 / 1 547, `angular-adapter` 1 482 / 1 493 → 1 485 / 1 499 (budgets 1 550 et 1 500). Refusée : une fonction de la règle qui cherche la clé, 214 / 219 o. | 0,5 (S) |
 | T1.7 | `docs(adr): check a path along itself in the functions that read and write by one` ; `feat(core): refuse a misspelt field in get, has, set, update and remove` | ADR 0065 : `ValidPath<T, P>`, exporté, remplace la liste des chemins dans les signatures de `core/object` ; `Path<T>` reste pour une constante, sous la même règle. Modèle de 20 champs sur 4 niveaux (168 420 chemins) : trois appels, 1 545 instanciations sous TypeScript 7 et 1 482 sous 6.0, au lieu de 3 463 606 et 16 s pour la liste. Le coût d'un appel suit la longueur du chemin, pas la largeur du modèle : 361 pour un champ parmi 20 comme parmi 10 000. Erreurs relues sous les deux compilateurs : elles nomment les champs du niveau et le plus proche. | 0,2 (S) |
 | T3.10 | les mêmes | `get(x, ['a', 0])` typé comme `x.a[0]`, union, tuple, clé symbolique et clé numérique comprises ; un chemin qui peut mener à plusieurs places n'écrit que ce que toutes prennent, et `createMissing` est refusé là où il ferait un objet incomplet ; un chemin connu à l'exécution seulement rend `unknown`, comme avant. La règle entière est une table (ADR 0065) que `tests/types/` compare aux fonctions et aux deux compilateurs, avec et sans `exactOptionalPropertyTypes` : 2 272 cas croisés et des modèles tirés. Un premier `get` : 502 et 470 instanciations, le suivant 163 ; usage `access`, 28 130 et 17 685 (plafonds 28 500 et 19 300), travail de 7,94 fichiers. Rien ne change à l'exécution : code minifié identique. | 1 (M) |
+| T0.37 | `fix(verify): catch a fault declared without effect, and see a module that a file leaves` | Un chemin dont la classe porte un accesseur `1` attrape la faute que le registre de `core/path` disait sans effet : la ligne est retirée, 159 fautes, aucune manquée. Les autres raisons relues contre des lectures par accesseur : elles tiennent, un tableau typé et une chaîne n'ayant rien après leur fin. `--since` lit les deux chemins d'un renommage : un test sorti de son module fait rejuger ce module, vu rouge. | 0,25 (S) |
