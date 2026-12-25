@@ -316,7 +316,7 @@ Each domain is described by its scope, its decisions, what it does not do, and i
 
 **Decisions**
 
-- Configurable deep `equal`: SameValueZero or `Object.is`; the supported special types are listed (`Map`, `Set`, `Date`, typed arrays, Temporal objects through their `equals`); cycles are detected.
+- Configurable deep `equal`: SameValueZero or `Object.is`; the supported special types are listed (`Map`, `Set`, `Date`, typed arrays, Temporal objects through their `equals`, and the native types whose content can be read at once, [ADR 0068](docs/adr/0068-native-objects-compared-by-what-they-hold.md)); cycles are detected.
 - `equal` compares only the fields a `pick` mask names, or all but those an `omit` mask names, with the masks of §7.1; its memory of compared pairs is kept per mask.
 - The patch format uses `Path` (no JSON Pointer internally). Conversion to and from RFC 6902 is provided at the boundary.
 - Array diff by index or by key (a key function), producing `move` operations.
