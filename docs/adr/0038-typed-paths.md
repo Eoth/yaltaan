@@ -1,7 +1,7 @@
 # ADR 0038 — Typed paths, and what bounds their cost
 
 - Date: 2026-11-03
-- Status: accepted, with one reservation on the ticket
+- Status: accepted, with one reservation on the ticket, lifted by [ADR 0065](0065-check-a-path-along-itself.md)
 
 ## Context
 

@@ -1,7 +1,7 @@
 # ADR 0023 — Reading and writing a value by `Path`
 
 - Date: 2026-10-28
-- Status: accepted
+- Status: accepted; its types are replaced by [ADR 0065](0065-check-a-path-along-itself.md)
 
 ## Context
 
