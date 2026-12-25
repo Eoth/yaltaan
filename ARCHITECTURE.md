@@ -105,7 +105,7 @@ Made from [docs/native.tsv](docs/native.tsv) and the data of web-features by `no
 | Grouping | `Object.groupBy`, `Map.groupBy` | Widely (2026-09-05) | `indexBy` (unique key, a collision is an explicit error), `countBy` |
 | Non-mutating sort and edit | `toSorted`, `toReversed`, `toSpliced`, `with`, `findLast` | `toSorted`, `toReversed`, `toSpliced`, `with`: Widely (2026-01-04). `findLast`: Widely (2025-02-23) | Multi-criteria `sortBy` (built on the stable native sort) |
 | Set operations | `Set.prototype.union`, `intersection`, `difference`, … | Newly; Widely on 2026-12-11 | Key-based variants on arrays (`intersectionBy`, `differenceBy`) |
-| Lazy iteration | Iterator helpers (`map`, `filter`, `take`, `drop`, `flatMap`, `toArray`, …), `Iterator.from` | Newly; Widely on 2027-09-30 | The missing helpers: lazy `chunk`, `window`, `zip`, `partition` |
+| Lazy iteration | Iterator helpers (`map`, `filter`, `take`, `drop`, `flatMap`, `toArray`, …), `Iterator.from` | Newly; Widely on 2027-09-30 | What browsers do not all have yet, under the names of the language: `chunks`, `windows`, `zip`. `mapConcurrent`, which it lacks |
 | Deep clone | `structuredClone` | Widely (2024-09-14) | Nothing. The real need is a localized update with structural sharing (§7.1). |
 | Graphemes | `Intl.Segmenter` | Widely (2026-10-16) | `graphemeLength`, grapheme-aware `truncate` |
 | Ill-formed Unicode | `isWellFormed`, `toWellFormed` | Widely (2026-04-24) | Nothing |
@@ -285,7 +285,7 @@ Each domain is described by its scope, its decisions, what it does not do, and i
 
 ### 7.2 `core/collection`
 
-**Scope**, only what the platform lacks: `partition`, `indexBy`, `countBy`, `uniqueBy`, `minBy`/`maxBy`, `topK` (heap, O(n log k)), `chunk`, `window`, `zip` (lazy variants over iterables), `intersectionBy`/`differenceBy`, multi-criteria `sortBy`, `paginate`, `mapConcurrent` (async iterable with a concurrency limit).
+**Scope**, only what the platform lacks: `partition`, `indexBy`, `countBy`, `uniqueBy`, `minBy`/`maxBy`, `topK` (heap, O(n log k)), `chunks`, `windows`, `zip` (lazy, over iterables, under the names and the rules of the language until every browser has them, [ADR 0064](docs/adr/0064-lazy-groups-and-concurrent-mapping.md)), `intersectionBy`/`differenceBy`, multi-criteria `sortBy`, `paginate`, `mapConcurrent` (async iterable with a concurrency limit, results in the order of the elements).
 
 **Decisions**
 
