@@ -1,6 +1,6 @@
-// What `mapConcurrent` uses of the platform beyond ES2023, which browsers and Node both give: declared for the build of
-// the package alone, which reads neither the DOM's library nor Node's. The declarations it emits read the signal of the
-// application's own library: concurrent.ts.
+// What the package uses of the platform beyond ES2023, which browsers and Node both give: declared for its build alone,
+// which reads neither the DOM's library nor Node's. The declarations it emits read the signal of the application's own
+// library: src/async/signal.ts.
 interface AbortSignal {
   readonly aborted: boolean;
   readonly reason: unknown;
@@ -23,4 +23,7 @@ declare var URL: { readonly prototype: object };
 declare var URLSearchParams: { readonly prototype: object };
 declare var Headers: { readonly prototype: object };
 declare var FormData: { readonly prototype: object };
-declare var DOMException: { readonly prototype: object };
+declare var DOMException: { readonly prototype: object; new (message: string, name: string): Error };
+
+declare function setTimeout(run: () => void, ms: number): unknown;
+declare function clearTimeout(timer: unknown): void;

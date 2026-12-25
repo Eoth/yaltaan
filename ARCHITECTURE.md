@@ -216,7 +216,7 @@ By default, functions do not mutate. A mutating variant exists only if a benchma
 - Strict by default, coercion opt-in.
 - Naming: `parse*` returns a `Result`; `*OrThrow` throws; `is*` is a predicate; `create*` builds an instance with state (cache, limiter…).
 - No overload whose runtime behaviour changes with the type of an argument.
-- Every API with a timer accepts an injectable clock (`clock`), for deterministic tests.
+- Every API with a timer accepts an injectable clock (`clock`), for deterministic tests: an object with the methods it uses of `globalThis`, under their names ([ADR 0072](docs/adr/0072-waiting-for-what-answers-later.md)).
 
 ## 6. Packages
 
@@ -333,15 +333,18 @@ Each domain is described by its scope, its decisions, what it does not do, and i
 
 ### 7.6 `core/async`
 
-**Scope**: `debounce`, `throttle` (options `leading`/`trailing`, `cancel`, `flush`), `withTimeout`, `retry` (`attempts`, `backoff`, `retryIf`, `signal`), `createLimiter(concurrency)`, `latest` (each call aborts the previous one), `dedupe(keyFn)`, `createQueue`.
+**Scope**: `delay`, `withTimeout`, `retry` (`attempts`, `backoff`, `retryIf`), `createLimiter(concurrency)`, `latest` (each call stops the previous one), `dedupe(task, key)` (one call for all those that ask the same thing while it runs), `debounce`, `throttle` (options `leading`/`trailing`, `cancel`, `flush`), and `createQueue`.
 
-**Decisions**
+**Decisions** ([ADR 0072](docs/adr/0072-waiting-for-what-answers-later.md))
 
-- Everything accepts an `AbortSignal`. An abort rejects with `signal.reason`, never with a silent resolution.
-- No global timer: each instance owns and releases its timers. Injectable clock.
-- A concurrency below 1 throws a `RangeError` at construction.
+- A caller waits for the first of the events that may end its wait, and hears no other: the answer of its task, its failure, a time limit, a later call, its `signal`.
+- Everything accepts an `AbortSignal`. An abort rejects at once with `signal.reason`, never with a silent resolution; where there is no promise, it cancels.
+- A task is given a signal of its own, aborted, with the reason its callers were given, when nobody waits for it any more and it has not answered.
+- A clock is an object with the timers of the platform under their own names, `globalThis` by default, read at each call; a function asks only for what it uses. No global timer: each instance owns and releases its timers.
+- A concurrency below 1 throws a `RangeError` at construction. A limit bounds the tasks that run, whether somebody still waits for them or not.
+- No default hides a choice: `retry` asks for its number of attempts, and adds neither a wait nor a jitter of its own.
 
-**Invariants**: a stale result is never delivered; never a double resolution; an already-aborted signal rejects immediately without running the task.
+**Invariants**: a stale result is never delivered; never a double resolution; an already-aborted signal rejects immediately without running the task; once a wait has ended, no listener nor timer is left.
 
 ### 7.7 `core/cache`
 

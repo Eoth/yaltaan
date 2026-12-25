@@ -2,6 +2,7 @@
 # references/temporal-polyfill takes: V8 compiling its minified bundle, then its first run. Written by
 # `node scripts/check-load.ts --update`, never by hand: the gate refuses a count more than a tenth and 2 away.
 scenario	compile	run
+references/es-toolkit-async	40.7	3.7
 references/es-toolkit-compat-omit	123.2	1.0
 references/es-toolkit-is-equal	49.2	0.8
 references/es-toolkit-lazy	13.8	0.5
@@ -13,6 +14,7 @@ references/preact-signals	77.8	11.4
 references/temporal-polyfill	1000.0	221.2
 references/valibot-login	45.0	29.6
 yaltaan/angular-adapter	52.5	0.6
+yaltaan/core-async	43.4	0.6
 yaltaan/core-equal	63.3	0.6
 yaltaan/core-issue	16.0	0.5
 yaltaan/core-lazy	29.4	0.5

@@ -4,6 +4,7 @@
 # form of the library against the same form written with Angular Signal Forms alone (bench/pilot/report.ts, ADR
 # 0051); or "hypothesis" until one is measured.
 scenario	brotli	basis
+yaltaan/core-async	1250	references/es-toolkit-async
 yaltaan/core-equal	1750	references/es-toolkit-is-equal
 yaltaan/core-issue	550	pilot
 yaltaan/core-lazy	900	references/es-toolkit-lazy

@@ -16,6 +16,10 @@
   "type": "module",
   "sideEffects": false,
   "exports": {
+    "./async": {
+      "types": "./dist/async/index.d.ts",
+      "default": "./dist/async/index.js"
+    },
     "./collection": {
       "types": "./dist/collection/index.d.ts",
       "default": "./dist/collection/index.js"

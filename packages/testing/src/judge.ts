@@ -57,17 +57,29 @@ export interface Comparison<I> {
 export interface Judge {
   /** Registers a test that runs `comparison` for the function `name` of the module. */
   compare<I>(name: string, comparison: Comparison<I>): void;
+  /** As `compare`, where each side gives a promise: what it resolves to, or rejects with, is compared. */
+  compareLater<I>(name: string, comparison: Comparison<I>): void;
 }
 
 const DEFAULT_RUNS = 1000;
 
 type Outcome = { readonly returned: unknown } | { readonly threw: string };
 
+const thrown = (error: unknown): Outcome => ({ threw: error instanceof Error ? error.name : typeof error });
+
 function outcomeOf(run: () => unknown): Outcome {
   try {
     return { returned: run() };
   } catch (error) {
-    return { threw: error instanceof Error ? error.name : typeof error };
+    return thrown(error);
+  }
+}
+
+async function laterOutcomeOf(run: () => unknown): Promise<Outcome> {
+  try {
+    return { returned: await run() };
+  } catch (error) {
+    return thrown(error);
   }
 }
 
@@ -109,19 +121,12 @@ function installedVersion(reference: string, from: URL): string {
   return (JSON.parse(readFileSync(manifest, 'utf8')) as { version: string }).version;
 }
 
-/**
- * Runs one comparison, `title` seeding its inputs; throws on the first input outside every difference where the two
- * outcomes differ, on a difference that no input reached or changed, and when less than a quarter of the inputs were
- * compared. Returns what was compared, for the test's diagnostics.
- */
-export function runComparison<I>(title: string, comparison: Comparison<I>): string {
-  const differences = comparison.differences ?? [];
+/** Compares the two outcomes of each input it is told, and counts them; `report` throws when too few say something. */
+function tallyOf<I>(title: string, { differences = [], numRuns = DEFAULT_RUNS }: Comparison<I>) {
   let compared = 0;
   const reached = differences.map(() => 0);
   const changed = differences.map(() => 0);
-  const property = fc.property(comparison.input, (input) => {
-    const ours = outcomeOf(() => comparison.ours(input));
-    const theirs = outcomeOf(() => comparison.theirs(input));
+  const tell = (input: I, ours: Outcome, theirs: Outcome): void => {
     const index = differences.findIndex((difference) => difference.applies(input));
     if (index === -1) {
       assert.deepStrictEqual(ours, theirs);
@@ -134,18 +139,49 @@ export function runComparison<I>(title: string, comparison: Comparison<I>): stri
     if (expected !== undefined && 'returned' in theirs) {
       assert.deepStrictEqual(ours, { returned: expected(theirs.returned, input) });
     }
-  });
-  const numRuns = comparison.numRuns ?? DEFAULT_RUNS;
-  fc.assert(property, { seed: seedOf(title), numRuns });
-  if (compared * 4 < numRuns) {
-    throw new Error(`${title}: only ${compared} of ${numRuns} inputs compared`);
-  }
-  differences.forEach(({ text }, index) => {
-    if (reached[index] === 0 || changed[index] === 0) {
-      throw new Error(`${title}: "${text}" reached by ${reached[index]} inputs, changed ${changed[index]}`);
+  };
+  const report = (): string => {
+    if (compared * 4 < numRuns) {
+      throw new Error(`${title}: only ${compared} of ${numRuns} inputs compared`);
     }
+    differences.forEach(({ text }, index) => {
+      if (reached[index] === 0 || changed[index] === 0) {
+        throw new Error(`${title}: "${text}" reached by ${reached[index]} inputs, changed ${changed[index]}`);
+      }
+    });
+    return `${compared} of ${numRuns} inputs compared, ${reached.join(' + ')} left to a difference`;
+  };
+  return { tell, report, options: { seed: seedOf(title), numRuns } };
+}
+
+/**
+ * Runs one comparison, `title` seeding its inputs; throws on the first input outside every difference where the two
+ * outcomes differ, on a difference that no input reached or changed, and when less than a quarter of the inputs were
+ * compared. Returns what was compared, for the test's diagnostics.
+ */
+export function runComparison<I>(title: string, comparison: Comparison<I>): string {
+  const { tell, report, options } = tallyOf(title, comparison);
+  const property = fc.property(comparison.input, (input) => {
+    const ours = outcomeOf(() => comparison.ours(input));
+    tell(
+      input,
+      ours,
+      outcomeOf(() => comparison.theirs(input)),
+    );
   });
-  return `${compared} of ${numRuns} inputs compared, ${reached.join(' + ')} left to a difference`;
+  fc.assert(property, options);
+  return report();
+}
+
+/** As `runComparison`, where each side gives a promise; the second starts once the first has settled. */
+export async function runLaterComparison<I>(title: string, comparison: Comparison<I>): Promise<string> {
+  const { tell, report, options } = tallyOf(title, comparison);
+  const property = fc.asyncProperty(comparison.input, async (input) => {
+    const ours = await laterOutcomeOf(() => comparison.ours(input));
+    tell(input, ours, await laterOutcomeOf(() => comparison.theirs(input)));
+  });
+  await fc.assert(property, options);
+  return report();
 }
 
 /** Throws unless every documented `function: text` pair was claimed by a comparison. */
@@ -173,18 +209,27 @@ export function createJudge(module: URL, reference: string): Judge {
   );
   const claimed = new Set<string>();
   after(() => checkClaimed(documented, claimed));
+  const titleOf = <I>(name: string, { differences = [] }: Comparison<I>): string => {
+    for (const { text } of differences) {
+      const pair = `${name}: ${text}`;
+      if (!documented.has(pair)) {
+        throw new Error(`not documented in the module: ${pair}`);
+      }
+      claimed.add(pair);
+    }
+    return `${name} agrees with ${reference}`;
+  };
   return {
     compare<I>(name: string, comparison: Comparison<I>): void {
-      for (const { text } of comparison.differences ?? []) {
-        const pair = `${name}: ${text}`;
-        if (!documented.has(pair)) {
-          throw new Error(`not documented in the module: ${pair}`);
-        }
-        claimed.add(pair);
-      }
-      const title = `${name} agrees with ${reference}`;
+      const title = titleOf(name, comparison);
       test(title, (context) => {
         context.diagnostic(runComparison(title, comparison));
+      });
+    },
+    compareLater<I>(name: string, comparison: Comparison<I>): void {
+      const title = titleOf(name, comparison);
+      test(title, async (context) => {
+        context.diagnostic(await runLaterComparison(title, comparison));
       });
     },
   };

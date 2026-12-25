@@ -2,6 +2,8 @@
 # (gzip level 9, brotli quality 11). Written by `node scripts/size-report.ts --update`, never by hand: the gate
 # fails on any difference, and the commit that records one explains it.
 scenario	bundler	raw	gzip	brotli	sha256
+references/es-toolkit-async	esbuild	2261	990	884	1b0b246684491bec
+references/es-toolkit-async	rollup	2271	993	881	4947767889ab045b
 references/es-toolkit-compat-omit	esbuild	8571	2984	2729	bdea2da161e6a9cc
 references/es-toolkit-compat-omit	rollup	8648	2990	2737	f7bf5163fe907597
 references/es-toolkit-is-equal	esbuild	3369	1311	1183	757100799e57ead7
@@ -24,6 +26,8 @@ references/valibot-login	esbuild	3472	1408	1285	bbd0d9439e42b90b
 references/valibot-login	rollup	3354	1371	1254	7e92d1ca736dfefc
 yaltaan/angular-adapter	esbuild	3359	1645	1485	80d78c27ad4c9048
 yaltaan/angular-adapter	rollup	3433	1659	1499	6052e03074ebe5af
+yaltaan/core-async	esbuild	2930	1295	1183	6fccc1f57a75ca6c
+yaltaan/core-async	rollup	2976	1309	1204	08fa19dc87765c48
 yaltaan/core-equal	esbuild	4680	1763	1595	6f7da9a91f6fee78
 yaltaan/core-equal	rollup	4738	1772	1604	098fa80884710aa5
 yaltaan/core-issue	esbuild	1072	580	487	4e3e828ba9784eb9

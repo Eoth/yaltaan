@@ -11,16 +11,8 @@
 //
 // `mapAsync` of es-toolkit, which the tests compare with it where no call fails, reads an array, gives an array once
 // every call has answered, and lets the calls that wait start after a failure.
+import type { Signal } from '../async/signal.ts';
 import { checkCount, checkFunction, checkObject } from './check.ts';
-
-/**
- * The `AbortSignal` of the library the application reads, the DOM's or Node's; in one that reads neither, where nothing
- * makes a signal, what is read of any, so that these declarations compile. Nothing is declared for all: an application,
- * or another package, that names `AbortSignal` without its library is still told so.
- */
-type Signal = typeof globalThis extends { readonly AbortSignal: { readonly prototype: infer S } }
-  ? S
-  : { readonly aborted: boolean; readonly reason: unknown };
 
 /**
  * What the mapper is given beside the element.

@@ -4,7 +4,7 @@ The shared contracts and data primitives of Yaltaan. The other packages build on
 
 **Not published yet**: the package is private until its first release. Every export is `@experimental`: it may change in a minor version until the contracts are frozen.
 
-It holds one sub-path per domain, each imported on its own (`@yaltaan/core/result`), so that an application ships only what it imports. Available today: `result`, `issue`, `path`, `equal`, `object` (selection by mask, merging, defaults, mapping, reading and writing by `Path`), `collection` (by key and by order), `string`, `number` and `reactive`. The others are planned:
+It holds one sub-path per domain, each imported on its own (`@yaltaan/core/result`), so that an application ships only what it imports. Available today: `result`, `issue`, `path`, `equal`, `object` (selection by mask, merging, defaults, mapping, reading and writing by `Path`), `collection` (by key and by order), `string`, `number`, `async` and `reactive`. The others are planned:
 
 | Sub-path | Holds |
 |---|---|
@@ -17,7 +17,7 @@ It holds one sub-path per domain, each imported on its own (`@yaltaan/core/resul
 | `number` | Strict parsing to a `Result` with explicit separators, bounds, comparison within explicit tolerances, rounding by the named modes of `Intl.NumberFormat`, exact conversions between `number` and `bigint`. |
 | `equal` | Configurable deep equality, on all fields or on those a mask selects. |
 | `diff` | Diffs and patches addressed by `Path`. |
-| `async` | Timeouts, retries, concurrency limits, debouncing and throttling, each cancellable by an `AbortSignal`, with an injectable clock. |
+| `async` | Waits, time limits, attempts, concurrency limits, the latest of several calls, one call shared by all those that ask the same thing, each stopped by an `AbortSignal`, with an injectable clock. |
 | `cache` | Bounded caches, whose maximum size is mandatory, and memoization. |
 | `reactive` | Reactive nodes: sources and derived values in a graph instance, lazy, glitch-free and batched explicitly, behind the `get` and `subscribe` contract of React's `useSyncExternalStore`. |
 
@@ -157,6 +157,32 @@ truncate('Crème brûlée', { maxGraphemes: 8 }); // → 'Crème b…'
 slugify('Crème brûlée : 2 œufs'); // → 'creme-brulee-2-oeufs'
 normalizeWhitespace('  Jean \t\n Dupont '); // → 'Jean Dupont'
 [...findHidden('user\u202Egnp.exe')]; // → [{ index: 4, codePoint: 0x202e, kind: 'bidi' }]
+```
+
+## `async`
+
+Wait with a time limit, try again, run a few tasks at once, keep only the latest answer, and share one call among all those that ask the same thing. An abort rejects at once with the reason of the signal, each task is told when nobody waits for it any more, and no timer or listener is left.
+
+```ts
+import { dedupe, retry, withTimeout } from '@yaltaan/core/async';
+
+const fetchUser = async (id: string, attempt: number): Promise<{ id: string }> => {
+  if (attempt === 1) {
+    throw new Error('503');
+  }
+  return { id };
+};
+
+const loadUser = dedupe(
+  (id: string, { signal }) =>
+    retry((context) => withTimeout(() => fetchUser(id, context.attempt), 2000, { signal: context.signal }), {
+      attempts: 3,
+      signal,
+    }),
+  (id) => id,
+);
+
+await Promise.all([loadUser('ada'), loadUser('ada')]); // → [{ id: 'ada' }, { id: 'ada' }]
 ```
 
 How to use each sub-path, in English and in French: the [guide](../../docs/guide/README.md). The contract of each export is in the [reference](../../docs/reference/core.md).

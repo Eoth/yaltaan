@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 import fc from 'fast-check';
 
-import { checkClaimed, documentedDifferences, namedInBlock, runComparison } from './judge.ts';
+import { checkClaimed, documentedDifferences, namedInBlock, runComparison, runLaterComparison } from './judge.ts';
 
 const MODULE = `// A module.
 //
@@ -123,5 +123,29 @@ test('runComparison checks a difference against what it says ours returns, when 
         differences: [doubled],
       }),
     /Property failed/,
+  );
+});
+
+test('runLaterComparison compares what promises resolve to and reject with, under the same rules', async () => {
+  const later = async (n: number): Promise<number> => {
+    if (n < 0) {
+      throw new RangeError('negative');
+    }
+    return n;
+  };
+  const text = 'above forty';
+  const theirs = async (n: number): Promise<number> => (n > 40 ? 0 : later(n));
+  const differences = [
+    { text, applies: (n: number) => n > 40, expected: (zero: unknown, n: number) => n + Number(zero) },
+  ];
+  const report = await runLaterComparison('later', { input: integers, ours: later, theirs, differences });
+  assert.match(report, /^\d+ of 1000 inputs compared, \d+ left to a difference$/);
+  await assert.rejects(runLaterComparison('later', { input: integers, ours: later, theirs }), /Property failed/);
+  const other = async (n: number): Promise<number> => (n < 0 ? Promise.reject(new TypeError('negative')) : n);
+  await assert.rejects(runLaterComparison('later', { input: integers, ours: later, theirs: other }), /Property failed/);
+  const unreached = [{ text, applies: () => false }];
+  await assert.rejects(
+    runLaterComparison('later', { input: integers, ours: later, theirs: later, differences: unreached }),
+    /reached by 0 inputs/,
   );
 });

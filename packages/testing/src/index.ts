@@ -8,6 +8,7 @@ export { LONG_LENGTH } from './boundary.ts';
 export { CallbackError, GROWTH_LIMIT, type Callback } from './callbacks.ts';
 export { adversarial, type Catalogue, type CategoryValues } from './catalogue.ts';
 export { CATEGORY_NAMES, type Category, type CategoryName, type Drawn, type NamedCase } from './category.ts';
+export { outcomeOfPromise, TestClock, turn, type Outcome } from './clock.ts';
 export { assertCovers } from './coverage.ts';
 export { declareAdversarial, type Check, type Coverage, type Declaration, type DeclareOptions } from './declare.ts';
 export { HostileError } from './hostile.ts';

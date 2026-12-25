@@ -2,6 +2,384 @@
 
 Written by `node scripts/check-contract-tags.ts --update` from the contract tags of the published declarations ([ADR 0012](../adr/0012-contract-tag-checker.md)); never edited by hand: the verification gate fails when this folder differs from what the tags give.
 
+## `@yaltaan/core/async`
+
+### `AttemptContext`
+
+A type.
+
+What an attempt is given.
+
+```ts
+export interface AttemptContext extends TaskContext {
+    /** Which attempt it is, from 1. */
+    readonly attempt: number;
+}
+```
+
+| Contract | Value |
+|---|---|
+| `@since` | 0.1 |
+| `@experimental` | yes |
+
+### `CallOptions`
+
+A type.
+
+What stops a call.
+
+```ts
+export interface CallOptions {
+    /** An `AbortSignal`: aborted, it rejects the call at once with its `reason`; aborted already, nothing starts. */
+    readonly signal?: Signal | undefined;
+}
+```
+
+| Contract | Value |
+|---|---|
+| `@since` | 0.1 |
+| `@experimental` | yes |
+
+### `Clock`
+
+A type.
+
+What calls a function later: the timers of the platform, under their names and their rules. `globalThis` is one, and the clock of every function that is given no other; so is any object with the two methods, whose time a test moves.
+
+```ts
+export interface Clock {
+    /**
+     * Calls `run` once, `ms` milliseconds later, never before it has returned; gives what `clearTimeout` takes.
+     * @supplied
+     */
+    setTimeout(run: () => void, ms: number): unknown;
+    /**
+     * Forgets a call that `setTimeout` was to make; nothing when it was made already.
+     * @supplied
+     */
+    clearTimeout(timer: unknown): void;
+}
+```
+
+| Contract | Value |
+|---|---|
+| `@since` | 0.1 |
+| `@experimental` | yes |
+
+#### `Clock.clearTimeout`
+
+A supplied member.
+
+Forgets a call that `setTimeout` was to make; nothing when it was made already.
+
+```ts
+clearTimeout(timer: unknown): void;
+```
+
+| Contract | Value |
+|---|---|
+| `@supplied` | yes |
+
+#### `Clock.setTimeout`
+
+A supplied member.
+
+Calls `run` once, `ms` milliseconds later, never before it has returned; gives what `clearTimeout` takes.
+
+```ts
+setTimeout(run: () => void, ms: number): unknown;
+```
+
+| Contract | Value |
+|---|---|
+| `@supplied` | yes |
+
+### `DelayOptions`
+
+A type.
+
+What stops a call that waits for a time, and what tells this time.
+
+```ts
+export interface DelayOptions extends CallOptions {
+    /** `globalThis` by default, whose timers are read at each call. */
+    readonly clock?: Clock | undefined;
+}
+```
+
+| Contract | Value |
+|---|---|
+| `@since` | 0.1 |
+| `@experimental` | yes |
+
+### `FailedAttempt`
+
+A type.
+
+An attempt that failed.
+
+```ts
+export interface FailedAttempt {
+    /** Which attempt it was, from 1. */
+    readonly attempt: number;
+    /** What it threw or rejected with. */
+    readonly error: unknown;
+}
+```
+
+| Contract | Value |
+|---|---|
+| `@since` | 0.1 |
+| `@experimental` | yes |
+
+### `Limiter`
+
+A type.
+
+Calls a task as soon as fewer run than the limit, the calls that wait in their order.
+
+```ts
+export type Limiter = <T>(task: (context: TaskContext) => T, options?: CallOptions) => Promise<Awaited<T>>;
+```
+
+| Contract | Value |
+|---|---|
+| `@since` | 0.1 |
+| `@experimental` | yes |
+
+### `RetryOptions`
+
+A type.
+
+How many attempts, when, and what stops them.
+
+```ts
+export interface RetryOptions extends DelayOptions {
+    /** The most attempts, the first one included, a whole number from 1. */
+    readonly attempts: number;
+    /**
+     * Called after each failure but the last, once `retryIf` has agreed: the milliseconds to wait before the next attempt,
+     * from 0 to 2³¹ − 1. By default, 0: the next attempt starts at the next turn of the clock.
+     * @supplied
+     */
+    readonly backoff?: ((failed: FailedAttempt) => number) | undefined;
+    /**
+     * Called after each failure but the last: whether another attempt may succeed. By default, always.
+     * @supplied
+     */
+    readonly retryIf?: ((failed: FailedAttempt) => boolean) | undefined;
+}
+```
+
+| Contract | Value |
+|---|---|
+| `@since` | 0.1 |
+| `@experimental` | yes |
+
+#### `RetryOptions.backoff`
+
+A supplied member.
+
+Called after each failure but the last, once `retryIf` has agreed: the milliseconds to wait before the next attempt, from 0 to 2³¹ − 1. By default, 0: the next attempt starts at the next turn of the clock.
+
+```ts
+readonly backoff?: ((failed: FailedAttempt) => number) | undefined;
+```
+
+| Contract | Value |
+|---|---|
+| `@supplied` | yes |
+
+#### `RetryOptions.retryIf`
+
+A supplied member.
+
+Called after each failure but the last: whether another attempt may succeed. By default, always.
+
+```ts
+readonly retryIf?: ((failed: FailedAttempt) => boolean) | undefined;
+```
+
+| Contract | Value |
+|---|---|
+| `@supplied` | yes |
+
+### `TaskContext`
+
+A type.
+
+What a task is given.
+
+```ts
+export interface TaskContext {
+    /** An `AbortSignal` for this call alone, aborted when it is stopped before the task has answered, with the reason. */
+    readonly signal: Signal;
+}
+```
+
+| Contract | Value |
+|---|---|
+| `@since` | 0.1 |
+| `@experimental` | yes |
+
+### `createLimiter`
+
+A function.
+
+A function that runs the tasks it is given, `concurrency` of them at a time at most, the others in their order as soon as one has answered. A call aborted while it waits never runs, and gives its place up; one aborted while it runs rejects at once, and its task counts among those that run until it has answered.
+
+```ts
+export declare function createLimiter(concurrency: number): Limiter;
+```
+
+| Contract | Value |
+|---|---|
+| `@pure` | yes |
+| `@sharing` | none |
+| `@complexity` | O(1) to build, and to call whatever the number of calls that wait |
+| `@throws` | RangeError when `concurrency` is not a whole number from 1 |
+| `@since` | 0.1 |
+| `@experimental` | yes |
+
+**Example**
+
+```ts
+const limit = createLimiter(4); await Promise.all(urls.map((url) => limit(() => fetch(url))));
+```
+
+### `dedupe`
+
+A function.
+
+`task`, run once for all the calls of one key made until it has answered: each gets its answer, the same value, or its failure. The task is given the input of the first of them. A caller that stops waiting leaves the others to theirs; the signal of the task is aborted when the last one has left, and the next call then runs it again. Nothing is kept once it has answered.
+
+```ts
+export declare function dedupe<T, I = void>(task: (input: I, context: TaskContext) => T, key: (input: I) => unknown): (input: I, options?: CallOptions) => Promise<Awaited<T>>;
+```
+
+| Contract | Value |
+|---|---|
+| `@pure` | yes |
+| `@sharing` | none |
+| `@complexity` | O(1), and the time `key` takes |
+| `@throws` | TypeError when `task` or `key` is not a function |
+| `@since` | 0.1 |
+| `@experimental` | yes |
+
+**Example**
+
+```ts
+const loadUser = dedupe((id: string, { signal }) => fetch(`/users/${id}`, { signal }), (id) => id);
+```
+
+### `delay`
+
+A function.
+
+Resolves in `ms` milliseconds, or rejects as soon as `signal` is aborted.
+
+```ts
+export declare function delay(ms: number, options?: DelayOptions): Promise<void>;
+```
+
+| Contract | Value |
+|---|---|
+| `@pure` | yes |
+| `@sharing` | none |
+| `@complexity` | O(1) |
+| `@throws` | RangeError (a rejection) when `ms` is not a number from 0 to 2³¹ − 1, the longest wait of a timer |
+| `@throws` | TypeError (a rejection) when `signal` is not an `AbortSignal` |
+| `@throws` | the reason of `signal` (a rejection), once it is aborted |
+| `@since` | 0.1 |
+| `@experimental` | yes |
+
+**Example**
+
+```ts
+await delay(300, { signal });
+```
+
+### `latest`
+
+A function.
+
+`task`, each call of which stops the one before if it still waits: this one rejects with an `AbortError`, and its signal is aborted. Results come in the order of the calls, and none of a call once a later one is made.
+
+```ts
+export declare function latest<T, I = void>(task: (input: I, context: TaskContext) => T): (input: I, options?: CallOptions) => Promise<Awaited<T>>;
+```
+
+| Contract | Value |
+|---|---|
+| `@pure` | yes |
+| `@sharing` | none |
+| `@complexity` | O(1) |
+| `@throws` | TypeError when `task` is not a function |
+| `@since` | 0.1 |
+| `@experimental` | yes |
+
+**Example**
+
+```ts
+const search = latest((text: string, { signal }) => fetch(`/search?q=${text}`, { signal }));
+```
+
+### `retry`
+
+A function.
+
+What `task` answers, called again after each failure, `attempts` times at most. Rejects with the last failure.
+
+```ts
+export declare function retry<T>(task: (context: AttemptContext) => T, options: RetryOptions): Promise<Awaited<T>>;
+```
+
+| Contract | Value |
+|---|---|
+| `@pure` | yes |
+| `@sharing` | none |
+| `@complexity` | O(a) (a = attempts made), and O(1) memory |
+| `@throws` | TypeError (a rejection) when `task`, `backoff` or `retryIf` is not a function or `signal` is not an `AbortSignal` |
+| `@throws` | RangeError (a rejection) when `attempts` is not a whole number from 1, or what `backoff` gives is no wait |
+| `@throws` | the last failure of `task`, or what `backoff` or `retryIf` throws, unchanged (a rejection) |
+| `@throws` | the reason of `signal` (a rejection), once it is aborted |
+| `@since` | 0.1 |
+| `@experimental` | yes |
+
+**Example**
+
+```ts
+await retry(load, { attempts: 4, backoff: ({ attempt }) => 250 * 2 ** attempt });
+```
+
+### `withTimeout`
+
+A function.
+
+What `task` answers, unless `ms` milliseconds pass before it has: the call then rejects with a `TimeoutError`, as `AbortSignal.timeout` does, and the signal of the task is aborted with it. The time covers what the task waits for: a response whose body is read after the call is not cut.
+
+```ts
+export declare function withTimeout<T>(task: (context: TaskContext) => T, ms: number, { signal, clock }?: DelayOptions): Promise<Awaited<T>>;
+```
+
+| Contract | Value |
+|---|---|
+| `@pure` | yes |
+| `@sharing` | none |
+| `@complexity` | O(1) |
+| `@throws` | RangeError (a rejection) when `ms` is not a number from 0 to 2³¹ − 1, the longest wait of a timer |
+| `@throws` | TypeError (a rejection) when `task` is not a function or `signal` is not an `AbortSignal` |
+| `@throws` | DOMException (a rejection) named `TimeoutError`, once the time has passed |
+| `@throws` | what `task` throws or rejects with, unchanged (a rejection), or the reason of `signal`, once it is aborted |
+| `@since` | 0.1 |
+| `@experimental` | yes |
+
+**Example**
+
+```ts
+await withTimeout(({ signal }) => fetch(url, { signal }).then((response) => response.json()), 5000);
+```
+
 ## `@yaltaan/core/collection`
 
 ### `CollectionIssue`
