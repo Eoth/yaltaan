@@ -16,7 +16,9 @@
 // back what the user does, which no form is then judged on. The actions are drawn against what the form of
 // the library holds, and every value entered or element added is one a scenario of the pilot holds at that place
 // (interactions.ts, scenarios.ts), the keys of an element added made fresh: values no scenario holds, or a key two
-// elements share, are not drawn. A divergence found here is decided in the catalogue and pinned by a written scenario.
+// elements share, are not drawn. Nor is a list of choices the input holds already: boxes give a list when one of them
+// changes, and a new list of the same choices is another value for the library (`Object.is`), not for the other form.
+// A divergence found here is decided in the catalogue and pinned by a written scenario.
 //
 // The weights of the actions are set so that what a difference needs comes often enough: a form sent (half the values
 // entered are those of an application with nothing wrong), the SIREN asked about, and a form otherwise unchanged
@@ -375,7 +377,9 @@ function actionOf(
       if (drawn.kind === 'back') {
         return { do: 'enter', path, value: structuredClone(valueAt(opening, path)) };
       }
-      return drawn.kind === 'leave' ? { do: 'leave', path } : { do: 'enter', path, value: drawnValue(path, b) };
+      const value = drawnValue(path, b);
+      const held = Array.isArray(value) && isDeepStrictEqual(value, valueAt(values, path));
+      return drawn.kind === 'leave' || held ? { do: 'leave', path } : { do: 'enter', path, value };
     }
     case 'insert': {
       const lists = listsOf(values).filter(([path]) => inStep(path));
