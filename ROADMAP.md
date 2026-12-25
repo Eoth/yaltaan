@@ -29,7 +29,7 @@ Outillage de développement (empreinte installée, à ne laisser croître que pa
 
 Une version utilisable d'abord (décision du 2026-10-23, §3) : la 0.1.0 livre `@yaltaan/core`, les utilitaires que les équipes recodent, sur les contrats de §5 d'`ARCHITECTURE.md` ; la 0.2.0 ajoute schéma et règles, validés sur le formulaire pilote ; la 0.3.0 le formulaire et Angular. L'outillage qui reste attend d'être utile. Ces versions sont des jalons de travail : **rien n'est publié avant la v1** (décision du 2026-11-02, §3). Les contrats se gèlent après le pilote (T2.7), pas avant. Une itération peut prendre deux tickets S ou M d'un même domaine.
 
-**Avancement** : 97 étapes closes sur 137 ; prochaine : T2.10.
+**Avancement** : 98 étapes closes sur 137 ; prochaine : T2.10.
 
 | # | Lot | Tickets, dans l'ordre | Avancement | Sortie |
 |---|---|---|---|---|
@@ -43,7 +43,7 @@ Une version utilisable d'abord (décision du 2026-10-23, §3) : la 0.1.0 livre `
 | 8 | 4 — Temporal (suite) | T4.4, T4.8 | 0 / 2 clos ; prochain : T4.4 | Codecs des types Temporal, après T5.2 ; second polyfill. |
 | 9 | 5 — Schéma et règles complets | T5.1 a, b, T5.2, T5.3, T5.4, T5.5, T5.6, T5.7, T5.8, T5.9 | 2 / 10 clos ; prochain : T5.1 a | Interopérabilité Standard Schema vérifiée avec au moins deux moteurs tiers. |
 | 10 | 6 — Formulaire complet (si go) | T6.1, T6.2, T6.3, T6.4, T6.5, T6.6, T6.7, T6.8, T6.9 | 0 / 9 clos ; prochain : T6.1 | Second projet pilote. |
-| 11 | 7 — Durcissement | T0.11, T0.12, T7.1, T7.2, T7.3, T7.6, T1.8, T7.4, T7.5, T0.23 | 1 / 10 clos ; prochain : T0.12 | 1.0 = uniquement des modules `@stable`. |
+| 11 | 7 — Durcissement | T0.11, T0.12, T7.1, T7.2, T7.3, T7.6, T1.8, T7.4, T7.5, T0.23 | 2 / 10 clos ; prochain : T0.12 | 1.0 = uniquement des modules `@stable`. |
 
 `core/async` et `core/cache` (`ARCHITECTURE.md` §7.6, §7.7) n'avaient pas de phase : ils entrent au lot 3 (T3.7, T3.8). La validation asynchrone du formulaire n'en a pas eu besoin (T2.4 c, ADR 0045 : un délai qui respecte le signal suffit à attendre) : T3.7 a reste au lot 3.
 
@@ -387,13 +387,6 @@ Une décision de produit (nom, licence, API publique, contrat transverse, exclus
 - **Accepté si** : aucun export `@experimental` dans un paquet 1.0.
 - **Taille** S · **Prio** P1 · **Dépend de** T7.4
 
-#### T7.6 — Cure de taille des dix primitives
-- **Pourquoi** : le scénario `core-ten-primitives` pèse 1 472 / 1 466 o brotli contre 657 / 661 o pour es-toolkit ; son budget n'est plus qu'un plafond au chiffre mesuré (ADR 0027).
-- **Faire** : chercher les octets qu'aucun comportement décidé n'exige (messages, aides en double, code qu'un bundler ne retire pas ; déjà mesurés : `propertyIsEnumerable` lu une fois dans `object`, −8 o, `${x}` pour `${String(x)}`, −4 o), fonction par fonction, mesure avant et après ; abaisser le budget au chiffre obtenu.
-- **Où** : `packages/core/src/object/`, `collection/`, `number/` ; `bench/size/budgets.tsv`.
-- **Accepté si** : chaque octet gagné mesuré par `scripts/size-report.ts` ; tests, lois et juges inchangés et verts ; budget abaissé par ADR.
-- **Taille** M · **Prio** P2 · **Dépend de** T3.5
-
 ## 6. Hors feuille de route
 
 Rien d'autre n'est planifié ni refusé. Un besoin qui n'apparaît ni en §4 ni en §5 est **à instruire** : l'ajouter comme ticket, ne jamais le supposer exclu.
@@ -518,3 +511,4 @@ Une ligne par ticket : `identifiant — commit — résultat mesuré — itérat
 | T3.7 a | `feat(core): wait for what answers later, with a time limit, attempts, a limiter and shared calls` | ADR 0072 : `delay`, `withTimeout`, `retry`, `createLimiter`, `latest`, `dedupe`, sous une seule règle : le premier événement qui peut finir une attente la finit. Annulation rejetée aussitôt avec la raison du signal ; la tâche a son propre signal, annulé quand plus personne n'attend ; ni minuteur ni écouteur laissé ; horloge = `setTimeout` et `clearTimeout` de `globalThis`, ou les siens. Jugés contre des modèles sans promesse ni minuteur, par une annulation au énième événement, sous `fc.scheduler()` et à côté d'es-toolkit. Octets brotli : 1 183 / 1 204 (budget 1 250). | 1 (M) |
 | T3.7 b | `feat(core): run a function less often than it is called, by debounce and throttle` | ADR 0073 : une fenêtre pour les deux, `leading`, `trailing`, `cancel`, `flush`, `signal` ; le dernier appel d'une fonction limitée part à une heure connue, là où es-toolkit le retarde ou le perd. Aucune promesse rendue : `latest` autour d'un `delay` en donne une. Modèle sur 3 000 programmes ; octets 471 / 491 (budget 510). `createQueue` passe en (c). | 0,5 (M) |
 | T0.11 | `ci: look for vulnerable dependencies and secrets with scanners shown to refuse` | `scripts/check-supply-chain.sh` : osv-scanner sur le verrou (91 paquets, aucun avis) et gitleaks sur chaque commit de chaque branche, en deux jobs de la CI, à chaque poussée et chaque semaine ; chacun refuse d'abord un cas planté (lodash 4.17.11, une clé AWS qu'un second commit retire), sans quoi le contrôle est rouge : vu avec un scanner qui ne trouve rien et un autre qui plante. CodeQL et Dependabot ajoutés (§3). Le premier passage de ces trois-là sur GitHub se lit après la poussée. | 0,25 (S) |
+| T7.6 | `docs(adr): lower the budget of the ten primitives to what a size pass measured` | ADR 0079 : quinze réécritures mesurées une à une. Celles qui ne changent aucun comportement rapportent 2 octets au mieux, et regrouper une expression répétée en coûte 3 à 18, brotli l'écrivant déjà en deux ou trois : le code reste tel quel. Le scénario était passé de 1 472 / 1 466 à 1 431 / 1 430 octets par les correctifs d'avant ; budget abaissé de 1 480 à 1 440. | 0,25 (M) |
