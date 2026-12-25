@@ -402,17 +402,17 @@ function relist(array: Node, items: readonly Node[]): void {
   }
   (array as List).views?.forEach(([, refresh]) => refresh());
   for (const item of before) {
-    item.out = true;
+    item.stay!.out = true;
   }
   for (const item of items) {
-    item.out = false;
-    if (item.life?.get() === null) {
-      item.life.set({});
+    item.stay!.out = false;
+    if (item.stay!.life?.get() === null) {
+      item.stay!.life.set({});
     }
   }
   for (const item of before) {
-    if (item.out && item.life) {
-      item.life.set(null);
+    if (item.stay!.out && item.stay!.life) {
+      item.stay!.life.set(null);
       stopAll(item);
     }
   }

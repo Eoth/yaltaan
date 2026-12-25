@@ -263,6 +263,14 @@ const blocks = (issue: Issue): boolean => issue.severity !== 'warning';
 const sameParsed = (a: Result<unknown, readonly Issue[]>, b: Result<unknown, readonly Issue[]>): boolean =>
   a.ok ? b.ok && Object.is(a.value, b.value) : !b.ok && a.error === b.error;
 
+/** What a list writes about an item, apart from the node: an application may have frozen the node it was given. */
+interface Stay {
+  /** Whether the item was taken out of its array, and is not back. */
+  out?: boolean;
+  /** While a validator sits at or below the item: a new object each time it enters the form, null out. */
+  life?: SourceNode<object | null>;
+}
+
 export class Node {
   declare readonly kind: 'field' | 'group' | 'array';
   declare readonly path: Path;
@@ -322,10 +330,8 @@ export class Node {
   declare doubt: ReadableNode<number> | undefined;
   /** Aborts the run of this node's validator in flight. */
   declare stop: (() => void) | undefined;
-  /** An item's life while a validator sits at or below it: a new object each time it enters the form, null out. */
-  declare life: SourceNode<object | null> | undefined;
-  /** Whether an item was taken out of its array, and is not back. */
-  declare out: boolean | undefined;
+  /** Whether an item is in its array; `undefined` for any other node. */
+  declare readonly stay: Stay | undefined;
 
   /**
    * `dirty`, `parsed`, `required`, `issues` and the issues of this node and below it (`all`), built on their first
@@ -531,7 +537,15 @@ export function build(
       ? Node
       : (spec as ArrayInternal).type)() as Writable<Field & List>;
   const { graph } = shared;
-  Object.assign(node, { kind: spec.kind, path, spec, parent, shared, key });
+  Object.assign(node, {
+    kind: spec.kind,
+    path,
+    spec,
+    parent,
+    shared,
+    key,
+    stay: parent?.kind === 'array' ? {} : undefined,
+  });
   if (spec.kind === 'field') {
     node.value = node.raw = graph.source(value);
     node.start = graph.source(value);
@@ -943,9 +957,9 @@ function ask(node: Node, shared: Shared): void {
     const own = node.own;
     // The life of each item that holds the node, out of the form already when it is out of its array.
     const lives: SourceNode<object | null>[] = [];
-    for (let at = node; at.parent; at = at.parent) {
-      if (at.parent.items) {
-        lives.push((at.life ??= graph.source(at.out ? null : {})));
+    for (let at: Node | undefined = node; at; at = at.parent) {
+      if (at.stay) {
+        lives.push((at.stay.life ??= graph.source(at.stay.out ? null : {})));
       }
     }
     // The run that counts: the raw value and the lives it was asked for, and what it answered or will.

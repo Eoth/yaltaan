@@ -506,6 +506,44 @@ test('a removed item is read by no state of the form, and its late answer change
   assert.deepEqual([form.parsed.get(), item!.issues.get().length], [{ ok: true, value: { lines: [] } }, 1]);
 });
 
+test('a list changes alike when the application froze its items, and aborts the check of one removed', async () => {
+  const play = async (freeze: (node: object) => unknown, change: (tags: Tags) => unknown): Promise<unknown> => {
+    const signals: AbortSignal[] = [];
+    const validate = (_: unknown, { signal }: { readonly signal: AbortSignal }): Promise<never> => {
+      signals.push(signal);
+      return new Promise(() => {});
+    };
+    const tags = createForm(array(field('', { validate }), { initial: ['a', 'b', 'c'] }));
+    const stop = tags.pending.subscribe(() => {});
+    const items = tags.items.get();
+    items.forEach(freeze);
+    change(tags);
+    await tick();
+    stop();
+    const checks = signals.map(({ aborted }) => aborted);
+    for (const [index, item] of items.entries()) {
+      assert.ok(checks[index] || tags.items.get().includes(item), `${index} left, and its check goes on`);
+    }
+    return [tags.raw.get(), checks];
+  };
+  type Tags = ReturnType<typeof tagsOf>;
+  const tagsOf = () => createForm(array(field('')));
+  const changes: ((tags: Tags) => unknown)[] = [
+    (tags) => tags.move(tags.items.get()[0]!, 2),
+    (tags) => tags.remove(tags.items.get()[0]!),
+    (tags) => tags.insert(1, 'z'),
+    (tags) => tags.set(['a']),
+    (tags) => tags.reset(['c']),
+    (tags) => (tags.remove(tags.items.get()[1]!), tags.reset()),
+  ];
+  for (const change of changes) {
+    const expected = await play(() => undefined, change);
+    for (const freeze of [Object.preventExtensions, Object.seal, Object.freeze]) {
+      assert.deepEqual(await play(freeze, change), expected);
+    }
+  }
+});
+
 test('dirty and parsed are built on their first read; a schema is asked when a state that needs it is read', () => {
   let compared = 0;
   const asked = recording((value) => ({ value }));

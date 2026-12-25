@@ -42,10 +42,10 @@ yaltaan/core-result	esbuild	209	144	122	bc01613afe908f27
 yaltaan/core-result	rollup	209	145	121	c9a07d6a9aeb4b45
 yaltaan/core-ten-primitives	esbuild	3821	1580	1431	0cf718bb1fc429ef
 yaltaan/core-ten-primitives	rollup	3884	1575	1430	d0374ad8863239e5
-yaltaan/form-array	esbuild	29649	10884	9907	32a32fbcd184dd6e
-yaltaan/form-array	rollup	30102	10936	9964	3a9469114da5ac25
-yaltaan/form-realistic	esbuild	23144	8691	7917	01669c65a52ca8cb
-yaltaan/form-realistic	rollup	23486	8741	7970	5b0e4eb981a3f570
+yaltaan/form-array	esbuild	29712	10898	9920	1eea28eef3a9b60c
+yaltaan/form-array	rollup	30165	10951	9981	6fdbca0a3ca77213
+yaltaan/form-realistic	esbuild	23172	8703	7927	9cfd793a01d2fcee
+yaltaan/form-realistic	rollup	23514	8752	7974	69a1d072d4a7fc79
 yaltaan/rules-five	esbuild	3585	1692	1533	b595ba5d8fbc9e62
 yaltaan/rules-five	rollup	3649	1704	1548	8e60a1bfd26b63b4
 yaltaan/schema-login	esbuild	3365	1579	1403	c826a03019683e4a
