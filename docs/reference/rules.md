@@ -58,6 +58,23 @@ export interface EachOptions {
 | `@since` | 0.2 |
 | `@experimental` | yes |
 
+### `ElementSegment`
+
+A type.
+
+How a path of `unique` or `each` names an element whose `identity` holds a key: by that key, which follows it when the list is reordered, and by where it stood in the list the rule read, for a form engine that reaches the elements by their index. Read `index` with those values only: another list may hold another element there.
+
+```ts
+export interface ElementSegment extends KeySegment {
+    readonly index: number;
+}
+```
+
+| Contract | Value |
+|---|---|
+| `@since` | 0.3 |
+| `@experimental` | yes |
+
 ### `ListSource`
 
 A type.
@@ -148,8 +165,8 @@ export interface RefineOptions<O = unknown> {
      */
     readonly format?: IssueFormatter;
     /**
-     * The current index of the element a `{ key }` names, from the value this read gave; without it, an issue stops at
-     * the list that holds the element.
+     * The current index of the element a `{ key }` names, from the value this read gave: for a rule of the application
+     * whose keys come without an `index`, on which an issue stops at the list that holds the element otherwise.
      * @supplied
      */
     readonly resolveKey?: (segment: KeySegment, parent: Path, value: O) => number | undefined;
@@ -179,7 +196,7 @@ readonly format?: IssueFormatter;
 
 A supplied member.
 
-The current index of the element a `{ key }` names, from the value this read gave; without it, an issue stops at the list that holds the element.
+The current index of the element a `{ key }` names, from the value this read gave: for a rule of the application whose keys come without an `index`, on which an issue stops at the list that holds the element otherwise.
 
 ```ts
 readonly resolveKey?: (segment: KeySegment, parent: Path, value: O) => number | undefined;

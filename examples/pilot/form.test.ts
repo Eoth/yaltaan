@@ -25,7 +25,8 @@ import {
   type Submission,
 } from './form.ts';
 
-const keyOf = (code: string, path: readonly unknown[]): string => `${code} ${JSON.stringify(path)}`;
+/** An issue as the scenarios write it: a list element by its key, without the index given beside it. */
+const keyOf = (code: string, path: readonly unknown[]): string => `${code} ${JSON.stringify(path, ['key'])}`;
 
 /** The value at a path whose list elements are named by key; `absent` when a step is missing. */
 const absent = Symbol('absent');

@@ -58,7 +58,7 @@ function increasing(field: string, strict: boolean): Rule {
         const before = index === 0 ? undefined : all[index - 1]?.[field];
         const value = item?.[field];
         return typeof before === 'number' && typeof value === 'number' && (strict ? value <= before : value < before)
-          ? [{ code: 'rules.ordered', path: [list, { key: item['key'] }, field] }]
+          ? [{ code: 'rules.ordered', path: [list, { key: item['key'], index }, field] }]
           : [];
       }),
   };
@@ -72,7 +72,7 @@ const firstTierAboveMinimum: Rule = {
     const first = listAt(values, 'volumeDiscounts')[0];
     const from = first?.['fromQuantity'];
     return typeof from === 'number' && typeof minimum === 'number' && from < minimum
-      ? [{ code: 'rules.ordered', path: ['volumeDiscounts', { key: first?.['key'] }, 'fromQuantity'] }]
+      ? [{ code: 'rules.ordered', path: ['volumeDiscounts', { key: first?.['key'], index: 0 }, 'fromQuantity'] }]
       : [];
   },
 };
@@ -168,8 +168,9 @@ const rules: readonly Rule[] = [
 
 const judged = Object.entries(catalogue).filter(([, rule]) => rule.source === 'rule' && rule.code.startsWith('rules.'));
 
+/** An issue as text, each list element by its key: the index a rule gives beside it is judged with the lists. */
 function key(code: string, path: readonly unknown[]): string {
-  return `${code} ${JSON.stringify(path)}`;
+  return `${code} ${JSON.stringify(path, ['key'])}`;
 }
 
 test('the rules of the pilot give every issue its scenarios expect, and no other', () => {

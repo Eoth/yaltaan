@@ -411,6 +411,7 @@ aggregate(arrayPath, fn, check)  when(discriminantPath, cases)  withContext(ctx 
 - A rule is also usable as a Standard Schema refinement. It therefore works in Angular Signal Forms or TanStack Form without `@yaltaan/form`.
 
 - Seven rules exist so far, those the pilot form uses, with `each(arrayPath, rules)`, which applies rules to every element of a list, and `refine(schema, rules)`, the refinement; `atLeast` and `exactly` also count the elements of a list; a callback only meets a value that is not blank, typed `unknown`; a rule is a plain object an application can write, and `assertDeclaredReads(rule, values)` is the test mode above ([ADR 0034](docs/adr/0034-rules-package.md)).
+- An element that `unique` or `each` names is `{ key, index }`: `key` follows it, and `index`, where it stood in the values the rule read, gives its place to a form engine without a search ([ADR 0071](docs/adr/0071-an-element-named-by-its-key-and-its-index.md)).
 
 **Invariants**: determinism; a rule reads only its declared dependencies; `atLeast(n)` is monotonic (filling one more field cannot create an error).
 

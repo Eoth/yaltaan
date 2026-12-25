@@ -29,7 +29,7 @@ Outillage de développement (empreinte installée, à ne laisser croître que pa
 
 Une version utilisable d'abord (décision du 2026-10-23, §3) : la 0.1.0 livre `@yaltaan/core`, les utilitaires que les équipes recodent, sur les contrats de §5 d'`ARCHITECTURE.md` ; la 0.2.0 ajoute schéma et règles, validés sur le formulaire pilote ; la 0.3.0 le formulaire et Angular. L'outillage qui reste attend d'être utile. Ces versions sont des jalons de travail : **rien n'est publié avant la v1** (décision du 2026-11-02, §3). Les contrats se gèlent après le pilote (T2.7), pas avant. Une itération peut prendre deux tickets S ou M d'un même domaine.
 
-**Avancement** : 89 étapes closes sur 136 ; prochaine : T2.10.
+**Avancement** : 91 étapes closes sur 136 ; prochaine : T2.10.
 
 | # | Lot | Tickets, dans l'ordre | Avancement | Sortie |
 |---|---|---|---|---|
@@ -41,7 +41,7 @@ Une version utilisable d'abord (décision du 2026-10-23, §3) : la 0.1.0 livre `
 | 6 | Outillage reporté | T1.7, T0.18 a, b, T0.19, T0.21, T0.22, T0.24, T0.25, T0.26 a, b, T0.27, T0.28, T0.29, T0.30, T0.31, T0.32, T0.33, T0.34, T0.35, T0.36, T0.8, T0.9, T0.13, T0.15, T0.37, T0.38, T0.39, T0.40 | 23 / 28 clos ; prochain : T1.7 | Selon le besoin réel des versions précédentes. |
 | 7 | 3 — Données (suite) | T3.13, T3.3 c, T3.10, T3.11, T3.12 a, b, T3.14, T3.6 a, b, c, T3.7 a, b, T3.8, T3.9 | 7 / 14 clos ; prochain : T3.10 | Modules `@experimental`. |
 | 8 | 4 — Temporal (suite) | T4.4, T4.8 | 0 / 2 clos ; prochain : T4.4 | Codecs des types Temporal, après T5.2 ; second polyfill. |
-| 9 | 5 — Schéma et règles complets | T5.1 a, b, T5.2, T5.3, T5.4, T5.5, T5.6, T5.7, T5.8, T5.9 | 0 / 10 clos ; prochain : T5.1 a | Interopérabilité Standard Schema vérifiée avec au moins deux moteurs tiers. |
+| 9 | 5 — Schéma et règles complets | T5.1 a, b, T5.2, T5.3, T5.4, T5.5, T5.6, T5.7, T5.8, T5.9 | 2 / 10 clos ; prochain : T5.1 a | Interopérabilité Standard Schema vérifiée avec au moins deux moteurs tiers. |
 | 10 | 6 — Formulaire complet (si go) | T6.1, T6.2, T6.3, T6.4, T6.5, T6.6, T6.7, T6.8, T6.9 | 0 / 9 clos ; prochain : T6.1 | Second projet pilote. |
 | 11 | 7 — Durcissement | T0.11, T0.12, T7.1, T7.2, T7.3, T7.6, T1.8, T7.4, T7.5, T0.23 | 0 / 10 clos ; prochain : T0.11 | 1.0 = uniquement des modules `@stable`. |
 
@@ -311,20 +311,6 @@ Une décision de produit (nom, licence, API publique, contrat transverse, exclus
 - **Accepté si** : matrice d'interopérabilité verte en CI.
 - **Taille** S · **Prio** P1 · **Dépend de** T5.1
 
-#### T5.8 — Pont Angular : la clé d'un élément trouvée sans `resolveKey`
-- **Pourquoi** : `validateRules` ne place une erreur sur un élément nommé par sa clé (`unique`, `each` avec `identity`) que si l'application écrit `resolveKey`, alors que la règle connaît déjà le chemin de sa clé ; et une recherche dans la liste, la plus simple à écrire, rend la vérification quadratique (ADR 0048).
-- **Faire** : par défaut, résoudre un `{ key }` par le chemin d'identité de la règle, une table des clés construite une fois par liste et par vérification ; `resolveKey` reste pour une clé que la règle ne dit pas ; si la règle doit exposer son identité, ADR (contrat de `@yaltaan/rules`).
-- **Où** : `packages/angular/src/index.ts`, `packages/rules/`.
-- **Accepté si** : les scénarios du pilote dans Angular verts sans `resolveKey` ; vérification linéaire en éléments (mesure à n, 2n et 4n) ; budget `yaltaan/angular-adapter` tenu.
-- **Taille** S · **Prio** P2 · **Dépend de** T2.6
-
-#### T5.9 — Guide du pont Angular, en anglais et en français
-- **Pourquoi** : `@yaltaan/angular` n'a que son README et sa référence générée : rien ne dit où appeler `signalsOf`, quand écrire `resolveKey` et `format`, ni ce qu'Angular montre d'un champ caché ou désactivé que les règles lisent.
-- **Faire** : une page `docs/guide/{en,fr}/angular.md`, ses exemples rendus par un test du paquet comme celui du README (blocs `ts angular`).
-- **Où** : `docs/guide/`, `packages/angular/src/`.
-- **Accepté si** : la page dans les deux langues, chaque exemple rendu par un test ; renvoi depuis le README du paquet.
-- **Taille** S · **Prio** P2 · **Dépend de** —
-
 ### Lot 6 — Formulaire complet (si go)
 
 #### T6.1 — Erreurs serveur : lues contre ce que le formulaire a envoyé
@@ -550,3 +536,5 @@ Une ligne par ticket : `identifiant — commit — résultat mesuré — itérat
 | T0.39 | `fix(verify): refuse an endless reference, one work under two names, two examples in one file` ; `fix(verify): count the load of a bundle alike wherever it comes among the others` | Une référence de chargement qui n'est pas un nombre écrit comme l'outil l'écrit ne laisse plus passer aucune mesure ; deux travaux de même code montrent une seule forme ; l'exemple d'une page garde son dossier et n'en écrase plus un autre. Et le chargement compté bouge d'autant moins que la place du scénario change : V8 optimisait les fonctions de Node qui bâtissent un module vers le dixième, 300 modules les chauffent avant la mesure. Chaque cas vu rouge. | 0,5 (S) |
 | T0.40 | `fix(verify): keep a lone surrogate in the names of a count, and an escaped parenthesis in a link` | Les noms passés au processus compté gardent un caractère nul et un substitut isolé, écrits par leurs quatre chiffres : pas en JSON, dont l'analyseur place les chaînes courtes où il les lit. Une adresse de lien avec une barre oblique inverse est refusée, et un accent grave sur la ligne d'un bloc de tildes aussi ; textes tirés, lus par l'analyseur Markdown de Prettier. Les deux cas vus rouges. | 0,5 (S) |
 | T3.14 | `fix(core): count the holes of an array in the cost of pick, omit and redact` | `@complexity` dit la longueur des tableaux parcourus, trous compris : `pick` en O(n + m), `omit` et `redact` en O(n). Travaux d'échelle sur un tableau creux à n, 2n et 4n, seuls et avec le masque : 29 croissances de `core/object` tenues. Ne parcourir que les indices présents (`Object.keys`) prendrait 41,6 µs au lieu de 2,6 sur un tableau plein de 1 000 éléments, le cas courant. | 0,25 (S) |
+| T5.9 | `beb242a` docs(guide): tell the bridge to Angular, its examples compiled and rendered ; `ed47d33` docs(guide): say which rules of a list a change checks again in Signal Forms | Page `docs/guide/{en,fr}/angular.md` : règles à côté d'un schéma, règle sur une liste, formulaire de la librairie lu en signaux ; chaque exemple compilé, puis rendu et saisi par un test du paquet ; renvoi depuis le README du paquet. | 0,5 (S) |
+| T5.8 | `docs(adr): name an element of a list by its key and by its index` ; `feat(rules): give the index of an element beside its key` | ADR 0071 : `unique` et `each` nomment un élément `{ key, index }`, l'indice qu'ils ont en main ; `refine` et `validateRules` le lisent, et `resolveKey` ne sert plus qu'à une règle de l'application qui donne une clé seule. Le pilote dans Angular tourne sans `resolveKey`, une erreur deux listes plus bas tombe sur son champ. Vérification proportionnelle au nombre d'éléments, chronométrée à 1 et 8 fois. Octets brotli, esbuild / Rollup : `rules-five` 1 533 / 1 548 → 1 537 / 1 547, `angular-adapter` 1 482 / 1 493 → 1 485 / 1 499 (budgets 1 550 et 1 500). Refusée : une fonction de la règle qui cherche la clé, 214 / 219 o. | 0,5 (S) |

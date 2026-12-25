@@ -57,8 +57,7 @@ const resolveKey = (segment: KeySegment, parent: Path, values: unknown): number 
 const keysIn = (path: Path, values: unknown): PropertyKey[] => {
   const keys: PropertyKey[] = [];
   for (const segment of path) {
-    const key =
-      typeof segment === 'object' ? resolveKey(segment as KeySegment, path.slice(0, keys.length), values) : segment;
+    const key = typeof segment === 'object' ? resolveKey(segment as KeySegment, keys as Path, values) : segment;
     if (key === undefined || key === -1) {
       break;
     }
@@ -131,7 +130,7 @@ class SignalFormsPilot {
   model = signal<unknown>(SignalFormsPilot.values);
   pilot = form(this.model, (path) => {
     validateStandardSchema(path, applicationSchema as never);
-    validateRules(path, pilotRules(SignalFormsPilot.today), { resolveKey });
+    validateRules(path, pilotRules(SignalFormsPilot.today));
   });
 }
 const fieldTemplate = (path: readonly string[], read: string): string =>

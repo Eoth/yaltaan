@@ -65,32 +65,13 @@ Le champ SIREN est requis, marqué invalide, et dit « Needed for a French compa
 
 ## Une liste
 
-Une règle nomme un élément de liste par sa clé, pour qu'une issue suive l'élément quand la liste bouge ; Signal Forms trouve un champ par son index. `resolveKey` donne l'index d'une clé dans les valeurs que la règle a lues. Elle est appelée pour chaque élément en faute : construisez une table des clés une fois par liste, car une recherche dans la liste à chaque appel rend le contrôle quadratique.
+Une règle nomme un élément de liste par la clé que `identity` y trouve, pour qu'une issue suive l'élément quand la liste bouge, et par son indice dans les valeurs qu'elle a lues : c'est ainsi que Signal Forms trouve un champ.
 
 ```ts angular
 import { Component, signal } from '@angular/core';
 import { form, FormField } from '@angular/forms/signals';
 import { validateRules } from '@yaltaan/angular';
-import type { KeySegment, Path } from '@yaltaan/core/path';
 import { unique } from '@yaltaan/rules';
-
-interface Product {
-  readonly id: number;
-  readonly reference: string;
-}
-
-/** La place de chaque produit d'une liste, par son id : construite une fois par liste. */
-const places = new WeakMap<readonly Product[], ReadonlyMap<unknown, number>>();
-
-function resolveKey({ key }: KeySegment, _parent: Path, values: unknown): number | undefined {
-  const { products } = values as { readonly products: readonly Product[] };
-  let indexes = places.get(products);
-  if (indexes === undefined) {
-    indexes = new Map(products.map(({ id }, index) => [id, index]));
-    places.set(products, indexes);
-  }
-  return indexes.get(key);
-}
 
 @Component({
   selector: 'app-order',
@@ -118,12 +99,14 @@ export class Order {
     ],
   });
   readonly order = form(this.model, (path) =>
-    validateRules(path, [unique(['products'], ['reference'], { identity: ['id'] })], { resolveKey }),
+    validateRules(path, [unique(['products'], ['reference'], { identity: ['id'] })]),
   );
 }
 ```
 
-Le premier et le troisième produit montrent `rules.unique`, le deuxième rien. Sans `resolveKey`, l'erreur s'arrête à la liste, et aucun élément ne la montre.
+Le premier et le troisième produit montrent `rules.unique`, le deuxième rien.
+
+Une [règle à vous](rules.md#une-règle-à-vous) nomme un élément de la même façon, `{ key, index }`. Quand l'une donne un `{ key }` seul, l'erreur s'arrête à la liste, sauf si `resolveKey` donne l'indice de cette clé : construisez une table des clés une fois par liste, car une recherche dans la liste à chaque erreur rend le contrôle quadratique.
 
 ## Un formulaire de la librairie
 

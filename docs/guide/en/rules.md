@@ -53,7 +53,7 @@ A field is blank when it is absent, `undefined`, `null`, an empty string or an e
 
 ## Lists
 
-`each` applies rules to every element, as if the element were the values, and an issue comes back with the element's path in front; lists nest. `identity` names the field that holds an element's stable key: the path then says `{ key }`, and an issue follows its element when the list is reordered. A count over a list takes `{ list, at, where }`, and marks the list.
+`each` applies rules to every element, as if the element were the values, and an issue comes back with the element's path in front; lists nest. `identity` names the field that holds an element's stable key: the path then says `{ key, index }`, so that an issue follows its element by `key` when the list is reordered, and `index` is where the element stood in the values the rule read. A count over a list takes `{ list, at, where }`, and marks the list.
 
 ```ts
 import { atLeast, checkRules, each, exactly, requiredIf, unique } from '@yaltaan/rules';
@@ -76,7 +76,7 @@ const values = {
   contacts: [{ billing: true, primary: false }],
 };
 
-checkRules(rules, values); // → [{ code: 'rules.required_if', path: ['products', { key: 'p1' }, 'rate'] }, { code: 'rules.unique', path: ['products', { key: 'p1' }, 'reference'] }, { code: 'rules.unique', path: ['products', { key: 'p2' }, 'reference'] }, { code: 'rules.exactly', path: ['contacts'], params: { expected: 1, count: 0 } }]
+checkRules(rules, values); // → [{ code: 'rules.required_if', path: ['products', { key: 'p1', index: 0 }, 'rate'] }, { code: 'rules.unique', path: ['products', { key: 'p1', index: 0 }, 'reference'] }, { code: 'rules.unique', path: ['products', { key: 'p2', index: 1 }, 'reference'] }, { code: 'rules.exactly', path: ['contacts'], params: { expected: 1, count: 0 } }]
 ```
 
 An element whose `identity` field is absent or blank is named by its index. A callback (`by`, `where`, `compare`) never meets a blank value, so that a row just added cannot make a validator throw, and what it receives is typed `unknown`, since a form may hold anything. `unique` compares by SameValueZero, a string on its first 16,000 code units, and a blank is not compared: a field still empty is another rule's to say.
@@ -97,7 +97,7 @@ contact['~standard'].validate({ phone: '01' }); // → { value: { phone: '01' } 
 contact['~standard'].validate({}); // → { issues: [{ message: 'Check this field: rules.at_least', path: ['phone'] }, { message: 'Check this field: rules.at_least', path: ['email'] }] }
 ```
 
-The message of an issue is its code until `format` gives it your words. A `warning` blocks nothing, and the interface has no other kind of issue, so it stays out, for `checkRules` to show. Standard Schema paths hold property names and indexes: a `{ key }` needs `resolveKey`, which receives the value of that read, or the issue stops at the list; so an engine that shows errors on list elements gets either `each` without `identity`, or `resolveKey`.
+The message of an issue is its code until `format` gives it your words. A `warning` blocks nothing, and the interface has no other kind of issue, so it stays out, for `checkRules` to show. Standard Schema paths hold property names and indexes: an element named by `{ key, index }` leaves with its index, that of the value of this read. Only a rule of your own that gives a `{ key }` alone needs `resolveKey`, or its issue stops at the list.
 
 ## A rule of your own
 
@@ -143,4 +143,4 @@ A check holds at most 1,000 errors: it then adds `rules.too_many_issues`, at the
 - [Schemas](schema.md)
 - [Forms](form.md#rules-across-fields): the same rules read by `@yaltaan/form`, each checked again only once a value it reads changes
 - [Reference](../../reference/rules.md), [issue codes](../../issue-codes/rules.md)
-- [Why it is built this way](../../adr/0034-rules-package.md)
+- Why it is built this way: [the rules](../../adr/0034-rules-package.md), [the name of an element](../../adr/0071-an-element-named-by-its-key-and-its-index.md)

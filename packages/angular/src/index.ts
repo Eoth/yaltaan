@@ -27,7 +27,7 @@ import type { Issue, IssueFormatter } from '@yaltaan/core/issue';
 import type { KeySegment, Path } from '@yaltaan/core/path';
 import type { ReadableNode } from '@yaltaan/core/reactive';
 import type { FormNode } from '@yaltaan/form';
-import { checkRules, type Rule } from '@yaltaan/rules';
+import { checkRules, type ElementSegment, type Rule } from '@yaltaan/rules';
 
 /**
  * The options of `fromNode` and `signalsOf`.
@@ -158,10 +158,11 @@ export interface ValidateRulesOptions {
    */
   readonly format?: IssueFormatter;
   /**
-   * The current index of the element a `{ key }` names, in the list at `parent`, from the values the rule read: without
-   * it, an error stops at the list that holds the element, and a field so named is not marked as required. Called for
-   * each `{ key }` of each issue and required path, up to some thousands of times a check on a list a user fills: a
-   * search through the list makes the check quadratic, where a map of the keys built once per list does not.
+   * The current index of the element a `{ key }` names, in the list at `parent`, from the values the rule read: for a
+   * rule of the application whose keys come without an `index`, on which an error stops at the list that holds the
+   * element otherwise, and a field so named is not marked as required. Called for each `{ key }` of each issue and
+   * required path, up to some thousands of times a check on a list a user fills: a search through the list makes the
+   * check quadratic, where a map of the keys built once per list does not.
    * @supplied
    */
   readonly resolveKey?: (segment: KeySegment, parent: Path, values: unknown) => number | undefined;
@@ -242,17 +243,19 @@ function reader(points: readonly (readonly string[])[]): (tree: Tree) => unknown
   };
 }
 
+type Resolve = NonNullable<ValidateRulesOptions['resolveKey']>;
+
 // The keys of `path` in the form, each `{ key }` replaced by the index `resolveKey` gives: stops before one it does not
 // resolve.
-function keysOf(path: Path, values: unknown, resolveKey: ValidateRulesOptions['resolveKey']): PropertyKey[] {
+function keysOf(path: Path, values: unknown, resolveKey: Resolve): PropertyKey[] {
   const keys: PropertyKey[] = [];
   for (const segment of path) {
-    const key = typeof segment === 'object' ? resolveKey?.(segment, path.slice(0, keys.length), values) : segment;
+    const key = typeof segment === 'object' ? resolveKey(segment, path.slice(0, keys.length), values) : segment;
     if (key === undefined || key === -1) {
       break;
     }
     if (typeof segment === 'object' && !(Number.isSafeInteger(key) && (key as number) >= 0)) {
-      throw new TypeError(`resolveKey returned ${String(key)}, not an index`);
+      throw new TypeError(`not an index: ${String(key)}`);
     }
     keys.push(key);
   }
@@ -286,8 +289,8 @@ function mark(path: AnyPath, target: Path, from: number, when: (context: RootFie
  * @mutates path
  * @sharing none
  * @complexity O(r × d) to define (r = rules, d = paths they declare); a check costs that of the rule, O(d) reads and
- *   a call of `resolveKey` per `{ key }` of each issue and required path; Angular then filters the tree errors of
- *   `path` for each field below it
+ *   O(k) (k = segments of its issues and required paths), a call of `resolveKey` for each that is a `{ key }`; Angular
+ *   then filters the tree errors of `path` for each field below it
  * @throws TypeError when `rules` is not an array of rules
  * @throws Error when called outside a schema function of Signal Forms
  * @throws what a rule, `format` or `resolveKey` throws, unchanged, when Angular computes the errors or the required
@@ -304,7 +307,7 @@ export function validateRules<TValue, TPathKind extends PathKind = PathKind.Root
   if (!Array.isArray(rules) || !rules.every((rule: Partial<Rule> | null) => typeof rule?.check === 'function')) {
     throw new TypeError('not an array of rules');
   }
-  const { format = (issue: Issue) => issue.code, resolveKey } = options;
+  const { format = (issue: Issue) => issue.code, resolveKey = ({ index }: Partial<ElementSegment>) => index } = options;
   const gathered: Key<readonly Error[]>[] = [];
   for (const rule of rules) {
     const read = reader(pointsOf(rule.reads));

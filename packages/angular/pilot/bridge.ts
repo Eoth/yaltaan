@@ -3,17 +3,11 @@
 // be without @yaltaan/form. Each error is of the kind its issue is coded, as those of the form written by hand.
 import { hidden, validateTree, type SchemaPathTree } from '@angular/forms/signals';
 import { validateRules } from '@yaltaan/angular';
-import type { KeySegment, Path } from '@yaltaan/core/path';
+import type { Path } from '@yaltaan/core/path';
 import type { Rule } from '@yaltaan/rules';
 
 import { applicationSchema, pilotRules } from '../../../examples/pilot/form.ts';
-import { fieldAt, openPilotForm, started, SUB_FORMS, valueAt, type CreatePilotForm, type Supplier } from './form.ts';
-
-/** The index of the list element a rule names by its key: a search through a list of fifty elements at most. */
-function resolveKey({ key }: KeySegment, list: Path, values: unknown): number {
-  const elements = valueAt(values, list as readonly string[]) as readonly { readonly key: unknown }[];
-  return elements.findIndex((element) => element.key === key);
-}
+import { fieldAt, openPilotForm, started, SUB_FORMS, type CreatePilotForm, type Supplier } from './form.ts';
 
 /** Whether `path` is that of a sub-form, or of a field of one. */
 const inSubForm = ([first, second]: Path): boolean =>
@@ -50,7 +44,7 @@ function schemaAndRules(today: string): (p: SchemaPathTree<Supplier>) => void {
         fieldTree: fieldAt(fieldTree, value(), path as readonly (string | number)[]) ?? fieldTree,
       }));
     });
-    validateRules(p, rules, { resolveKey });
+    validateRules(p, rules);
   };
 }
 

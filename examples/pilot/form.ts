@@ -221,7 +221,7 @@ function fieldCheck(code: string, paths: readonly (readonly string[])[], holds: 
   };
 }
 
-/** A check of one field of every element of a list, the issue on that element, by its key. */
+/** A check of one field of every element of a list, the issue on that element, by its key and its index. */
 function elementCheck(
   list: readonly string[],
   field: string,
@@ -232,13 +232,13 @@ function elementCheck(
     reads: [[...list, anyElement]],
     targets: [[...list, anyElement, field]],
     check: (values) =>
-      listAt(values, ...list).flatMap((element) => {
+      listAt(values, ...list).flatMap((element, index) => {
         if (!isRecord(element)) {
           return [];
         }
         const value = element[field];
         return Object.hasOwn(element, field) && isFilled(value) && !holds(value, element)
-          ? [{ code, path: [...list, { key: element['key'] }, field] }]
+          ? [{ code, path: [...list, { key: element['key'], index }, field] }]
           : [];
       }),
   };
@@ -298,7 +298,7 @@ function increasing(field: string, strict: boolean): Rule {
         const before = index === 0 ? undefined : at(all[index - 1], field);
         const value = at(item, field);
         return typeof before === 'number' && typeof value === 'number' && (strict ? value <= before : value < before)
-          ? [{ code: 'rules.ordered', path: [list, { key: at(item, 'key') }, field] }]
+          ? [{ code: 'rules.ordered', path: [list, { key: at(item, 'key'), index }, field] }]
           : [];
       }),
   };
@@ -315,7 +315,7 @@ const firstTierAboveMinimum: Rule = {
       ? [
           {
             code: 'rules.ordered',
-            path: ['volumeDiscounts', { key: at(values, 'volumeDiscounts', 0, 'key') }, 'fromQuantity'],
+            path: ['volumeDiscounts', { key: at(values, 'volumeDiscounts', 0, 'key'), index: 0 }, 'fromQuantity'],
           },
         ]
       : [];
@@ -553,7 +553,7 @@ export interface Submission {
   readonly sent?: unknown;
 }
 
-/** A path of the schema, with each list element named by its `key` as the rules name it, so that both agree. */
+/** A path of the schema, with each list element named as the rules name it, by its `key` and its index. */
 function keyedPath(values: unknown, path: readonly (string | number)[]): Path {
   let current: unknown = values;
   return path.map((segment) => {
@@ -561,7 +561,7 @@ function keyedPath(values: unknown, path: readonly (string | number)[]): Path {
     current = element;
     // A blank key names no element: the rules name it by its index, and so does this path.
     return typeof segment === 'number' && isRecord(element) && isFilled(element['key'])
-      ? { key: element['key'] }
+      ? { key: element['key'], index: segment }
       : segment;
   });
 }

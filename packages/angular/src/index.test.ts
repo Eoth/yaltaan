@@ -643,8 +643,8 @@ test('a declared key absent from the model is checked again only once a value it
   }
 });
 
-// Rules over keyed list elements, the index of each key resolved by the application: the errors and what is required
-// follow an element when the list is reordered, as in the form, which keys its items by the same field.
+// Rules over keyed list elements: the errors and what is required follow an element when the list is reordered, as in
+// the form, which keys its items by the same field; by the index the rule gives, or that the application finds.
 const keyed = { identity: ['key'] };
 const productRules: readonly Rule[] = [
   unique(['products'], ['reference'], keyed),
@@ -679,16 +679,17 @@ const sameAsTheForm = (yaltaan: unknown, bridge: unknown): void => {
   }
 };
 
-test('validateRules follows keyed elements that move, through resolveKey', () => {
+test('validateRules follows keyed elements that move, by the index the rule gives or through resolveKey', () => {
   fc.assert(
     fc.property(
       fc.uniqueArray(fc.constantFrom('a', 'b', 'c', 'd'), { maxLength: 4 }),
       fc.array(product, { minLength: 4, maxLength: 4 }),
       fc.array(fc.constantFrom('a', 'b', 'c', 'd'), { maxLength: 4 }),
-      (keys, values, order) => {
+      fc.constantFrom({}, { resolveKey }),
+      (keys, values, order, options) => {
         const list = keys.map((key, index) => ({ key, ...values[index]! }));
         const model = signal({ products: list });
-        const bridge = form(model, (at) => validateRules(at, productRules, { resolveKey }), {
+        const bridge = form(model, (at) => validateRules(at, productRules, options), {
           injector: environment,
         });
         const yaltaan = createForm(
@@ -735,11 +736,22 @@ test('rules on each item of a list, and on a group below the root, compare the p
   );
 });
 
-test('without resolveKey, or when it finds nothing, an error stops at the list; an answer no index is refused', () => {
+test('without an index, or when resolveKey finds none, an error stops at the list; what is no index is refused', () => {
   const model = signal({ products: [{ key: 'a', reference: 'P-1', taxable: true, vatRate: '' }] });
   const listToo = productRules.map((rule) => ({ ...rule, targets: [['products'], ...rule.targets] }));
-  for (const options of [{}, { resolveKey: () => -1 }]) {
-    const bridge = form(model, (at) => validateRules(at, listToo, options), { injector: environment });
+  // Rules of an application, which name an element by its key alone.
+  const alone = (path: Path): Path =>
+    path.map((segment) => (typeof segment === 'object' ? { key: segment.key } : segment));
+  const own = listToo.map((rule): Rule => ({
+    ...rule,
+    check: (values) => rule.check(values).map((issue) => ({ ...issue, path: alone(issue.path) })),
+    required: (values) => (rule.required?.(values) ?? []).map(alone),
+  }));
+  for (const [rules, options] of [
+    [own, {}],
+    [listToo, { resolveKey: () => -1 }],
+  ] as const) {
+    const bridge = form(model, (at) => validateRules(at, rules, options), { injector: environment });
     assert.deepEqual([kinds(bridge.products()), kinds(bridge.products[0]!.vatRate())], [['rules.required_if'], []]);
     assert.deepEqual([bridge.products().required(), bridge.products[0]!.vatRate().required()], [false, false]);
   }

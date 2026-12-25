@@ -53,7 +53,7 @@ Un champ est vide s'il est absent, `undefined`, `null`, une chaîne vide ou un t
 
 ## Les listes
 
-`each` applique des règles à chaque élément, comme si l'élément était les valeurs, et une issue revient avec le chemin de l'élément devant ; les listes s'imbriquent. `identity` nomme le champ qui porte la clé stable d'un élément : le chemin dit alors `{ key }`, et une issue suit son élément quand la liste est réordonnée. Un compte sur une liste prend `{ list, at, where }`, et marque la liste.
+`each` applique des règles à chaque élément, comme si l'élément était les valeurs, et une issue revient avec le chemin de l'élément devant ; les listes s'imbriquent. `identity` nomme le champ qui porte la clé stable d'un élément : le chemin dit alors `{ key, index }` : une issue suit son élément par `key` quand la liste est réordonnée, et `index` dit où il était dans les valeurs que la règle a lues. Un compte sur une liste prend `{ list, at, where }`, et marque la liste.
 
 ```ts
 import { atLeast, checkRules, each, exactly, requiredIf, unique } from '@yaltaan/rules';
@@ -76,7 +76,7 @@ const values = {
   contacts: [{ billing: true, primary: false }],
 };
 
-checkRules(rules, values); // → [{ code: 'rules.required_if', path: ['products', { key: 'p1' }, 'rate'] }, { code: 'rules.unique', path: ['products', { key: 'p1' }, 'reference'] }, { code: 'rules.unique', path: ['products', { key: 'p2' }, 'reference'] }, { code: 'rules.exactly', path: ['contacts'], params: { expected: 1, count: 0 } }]
+checkRules(rules, values); // → [{ code: 'rules.required_if', path: ['products', { key: 'p1', index: 0 }, 'rate'] }, { code: 'rules.unique', path: ['products', { key: 'p1', index: 0 }, 'reference'] }, { code: 'rules.unique', path: ['products', { key: 'p2', index: 1 }, 'reference'] }, { code: 'rules.exactly', path: ['contacts'], params: { expected: 1, count: 0 } }]
 ```
 
 Un élément dont le champ `identity` est absent ou vide est nommé par son indice. Un rappel (`by`, `where`, `compare`) ne rencontre jamais une valeur vide, pour qu'une ligne tout juste ajoutée ne fasse pas planter un validateur, et ce qu'il reçoit est typé `unknown`, puisqu'un formulaire peut tout contenir. `unique` compare par SameValueZero, une chaîne sur ses 16 000 premières unités de code, et une valeur vide n'est pas comparée : un champ encore vide relève d'une autre règle.
@@ -97,7 +97,7 @@ contact['~standard'].validate({ phone: '01' }); // → { value: { phone: '01' } 
 contact['~standard'].validate({}); // → { issues: [{ message: 'Check this field: rules.at_least', path: ['phone'] }, { message: 'Check this field: rules.at_least', path: ['email'] }] }
 ```
 
-Le message d'une issue est son code tant que `format` ne lui donne pas vos mots. Un `warning` ne bloque rien, et l'interface ne connaît aucune autre sorte d'issue : il reste dehors, pour que `checkRules` le montre. Un chemin Standard Schema contient des noms de propriété et des indices : un `{ key }` a besoin de `resolveKey`, qui reçoit la valeur de cette lecture, sinon l'issue s'arrête à la liste ; un moteur qui affiche les erreurs sur les éléments reçoit donc `each` sans `identity`, ou `resolveKey`.
+Le message d'une issue est son code tant que `format` ne lui donne pas vos mots. Un `warning` ne bloque rien, et l'interface ne connaît aucune autre sorte d'issue : il reste dehors, pour que `checkRules` le montre. Un chemin Standard Schema contient des noms de propriété et des indices : un élément nommé par `{ key, index }` y part avec son indice, celui de la valeur de cette lecture. Seule une règle à vous qui donne un `{ key }` seul a besoin de `resolveKey`, sinon son issue s'arrête à la liste.
 
 ## Une règle à vous
 
@@ -143,4 +143,4 @@ Une vérification garde au plus 1 000 erreurs : elle ajoute alors `rules.too_man
 - [Schémas](schema.md)
 - [Formulaires](form.md#des-règles-entre-les-champs) : les mêmes règles lues par `@yaltaan/form`, chacune revérifiée seulement quand une valeur qu'elle lit a changé
 - [Référence](../../reference/rules.md), [codes d'issue](../../issue-codes/rules.md)
-- [Pourquoi il est construit ainsi](../../adr/0034-rules-package.md)
+- Pourquoi il est construit ainsi : [les règles](../../adr/0034-rules-package.md), [le nom d'un élément](../../adr/0071-an-element-named-by-its-key-and-its-index.md)

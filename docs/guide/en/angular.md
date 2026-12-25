@@ -65,32 +65,13 @@ The SIREN input is required, marked invalid, and says "Needed for a French compa
 
 ## A list
 
-A rule names an element of a list by its key, so that an issue follows the element when the list moves; Signal Forms finds a field by its index. `resolveKey` gives the index of a key in the values the rule read. It is called for each element at fault: build a map of the keys once per list, since a search through the list each time makes the check quadratic.
+A rule names an element of a list by the key that `identity` finds in it, so that an issue follows the element when the list moves, and by its index in the values it read, which is how Signal Forms finds a field.
 
 ```ts angular
 import { Component, signal } from '@angular/core';
 import { form, FormField } from '@angular/forms/signals';
 import { validateRules } from '@yaltaan/angular';
-import type { KeySegment, Path } from '@yaltaan/core/path';
 import { unique } from '@yaltaan/rules';
-
-interface Product {
-  readonly id: number;
-  readonly reference: string;
-}
-
-/** Where each product of a list is, by its id: built once per list. */
-const places = new WeakMap<readonly Product[], ReadonlyMap<unknown, number>>();
-
-function resolveKey({ key }: KeySegment, _parent: Path, values: unknown): number | undefined {
-  const { products } = values as { readonly products: readonly Product[] };
-  let indexes = places.get(products);
-  if (indexes === undefined) {
-    indexes = new Map(products.map(({ id }, index) => [id, index]));
-    places.set(products, indexes);
-  }
-  return indexes.get(key);
-}
 
 @Component({
   selector: 'app-order',
@@ -118,12 +99,14 @@ export class Order {
     ],
   });
   readonly order = form(this.model, (path) =>
-    validateRules(path, [unique(['products'], ['reference'], { identity: ['id'] })], { resolveKey }),
+    validateRules(path, [unique(['products'], ['reference'], { identity: ['id'] })]),
   );
 }
 ```
 
-The first and the third product show `rules.unique`, the second nothing. Without `resolveKey`, the error stops at the list, and no element shows it.
+The first and the third product show `rules.unique`, the second nothing.
+
+A [rule of your own](rules.md#a-rule-of-your-own) names an element in the same way, `{ key, index }`. Where one gives a `{ key }` alone, the error stops at the list, unless `resolveKey` gives the index of that key: build a map of the keys once per list, since a search through the list for each error makes the check quadratic.
 
 ## A form of the library
 

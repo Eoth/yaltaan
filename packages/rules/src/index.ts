@@ -24,6 +24,17 @@ import type { StandardResult, StandardSchema } from '@yaltaan/schema';
 export const anyElement: KeySegment = { key: undefined };
 
 /**
+ * How a path of `unique` or `each` names an element whose `identity` holds a key: by that key, which follows it when
+ * the list is reordered, and by where it stood in the list the rule read, for a form engine that reaches the elements
+ * by their index. Read `index` with those values only: another list may hold another element there.
+ * @since 0.3
+ * @experimental
+ */
+export interface ElementSegment extends KeySegment {
+  readonly index: number;
+}
+
+/**
  * An expected failure of a rule. The first seven name the rule; `rules.too_large` and `rules.too_many_issues` are the
  * limits of a check:
  * - `rules.required_if`: the condition holds, and this field is blank;
@@ -127,11 +138,9 @@ function checkRuleList(rules: readonly Rule[]): readonly Rule[] {
     refuse('an array of rules');
   }
   for (const rule of rules) {
-    const { check, required } = (rule ?? {}) as Partial<Rule>;
+    const { check, required = check } = (rule ?? {}) as Partial<Rule>;
     checkFunction(check);
-    if (required !== undefined) {
-      checkFunction(required);
-    }
+    checkFunction(required);
   }
   return [...rules];
 }
@@ -188,10 +197,10 @@ function tooLarge(path: Path): readonly RuleIssue[] {
 }
 
 // The segment of an element in a path: its stable key when it has one, so that an issue follows it when the list is
-// reordered, and otherwise its index.
-function segmentOf(element: unknown, index: number, identity: Path | undefined): Path[number] {
-  const key = identity === undefined ? undefined : readPath(element, identity);
-  return isBlank(key) ? index : { key };
+// reordered, with its index, and otherwise its index alone.
+function segmentOf(element: unknown, index: number, identity: Path | undefined): number | ElementSegment {
+  const key = identity && readPath(element, identity);
+  return isBlank(key) ? index : { key, index };
 }
 
 // A rule over a group of fields: `marked` says which get an issue, and `required` which the values require.
@@ -698,8 +707,8 @@ export interface RefineOptions<O = unknown> {
    */
   readonly format?: IssueFormatter;
   /**
-   * The current index of the element a `{ key }` names, from the value this read gave; without it, an issue stops at
-   * the list that holds the element.
+   * The current index of the element a `{ key }` names, from the value this read gave: for a rule of the application
+   * whose keys come without an `index`, on which an issue stops at the list that holds the element otherwise.
    * @supplied
    */
   readonly resolveKey?: (segment: KeySegment, parent: Path, value: O) => number | undefined;
@@ -729,11 +738,9 @@ export function refine<I, O>(
     refuse('a Standard Schema');
   }
   const inner = checkRuleList(rules);
-  const { format = (issue) => issue.code, resolveKey } = options;
+  const { format = (issue) => issue.code, resolveKey = ({ index }: Partial<ElementSegment>) => index } = options;
   checkFunction(format);
-  if (resolveKey !== undefined) {
-    checkFunction(resolveKey);
-  }
+  checkFunction(resolveKey);
   const finish = (result: StandardResult<O>): StandardResult<O> => {
     if (result.issues !== undefined) {
       return result;
@@ -744,10 +751,10 @@ export function refine<I, O>(
       return result;
     }
     // From the value of this read, so that two reads under way at once cannot answer for each other.
-    const conversion: ToStandardIssueOptions =
-      resolveKey === undefined
-        ? { format }
-        : { format, resolveKey: (segment, parent) => resolveKey(segment, parent, value) };
+    const conversion: ToStandardIssueOptions = {
+      format,
+      resolveKey: (segment, parent) => resolveKey(segment, parent, value),
+    };
     return { issues: blocking.map((issue) => toStandardIssue(issue, conversion)) };
   };
   return {

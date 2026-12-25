@@ -28,12 +28,16 @@ import { array, createForm, field, group, type FormNode, type Validation } from 
 
 const tick = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 
+// A rule names an item by its key and its index; the form places it by its key alone.
+const written = (path: Issue['path']): string =>
+  JSON.stringify(path.map((segment) => (typeof segment === 'object' ? { key: segment.key } : segment)));
+
 const issues = (node: FormNode<unknown, unknown>): string[] =>
-  node.issues.get().map((issue) => `${issue.code} ${JSON.stringify(issue.path)}`);
+  node.issues.get().map((issue) => `${issue.code} ${written(issue.path)}`);
 
 const every = (form: FormNode<unknown, unknown>): string[] => {
   const parsed = form.parsed.get();
-  return parsed.ok ? [] : parsed.error.map((issue) => `${issue.code} ${JSON.stringify(issue.path)}`);
+  return parsed.ok ? [] : parsed.error.map((issue) => `${issue.code} ${written(issue.path)}`);
 };
 
 /** `rule` with its checks counted: `calls.check` and `calls.required` grow by one at each call, the values kept. */
@@ -155,7 +159,7 @@ test('a group a rule reads whole is its raw value, as checkRules reads it: a sub
   assert.deepEqual(every(form), ['rules.mutually_exclusive ["billing"]', 'rules.mutually_exclusive ["poBox"]']);
   assert.deepEqual(seen.calls.seen, [{ billing: { street: undefined, rows: [] } }]);
   assert.deepEqual(
-    checkRules(rules, form.raw.get()).map((issue) => `${issue.code} ${JSON.stringify(issue.path)}`),
+    checkRules(rules, form.raw.get()).map((issue) => `${issue.code} ${written(issue.path)}`),
     every(form),
   );
 });

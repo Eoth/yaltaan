@@ -22,6 +22,7 @@ import {
   requiredIf,
   requiredPaths,
   unique,
+  type ElementSegment,
   type Rule,
 } from './index.ts';
 
@@ -423,7 +424,9 @@ test('each gives the issues of its rules on every element, with the path of the 
 
 test('with an identity, an issue names its element by key and follows it when the list is reordered', () => {
   const inner = [requiredIf({ reads: [['on']], when: (on) => on === true }, [['name']])];
-  const sorted = (issues: readonly Issue[]): string[] => issues.map((issue) => JSON.stringify(issue)).sort();
+  // The key follows an element, and the index says where it stands in the list given: only that differs.
+  const sorted = (issues: readonly Issue[]): string[] =>
+    issues.map((issue) => JSON.stringify(issue, (name, value: unknown) => (name === 'index' ? 0 : value))).sort();
   fc.assert(
     fc.property(
       fc
@@ -440,9 +443,9 @@ test('with an identity, an issue names its element by key and follows it when th
         assert.deepStrictEqual(sorted(rule.check({ list: moved })), sorted(rule.check({ list })));
         const twice = unique(['list'], ['on'], { by: () => 'same', identity: ['id'] });
         assert.deepStrictEqual(sorted(twice.check({ list: moved })), sorted(twice.check({ list })));
-        for (const { path } of rule.check({ list })) {
-          assert.deepStrictEqual(path.slice(0, 1), ['list']);
-          assert.ok(typeof path[1] === 'object' && list.some((item) => item.id === (path[1] as { key: unknown }).key));
+        for (const { path } of [...rule.check({ list: moved }), ...twice.check({ list: moved })]) {
+          const { key, index } = path[1] as ElementSegment;
+          assert.deepStrictEqual([path[0], key], ['list', moved[index]!.id]);
         }
       },
     ),
@@ -458,7 +461,7 @@ test('with an identity, an issue names its element by key and follows it when th
   // A number or false is a key.
   for (const id of [0, false]) {
     assert.deepStrictEqual(pathsOf(each(['list'], inner, { identity: ['id'] }).check({ list: [{ on: true, id }] })), [
-      ['list', { key: id }, 'name'],
+      ['list', { key: id, index: 0 }, 'name'],
     ]);
   }
 });
@@ -470,7 +473,7 @@ test('lists nest: a rule of an inner list comes back with both elements in its p
     { identity: ['id'] },
   );
   assert.deepStrictEqual(rule.check({ products: [{ id: 'p', tiers: [{ on: false }, { id: 't', on: true }] }] }), [
-    { code: 'rules.required_if', path: ['products', { key: 'p' }, 'tiers', { key: 't' }, 'rate'] },
+    { code: 'rules.required_if', path: ['products', { key: 'p', index: 0 }, 'tiers', { key: 't', index: 1 }, 'rate'] },
   ]);
   assert.deepStrictEqual(rule.reads, [
     ['products', anyElement, 'id'],
@@ -1237,12 +1240,21 @@ test('refine takes any Standard Schema, synchronous or not, and stays what it wa
   assert.equal(given, options);
 });
 
-test('refine gives messages by the format, and an element by its index or the list that holds it', () => {
+test('refine gives messages by the format, and an element by its index or, when the rule gives none, its list', () => {
   const passthrough = { '~standard': { version: 1, vendor: 'x', validate: (value: unknown) => ({ value }) } } as const;
   const keyed = [each(['items'], [atLeast(1, [['name']])], { identity: ['id'] })];
   const input = { items: [{ id: 'x' }, { id: 'y', name: 'n' }, { id: 'z' }] };
+  // A rule of the application, which names an element by its key alone.
+  const own = keyed.map((rule): Rule => ({
+    ...rule,
+    check: (values) =>
+      rule.check(values).map((issue) => ({
+        ...issue,
+        path: issue.path.map((segment) => (typeof segment === 'object' ? { key: segment.key } : segment)),
+      })),
+  }));
   assert.deepStrictEqual(
-    refine(passthrough, keyed, { format: (issue) => `say ${issue.code}` })['~standard'].validate(input),
+    refine(passthrough, own, { format: (issue) => `say ${issue.code}` })['~standard'].validate(input),
     {
       issues: [
         { message: 'say rules.at_least', path: ['items'] },
@@ -1251,7 +1263,7 @@ test('refine gives messages by the format, and an element by its index or the li
     },
   );
   assert.deepStrictEqual(
-    refine(passthrough, keyed, {
+    refine(passthrough, own, {
       resolveKey: (segment, parent, value) => {
         assert.deepStrictEqual(parent, ['items']);
         return (value as typeof input).items.findIndex((item) => item.id === segment.key);
@@ -1264,15 +1276,14 @@ test('refine gives messages by the format, and an element by its index or the li
       ],
     },
   );
-  assert.deepStrictEqual(
-    refine(passthrough, [each(['items'], [atLeast(1, [['name']])])])['~standard'].validate(input),
-    {
+  for (const rules of [keyed, [each(['items'], [atLeast(1, [['name']])])]]) {
+    assert.deepStrictEqual(refine(passthrough, rules)['~standard'].validate(input), {
       issues: [
         { message: 'rules.at_least', path: ['items', 0, 'name'] },
         { message: 'rules.at_least', path: ['items', 2, 'name'] },
       ],
-    },
-  );
+    });
+  }
 });
 
 test('two reads under way at once each resolve a key from their own value', async () => {
@@ -1304,7 +1315,7 @@ test('two reads under way at once each resolve a key from their own value', asyn
 test('required paths name an element as issues do', () => {
   const rule = each(['list'], [allOrNone([['a'], ['b']])], { identity: ['id'] });
   assert.deepStrictEqual(rule.required?.({ list: [{ id: 'x', a: 1 }, { a: 1 }] }), [
-    ['list', { key: 'x' }, 'b'],
+    ['list', { key: 'x', index: 0 }, 'b'],
     ['list', 1, 'b'],
   ]);
 });

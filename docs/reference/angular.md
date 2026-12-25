@@ -60,10 +60,11 @@ export interface ValidateRulesOptions {
      */
     readonly format?: IssueFormatter;
     /**
-     * The current index of the element a `{ key }` names, in the list at `parent`, from the values the rule read: without
-     * it, an error stops at the list that holds the element, and a field so named is not marked as required. Called for
-     * each `{ key }` of each issue and required path, up to some thousands of times a check on a list a user fills: a
-     * search through the list makes the check quadratic, where a map of the keys built once per list does not.
+     * The current index of the element a `{ key }` names, in the list at `parent`, from the values the rule read: for a
+     * rule of the application whose keys come without an `index`, on which an error stops at the list that holds the
+     * element otherwise, and a field so named is not marked as required. Called for each `{ key }` of each issue and
+     * required path, up to some thousands of times a check on a list a user fills: a search through the list makes the
+     * check quadratic, where a map of the keys built once per list does not.
      * @supplied
      */
     readonly resolveKey?: (segment: KeySegment, parent: Path, values: unknown) => number | undefined;
@@ -93,7 +94,7 @@ readonly format?: IssueFormatter;
 
 A supplied member.
 
-The current index of the element a `{ key }` names, in the list at `parent`, from the values the rule read: without it, an error stops at the list that holds the element, and a field so named is not marked as required. Called for each `{ key }` of each issue and required path, up to some thousands of times a check on a list a user fills: a search through the list makes the check quadratic, where a map of the keys built once per list does not.
+The current index of the element a `{ key }` names, in the list at `parent`, from the values the rule read: for a rule of the application whose keys come without an `index`, on which an error stops at the list that holds the element otherwise, and a field so named is not marked as required. Called for each `{ key }` of each issue and required path, up to some thousands of times a check on a list a user fills: a search through the list makes the check quadratic, where a map of the keys built once per list does not.
 
 ```ts
 readonly resolveKey?: (segment: KeySegment, parent: Path, values: unknown) => number | undefined;
@@ -168,7 +169,7 @@ export declare function validateRules<TValue, TPathKind extends PathKind = PathK
 |---|---|
 | `@mutates` | path |
 | `@sharing` | none |
-| `@complexity` | O(r × d) to define (r = rules, d = paths they declare); a check costs that of the rule, O(d) reads and a call of `resolveKey` per `{ key }` of each issue and required path; Angular then filters the tree errors of `path` for each field below it |
+| `@complexity` | O(r × d) to define (r = rules, d = paths they declare); a check costs that of the rule, O(d) reads and O(k) (k = segments of its issues and required paths), a call of `resolveKey` for each that is a `{ key }`; Angular then filters the tree errors of `path` for each field below it |
 | `@throws` | TypeError when `rules` is not an array of rules |
 | `@throws` | Error when called outside a schema function of Signal Forms |
 | `@throws` | what a rule, `format` or `resolveKey` throws, unchanged, when Angular computes the errors or the required fields; TypeError when `resolveKey` returns something else than an index, -1 or undefined |
