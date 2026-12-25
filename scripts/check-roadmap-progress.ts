@@ -1,7 +1,9 @@
 // Refuses a ROADMAP.md whose progress column (the execution order's `Avancement` cells and the line above the table)
 // differs from what its closed table gives; --write recomputes them in place. A count kept by hand drifts the first
-// time a ticket closes without it; computed and checked, it cannot. Refuses too a ticket that the order, the open
-// tickets and the closed table do not agree on: one listed, neither open nor closed, left without being closed.
+// time a ticket closes without it; computed and checked, it cannot. The line names the first tickets whose dependencies
+// are closed, a record of docs/adr/ still proposed holding the tickets that depend on it. Refuses too a ticket that the
+// order, the open tickets and the closed table do not agree on: one listed, neither open nor closed, left without being
+// closed.
 //
 // Usage:
 //   node scripts/check-roadmap-progress.ts            the working tree (verify.sh)
@@ -13,21 +15,33 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { unaccounted, withProgress } from './lib/roadmap-progress.ts';
 
-const file = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'ROADMAP.md');
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const file = path.join(root, 'ROADMAP.md');
 const mode = process.argv[2];
+
+const git = (...args: string[]): string => execFileSync('git', args, { cwd: root, encoding: 'utf8' });
+
+/** The numbers of the records whose status is still `proposed`, in the index or in the working tree. */
+function proposedRecords(cached: boolean): ReadonlySet<string> {
+  const names = cached
+    ? git('ls-files', '--cached', 'docs/adr/0*.md').split('\n').filter(Boolean)
+    : fs.globSync('docs/adr/0*.md', { cwd: root });
+  const read = (name: string): string =>
+    cached ? git('show', `:${name}`) : fs.readFileSync(path.join(root, name), 'utf8');
+  return new Set(
+    names.filter((name) => /^- Status: proposed/m.test(read(name))).map((name) => path.basename(name).slice(0, 4)),
+  );
+}
 try {
   if (mode !== undefined && mode !== '--cached' && mode !== '--write') {
     throw new Error(`unknown option ${mode}; usage: check-roadmap-progress.ts [--cached | --write]`);
   }
-  const roadmap =
-    mode === '--cached'
-      ? execFileSync('git', ['show', ':ROADMAP.md'], { cwd: path.dirname(file), encoding: 'utf8' })
-      : fs.readFileSync(file, 'utf8');
+  const roadmap = mode === '--cached' ? git('show', ':ROADMAP.md') : fs.readFileSync(file, 'utf8');
   const lost = unaccounted(roadmap);
   if (lost.length > 0) {
     throw new Error(`ROADMAP.md does not account for each ticket:\n${lost.map((each) => `  ${each}`).join('\n')}`);
   }
-  const expected = withProgress(roadmap);
+  const expected = withProgress(roadmap, proposedRecords(mode === '--cached'));
   if (mode === '--write') {
     fs.writeFileSync(file, expected);
     console.log('ok: progress recomputed in ROADMAP.md');

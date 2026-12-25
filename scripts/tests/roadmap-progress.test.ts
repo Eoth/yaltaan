@@ -6,9 +6,12 @@ import {
   openSteps,
   parseSteps,
   progressCell,
+  startable,
   unaccounted,
   withProgress,
 } from '../lib/roadmap-progress.ts';
+
+const NONE: ReadonlySet<string> = new Set();
 
 const roadmap = (progress: string, cells: readonly string[], closed: readonly string[]): string =>
   [
@@ -56,20 +59,23 @@ test('the closed table closes whole tickets and single steps, and nothing outsid
 test('the progress column and line are recomputed from the closed table', () => {
   const stale = roadmap('**Avancement** : 0', ['old', 'old'], ['T0.1', 'T0.4 a', 'T0.4 b', 'T0.8', 'T1.1']);
   const expected = roadmap(
-    '**Avancement** : 5 étapes closes sur 7 ; prochaine : T1.2 a.',
+    '**Avancement** : 5 étapes closes sur 7 ; prochaine : T1.2 a ; premiers tickets que rien ne retient : T1.2 a.',
     ['4 / 4 clos, terminé', '1 / 3 clos ; prochain : T1.2 a'],
     ['T0.1', 'T0.4 a', 'T0.4 b', 'T0.8', 'T1.1'],
   );
-  assert.equal(withProgress(stale), expected);
-  assert.equal(withProgress(expected), expected);
+  assert.equal(withProgress(stale, NONE), expected);
+  assert.equal(withProgress(expected, NONE), expected);
   const done = roadmap('**Avancement** :', [], ['T0.1', 'T0.4', 'T0.8', 'T1.1', 'T1.2']);
-  assert.match(withProgress(done), /^\*\*Avancement\*\* : 7 étapes closes sur 7\.$/m);
+  assert.match(withProgress(done, NONE), /^\*\*Avancement\*\* : 7 étapes closes sur 7\.$/m);
 });
 
 test('a roadmap without the column or the line is refused', () => {
-  assert.throws(() => withProgress(roadmap('', [], []).replace(' Avancement |', ' Sortie |')), /Avancement column/);
-  assert.throws(() => withProgress(roadmap('Progress', [], [])), /"\*\*Avancement\*\* :" line/);
-  assert.throws(() => withProgress('# Roadmap\n'), /no execution order/);
+  assert.throws(
+    () => withProgress(roadmap('', [], []).replace(' Avancement |', ' Sortie |'), NONE),
+    /Avancement column/,
+  );
+  assert.throws(() => withProgress(roadmap('Progress', [], []), NONE), /"\*\*Avancement\*\* :" line/);
+  assert.throws(() => withProgress('# Roadmap\n', NONE), /no execution order/);
 });
 
 // The roadmap above with its open tickets: T0.4 in two steps, the first closed; T1.1 whole; T1.2 in two steps.
@@ -120,4 +126,34 @@ test('each ticket is ordered, and open or closed: what the three places do not a
   assert.match(unaccounted(opened(hidden)).join(), /^HTML can hold what a check counts/);
   // Closed whole, its two steps are.
   assert.deepEqual(unaccounted(opened(whole.slice(1), ['T0.1', 'T0.4', 'T0.8'])), []);
+});
+
+test('the first tickets that can start are those whose dependencies are closed, each by its first open step', () => {
+  const waiting = (id: string, size: string, on: string): string =>
+    ticket(id, size).replace('(d) T0.1', on).replace(' · **Dépend de** \n', '\n');
+  const text = (on: readonly [string, string, string], closed?: readonly string[]): string =>
+    opened(
+      [
+        waiting('T0.4', 'M → (a) S, (b) S', on[0]),
+        waiting('T1.1', 'S', on[1]),
+        waiting('T1.2', 'M → (a) S, (b) S', on[2]),
+      ],
+      closed,
+    );
+  assert.deepEqual(startable(text(['', 'T0.1', 'T0.4 a']), NONE), ['T0.4 b', 'T1.1', 'T1.2 a']);
+  // A ticket is done once each of its steps is, and a condition said of one step holds that step alone.
+  assert.deepEqual(startable(text(['(a) T1.1', 'T0.4', '(b) T1.1 ; T0.1']), NONE), ['T0.4 b', 'T1.2 a']);
+  assert.deepEqual(startable(text(['(b) T1.1', 'T0.4 b', 'T1.1 (go)']), NONE), []);
+  assert.deepEqual(startable(text(['', 'T0.1, ADR 0007 tranché', 'ADR 0008 tranché']), new Set(['0007'])), [
+    'T0.4 b',
+    'T1.2 a',
+  ]);
+  // What nothing here can check, a ticket that does not exist included, holds the step.
+  assert.deepEqual(startable(text(['ten green runs', 'T9.9', 'T0.1']), NONE), ['T1.2 a']);
+  assert.deepEqual(startable(text(['', '', ''], ['T0.1', 'T0.4', 'T0.8', 'T1.1', 'T1.2']), NONE), []);
+  const line = /^\*\*Avancement\*\* : (.*)$/m;
+  assert.equal(
+    line.exec(withProgress(text(['', 'T0.1', 'T1.1']), NONE))?.[1],
+    '3 étapes closes sur 7 ; prochaine : T0.4 b ; premiers tickets que rien ne retient : T0.4 b, T1.1.',
+  );
 });

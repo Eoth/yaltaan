@@ -1,6 +1,7 @@
 // The progress column of the roadmap's execution order, derived from its closed table: for each lot, the steps closed
-// out of the steps listed, and the next one; above the table, the same count for the whole roadmap. The closed table
-// is the only record of what is closed, so the column is computed from it, never kept by hand.
+// out of the steps listed, and the next one; above the table, the same count for the whole roadmap, and the first
+// tickets that wait for nothing. The closed table is the only record of what is closed, so all of it is computed from
+// there, never kept by hand.
 import { unseenIn } from './plain-markdown.ts';
 
 /** The steps of a cell of the execution order: `T0.4 a, b` lists `T0.4 a` and `T0.4 b`. */
@@ -107,11 +108,66 @@ export function progressCell(steps: readonly string[], closed: ReadonlySet<strin
     : `${done} / ${steps.length} clos ; prochain : ${next}`;
 }
 
+/** How many of the tickets that can start are named. */
+const NAMED = 3;
+
+/**
+ * Whether a step can start: what its ticket says it depends on is done. `T1.5` is when closed, `ADR 0076 tranché` when
+ * the record is no longer proposed, `(c) T3.1` concerns step c alone, and any other word is a condition that nothing
+ * here can check, which holds the step.
+ */
+function canStart(
+  step: string,
+  ticket: string,
+  closed: ReadonlySet<string>,
+  ordered: readonly string[],
+  proposed: ReadonlySet<string>,
+): boolean {
+  const [, letter] = step.split(' ');
+  const waits = /\*\*Dépend de\*\* (.*)$/m.exec(ticket)?.[1] ?? '';
+  return waits
+    .split(/[,;]/)
+    .map((each) => each.trim())
+    .filter((each) => each !== '')
+    .every((each) => {
+      const [, only, what = ''] = /^(?:\(([a-z])\) )?(.*)$/.exec(each) ?? [];
+      if (only !== undefined && only !== letter) {
+        return true;
+      }
+      const record = /^ADR (\d{4}) tranché$/.exec(what)?.[1];
+      if (record !== undefined) {
+        return !proposed.has(record);
+      }
+      const needed = /^(T\d+\.\d+(?: [a-z])?)(?: \(go\))?$/.exec(what)?.[1];
+      const steps = ordered.filter((one) => one === needed || one.split(' ')[0] === needed);
+      return steps.length > 0 && steps.every((one) => isClosed(one, closed));
+    });
+}
+
+/** The first tickets of the order that can start, each by its first open step. */
+export function startable(roadmap: string, proposed: ReadonlySet<string>): readonly string[] {
+  const closed = closedSteps(roadmap);
+  const ordered = orderedSteps(roadmap);
+  const first = new Map<string, string>();
+  for (const step of ordered) {
+    const id = step.split(' ')[0] ?? '';
+    if (!isClosed(step, closed) && !first.has(id)) {
+      first.set(id, step);
+    }
+  }
+  const tickets = new Map(openTickets(roadmap).map((ticket) => [idOf(ticket), ticket]));
+  return [...first]
+    .filter(([id, step]) => canStart(step, tickets.get(id) ?? '', closed, ordered, proposed))
+    .slice(0, NAMED)
+    .map(([, step]) => step);
+}
+
 /**
  * The roadmap with its progress recomputed: the `Avancement` column of the execution order (§2) and the
- * `**Avancement** :` line above it. Throws when the table or the line is missing.
+ * `**Avancement** :` line above it. `proposed` numbers the records (docs/adr/) not decided yet. Throws when the table
+ * or the line is missing.
  */
-export function withProgress(roadmap: string): string {
+export function withProgress(roadmap: string, proposed: ReadonlySet<string>): string {
   const start = roadmap.indexOf('\n## 2.');
   const end = roadmap.indexOf('\n## 3.');
   if (start < 0 || end < start) {
@@ -140,7 +196,10 @@ export function withProgress(roadmap: string): string {
   }
   const done = all.filter((step) => isClosed(step, closed)).length;
   const next = all.find((step) => !isClosed(step, closed));
+  const ready = startable(roadmap, proposed);
   lines[summary] =
-    `**Avancement** : ${done} étapes closes sur ${all.length}` + (next === undefined ? '.' : ` ; prochaine : ${next}.`);
+    `**Avancement** : ${done} étapes closes sur ${all.length}` +
+    (next === undefined ? '' : ` ; prochaine : ${next}`) +
+    (ready.length === 0 ? '.' : ` ; premiers tickets que rien ne retient : ${ready.join(', ')}.`);
   return roadmap.slice(0, start) + lines.join('\n') + roadmap.slice(end);
 }

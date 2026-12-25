@@ -13,7 +13,7 @@ Ce fichier est un **carnet de tickets**, pas un journal : le « pourquoi » d'un
 5. Un problème découvert hors périmètre devient **un nouveau ticket au format standard** dans le bon lot, jamais un paragraphe ou une mention en passant.
 6. Un ticket taille **L** se découpe en étapes S/M (a, b, c) avant de commencer.
 
-**Format d'un ticket** : `Pourquoi` (valeur, en une phrase) · `Faire` (le changement) · `Où` (fichiers, paquets) · `Accepté si` (critère vérifiable) · `Taille` S (≤ 1 itération) / M (1–3) / L (à découper) · `Prio` P0 (colonne vertébrale, tranche verticale) / P1 (important) / P2 (utile) / P3 (plus tard) · `Dépend de`. **L'ordre réel de réalisation est celui de §2**, pas l'ordre de numérotation.
+**Format d'un ticket** : `Pourquoi` (valeur, en une phrase) · `Faire` (le changement) · `Où` (fichiers, paquets) · `Accepté si` (critère vérifiable) · `Taille` S (≤ 1 itération) / M (1–3) / L (à découper) · `Prio` P0 (colonne vertébrale, tranche verticale) / P1 (important) / P2 (utile) / P3 (plus tard) · `Dépend de`, lu par le calcul de l'avancement : un ticket ou une étape (`T3.7 a`), `ADR 0076 tranché`, `(c)` devant ce qui ne retient que l'étape c ; toute autre condition retient le ticket. **L'ordre réel de réalisation est celui de §2**, pas l'ordre de numérotation.
 
 **Itérations consommées** (quatrième cellule de §9) : leur nombre, puis la taille entre parenthèses, `1 (M)` ; une demi-itération s'écrit `0,5 (S)`.
 
@@ -29,7 +29,7 @@ Outillage de développement (empreinte installée, à ne laisser croître que pa
 
 Une version utilisable d'abord (décision du 2026-10-23, §3) : la 0.1.0 livre `@yaltaan/core`, les utilitaires que les équipes recodent, sur les contrats de §5 d'`ARCHITECTURE.md` ; la 0.2.0 ajoute schéma et règles, validés sur le formulaire pilote ; la 0.3.0 le formulaire et Angular. L'outillage qui reste attend d'être utile. Ces versions sont des jalons de travail : **rien n'est publié avant la v1** (décision du 2026-11-02, §3). Les contrats se gèlent après le pilote (T2.7), pas avant. Une itération peut prendre deux tickets S ou M d'un même domaine.
 
-**Avancement** : 98 étapes closes sur 137 ; prochaine : T2.10.
+**Avancement** : 99 étapes closes sur 137 ; prochaine : T2.10 ; premiers tickets que rien ne retient : T0.9, T3.6 a, T3.8.
 
 | # | Lot | Tickets, dans l'ordre | Avancement | Sortie |
 |---|---|---|---|---|
@@ -43,7 +43,7 @@ Une version utilisable d'abord (décision du 2026-10-23, §3) : la 0.1.0 livre `
 | 8 | 4 — Temporal (suite) | T4.4, T4.8 | 0 / 2 clos ; prochain : T4.4 | Codecs des types Temporal, après T5.2 ; second polyfill. |
 | 9 | 5 — Schéma et règles complets | T5.1 a, b, T5.2, T5.3, T5.4, T5.5, T5.6, T5.7, T5.8, T5.9 | 2 / 10 clos ; prochain : T5.1 a | Interopérabilité Standard Schema vérifiée avec au moins deux moteurs tiers. |
 | 10 | 6 — Formulaire complet (si go) | T6.1, T6.2, T6.3, T6.4, T6.5, T6.6, T6.7, T6.8, T6.9 | 0 / 9 clos ; prochain : T6.1 | Second projet pilote. |
-| 11 | 7 — Durcissement | T0.11, T0.12, T7.1, T7.2, T7.3, T7.6, T1.8, T7.4, T7.5, T0.23 | 2 / 10 clos ; prochain : T0.12 | 1.0 = uniquement des modules `@stable`. |
+| 11 | 7 — Durcissement | T0.11, T0.12, T7.1, T7.2, T7.3, T7.6, T1.8, T7.4, T7.5, T0.23 | 3 / 10 clos ; prochain : T7.1 | 1.0 = uniquement des modules `@stable`. |
 
 `core/async` et `core/cache` (`ARCHITECTURE.md` §7.6, §7.7) n'avaient pas de phase : ils entrent au lot 3 (T3.7, T3.8). La validation asynchrone du formulaire n'en a pas eu besoin (T2.4 c, ADR 0045 : un délai qui respecte le signal suffit à attendre) : T3.7 a reste au lot 3.
 
@@ -134,13 +134,6 @@ Une décision de produit (nom, licence, API publique, contrat transverse, exclus
 - **Accepté si** : un test qui dépend du fuseau de la machine échoue en CI comme en local ; chaque runtime exécute le même nombre de tests.
 - **Taille** M · **Prio** P1 · **Dépend de** T0.1
 
-#### T0.12 — Tableau de bord du carnet
-- **Pourquoi** : savoir ce qui reste par jalon sans recompter à la main.
-- **Faire** : générateur (Node, sans dépendance) du tableau fait / total par lot et des trois prochains tickets, depuis §2, §5 et §9, entre marqueurs en tête de ce fichier ; la porte refuse un tableau périmé.
-- **Où** : `scripts/`, `ROADMAP.md`.
-- **Accepté si** : un ticket clos sans régénération fait échouer la porte ; sortie identique à l'octet sur deux exécutions.
-- **Taille** S · **Prio** P3
-
 #### T0.23 — Première publication : la v1 sur npm
 - **Pourquoi** : la v1 n'existe pour un utilisateur qu'installable, avec sa provenance ; le workflow de T0.10 n'a encore publié que des répétitions. Rien ne part avant elle (§3).
 - **Faire** : une fois les recherches de marque faites, l'organisation npm `yaltaan` réservée, le nom de chaque paquet publié créé par une première publication à la main (npm ne configure un trusted publisher que pour un paquet qui existe : version de réservation sans code recommandée, ADR 0029), un trusted publisher configuré par paquet (ce dépôt, `release.yml`, environnement `npm`) et l'environnement GitHub `npm` avec son relecteur : `node scripts/release-prepare.ts 1.0.0`, la mention « Not published yet » retirée du README de chaque paquet (elle partirait dans l'archive), commit, étiquette `v1.0.0`, poussée ; lire le workflow ; vérifier dans un projet vide `npm install` de chaque paquet puis `npm audit signatures` (provenance vérifiée), et la release GitHub (archive, sommes, SBOM).
@@ -178,7 +171,7 @@ Une décision de produit (nom, licence, API publique, contrat transverse, exclus
 - **Faire** : (a) gel des contrats transverses (ADR 0052 : toute modification ultérieure = ADR, et majeure dès la v1), `ARCHITECTURE.md` §5 et le README corrigés ; (b) ADR go/no-go sur les mesures de T2.6 et de T2.17, contre le produit qu'un no-go laisse (ADR 0053 ; accepté : l'ordre du lot 6 commence par T6.4 et T6.5, dont la première moitié écrit le formulaire du pilote sous React et `bench/pilot/cross-framework.ts`) ; si non : plan de retrait (`schema` + `rules` + ponts vers les moteurs natifs) et lot 6 retiré.
 - **Où** : `docs/adr/`, `ARCHITECTURE.md`, `README.md`.
 - **Accepté si** : (a) ADR 0052 accepté, et §5 dit ce que fait le code ; (b) ADR go/no-go accepté.
-- **Taille** S → (a) S, (b) S · **Prio** P0 · **Dépend de** T2.6 ; (b) T2.17 b
+- **Taille** S → (a) S, (b) S · **Prio** P0 · **Dépend de** T2.6, (a) ADR 0052 tranché, (b) T2.17 b
 
 #### T2.16 — La porte tient le gel des contrats
 - **Pourquoi** : un gel qu'aucun test ne vérifie n'est pas tenu (ADR 0052) : rien ne distingue aujourd'hui un changement de `Issue` ou de `Path` d'un autre changement, ni une fonction publique qui prend un argument positionnel de trop.
@@ -193,7 +186,7 @@ Une décision de produit (nom, licence, API publique, contrat transverse, exclus
 - **Où** : `packages/angular/`, `bench/`.
 - **Accepté si** : les trois mesures en n, 2n et 4n reproductibles, le coût du pont proportionnel à n et pas plus haut que celui des validateurs écrits à la main à 4 000 lignes, ou un ADR qui dit pourquoi.
 - **Mesuré le 2026-11-18** (`packages/angular/bench/long-lists.ts`, temps processeur d'une frappe puis des erreurs de chaque ligne, 1 000 / 2 000 / 4 000 lignes) : pont 12,9 / 32,8 / 115,8 ms avec une ligne sur dix en erreur (rapport 4n/n 8,95 : au-dessus d'Angular seul, le carré des lignes), 7,6 / 16,5 / 33,6 ms sans erreur (Angular seul : 7,0 / 16,2 / 33,3) ; validateurs écrits à la main 69 / 254 / 946 ms (13,8) ; avec toutes les lignes en erreur, la règle s'arrête à 1 000 issues. La piste du ticket, prototypée : 12,4 / 26,2 / 47,2 ms (3,82), tous les tests du pont verts, 1 684 o sous Rollup pour un budget de 1 500 o (ADR 0049) ; un relecteur neuf en a refusé une première version (une erreur perdue sur un élément nommé par la chaîne « 0 », des erreurs en double par une cible qui passe par un indice sur un objet), corrigées depuis ; reste que les erreurs d'une règle passent avant celles d'un validateur de l'application sur le même champ.
-- **Taille** S · **Prio** P1 · **Dépend de** T2.5
+- **Taille** S · **Prio** P1 · **Dépend de** T2.5, ADR 0049 tranché
 
 ### Lot 3 — Données
 
@@ -216,7 +209,7 @@ Une décision de produit (nom, licence, API publique, contrat transverse, exclus
 - **Faire** : `createLru` (taille maximale obligatoire, poids, TTL, horloge), `memo`, `memoAsync` (déduplication en vol, stale-while-revalidate, cache négatif en option), `memoWeak` ; toujours une instance.
 - **Où** : `packages/core/src/cache/`.
 - **Accepté si** : éviction LRU déterministe (propriété contre un modèle de référence) ; aucune croissance au-delà du maximum.
-- **Taille** M · **Prio** P1 · **Dépend de** T3.7
+- **Taille** M · **Prio** P1 · **Dépend de** T3.7 a
 
 ### Lot 4 — Temporal
 
@@ -512,3 +505,4 @@ Une ligne par ticket : `identifiant — commit — résultat mesuré — itérat
 | T3.7 b | `feat(core): run a function less often than it is called, by debounce and throttle` | ADR 0073 : une fenêtre pour les deux, `leading`, `trailing`, `cancel`, `flush`, `signal` ; le dernier appel d'une fonction limitée part à une heure connue, là où es-toolkit le retarde ou le perd. Aucune promesse rendue : `latest` autour d'un `delay` en donne une. Modèle sur 3 000 programmes ; octets 471 / 491 (budget 510). `createQueue` passe en (c). | 0,5 (M) |
 | T0.11 | `ci: look for vulnerable dependencies and secrets with scanners shown to refuse` | `scripts/check-supply-chain.sh` : osv-scanner sur le verrou (91 paquets, aucun avis) et gitleaks sur chaque commit de chaque branche, en deux jobs de la CI, à chaque poussée et chaque semaine ; chacun refuse d'abord un cas planté (lodash 4.17.11, une clé AWS qu'un second commit retire), sans quoi le contrôle est rouge : vu avec un scanner qui ne trouve rien et un autre qui plante. CodeQL et Dependabot ajoutés (§3). Le premier passage de ces trois-là sur GitHub se lit après la poussée. | 0,25 (S) |
 | T7.6 | `docs(adr): lower the budget of the ten primitives to what a size pass measured` | ADR 0079 : quinze réécritures mesurées une à une. Celles qui ne changent aucun comportement rapportent 2 octets au mieux, et regrouper une expression répétée en coûte 3 à 18, brotli l'écrivant déjà en deux ou trois : le code reste tel quel. Le scénario était passé de 1 472 / 1 466 à 1 431 / 1 430 octets par les correctifs d'avant ; budget abaissé de 1 480 à 1 440. | 0,25 (M) |
+| T0.12 | `test(verify): name in the roadmap the first tickets that nothing holds` | La ligne d'avancement de §2, déjà calculée depuis §9 et refusée par la porte si elle est périmée, nomme les trois premiers tickets dont tout ce qu'ils attendent est fait : `Dépend de` lu ticket par ticket, un ADR encore `proposed` retient ceux qui le citent, une condition que rien ici ne vérifie aussi. Pas de second tableau en tête du fichier : deux décomptes devraient s'accorder. | 0,3 (S) |
