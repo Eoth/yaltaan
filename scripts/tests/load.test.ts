@@ -78,12 +78,20 @@ test(
       Array.from({ length: count }, (_, index) => `export const f${index} = (value) => value + ${index};`).join('\n');
     const quiet = lines(100);
     const busy = `${quiet}\nexport const squares = Array.from({ length: 20000 }, (_, index) => index * index);`;
-    const bundles = { [UNIT]: lines(1000), 'yaltaan/quiet': quiet, 'yaltaan/again': quiet, 'yaltaan/busy': busy };
-    const loads = await countLoads(repositoryRoot, new Map(Object.entries(bundles)));
-    const [first, again, worked] = ['quiet', 'again', 'busy'].map((name) => loads.get(`yaltaan/${name}`)!);
-    assert.ok(Math.abs(first!.compile / again!.compile - 1) < 0.02, `${first!.compile} and ${again!.compile}`);
-    assert.ok(Math.abs(first!.compile / 100 - 1) < 0.2, `a tenth of the unit compiles in ${first!.compile}`);
-    const moved = movedLoads(new Map([['yaltaan/busy', first!]]), new Map([['yaltaan/busy', worked!]]));
+    // The same one twenty times: where a bundle comes among the others changes nothing.
+    const again = Array.from({ length: 20 }, (_, index) => [`yaltaan/again-${index}`, quiet] as const);
+    const loads = await countLoads(
+      repositoryRoot,
+      new Map([['yaltaan/first', quiet], [UNIT, lines(1000)], ...again, ['yaltaan/busy', busy]]),
+    );
+    const first = loads.get('yaltaan/first')!;
+    for (const [name] of again) {
+      const { compile } = loads.get(name)!;
+      assert.ok(Math.abs(first.compile / compile - 1) < 0.02, `${name}: ${first.compile} and ${compile}`);
+    }
+    assert.ok(Math.abs(first.compile / 100 - 1) < 0.2, `a tenth of the unit compiles in ${first.compile}`);
+    const worked = loads.get('yaltaan/busy')!;
+    const moved = movedLoads(new Map([['yaltaan/busy', first]]), new Map([['yaltaan/busy', worked]]));
     assert.match(moved.join('\n'), /yaltaan\/busy: run /);
   },
 );

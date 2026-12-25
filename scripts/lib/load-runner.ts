@@ -18,6 +18,8 @@ const require = createRequire(path.join(root, 'package.json'));
 const load = async (specifier: string): Promise<Readonly<Record<string, unknown>>> =>
   (await import(pathToFileURL(require.resolve(specifier)).href)) as Readonly<Record<string, unknown>>;
 
+/** More modules than Node loads before V8 has optimized the functions that load them, some ten and then a hundred. */
+const WARM = 300;
 const peers = new Map<string, vm.Module>();
 /** What a bundle imports, run already: the module of the package, read once, under the names it exports. */
 async function peer(specifier: string): Promise<vm.Module> {
@@ -40,6 +42,14 @@ async function peer(specifier: string): Promise<vm.Module> {
   await module.evaluate();
   peers.set(specifier, module);
   return module;
+}
+
+// V8 optimizes the functions of Node that load a module as they are called: what that takes would fall on the bundles
+// that come tenth, whichever they are, and move to others when a scenario is added.
+for (let round = 0; round < WARM; round += 1) {
+  const module = new vm.SourceTextModule(`export const a${round} = ${round};`, { identifier: `warm ${round}` });
+  await module.link(peer);
+  await module.evaluate();
 }
 
 for (const name of JSON.parse(asked) as readonly string[]) {
