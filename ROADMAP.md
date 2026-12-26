@@ -29,7 +29,7 @@ Outillage de développement (empreinte installée, à ne laisser croître que pa
 
 Une version utilisable d'abord (décision du 2026-10-23, §3) : la 0.1.0 livre `@yaltaan/core`, les utilitaires que les équipes recodent, sur les contrats de §5 d'`ARCHITECTURE.md` ; la 0.2.0 ajoute schéma et règles, validés sur le formulaire pilote ; la 0.3.0 le formulaire et Angular. L'outillage qui reste attend d'être utile. Ces versions sont des jalons de travail : **rien n'est publié avant la v1** (décision du 2026-11-02, §3). Les contrats sont gelés depuis le pilote (T2.7 a, ADR 0052). Une itération peut prendre deux tickets S ou M d'un même domaine.
 
-**Avancement** : 117 étapes closes sur 138 ; prochaine : T0.35 ; premiers tickets que rien ne retient : T5.1 a, T6.1, T6.6.
+**Avancement** : 118 étapes closes sur 140 ; prochaine : T0.35 ; premiers tickets que rien ne retient : T5.1 a, T6.1, T6.6.
 
 | # | Lot | Tickets, dans l'ordre | Avancement | Sortie |
 |---|---|---|---|---|
@@ -42,7 +42,7 @@ Une version utilisable d'abord (décision du 2026-10-23, §3) : la 0.1.0 livre `
 | 7 | 3 — Données (suite) | T3.13, T3.3 c, T3.10, T3.11, T3.12 a, b, T3.14, T3.6 a, b, c, T3.7 a, b, c, T3.8, T3.9 | 14 / 15 clos ; prochain : T3.7 c | Modules `@experimental`. |
 | 8 | 4 — Temporal (suite) | T4.4, T4.8 | 1 / 2 clos ; prochain : T4.4 | Codecs des types Temporal, après T5.2 ; second polyfill. |
 | 9 | 5 — Schéma et règles complets | T5.1 a, b, T5.2, T5.3, T5.4, T5.5, T5.6, T5.7, T5.8, T5.9 | 3 / 10 clos ; prochain : T5.1 a | Interopérabilité Standard Schema vérifiée avec au moins deux moteurs tiers. |
-| 10 | 6 — Formulaire complet (gardé, ADR 0102) | T6.4, T6.5 a, b, T6.1, T6.2, T6.3, T6.6, T6.7, T6.8, T6.9 | 2 / 10 clos ; prochain : T6.5 b | Second projet pilote. |
+| 10 | 6 — Formulaire complet (gardé, ADR 0102) | T6.4, T6.5 a, b, T6.1, T6.2, T6.3, T6.6, T6.7, T6.8, T6.9, T6.10, T6.11 | 3 / 12 clos ; prochain : T6.1 | Second projet pilote. |
 | 11 | 7 — Durcissement | T0.11, T0.12, T7.1, T7.2, T7.3, T7.6, T1.8, T7.4, T7.5, T0.23 | 7 / 10 clos ; prochain : T7.4 | 1.0 = uniquement des modules `@stable`. |
 
 `core/async` et `core/cache` (`ARCHITECTURE.md` §7.6, §7.7) n'avaient pas de phase : ils entrent au lot 3 (T3.7, T3.8). La validation asynchrone du formulaire n'en a pas eu besoin (T2.4 c, ADR 0045 : un délai qui respecte le signal suffit à attendre) : T3.7 a reste au lot 3.
@@ -230,13 +230,6 @@ Une décision de produit (nom, licence, API publique, contrat transverse, exclus
 - **Accepté si** : le scénario multi-étapes du pilote passe sans code spécifique.
 - **Taille** S · **Prio** P1 · **Dépend de** T6.1
 
-#### T6.5 — Second projet pilote
-- **Pourquoi** : un modèle validé sur un seul formulaire n'est pas validé.
-- **Faire** : (b) un second formulaire réel ; le premier, celui du pilote sous Angular et sous React, est fait (a).
-- **Où** : `examples/`.
-- **Accepté si** : scénarios verts sur les deux formulaires, leurs lignes, octets et temps mesurés.
-- **Taille** M → (a) M, (b) M · **Prio** P1 · **Dépend de** rien
-
 #### T6.6 — Pont Vue
 - **Pourquoi** : troisième framework, après la preuve sur les deux premiers.
 - **Faire** : nœuds exposés en `customRef`.
@@ -264,6 +257,20 @@ Une décision de produit (nom, licence, API publique, contrat transverse, exclus
 - **Où** : `packages/form/`, `packages/angular/`, `docs/guide/`, `docs/adr/`.
 - **Accepté si** : page fermée pendant la pause, aucune demande ne part ; pendant l'attente, son signal est annulé ; le contournement du pilote retiré ; budgets tenus.
 - **Taille** S · **Prio** P1 · **Dépend de** T2.7 b (go)
+
+#### T6.10 — Pont React : câbler un champ sans le recopier
+- **Pourquoi** : les deux pages React (T6.5) écrivent chacune comment une saisie lit et écrit un nœud, montre ses bornes et désigne ses issues, et redisent dans le balisage la condition qui cache un champ ; le pont lit les nœuds, il ne relie pas une saisie (ADR 0118).
+- **Faire** : une liaison facultative, importée à part, sans balisage imposé, avec les règles de `bindField` d'Angular (T6.8) pour une saisie partielle, une entrée illisible et la perte du focus ; ou écrire pourquoi non.
+- **Où** : `packages/react/`, `examples/pilot-react/`, `examples/second-pilot/`.
+- **Accepté si** : moins de lignes sur les deux formulaires, scénarios verts, budgets tenus.
+- **Taille** M · **Prio** P2 · **Dépend de** T6.8
+
+#### T6.11 — Un brouillon dont deux éléments ont la même clé se refuse, il ne lève pas
+- **Pourquoi** : `reset` d'une liste à identité lève une exception quand deux éléments portent la même clé ; un brouillon relu d'un stockage est une entrée non fiable, que la page de la note de frais contrôle elle-même avant d'ouvrir le formulaire (ADR 0118).
+- **Faire** : une lecture qui peut échouer avant la restauration, et qui rend une issue par doublon, à son chemin.
+- **Où** : `packages/form/`.
+- **Accepté si** : chaque doublon reçoit son chemin, le formulaire n'est pas modifié à moitié, et qui n'importe pas cette lecture n'en paie aucun octet.
+- **Taille** S · **Prio** P2 · **Dépend de** T6.2
 
 ### Lot 7 — Durcissement vers 1.0
 
@@ -425,3 +432,4 @@ Une ligne par ticket : `identifiant — commit — résultat mesuré — itérat
 | T5.6 | `feat(rules): compose relational rules and explain required fields` | ADR 0097 et 0098. `atMost`, `aggregate`, `when`, `withContext`, `explainRequired`, `ruleCycle`. 25 croissances conformes, 17 fautes de relecture détectées. `rules-five` 1 547 → 1 584 octets brotli sous Rollup, budget porté de 1 550 à 1 600 pour des erreurs de construction en toutes lettres. | 2 (M) |
 | T6.4 | `feat(react): read a form or a node by a hook, and keep the form after the trial` | ADR 0099 accepté : `useNode` et `useField(form, path, selector?)` sur `useSyncExternalStore`, sans fournisseur de contexte. Une frappe rend le champ et ce qui en dérive, ni le voisin ni une valeur choisie inchangée (1, 0, 1, 0 rendus sur un vrai composant) ; pont 722 / 735 o brotli, budget 1 500 o tenu, et 910 o face aux deux hooks de TanStack. | 0,5 (M) |
 | T6.5 a | `feat(react): read a form or a node by a hook, and keep the form after the trial` | ADR 0102 accepté, le formulaire reste, `@experimental` : `node bench/pilot/cross-framework.ts` passe les quatre conditions de l'ADR 0053 sur cinq pages de 378 scénarios ; 1 424 lignes d'application pour les deux pages contre 1 603 aux moteurs natifs ; octets brotli esbuild / Rollup, sous Angular 20 955 / 20 714 contre 21 711 / 21 074, sous React 22 365 / 18 862 contre 23 814 / 20 402. ADR 0110 : le prix TTC s'arrondit par la plateforme, +20 à 22 % d'instructions pour 376 octets de moins. | 0,5 (M) |
+| T6.5 b | `test(pilot): write a second form, travel expenses in React, beside TanStack Form` | ADR 0118 accepté : une note de frais (trois monnaies, kilomètres, justificatifs cachés selon l'unité, double accord) écrite deux fois sous React ; 114 acceptations et 7 interactions sur chaque page et chaque empaqueteur ; 258 lignes de chaque côté, 13 025 / 13 059 o contre 13 851 / 13 847 ; une saisie dans la dixième de vingt lignes 2,7 ms contre 2,9 (jsdom, deux passages). L'avance en lignes vient du partage entre deux frameworks, pas d'une seule application React. T6.10 et T6.11 ouverts. | 0,5 (M) |
