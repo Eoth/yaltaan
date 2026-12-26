@@ -152,67 +152,39 @@ function namesOf(declaration: ts.Node): string {
   return names.join('.');
 }
 
-/** The type of the property that `Symbol.iterator` or `Symbol.asyncIterator` names: no string names it. */
-const keyed = (type: ts.Type, name: string): ts.Symbol | undefined =>
-  type.getProperties().find(({ escapedName }) => String(escapedName).startsWith(`__@${name}@`));
-
-/** What `for…of`, or `for await`, reads one after the other in a value of type `list`. */
-function elementOf(checker: ts.TypeChecker, list: ts.Type, asynchronous = false): ts.Type | undefined {
-  const held = checker.getApparentType(list);
-  const indexed = checker.getIndexTypeOfType(held, ts.IndexKind.Number);
-  const given = (method: ts.Symbol | undefined): ts.Type | undefined =>
-    method && checker.getTypeOfSymbol(method).getCallSignatures()[0]?.getReturnType();
-  const later = asynchronous ? keyed(held, 'asyncIterator') : undefined;
-  if (indexed !== undefined && later === undefined) {
-    return asynchronous ? checker.getAwaitedType(indexed) : indexed;
-  }
-  const next = given(given(later ?? keyed(held, 'iterator'))?.getProperty('next'));
-  const result = next && (checker.getAwaitedType(next) ?? next);
-  const steps = result?.isUnion() ? result.types : result ? [result] : [];
-  // Of the two results of a step, the one that is not the end.
-  const step = steps.find((one) => {
-    const done = one.getProperty('done');
-    return done === undefined || checker.typeToString(checker.getTypeOfSymbol(done)) !== 'true';
-  });
-  const value = step?.getProperty('value');
-  const element = value && checker.getTypeOfSymbol(value);
-  return element && asynchronous ? checker.getAwaitedType(element) : element;
+/**
+ * The lines of a file where a pattern to the left of an assignment reads properties, `({ at } = list)` or
+ * `for ({ at } of lists)`: the checker gives the type of a pattern in a declaration alone, and working it out again
+ * here would be a second checker, with forms it does not know. A list of places, `[a, b] = pair`, reads none.
+ */
+export function assignedPatterns(source: ts.SourceFile): readonly number[] {
+  const lines: number[] = [];
+  const visit = (node: ts.Node): void => {
+    const target = ts.isForOfStatement(node) || ts.isForInStatement(node) ? node.initializer : assigned(node);
+    if (target !== undefined && readsProperties(target)) {
+      lines.push(source.getLineAndCharacterOfPosition(target.getStart(source)).line + 1);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return lines;
 }
 
-/**
- * The type a literal written to the left of an assignment takes apart, `undefined` for any other literal: the checker
- * gives the type of a pattern only in a declaration.
- */
-function assignedTo(checker: ts.TypeChecker, literal: ts.Node): ts.Type | undefined {
-  const { parent } = literal;
-  if (ts.isParenthesizedExpression(parent)) {
-    return assignedTo(checker, parent);
+const assigned = (node: ts.Node): ts.Node | undefined =>
+  ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken ? node.left : undefined;
+
+function readsProperties(target: ts.Node): boolean {
+  if (ts.isParenthesizedExpression(target) || ts.isSpreadElement(target)) {
+    return readsProperties(target.expression);
   }
-  if (ts.isBinaryExpression(parent) && parent.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
-    // In a pattern, `[key]: { … } = {}` gives a default: what the pattern takes apart is what the key names.
-    return parent.left === literal
-      ? (assignedTo(checker, parent) ?? checker.getTypeAtLocation(parent.right))
-      : undefined;
+  // `[a = 0] = list`: a default, in a pattern.
+  if (ts.isBinaryExpression(target)) {
+    return readsProperties(target.left);
   }
-  if (ts.isForOfStatement(parent) && parent.initializer === literal) {
-    return elementOf(checker, checker.getTypeAtLocation(parent.expression), parent.awaitModifier !== undefined);
-  }
-  if (ts.isArrayLiteralExpression(parent)) {
-    const known = assignedTo(checker, parent);
-    const list = known && checker.getNonNullableType(known);
-    const place = list && checker.getPropertyOfType(list, String(parent.elements.findIndex((one) => one === literal)));
-    return place ? checker.getTypeOfSymbol(place) : list && elementOf(checker, list);
-  }
-  if (ts.isSpreadElement(parent)) {
-    // `[...[first]] = list`: the elements left, read as the list is.
-    return ts.isArrayLiteralExpression(parent.parent) ? assignedTo(checker, parent.parent) : undefined;
-  }
-  if (ts.isPropertyAssignment(parent) && parent.initializer === literal) {
-    const outer = assignedTo(checker, parent.parent);
-    const one = outer && readBy(checker, outer, parent.name).find((found) => found !== undefined);
-    return one && checker.getTypeOfSymbol(one);
-  }
-  return undefined;
+  return (
+    ts.isObjectLiteralExpression(target) ||
+    (ts.isArrayLiteralExpression(target) && target.elements.some(readsProperties))
+  );
 }
 
 /** What the type of `key` names in a value of type `object`: each of the names it can be. */
@@ -241,17 +213,10 @@ function readBy(checker: ts.TypeChecker, object: ts.Type, name: ts.Node): readon
   );
 }
 
-/**
- * What a node names: `at` in `list.at(0)` or in `list[key](0)`, by the type of `key`, and in `const { at } = list` or
- * `({ [key]: at } = list)`.
- */
+/** What a node names: `at` in `list.at(0)` or in `list[key](0)`, by the type of `key`, and in `const { at } = list`. */
 function symbolsAt(checker: ts.TypeChecker, node: ts.Node): readonly (ts.Symbol | undefined)[] {
   if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)) {
     return readBy(checker, checker.getTypeAtLocation(node.parent), node.propertyName ?? node.name);
-  }
-  if (ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node)) {
-    const object = assignedTo(checker, node.parent);
-    return object === undefined ? [] : readBy(checker, object, node.name);
   }
   if (ts.isElementAccessExpression(node)) {
     return namedBy(checker, checker.getTypeAtLocation(node.expression), node.argumentExpression);
@@ -267,7 +232,10 @@ function isType(node: ts.Node): boolean {
   return ts.isTypeNode(node) || ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node);
 }
 
-/** Every interface of the platform that `files` use, types left out. Throws when an import is not found. */
+/**
+ * Every interface of the platform that `files` use, types left out. Throws when an import is not found, or on a pattern
+ * whose type the checker does not give.
+ */
 export function usesIn(root: string, files: readonly string[]): readonly Use[] {
   // Every library that TypeScript knows: what is newer than the target of a package is found here, and judged.
   const program = ts.createProgram(
@@ -288,6 +256,10 @@ export function usesIn(root: string, files: readonly string[]): readonly Use[] {
   const uses: Use[] = [];
   for (const file of files) {
     const source = program.getSourceFile(path.join(root, file))!;
+    const [pattern] = assignedPatterns(source);
+    if (pattern !== undefined) {
+      throw new Error(`${file}:${pattern}: what a pattern reads is judged in a declaration alone: const { … } = …`);
+    }
     const visit = (node: ts.Node): void => {
       if (isType(node)) {
         return;

@@ -52,15 +52,21 @@ async function compile(
     }),
   );
   const { bin } = findCompilers().find((one) => one.name === compiler)!;
-  const output = await new Promise<string>((resolve) => {
-    execFile(process.execPath, [bin, '-p', folder, '--pretty', 'false'], { maxBuffer: 2 ** 28 }, (_, stdout, stderr) =>
-      resolve(stdout + stderr),
+  const [output, ended] = await new Promise<[string, boolean]>((resolve) => {
+    execFile(
+      process.execPath,
+      [bin, '-p', folder, '--pretty', 'false'],
+      { maxBuffer: 2 ** 28 },
+      (error, stdout, stderr) => resolve([stdout + stderr, error === null]),
     );
   });
-  return output
+  const errors = output
     .split('\n')
     .filter((line) => line.includes('error TS'))
     .map((message) => ({ line: Number(/program\.ts\((\d+),/.exec(message)?.[1] ?? 0), message }));
+  // It fails with an error on a line, or it passes: a compiler that did neither has checked nothing.
+  assert.equal(ended, errors.length === 0, `${compiler}, ${options}: the compiler did not run to its end\n${output}`);
+  return errors;
 }
 
 function report(errors: Awaited<ReturnType<typeof compile>>, { text, about }: Program): string {

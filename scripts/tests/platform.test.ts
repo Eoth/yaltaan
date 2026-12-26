@@ -4,8 +4,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 
+import ts from '@typescript/typescript6';
+
 import { checkTable, movedNeeds } from '../check-platform.ts';
 import {
+  assignedPatterns,
   describeStatus,
   isPresent,
   judgeUses,
@@ -61,16 +64,6 @@ test('a name read by its type is refused as one written is, and so is each name 
     "export const show = (page: Document | undefined) => page?.['startViewTransition'];",
     "export const show = <K extends 'startViewTransition'>(page: Document, name: K) => page[name];",
     "export const show = <P extends Document>(page: P) => page['startViewTransition'];",
-    ...[
-      "(page: Document) => { ({ ['startViewTransition']: found } = page); };",
-      "(page: Document) => { ({ 'startViewTransition': found } = page); };",
-      '(page: Document) => { ({ startViewTransition: found } = page); };',
-      '(page: Document) => { ({ [key]: found = 1 } = page); };',
-      "(pages: Document[]) => { for ({ ['startViewTransition']: found } of pages); };",
-      "(pages: Document[]) => { [{ ['startViewTransition']: found }] = pages; };",
-      "(page: { of: Document }) => { ({ of: { ['startViewTransition']: found } } = page); };",
-    ].map((show) => `let found: unknown; ${key} export const show = ${show}`),
-    'let startViewTransition: unknown; export const show = (page: Document) => { ({ startViewTransition } = page); };',
     "export const show = (pages: Document[]) => { for (const { ['startViewTransition']: it } of pages) { it; } };",
   ].entries()) {
     const [problem = '', ...others] = judge({ [`packages/core/src/named-${index}.ts`]: source });
@@ -94,49 +87,69 @@ const AROUND: readonly Around[] = [
   [(inner) => `[${inner}]`, (type) => `Iterable<${type}>`],
   [(inner) => `[${inner}]`, (type) => `Generator<${type}, string>`],
   [(inner) => `[...[${inner}]]`, (type) => `Iterable<${type}>`],
+  [(inner) => `[, ...[${inner}]]`, (type) => `[number, ${type}]`],
+  [(inner) => `{ 0: ${inner} }`, (type) => `{ 0: ${type} }`],
+  [(inner) => `[${inner}]`, (type) => `Iterable<${type}> & { readonly [at: number]: number }`],
 ];
 
 /** Where a pattern is written: each reads `from`, of the type it takes apart. */
-const PLACES: readonly ((pattern: string, type: string) => string)[] = [
-  (pattern, type) => `(from: ${type}) => { let found; (${pattern} = from); return found; }`,
-  (pattern, type) => `(from: ${type}) => { let found; ((${pattern}) = from); return found; }`,
-  (pattern, type) => `(from: Iterable<${type}>) => { let found; for (${pattern} of from); return found; }`,
-  (pattern, type) =>
-    `async (from: AsyncIterable<${type}>) => { let found; for await (${pattern} of from); return found; }`,
-  (pattern, type) => `async (from: Promise<${type}>[]) => { let found; for await (${pattern} of from); return found; }`,
+const DECLARED: readonly ((pattern: string, type: string) => string)[] = [
   (pattern, type) => `(from: ${type}) => { const ${pattern} = from; return found; }`,
   (pattern, type) => `(from: Iterable<${type}>) => { for (const ${pattern} of from) return found; }`,
+  (pattern, type) => `async (from: AsyncIterable<${type}>) => { for await (const ${pattern} of from) return found; }`,
+  (pattern, type) => `async (from: Promise<${type}>[]) => { for await (const ${pattern} of from) return found; }`,
   (pattern, type) => `(${pattern}: ${type}) => found`,
 ];
+const ASSIGNED: typeof DECLARED = [
+  (pattern, type) => `(from: ${type}) => { let found; (${pattern} = from); return found; }`,
+  (pattern, type) => `(from: ${type}) => { let found; ((${pattern}) = from); return found; }`,
+  (pattern, type) => `(from: ${type}) => { let found, other; other = ${pattern} = from; return found; }`,
+  (pattern, type) => `(from: Iterable<${type}>) => { let found; for (${pattern} of from); return found; }`,
+  (pattern, type) => `async (from: Promise<${type}>[]) => { let found; for await (${pattern} of from); return found; }`,
+];
 
-test('a pattern is followed wherever it is written, through whatever holds it', () => {
+test('a pattern is followed wherever it is declared, through whatever holds it, and refused in an assignment', () => {
   const file = 'packages/core/src/patterns.ts';
-  const leaf: Around = [() => '{ startViewTransition: found }', () => 'Document'];
-  const once = [leaf, ...AROUND];
-  // Each of what holds a pattern alone, then each in each.
-  const patterns = [
-    [leaf[0](''), leaf[1]('')] as const,
-    ...once.flatMap((outer) =>
-      AROUND.map((inner) => {
-        const held = [inner[0](leaf[0]('')), inner[1](leaf[1](''))] as const;
-        return outer === leaf ? held : ([outer[0](held[0]), outer[1](held[1])] as const);
-      }),
-    ),
+  const leaf = '{ startViewTransition: found }';
+  // What is read alone, one of two types at the same place, and at the same place of one of two types.
+  const read = [
+    [leaf, 'Document'],
+    [leaf, '{ startViewTransition: 0 } | Document'],
+    [`{ of: ${leaf} }`, '{ of: { startViewTransition: 0 } } | { of: Document }'],
+  ] as const;
+  const held = (inside: readonly (readonly [string, string])[]): readonly (readonly [string, string])[] =>
+    AROUND.flatMap(([pattern, type]) => inside.map((one) => [pattern(one[0]), type(one[1])] as const));
+  const patterns = [...read, ...held(read), ...held(held(read))];
+  const written = (places: typeof DECLARED): readonly string[] => [
+    "const of = 'of';",
+    ...patterns
+      .flatMap(([pattern, type]) => places.map((place) => place(pattern, type)))
+      .map((show, index) => `export const show${index} = ${show};`),
   ];
-  const lines = patterns.flatMap(([pattern, type]) =>
-    PLACES.map((place) => `export const _ = ${place(pattern, type)};`),
+  const missed = (source: readonly string[], seen: readonly number[]): readonly string[] =>
+    source.filter((_, index) => index > 0 && !seen.includes(index + 1));
+  const declared = written(DECLARED);
+  judge({ [file]: declared.join('\n') });
+  const uses = usesIn(root, [file]).filter(({ name }) => name === 'Document.startViewTransition');
+  const lines = uses.map(({ line }) => line);
+  assert.deepEqual(missed(declared, lines), []);
+  const assigned = written(ASSIGNED);
+  const linesOf = (text: string): readonly number[] =>
+    assignedPatterns(ts.createSourceFile(file, text, ts.ScriptTarget.ESNext, true));
+  assert.deepEqual(missed(assigned, linesOf(assigned.join('\n'))), []);
+  assert.throws(
+    () => judge({ [file]: assigned.join('\n') }),
+    /patterns\.ts:2: what a pattern reads is judged in a decl/,
   );
-  const source = ["const of = 'of';", ...lines.map((line, index) => line.replace('_', `show${index}`))];
-  judge({ [file]: source.join('\n') });
-  const seen = new Set(
-    usesIn(root, [file])
-      .filter(({ name }) => name === 'Document.startViewTransition')
-      .map(({ line }) => line),
-  );
-  assert.deepEqual(
-    source.filter((_, index) => index > 0 && !seen.has(index + 1)),
-    [],
-  );
+  // Places given a list, and objects that are values, read no property.
+  const plain = [
+    '[a, b.c, d[0], , ...e] = list;',
+    'a = b = { c };',
+    'b.c = [{ d: 1 }];',
+    'for (a of list);',
+    'a += { b };',
+  ];
+  assert.deepEqual(linesOf(plain.join('\n')), []);
 });
 
 test('what a class extends is judged, and what it implements is not', () => {

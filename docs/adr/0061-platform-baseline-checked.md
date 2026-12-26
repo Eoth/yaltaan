@@ -19,6 +19,7 @@ ADR 0004 lets a published package use an interface of the platform only when it 
 
 - [docs/native.tsv](../native.tsv) holds, for each need, what the platform calls it, the keys of its interfaces in the data of MDN, the lines of Node that miss them, and what the library adds. `node scripts/check-platform.ts --update` makes the table of ARCHITECTURE.md §4 from it, and names each line whose status has changed: a change to Widely available is the moment to look at what the library has in its place.
 - The gate compares the table, and judges the code: every property, function and class that the TypeScript declarations of the platform hold and that `packages/{core,schema,rules,form,temporal,angular}/src` uses must be Widely available, or it is refused with its file and line. An interface that the data does not know is refused too, but for the fields of a record given by a function that is judged (`Intl.SegmentData.segment`).
+- A pattern (`const { escape } = RegExp`) is judged where it is declared, by the type of what it takes apart. On the left of an assignment, or of the `of` of a loop that declares nothing, one that reads a property is refused as such: the code has none, and the compiler does not say what each of its names takes.
 - One exception, that of ADR 0005: Temporal, in `packages/temporal` alone.
 - The lines of Node are judged by Node itself: a test looks for each key on the line that runs it, and CI runs the three of them.
 - The version of `web-features` is raised as any other dependency is, and before each major release.
