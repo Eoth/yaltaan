@@ -55,3 +55,11 @@ unwrapOr(err('empty'), 1); // → 1
 - Il n'a pas de méthodes (`result.map(...)`) : un bundler peut retirer une fonction que vous n'importez pas, jamais une méthode. L'import reste ainsi autour de 120 octets.
 - Les objets sont en lecture seule par leur type, pas gelés : les geler coûterait du temps à chaque appel.
 - Dans le reste de Yaltaan, le côté erreur d'un résultat est une [`Issue`](issue.md).
+
+## Ce qu'il ne fait pas
+
+- Il n'attrape rien : ce que lève `map` traverse `mapResult`. Une exception reste le signe d'un défaut du code.
+- Il n'a ni `andThen`, ni `mapErr`, ni `match` : un test de `ok` dit la même chose en une ligne, et le compilateur le suit.
+- Il n'attend pas : pour une promesse, `await` d'abord, puis la lecture du résultat.
+- Il ne rassemble pas une liste de résultats : le `parse` d'un [schéma](schema.md) donne déjà d'un coup toutes les issues d'une valeur.
+- Il ne fige pas : du code sans types peut écrire sur `ok`.

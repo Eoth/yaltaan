@@ -72,7 +72,7 @@ flowchart LR
 |---|---|---|---|
 | [React](react.md) | `@yaltaan/react` | Lire la valeur d’un champ ou un état du formulaire, côté serveur et dans le navigateur. | Gérer les abonnements à la main et recopier chaque valeur dans un état local. |
 
-Les [contrats communs](../../adr/0052-contracts-frozen-form-judged-later.md) sont figés. Le reste d'une API `@experimental` peut changer dans une version mineure. Consultez le [journal des changements](../../../CHANGELOG.md) avant une mise à jour.
+Les [contrats communs](../../adr/0052-contracts-frozen-form-judged-later.md) sont figés, et [`@yaltaan/core/result`](result.md) est `@stable` : une fois publié, seule une version majeure le change. Le reste d'une API `@experimental` peut changer dans une version mineure. Consultez le [journal des changements](../../../CHANGELOG.md) avant une mise à jour.
 
 ## L'essayer avant la première version
 

@@ -4112,7 +4112,7 @@ export interface Err<E> {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `Ok`
 
@@ -4130,7 +4130,7 @@ export interface Ok<T> {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `Result`
 
@@ -4145,7 +4145,7 @@ export type Result<T, E> = Ok<T> | Err<E>;
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `err`
 
@@ -4164,7 +4164,7 @@ export declare function err<E>(error: E): Err<E>;
 | `@complexity` | O(1) |
 | `@throws` | never |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -4189,7 +4189,7 @@ export declare function mapResult<T, E, U>(result: Result<T, E>, map: (value: T)
 | `@complexity` | O(1), plus one call of `map` on a success |
 | `@throws` | what `map` throws, unchanged |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -4214,7 +4214,7 @@ export declare function ok<T>(value: T): Ok<T>;
 | `@complexity` | O(1) |
 | `@throws` | never |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -4239,7 +4239,7 @@ export declare function unwrapOr<T, E, F>(result: Result<T, E>, fallback: F): T 
 | `@complexity` | O(1) |
 | `@throws` | never |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 

@@ -211,6 +211,10 @@ step "documented exports"
 # After the build: the exports are read from the published declarations.
 node scripts/check-exports-documented.ts || failed
 
+step "stable modules"
+# After the build: each promoted module on its record, its limits in the guide and an example.
+node scripts/check-stable.ts || failed
+
 step "adversarial catalogue"
 # After the build and the tests: every export that runs declares each category, as the test run recorded it.
 node scripts/check-adversarial.ts "$adversarial_records" || failed

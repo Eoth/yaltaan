@@ -4,7 +4,7 @@
 
 Yaltaan is a native-first TypeScript standard library for applications. Its value is not a long list of functions but one shared model — `Result`, `Issue`, `Path`, schemas that implement [Standard Schema](https://standardschema.dev), and reactive nodes — used the same way by every domain: an error from a schema, a date parser, a relational rule or a server has the same shape and the same `Path`, and one typed `Path` serves reading, writing, diffs, errors and form fields alike. It ships only what the platform lacks, has no third-party runtime dependency, and its contracts (mutation, complexity, errors, import cost) are written down, checked in CI and measured.
 
-**Status: pre-release. `@yaltaan/core`, `@yaltaan/temporal`, `@yaltaan/schema`, `@yaltaan/rules` and `@yaltaan/form` have their first, `@experimental` API; nothing is published yet.**
+**Status: pre-release. `@yaltaan/core`, `@yaltaan/temporal`, `@yaltaan/schema`, `@yaltaan/rules` and `@yaltaan/form` have their first API, `@experimental` but for `@yaltaan/core/result`, `@stable`; nothing is published yet.**
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/demo/registration-still.webp">

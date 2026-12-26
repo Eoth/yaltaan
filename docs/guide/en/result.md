@@ -55,3 +55,11 @@ unwrapOr(err('empty'), 1); // → 1
 - There are no methods (`result.map(...)`): a bundler can drop a function you never import, never a method. That keeps the import to about 120 bytes.
 - The objects are read-only by their type, not frozen: freezing would cost time on every call.
 - In the rest of Yaltaan, the error side of a result is an [`Issue`](issue.md).
+
+## What it does not do
+
+- It catches nothing: what `map` throws goes through `mapResult`. An exception stays the sign of a bug.
+- It has no `andThen`, no `mapErr`, no `match`: a test of `ok` says the same in one line, and the compiler follows it.
+- It does not wait: for a promise, `await` it first, then read the result.
+- It gathers no list of results: `parse` of a [schema](schema.md) already gives every issue of a value at once.
+- It does not freeze: code without types can write over `ok`.

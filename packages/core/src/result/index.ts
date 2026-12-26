@@ -6,7 +6,7 @@
 /**
  * The success side of a `Result`: holds the value.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export interface Ok<T> {
   readonly ok: true;
@@ -16,7 +16,7 @@ export interface Ok<T> {
 /**
  * The failure side of a `Result`: holds the error, an expected failure that the caller handles.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export interface Err<E> {
   readonly ok: false;
@@ -26,7 +26,7 @@ export interface Err<E> {
 /**
  * The outcome of an operation that can fail in an expected way: a value, or an error, told apart by `ok`.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export type Result<T, E> = Ok<T> | Err<E>;
 
@@ -37,7 +37,7 @@ export type Result<T, E> = Ok<T> | Err<E>;
  * @complexity O(1)
  * @throws never
  * @since 0.1
- * @experimental
+ * @stable
  * @example ok(42) // { ok: true, value: 42 }
  */
 export function ok<T>(value: T): Ok<T> {
@@ -51,7 +51,7 @@ export function ok<T>(value: T): Ok<T> {
  * @complexity O(1)
  * @throws never
  * @since 0.1
- * @experimental
+ * @stable
  * @example err('empty') // { ok: false, error: 'empty' }
  */
 export function err<E>(error: E): Err<E> {
@@ -65,7 +65,7 @@ export function err<E>(error: E): Err<E> {
  * @complexity O(1), plus one call of `map` on a success
  * @throws what `map` throws, unchanged
  * @since 0.1
- * @experimental
+ * @stable
  * @example mapResult(ok(2), (n) => n * 10) // { ok: true, value: 20 }
  */
 export function mapResult<T, E, U>(result: Result<T, E>, map: (value: T) => U): Result<U, E> {
@@ -79,7 +79,7 @@ export function mapResult<T, E, U>(result: Result<T, E>, map: (value: T) => U): 
  * @complexity O(1)
  * @throws never
  * @since 0.1
- * @experimental
+ * @stable
  * @example unwrapOr(err('empty'), 0) // 0
  */
 export function unwrapOr<T, E, F>(result: Result<T, E>, fallback: F): T | F {

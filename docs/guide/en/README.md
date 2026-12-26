@@ -72,7 +72,7 @@ flowchart LR
 |---|---|---|---|
 | [React](react.md) | `@yaltaan/react` | Read a field value or form state on the server and in the browser. | Managing subscriptions by hand and copying each value into local state. |
 
-The [shared contracts](../../adr/0052-contracts-frozen-form-judged-later.md) are frozen. Other parts of an `@experimental` API can change in a minor release. Check the [changelog](../../../CHANGELOG.md) before upgrading.
+The [shared contracts](../../adr/0052-contracts-frozen-form-judged-later.md) are frozen, and [`@yaltaan/core/result`](result.md) is `@stable`: once published, only a major release changes it. Other parts of an `@experimental` API can change in a minor release. Check the [changelog](../../../CHANGELOG.md) before upgrading.
 
 ## Try it before the first release
 

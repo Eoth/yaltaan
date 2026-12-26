@@ -591,7 +591,7 @@ Requiring every criterion from a function's first day amounts to shipping nothin
 | Used in a real case (vertical slice or pilot project) | no | yes |
 | API review through a promotion decision record | no | yes |
 
-An `@experimental` API can change in a minor version; a `@stable` API follows SemVer strictly.
+An `@experimental` API can change in a minor version; a `@stable` API follows SemVer strictly. A module is promoted whole, and only once the types it names from others are stable; `node scripts/check-stable.ts` holds each promoted module to its record, its limits in the guide and its use in an example ([ADR 0081](docs/adr/0081-promote-result.md)).
 
 ## 11. Supply chain and publishing
 
