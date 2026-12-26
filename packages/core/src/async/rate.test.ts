@@ -148,6 +148,47 @@ test('debounce and throttle run when the numbers say, with the call they say, an
   }
 });
 
+test('two functions that share a clock, which gives the number of a timer that is over to the next, run apart', () => {
+  const one = fc.record({
+    kind: fc.constantFrom('debounce' as const, 'throttle' as const),
+    ms: fc.integer({ min: 1, max: 8 }),
+    edges,
+  });
+  const step = fc.record({ who: fc.nat(1), gap: fc.nat(4), does: does('cancel', 'cancel', 'cancel', 'flush') });
+  let met = 0;
+  fc.assert(
+    fc.property(fc.tuple(one, one), fc.array(step, { size: 'max', maxLength: 16 }), (both, steps) => {
+      const clock = new TestClock({ reuses: true });
+      const runs: [Run[], Run[]] = [[], []];
+      const rated = both.map(({ kind, ms, edges }, who) =>
+        functions[kind]((call: number) => runs[who]!.push([clock.now(), call]), ms, { ...edges, clock }),
+      );
+      const own: [Step[], Step[]] = [[], []];
+      const calls = [0, 0];
+      const last: [at: number, at: number] = [0, 0];
+      let twice = false;
+      for (const { who, gap, does } of steps) {
+        clock.tick(gap);
+        twice ||= does === 'cancel' && own[who]!.at(-1)?.does === 'cancel' && clock.waiting > 0;
+        own[who]!.push({ gap: clock.now() - last[who]!, does });
+        last[who] = clock.now();
+        if (does === 'call') {
+          rated[who]!(calls[who]!);
+          calls[who]! += 1;
+        } else if (does !== 'abort') {
+          rated[who]![does]();
+        }
+      }
+      clock.tick(100);
+      both.forEach(({ kind, ms, edges }, who) => assert.deepEqual(runs[who], expected(kind, ms, edges, own[who]!)));
+      assert.equal(clock.waiting, 0);
+      met += twice ? 1 : 0;
+    }),
+    { numRuns: 1000 },
+  );
+  assertCovers('one cancelled twice, a timer of the other set', 1000, met, 0.09);
+});
+
 test('throttle: runs are ms apart, in the order of the calls, and each call is run, or a later one, ms after', () => {
   const input = fc.record({ ms: fc.integer({ min: 1, max: 8 }), leading: fc.boolean(), steps: stepsOf(does(), 14) });
   fc.assert(

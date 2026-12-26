@@ -67,6 +67,19 @@ test('a TestClock runs the timers that the mocked ones of Node run, at the same 
   assert.equal(globalThis.setTimeout, before);
 });
 
+test('a TestClock put in the place of the platform tells its time to performance.now, then gives it back', async () => {
+  const { now } = globalThis.performance;
+  const clock = new TestClock();
+  clock.tick(5);
+  const failed = clock.asGlobal(() => {
+    assert.deepEqual([globalThis.performance.now(), clock.performance.now()], [5, 5]);
+    throw new Error('failed');
+  });
+  await assert.rejects(failed, { message: 'failed' });
+  assert.equal(globalThis.performance.now, now);
+  assert.ok(!Object.hasOwn(globalThis.performance, 'now'));
+});
+
 test('advance lets what settles be told between two timers, tick does not', async () => {
   for (const [moves, expected] of [
     ['advance', ['first', 'told', 'second']],
@@ -98,4 +111,17 @@ test('outcomeOfPromise says what became of a promise, once it has been told', as
       { state: 'failed', error },
     ],
   );
+});
+
+test('a TestClock that reuses its numbers gives those of the timers that have run or were cleared', () => {
+  const clock = new TestClock({ reuses: true });
+  const nothing = (): void => {};
+  assert.deepEqual([clock.setTimeout(nothing, 1), clock.setTimeout(nothing, 2)], [1, 2]);
+  clock.tick(1);
+  assert.deepEqual([clock.setTimeout(nothing, 1), clock.setTimeout(nothing, 1)], [1, 3]);
+  clock.clearTimeout(3);
+  assert.deepEqual([clock.setTimeout(nothing, 1), clock.waiting], [3, 3]);
+  const other = new TestClock();
+  other.clearTimeout(other.setTimeout(nothing));
+  assert.equal(other.setTimeout(nothing), 2);
 });

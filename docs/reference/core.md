@@ -499,7 +499,7 @@ A function.
 What `task` answers, unless `ms` milliseconds pass before it has: the call then rejects with a `TimeoutError`, as `AbortSignal.timeout` does, and the signal of the task is aborted with it. The time covers what the task waits for: a response whose body is read after the call is not cut.
 
 ```ts
-export declare function withTimeout<T>(task: (context: TaskContext) => T, ms: number, { signal, clock }?: DelayOptions): Promise<Awaited<T>>;
+export declare function withTimeout<T>(task: (context: TaskContext) => T, ms: number, options?: DelayOptions): Promise<Awaited<T>>;
 ```
 
 | Contract | Value |

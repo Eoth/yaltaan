@@ -17,26 +17,16 @@
 //   - retry: an abort rejects at once with the reason of the signal; es-toolkit waits for the attempt and for the delay
 //     that run, then rejects with the last failure
 import { checkCount, checkFunction } from '../collection/check.ts';
-import { checkDelay, type DelayOptions } from './clock.ts';
+import type { DelayOptions } from './clock.ts';
+import { apart, enter, leave, type Place } from './line.ts';
+import { share, type Shared } from './share.ts';
 import type { CallOptions } from './signal.ts';
-import { follow, run, wait, type TaskContext, type Wait } from './wait.ts';
+import { run, wait, waitUntil, type TaskContext, type Wait } from './wait.ts';
 
 export type { Clock, DelayOptions } from './clock.ts';
 export { debounce, throttle, type Rated, type RateOptions } from './rate.ts';
 export type { CallOptions } from './signal.ts';
 export type { TaskContext } from './wait.ts';
-
-/** Waits for what `length` says, which is the code of the caller for `retry`: it may abort the signal. */
-function sleep(name: string, length: () => number, { signal, clock = globalThis }: DelayOptions): Promise<void> {
-  return wait(signal, (caller) => {
-    const ms = length();
-    checkDelay(name, ms);
-    if (caller.open) {
-      const timer = clock.setTimeout(() => caller.settle(false, undefined), ms);
-      caller.release = () => clock.clearTimeout(timer);
-    }
-  });
-}
 
 /**
  * Resolves in `ms` milliseconds, or rejects as soon as `signal` is aborted.
@@ -50,8 +40,8 @@ function sleep(name: string, length: () => number, { signal, clock = globalThis 
  * @experimental
  * @example await delay(300, { signal });
  */
-export function delay(ms: number, options: DelayOptions = {}): Promise<void> {
-  return sleep('ms', () => ms, options);
+export function delay(ms: number, options?: DelayOptions): Promise<void> {
+  return wait(options, (caller) => waitUntil(caller, options, 'ms', ms));
 }
 
 /**
@@ -72,14 +62,12 @@ export function delay(ms: number, options: DelayOptions = {}): Promise<void> {
 export function withTimeout<T>(
   task: (context: TaskContext) => T,
   ms: number,
-  { signal, clock = globalThis }: DelayOptions = {},
+  options?: DelayOptions,
 ): Promise<Awaited<T>> {
-  return wait(signal, (caller) => {
+  return wait(options, (caller) => {
     checkFunction('task', task);
-    checkDelay('ms', ms);
     const late = (): void => caller.stop(new DOMException(`no answer in ${ms} ms`, 'TimeoutError'));
-    const timer = clock.setTimeout(late, ms);
-    caller.release = () => clock.clearTimeout(timer);
+    waitUntil(caller, options, 'ms', ms, late);
     void run(caller, task);
   });
 }
@@ -142,25 +130,31 @@ export interface RetryOptions extends DelayOptions {
  * @example await retry(load, { attempts: 4, backoff: ({ attempt }) => 250 * 2 ** attempt });
  */
 export async function retry<T>(task: (context: AttemptContext) => T, options: RetryOptions): Promise<Awaited<T>> {
-  const { attempts, backoff = () => 0, retryIf = () => true, signal } = options;
+  const { attempts, backoff = () => 0, retryIf = () => true, signal, clock } = options;
+  // Read once.
+  const own = { signal, clock };
   checkFunction('task', task);
   checkCount('attempts', attempts, 1);
   checkFunction('backoff', backoff);
   checkFunction('retryIf', retryIf);
   for (let attempt = 1; ; attempt += 1) {
     try {
-      return await wait<Awaited<T>>(signal, (caller) => {
-        void run(caller, (context) => task({ signal: context.signal, attempt }));
+      return await wait<Awaited<T>>(own, (caller) => {
+        void run(caller, (context) => task({ ...context, attempt }));
       });
     } catch (error) {
       if (attempt === attempts) {
         throw error;
       }
-      signal?.throwIfAborted();
-      if (!retryIf({ attempt, error })) {
-        throw error;
-      }
-      await sleep('backoff', () => backoff({ attempt, error }), options);
+      const failed = { attempt, error };
+      await wait(own, (caller) => {
+        if (!retryIf(failed)) {
+          throw error;
+        }
+        if (caller.goesOn()) {
+          waitUntil(caller, own, 'backoff', backoff(failed));
+        }
+      });
     }
   }
 }
@@ -172,26 +166,10 @@ export async function retry<T>(task: (context: AttemptContext) => T, options: Re
  */
 export type Limiter = <T>(task: (context: TaskContext) => T, options?: CallOptions) => Promise<Awaited<T>>;
 
-/** A call that waits for its turn, between the one before it and the one after it. */
-interface Place {
-  before: Place;
-  after: Place;
-  readonly start: () => void;
-}
-
-/** A place alone, tied to no other one: a call that never ends would hold those after it. */
-function placeOf(start: () => void): Place {
-  const place = { start } as Place;
-  place.before = place;
-  place.after = place;
-  return place;
-}
-
-function leave(place: Place): void {
-  place.before.after = place.after;
-  place.after.before = place.before;
-  place.before = place;
-  place.after = place;
+/** A call that waits for its turn. */
+interface Turn extends Place<Turn> {
+  /** Gives something true, unless the call is over: the turn then goes to the next one. */
+  readonly start: () => unknown;
 }
 
 /**
@@ -209,28 +187,23 @@ function leave(place: Place): void {
 export function createLimiter(concurrency: number): Limiter {
   checkCount('concurrency', concurrency, 1);
   let free = concurrency;
-  // The two ends of the line, one place that nobody waits in: a circle, so that no place is without a neighbour.
-  const line = placeOf(() => (free += 1));
+  // What closes the line: its turn comes when nobody waits.
+  const line = apart({ start: () => (free += 1) } as Turn);
   const next = (): void => {
-    const place = line.after;
-    leave(place);
-    place.start();
+    while (!leave(line.after).start()) {
+      // Over by then: the turn goes to the next one.
+    }
   };
-  return (task, { signal } = {}) =>
-    wait(signal, (caller) => {
+  return (task, options) =>
+    wait(options, (caller) => {
       checkFunction('task', task);
-      const start = (): void => void run(caller, task).then(next);
+      const turn: Turn = { before: line, after: line, start: () => run(caller, task)?.then(next) };
+      enter(line, turn);
+      caller.hold(() => leave(turn));
       if (free > 0) {
         free -= 1;
-        start();
-        return;
+        next();
       }
-      const place = placeOf(start);
-      place.before = line.before;
-      place.after = line;
-      line.before.after = place;
-      line.before = place;
-      caller.release = () => leave(place);
     });
 }
 
@@ -250,27 +223,19 @@ export function latest<T, I = void>(
 ): (input: I, options?: CallOptions) => Promise<Awaited<T>> {
   checkFunction('task', task);
   let last: Wait | undefined;
-  return (input, { signal } = {}) =>
-    wait(signal, (caller) => {
+  return (input, options) =>
+    wait(options, (caller) => {
       const before = last;
       last = caller;
-      caller.release = () => {
+      caller.hold(() => {
         if (last === caller) {
           last = undefined;
         }
-      };
+      });
       before?.stop(new DOMException('a later call was made', 'AbortError'));
       // The code that heard of it may have called again.
-      if (caller.open) {
-        void run(caller, (context) => task(input, context));
-      }
+      void run(caller, (context) => task(input, context));
     });
-}
-
-/** A task that runs, and those who wait for it. */
-interface Shared {
-  readonly callers: Set<Wait>;
-  readonly controller: AbortController;
 }
 
 /**
@@ -293,35 +258,12 @@ export function dedupe<T, I = void>(
   checkFunction('task', task);
   checkFunction('key', key);
   const running = new Map<unknown, Shared>();
-  return (input, { signal } = {}) =>
-    wait(signal, (caller) => {
+  return (input, options) =>
+    wait(options, (caller) => {
       const name = key(input);
       // The code of the key may have aborted the signal.
-      if (!caller.open) {
-        return;
-      }
-      const joined = running.get(name);
-      const { callers, controller } = joined ?? { callers: new Set(), controller: new AbortController() };
-      callers.add(caller);
-      caller.release = (stopped) => {
-        callers.delete(caller);
-        if (stopped !== undefined && callers.size === 0) {
-          running.delete(name);
-          controller.abort(stopped.reason);
-        }
-      };
-      if (joined === undefined) {
-        running.set(name, { callers, controller });
-        void follow(
-          () => task(input, { signal: controller.signal }),
-          (failed, value) => {
-            // With nobody left, the key is free since then, or another task runs under it.
-            if (callers.size > 0) {
-              running.delete(name);
-              callers.forEach((each) => each.settle(failed, value));
-            }
-          },
-        );
+      if (caller.goesOn()) {
+        share(running, name, (context) => task(input, context), caller);
       }
     });
 }

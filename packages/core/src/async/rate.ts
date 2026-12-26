@@ -73,55 +73,66 @@ function rated<A extends readonly unknown[]>(
   if (!leading && !trailing) {
     throw new TypeError('leading, trailing: one of the two is true');
   }
-  /** Whether a window is open. The signal is listened to while one is, and no longer. */
+  /** Whether a window is open, which is whether `timer` is set: one that has run, or is cleared, may be another's. */
   let open = false;
   let timer: unknown;
   let waiting: A | undefined;
-  const close = (): void => {
-    open = false;
-    clock.clearTimeout(timer);
-    signal?.removeEventListener('abort', cancel);
+  const stop = (): void => {
+    if (open) {
+      open = false;
+      clock.clearTimeout(timer);
+    }
   };
   const cancel = (): void => {
-    close();
     waiting = undefined;
+    signal?.removeEventListener('abort', cancel);
+    stop();
   };
   const start = (): void => {
-    if (open) {
-      clock.clearTimeout(timer);
-    } else {
-      open = true;
-      signal?.addEventListener('abort', cancel);
-    }
-    timer = clock.setTimeout(end, ms);
+    const next = clock.setTimeout(end, ms);
+    stop();
+    timer = next;
+    open = true;
+    signal?.addEventListener('abort', cancel);
+    check();
   };
-  // What waits is let go before it runs, and the window is what it is to be: the function may call again, or throw.
-  const flush = (): void => {
+  const check = (): void => {
+    if (signal?.aborted) {
+      cancel();
+    }
+  };
+  const run = (): void => {
     const args = waiting;
-    if (args !== undefined) {
-      waiting = undefined;
+    waiting = undefined;
+    if (args) {
+      fn(...args);
+    }
+  };
+  const flush = (): void => {
+    check();
+    if (waiting) {
       if (!restarts) {
         start();
       }
-      fn(...args);
+      run();
     }
   };
   const end = (): void => {
-    close();
+    open = false;
+    signal?.removeEventListener('abort', cancel);
     flush();
   };
   const call = (...args: A): void => {
-    if (signal?.aborted) {
-      return;
-    }
     const opens = !open;
-    if (opens || restarts) {
+    waiting = args;
+    check();
+    if (waiting && (opens || restarts)) {
       start();
     }
     if (opens && leading) {
-      fn(...args);
-    } else if (trailing) {
-      waiting = args;
+      run();
+    } else if (!trailing) {
+      waiting = undefined;
     }
   };
   return Object.assign(call, { cancel, flush });

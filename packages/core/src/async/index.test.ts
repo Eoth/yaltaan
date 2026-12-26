@@ -173,21 +173,31 @@ test('retry refuses what is no wait, and gives what the functions of the caller 
   await assert.rejects(retry(fails, { attempts: 2, retryIf: throws }), thrown);
 });
 
-test('createLimiter: a task that never ends holds none of the calls after it', async () => {
+test('createLimiter: a task that never ends holds none of the calls after it, nor those aborted', async () => {
   setFlagsFromString('--expose-gc');
   const collect = runInNewContext('gc') as () => void;
-  const limit = createLimiter(2);
+  const [limit, full] = [createLimiter(2), createLimiter(1)];
   const kept: unknown[] = [];
   const refs: WeakRef<object>[] = [];
-  void limit(() => ({ then: (tell: unknown) => kept.push(tell) }));
-  const others = Array.from({ length: 5 }, () => {
+  const never = () => ({ then: (tell: unknown) => kept.push(tell) });
+  void limit(never);
+  void full(never);
+  const controller = new AbortController();
+  const { signal } = controller;
+  const others = Array.from({ length: 5 }, async () => {
     const value = {};
     refs.push(new WeakRef(value));
-    return limit(async () => {
+    const task = async (): Promise<object> => {
       await turn();
       return value;
-    }).then(() => {});
+    };
+    await limit(task);
+    await full(task, { signal }).catch(() => {});
   });
+  await turn();
+  await turn();
+  await turn();
+  controller.abort();
   await Promise.all(others);
   await turn();
   collect();
@@ -195,7 +205,7 @@ test('createLimiter: a task that never ends holds none of the calls after it', a
     refs.map((ref) => ref.deref()),
     refs.map(() => undefined),
   );
-  assert.equal(kept.length, 1);
+  assert.equal(kept.length, 2);
 });
 
 test('createLimiter: a call that waits takes its place, and gives it up, in the time it takes alone', () => {

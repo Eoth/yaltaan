@@ -31,7 +31,8 @@ The platform has `AbortSignal.timeout` and `AbortSignal.any`, Widely available s
 
 - **A task is given `{ signal }`**, a signal of its own, beside its input or the number of the attempt, as the mapper of `mapConcurrent` is ([ADR 0064](0064-lazy-groups-and-concurrent-mapping.md)). It is aborted when the task has not answered and nobody waits for it, and in no other case: a response given, whose body is read afterwards, is not cut. To bound the body as well, the task reads it.
 - **Nothing stays**: once the wait has ended, no listener on the signal, no timer; what the task says later is heard, so that its failure is never an unhandled one, and told to nobody.
-- **A function that gives a promise never throws**: an argument that is refused rejects. The functions that build another (`createLimiter`, `latest`, `dedupe`) throw as they are called.
+- **An abort counts from the moment the signal says it**, not from the call of a listener: the signal is asked again after any code that is not ours has run, the clock, a key, `retryIf`, `backoff`, a listener that was there before. Its reason is then the answer, whatever this code gives or throws, and nothing starts.
+- **A function that gives a promise never throws**: an argument that is refused rejects, as does what an accessor of the options throws. The functions that build another (`createLimiter`, `latest`, `dedupe`) throw as they are called.
 - **An answer counts once it is told**, on the turn of the microtasks in which its promise settles: an abort made in the same job as the answer, just after it, comes first.
 
 **The clock** is an object with the two timers of the platform under their own names, `setTimeout` and `clearTimeout`, called as methods. `globalThis` is one, and is the default, whose timers are read at each call: the mocked timers of a test runner work without the option. A function asks for what it uses: `core/cache`, which reads the time and sets no timer, will ask for `performance.now()` in the same way, and one object serves both. A wait is a number from 0 to 2³¹ − 1 milliseconds; the platform runs a longer one at once, which would turn a long pause between attempts into none, so it is a `RangeError`.
@@ -49,19 +50,19 @@ The platform has `AbortSignal.timeout` and `AbortSignal.any`, Widely available s
 
 ## Measurements
 
-On 2026-12-25, Node 24.21.0, on a machine shared with other work: processor time, not the time that goes by.
+On 2026-12-25 and 26, Node 24.21.0, on a machine shared with other work: processor time, not the time that goes by.
 
 - **The rule, against models** that know neither promises nor timers. By numbers for `delay`, `withTimeout` and `retry`: 1,000 and 1,500 draws of tasks, limits and aborts, most of their times equal. By lists for `createLimiter`, `latest` and `dedupe`: 600 programs each of calls, answers and aborts, several in one job, where the tasks started, every outcome, every signal and the number of listeners are compared after each job. A first version told a task that throws one turn of the microtasks before one that rejects: the second kind found it.
-- **The signal aborted at the nth thing that happens**, whatever it is, a task, its answer, a function of the caller, the listener of another task: 2,000 draws. Every call that waited gets the reason, nothing starts afterwards, no timer nor listener is left.
+- **The signal aborted at the nth thing that happens**, whatever it is, an option as it is read, a timer as it is set or cleared, a key, a task, its answer, a function of the caller, the listener of another task, which then goes on or throws, before a listener that was there first and calls again, or keeps the event for itself: 6,000 draws over the eight functions, those of [ADR 0073](0073-how-often-a-function-runs.md) included. Every call that waited gets the reason, nothing starts afterwards, no timer nor listener is left. A first law, which drew neither the options, the clock nor the first listener, passed on code where each of the eight had such a defect.
 - **Any order of the calls and of the answers**, by `fc.scheduler()`: no result once a later call is made, never more tasks than the limit, never two for a key somebody waits for, each call ended once.
 - **es-toolkit 1.53.2 beside it**, same tasks, same clock, the time of each start and of each answer compared: 297 of 400 draws the same for `delay`, 484 of 600 for `withTimeout`, 387 of 600 for `retry`, 600 of 600 for `createLimiter` and `Semaphore`; the others are the four differences written in the module.
-- **The line of the limiter** is a linked list. A `Set`, whose first element is read and removed each time, takes a time in the square of its length in V8: 0.5 s for 50,000 elements, 2.1 s for 100,000, 8.7 s for 200,000. The limiter runs 50,000, 100,000 and 200,000 calls in 0.19, 0.24 and 0.55 s. A place that is left points to no other one: a task that never ends holds none of the calls after it, which a test collects.
+- **The line of the limiter** is a linked list. A `Set`, whose first element is read and removed each time, takes a time in the square of its length in V8: 0.5 s for 50,000 elements, 2.1 s for 100,000, 8.7 s for 200,000. The limiter runs 50,000, 100,000 and 200,000 calls in 0.13, 0.27 and 0.57 s. A place that is left points to no other one: a task that never ends holds none of the calls after it, nor those aborted as they waited, which a test collects.
 - **A signal for each call** is made at once: an `AbortController` and its signal take 98 ns, an object whose signal would be made when read, 364.
-- **Bytes**, brotli, esbuild then Rollup: the six functions 1,178 and 1,204 (scenario `core-async`, budget 1,250); alone, by esbuild, `delay` 416, `withTimeout` 553, `retry` 683, `createLimiter` 635, `latest` 505, `dedupe` 536. In es-toolkit, `delay`, `retry`, `withTimeout` and `Semaphore`, without the abort: 884 and 881.
+- **Bytes**, brotli, esbuild then Rollup: the six functions 1,232 and 1,249 (scenario `core-async`, budget 1,250); alone, by esbuild, `delay` 439, `withTimeout` 613, `retry` 733, `createLimiter` 655, `latest` 548, `dedupe` 588. In es-toolkit, `delay`, `retry`, `withTimeout` and `Semaphore`, without the abort: 884 and 881.
 
 ## Consequences
 
-- An application that uses one of them pays once for the wait they share, most of the 416 bytes of `delay`.
+- An application that uses one of them pays once for the wait they share, most of the 439 bytes of `delay`.
 - A task that ignores its signal runs on after the end, its answer read by nobody, and holds its place in a limiter.
 - `mapConcurrent` reads the type of a signal from `core/async`; nothing else of it changes.
 

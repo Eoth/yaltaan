@@ -1,5 +1,6 @@
 // What the functions of the module share: one caller that waits, and the first event that ends its wait.
-import { checkSignal, type Signal } from './signal.ts';
+import { checkDelay, type DelayOptions } from './clock.ts';
+import { checkSignal, type CallOptions, type Signal } from './signal.ts';
 
 /**
  * What a task is given.
@@ -11,88 +12,128 @@ export interface TaskContext {
   readonly signal: Signal;
 }
 
-/** Why a wait ended before what it waited for. */
-export interface Stopped {
-  readonly reason: unknown;
-}
-
-/** The wait of one caller. The first call that ends it settles the promise of the caller; the next ones do nothing. */
+/**
+ * The wait of one caller. The first event that ends it settles the promise of the caller; the next ones do nothing.
+ *
+ * Its signal, once aborted, is what ends it, whatever is said then: it is asked each time, since its listener may not
+ * have been heard yet, or never will be, when another one was there first.
+ */
 export interface Wait {
-  open: boolean;
+  /** Whether the caller still waits: asked after any code that is not ours, before anything starts. */
+  goesOn(): boolean;
   /** Ends the wait with an answer, or with a failure. */
-  settle(failed: boolean, value: unknown): void;
+  settle(failed?: boolean, value?: unknown): void;
   /** Ends the wait with a failure that comes from outside of what is waited for. */
   stop(reason: unknown): void;
-  /** Called once, as the wait ends: lets go of what it holds, and tells what is waited for why nobody waits. */
-  release: (stopped: Stopped | undefined) => void;
+  /**
+   * Has `release` called as the wait ends, after those already held, with the reason if it is stopped; or now, if it
+   * has ended. It lets go of what the caller holds, and tells what is waited for that nobody waits.
+   */
+  hold(release: Release): void;
 }
 
-const nothing = (): void => {};
+type Release = (reason?: unknown) => void;
 
 /**
- * The promise of a caller, whose wait `begin` starts, and that `signal` stops. Aborted already, `signal` rejects it and
- * nothing begins. What `begin` throws is a failure.
+ * The promise of a caller, whose wait `begin` starts, and that the `signal` of `options` stops. Aborted already, it
+ * rejects the promise and nothing begins. What `begin` throws is a failure, as what an accessor of `options` does.
  */
-export function wait<T>(signal: Signal | undefined, begin: (caller: Wait) => void): Promise<T> {
+export function wait<T>(options: CallOptions = {}, begin: (caller: Wait) => void): Promise<T> {
   return new Promise<T>((resolve, reject) => {
+    const { signal } = options;
     checkSignal(signal);
-    signal?.throwIfAborted();
-    const end = (failed: boolean, value: unknown, stopped?: Stopped): void => {
-      if (caller.open) {
-        caller.open = false;
-        signal?.removeEventListener('abort', abort);
+    let open = true;
+    const held: Release[] = [];
+    const end = (failed?: boolean, value?: unknown, reason?: unknown): void => {
+      if (open) {
+        open = false;
+        signal?.removeEventListener('abort', goesOn);
+        if (signal?.aborted) {
+          failed = true;
+          value = reason = signal.reason;
+        }
         (failed ? reject : resolve)(value as T);
-        caller.release(stopped);
+        held.forEach((release) => release(reason));
       }
     };
-    const abort = (): void => caller.stop(signal!.reason);
-    const caller: Wait = {
-      open: true,
-      settle: (failed, value) => end(failed, value),
-      stop: (reason) => end(true, reason, { reason }),
-      release: nothing,
+    const goesOn = (): boolean => {
+      if (signal?.aborted) {
+        end();
+      }
+      return open;
     };
-    signal?.addEventListener('abort', abort);
+    signal?.addEventListener('abort', goesOn);
     try {
-      begin(caller);
+      if (goesOn()) {
+        begin({
+          goesOn,
+          settle: end,
+          stop: (reason) => end(true, reason, reason),
+          hold: (release) => {
+            if (goesOn()) {
+              held.push(release);
+            } else {
+              release();
+            }
+          },
+        });
+      }
     } catch (error) {
-      caller.settle(true, error);
+      end(true, error);
     }
   });
 }
 
-/**
- * Calls `task` at once, then `settle` with what it answers, as `await` reads it, or with how it fails; never before
- * `follow` has returned: what a task throws is told when a promise rejected at once would tell it.
- */
+/** Has `clock` call `run` in `ms` milliseconds, unless `caller` stops waiting before, as the timer is set for one. */
+export function waitUntil(
+  caller: Wait,
+  { clock = globalThis }: DelayOptions = {},
+  name: string,
+  ms: number,
+  run: () => void = () => caller.settle(),
+): void {
+  checkDelay(name, ms);
+  if (caller.goesOn()) {
+    const timer = clock.setTimeout(run, ms);
+    caller.hold(() => clock.clearTimeout(timer));
+  }
+}
+
+/** Calls `task`, and gives what it answers. What it throws is given as a promise that is rejected at once. */
+export function start(task: () => unknown): unknown {
+  try {
+    return task();
+  } catch (error) {
+    return Promise.reject(error);
+  }
+}
+
+/** Calls `task` at once, then `settle` with what it answers, as `await` reads it, or with how it fails. */
 export async function follow(task: () => unknown, settle: Wait['settle']): Promise<void> {
+  let failed: boolean | undefined;
   let answer: unknown;
   try {
-    answer = task();
+    answer = await start(task);
   } catch (error) {
-    answer = Promise.reject(error);
+    failed = true;
+    answer = error;
   }
-  try {
-    answer = await answer;
-  } catch (error) {
-    settle(true, error);
-    return;
-  }
-  settle(false, answer);
+  settle(failed, answer);
 }
 
 /**
- * Has `caller`, which still waits, wait for `task`: called at once, with a signal of its own, aborted when the wait is
+ * Has `caller`, if it still waits, wait for `task`: called at once, with a signal of its own, aborted when the wait is
  * stopped before the task has answered. Resolves once it has, whether the caller still waits or not.
  */
-export function run(caller: Wait, task: (context: TaskContext) => unknown): Promise<void> {
+export function run(caller: Wait, task: (context: TaskContext) => unknown): Promise<void> | undefined {
+  if (!caller.goesOn()) {
+    return undefined;
+  }
   const controller = new AbortController();
-  const { release } = caller;
-  caller.release = (stopped) => {
-    release(stopped);
-    if (stopped !== undefined) {
-      controller.abort(stopped.reason);
+  caller.hold((reason) => {
+    if (reason !== undefined) {
+      controller.abort(reason);
     }
-  };
+  });
   return follow(() => task({ signal: controller.signal }), caller.settle);
 }

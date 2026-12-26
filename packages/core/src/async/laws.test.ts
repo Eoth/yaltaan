@@ -1,8 +1,8 @@
 // The laws of the module, each against a model written apart: numbers for what depends on the time, lists for what
 // depends on the order of the calls and of the answers. Neither knows of promises, of timers nor of signals.
 //
-// Not judged here: what stands between two microtasks, but in the last two laws, where the signal is aborted and the
-// answers come between any two things that happen.
+// Not judged here: what stands between two microtasks, but in the last law, where the answers come between any two
+// things that happen. A signal aborted at any of them is judged in moments.test.ts.
 import assert from 'node:assert/strict';
 import { getEventListeners } from 'node:events';
 import { test } from 'node:test';
@@ -592,126 +592,6 @@ test('dedupe runs one task for the calls of a key that wait, as its model does',
       'one left, others wait': 0.05,
     },
   );
-});
-
-test('signal aborted at any moment, from any code that runs, ends every waiting call, and starts nothing', async () => {
-  type Play = (happens: (event: string) => void, signal: AbortSignal, clock: Clock) => readonly Promise<unknown>[];
-  const wayOf = fc.constantFrom('value' as const, 'throws' as const, 'resolves' as const, 'rejects' as const);
-  const plays: Record<string, (ways: readonly Ending['way'][]) => Play> = {};
-  const taskOf = (happens: (event: string) => void, ways: readonly Ending['way'][], clock: Clock) => {
-    let runs = 0;
-    return (): unknown => {
-      happens('task');
-      const way = ways[runs % ways.length]!;
-      runs += 1;
-      if (way === 'value') {
-        return way;
-      }
-      if (way === 'throws') {
-        throw way;
-      }
-      return new Promise((resolve, reject) => {
-        clock.setTimeout(() => {
-          happens('answer');
-          (way === 'resolves' ? resolve : reject)(way);
-        }, 2);
-      });
-    };
-  };
-  const own = new TestClock();
-  plays['withTimeout'] = (ways) => (happens, signal, clock) => {
-    const task = taskOf(happens, ways, own);
-    return [withTimeout(task, 5, { signal, clock }), withTimeout(task, 1, { signal, clock })];
-  };
-  plays['retry'] = (ways) => (happens, signal, clock) => {
-    const retryIf = (): boolean => (happens('retryIf'), true);
-    const backoff = (): number => (happens('backoff'), 1);
-    return [retry(taskOf(happens, ways, own), { attempts: 4, retryIf, backoff, signal, clock })];
-  };
-  plays['createLimiter'] = (ways) => (happens, signal) => {
-    const limited = createLimiter(1);
-    const task = taskOf(happens, ways, own);
-    return [1, 2, 3].map(() => limited(task, { signal }));
-  };
-  plays['latest'] = (ways) => (happens, signal) => {
-    const answers = taskOf(happens, ways, own);
-    const last = latest((_: number, context) => {
-      context.signal.addEventListener('abort', () => happens('told'));
-      return answers();
-    });
-    return [1, 2, 3].map((input) => last(input, { signal }));
-  };
-  plays['dedupe'] = (ways) => (happens, signal) => {
-    const load = dedupe(taskOf(happens, ways, own), (input: number) => (happens('key'), input % 2));
-    return [1, 2, 3].map((input) => load(input, { signal }));
-  };
-  const met = new Map<string, number>();
-  const drawn = fc.record({
-    name: fc.constantFrom(...Object.keys(plays)),
-    ways: fc.array(wayOf, { minLength: 4, maxLength: 4 }),
-    abortsAt: fc.integer({ min: 1, max: 9 }),
-  });
-  await fc.assert(
-    fc.asyncProperty(drawn, async ({ name, ways, abortsAt }) => {
-      const controller = new AbortController();
-      const { signal } = controller;
-      const timers = watched(own);
-      const events: string[] = [];
-      let waiting = -1;
-      let made = 0;
-      const happens = (event: string): void => {
-        if (events.push(event) === abortsAt) {
-          met.set(`${name}: ${event}`, (met.get(`${name}: ${event}`) ?? 0) + 1);
-          waiting = listeners(signal);
-          controller.abort('why');
-          assert.equal(listeners(signal), 0);
-        }
-      };
-      const outcomes = plays[name]!(ways)(happens, signal, timers).map((call) => {
-        made += 1;
-        return outcomeOfPromise(call);
-      });
-      await own.advance(40);
-      const reasons = outcomes.filter((outcome) => {
-        const said = outcome();
-        assert.notEqual(said.state, 'pending');
-        return said.state === 'failed' && said.error === 'why';
-      });
-      assert.deepEqual([timers.left.size, listeners(signal)], [0, 0]);
-      if (waiting === -1) {
-        assert.equal(reasons.length, 0);
-        return;
-      }
-      // Those that waited, and those made since, which start nothing.
-      assert.ok(reasons.length >= waiting && reasons.length <= made);
-      const after = events.slice(abortsAt);
-      assert.deepEqual(
-        after.filter((event) => event !== 'answer' && event !== 'told'),
-        [],
-      );
-    }),
-    { numRuns: 2000 },
-  );
-  const shares = {
-    'withTimeout: task': 0.053,
-    'withTimeout: answer': 0.026,
-    'retry: task': 0.044,
-    'retry: answer': 0.019,
-    'retry: retryIf': 0.02,
-    'retry: backoff': 0.017,
-    'createLimiter: task': 0.078,
-    'createLimiter: answer': 0.029,
-    'latest: task': 0.054,
-    'latest: answer': 0.023,
-    'latest: told': 0.053,
-    'dedupe: key': 0.061,
-    'dedupe: task': 0.056,
-    'dedupe: answer': 0.017,
-  };
-  assert.deepEqual([...met.keys()].sort(), Object.keys(shares).sort());
-  for (const [event, share] of Object.entries(shares)) {
-    assertCovers(`aborted at ${event}`, 2000, met.get(event) ?? 0, share);
-  }
 });
 
 test('in any order of the calls and of the answers, no stale result, no task too many and no answer lost', async () => {
