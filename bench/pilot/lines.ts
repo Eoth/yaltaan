@@ -82,6 +82,7 @@ export const PLACES: Readonly<Record<string, Readonly<Record<string, Place>>>> =
     listAt: 'application',
     isFilled: 'application',
     // The schema built from the constructors it is given, so that the tests change one constraint: counted.
+    schemaLibrary: 'application',
     SchemaLibrary: 'application',
     schemasOf: 'application',
     'applicationSchema, parent': 'application',

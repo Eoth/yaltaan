@@ -20,8 +20,19 @@ import {
   checkRules,
   type Rule,
 } from '@yaltaan/rules';
-import * as schemaLibrary from '@yaltaan/schema';
-import { parse, type Schema } from '@yaltaan/schema';
+import {
+  array,
+  boolean,
+  literal,
+  nullable,
+  number,
+  object,
+  optional,
+  parse,
+  picklist,
+  string,
+  type Schema,
+} from '@yaltaan/schema';
 
 import { dayNumber, euCountries, frenchVatKey, isIban, isSiren, outsideSepa } from './checks.ts';
 import type { ServerAnswer } from './scenarios.ts';
@@ -64,11 +75,11 @@ const isFilled = (value: unknown): value is string => typeof value === 'string' 
 // input holds it: an optional one accepts it, or its absence. Each field has a schema of its own, never shared with
 // another, so that the tests find each field's constraints by building it.
 
+// Each by its name: a bundler keeps the whole of a package that is passed on as one object.
+const schemaLibrary = { array, boolean, literal, nullable, number, object, optional, picklist, string };
+
 /** The constructors of `@yaltaan/schema` the schema is built with: the tests build it with one constraint changed. */
-export type SchemaLibrary = Pick<
-  typeof schemaLibrary,
-  'array' | 'boolean' | 'literal' | 'nullable' | 'number' | 'object' | 'optional' | 'picklist' | 'string'
->;
+export type SchemaLibrary = typeof schemaLibrary;
 
 /** The schemas of the pilot, built with `library`. */
 export function schemasOf(library: SchemaLibrary) {
