@@ -20,7 +20,7 @@ export interface BusinessCalendar {
 | Contract | Value |
 |---|---|
 | `@since` | 0.3 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `CalendarUnit`
 
@@ -35,7 +35,7 @@ export type CalendarUnit = 'day' | 'week' | 'month' | 'quarter' | 'year';
 | Contract | Value |
 |---|---|
 | `@since` | 0.3 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `DatedValue`
 
@@ -50,7 +50,7 @@ export type DatedValue = Temporal.PlainDate | Temporal.PlainDateTime | Temporal.
 | Contract | Value |
 |---|---|
 | `@since` | 0.3 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `Disambiguation`
 
@@ -65,7 +65,7 @@ export type Disambiguation = 'compatible' | 'earlier' | 'later' | 'reject';
 | Contract | Value |
 |---|---|
 | `@since` | 0.3 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `EmptyInterval`
 
@@ -83,7 +83,7 @@ export interface EmptyInterval {
 | Contract | Value |
 |---|---|
 | `@since` | 0.3 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `Interval`
 
@@ -98,7 +98,7 @@ export type Interval<T extends IntervalBound> = Span<T> | EmptyInterval;
 | Contract | Value |
 |---|---|
 | `@since` | 0.3 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `IntervalBound`
 
@@ -113,7 +113,7 @@ export type IntervalBound = Temporal.PlainDate | Temporal.PlainDateTime | Tempor
 | Contract | Value |
 |---|---|
 | `@since` | 0.3 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `ParseOptions`
 
@@ -131,7 +131,7 @@ export interface ParseOptions {
 | Contract | Value |
 |---|---|
 | `@since` | 0.3 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `ParseZonedOptions`
 
@@ -149,7 +149,7 @@ export interface ParseZonedOptions extends ParseOptions {
 | Contract | Value |
 |---|---|
 | `@since` | 0.3 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `Span`
 
@@ -167,7 +167,7 @@ export interface Span<T extends IntervalBound> {
 | Contract | Value |
 |---|---|
 | `@since` | 0.3 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `TemporalIssue`
 
@@ -234,7 +234,7 @@ export type TemporalIssue = {
 | Contract | Value |
 |---|---|
 | `@since` | 0.3 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `WeekOptions`
 
@@ -251,7 +251,7 @@ export interface WeekOptions {
 | Contract | Value |
 |---|---|
 | `@since` | 0.3 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `addBusinessDays`
 
@@ -272,7 +272,7 @@ export declare function addBusinessDays(date: Temporal.PlainDate, options: Busin
 | `@complexity` | O(d + h) (d = days, h = holidays) |
 | `@throws` | TypeError when a date is not a `PlainDate`, or `weekend` is not a list of days from 1 to 7 |
 | `@since` | 0.3 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -297,7 +297,7 @@ export declare function businessDaysBetween(start: Temporal.PlainDate, end: Temp
 | `@complexity` | O(d + h) (d = days apart, h = holidays) |
 | `@throws` | TypeError when a date is not a `PlainDate`, or `weekend` is not a list of days from 1 to 7 |
 | `@since` | 0.3 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -322,7 +322,7 @@ export declare function contains<T extends IntervalBound>(within: Interval<T>, v
 | `@complexity` | O(1) |
 | `@throws` | TypeError when a value is not an interval, as the `Result` of `interval` is not, or values differ by class, implementation or calendar |
 | `@since` | 0.3 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -343,7 +343,7 @@ export declare const emptyInterval: EmptyInterval;
 | Contract | Value |
 |---|---|
 | `@since` | 0.3 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `endOf`
 
@@ -364,7 +364,7 @@ export declare function endOf<T extends DatedValue>(value: T, unit: Exclude<Cale
 | `@throws` | RangeError at the limits of Temporal, for a `firstDayOfWeek` out of 1 to 7, or a quarter outside the ISO and Gregorian calendars |
 | `@throws` | TypeError for a value of another kind |
 | `@since` | 0.3 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -393,7 +393,7 @@ export declare function fromDate(date: Date, options: {
 | `@throws` | TypeError when the platform has no Temporal |
 | `@throws` | what a getter of `options` throws, unchanged |
 | `@since` | 0.3 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -405,7 +405,7 @@ fromDate(new Date(0), { timeZone: 'Asia/Tokyo' }) // ok: 1970-01-01T09:00:00+09:
 
 A function.
 
-What lies between these intervals, in order; with `within`, what it holds that they do not, its two ends included. Over 1,000,000 intervals, `temporal.too_large`, none read.
+What lies between these intervals, in order; with `within`, what it holds that they do not, its two ends included, and its bound where an interval has the same. Over 1,000,000 intervals, `temporal.too_large`, none read.
 
 ```ts
 export declare function gaps<T extends IntervalBound>(intervals: readonly Interval<T>[], options?: {
@@ -420,7 +420,7 @@ export declare function gaps<T extends IntervalBound>(intervals: readonly Interv
 | `@complexity` | O(n log n) comparisons (n = intervals), O(n) when they come in order |
 | `@throws` | TypeError when a value is not an interval, as the `Result` of `interval` is not, or values differ by class, implementation or calendar |
 | `@since` | 0.3 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -432,7 +432,7 @@ gaps([january, march]) // ok: February, as one span
 
 A function.
 
-What two intervals hold in common.
+What two intervals hold in common; each bound is that of `one` when both have the same.
 
 ```ts
 export declare function intersect<T extends IntervalBound>(one: Interval<T>, other: Interval<T>): Interval<T>;
@@ -445,7 +445,7 @@ export declare function intersect<T extends IntervalBound>(one: Interval<T>, oth
 | `@complexity` | O(1) |
 | `@throws` | TypeError when a value is not an interval, as the `Result` of `interval` is not, or values differ by class, implementation or calendar |
 | `@since` | 0.3 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -470,7 +470,7 @@ export declare function interval<T extends IntervalBound>(start: T, end: T): Res
 | `@complexity` | O(1) |
 | `@throws` | TypeError when the bounds differ by class, implementation or calendar |
 | `@since` | 0.3 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -496,7 +496,7 @@ export declare function isBusinessDay(date: Temporal.PlainDate, calendar: Busine
 | `@throws` | RangeError for a date at the very limits of Temporal |
 | `@throws` | TypeError when a date is not a `PlainDate`, or `weekend` is not a list of days from 1 to 7 |
 | `@since` | 0.3 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -508,7 +508,7 @@ isBusinessDay(sunday, { weekend: [6, 7], holidays: [] }) // false
 
 A function.
 
-What these intervals hold, as the fewest spans in order. Over 1,000,000 intervals, `temporal.too_large`, none read.
+What these intervals hold, as the fewest spans in order, each bound from the first interval of the list that has it. Over 1,000,000 intervals, `temporal.too_large`, none read.
 
 ```ts
 export declare function mergeAll<T extends IntervalBound>(intervals: readonly Interval<T>[]): Result<readonly Span<T>[], TemporalIssue>;
@@ -521,7 +521,7 @@ export declare function mergeAll<T extends IntervalBound>(intervals: readonly In
 | `@complexity` | O(n log n) comparisons (n = intervals), O(n) when they come in order |
 | `@throws` | TypeError when a value is not an interval, as the `Result` of `interval` is not, or values differ by class, implementation or calendar |
 | `@since` | 0.3 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -546,7 +546,7 @@ export declare function overlaps<T extends IntervalBound>(one: Interval<T>, othe
 | `@complexity` | O(1) |
 | `@throws` | TypeError when a value is not an interval, as the `Result` of `interval` is not, or values differ by class, implementation or calendar |
 | `@since` | 0.3 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -572,7 +572,7 @@ export declare function parsePlainDate(text: string, options?: ParseOptions): Re
 | `@throws` | TypeError when the platform has no Temporal |
 | `@throws` | what a getter of `options` throws, unchanged |
 | `@since` | 0.3 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -598,7 +598,7 @@ export declare function parsePlainDateTime(text: string, options?: ParseOptions)
 | `@throws` | TypeError when the platform has no Temporal |
 | `@throws` | what a getter of `options` throws, unchanged |
 | `@since` | 0.3 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -624,7 +624,7 @@ export declare function parsePlainTime(text: string, options?: ParseOptions): Re
 | `@throws` | TypeError when the platform has no Temporal |
 | `@throws` | what a getter of `options` throws, unchanged |
 | `@since` | 0.3 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -650,7 +650,7 @@ export declare function parseZonedDateTime(text: string, options: ParseZonedOpti
 | `@throws` | TypeError when the platform has no Temporal, or `disambiguation` is not one of its four values |
 | `@throws` | what a getter of `options` throws, unchanged |
 | `@since` | 0.3 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -677,7 +677,7 @@ export declare function startOf<T extends DatedValue>(value: T, unit: Exclude<Ca
 | `@throws` | RangeError at the limits of Temporal, for a `firstDayOfWeek` out of 1 to 7, or a quarter outside the ISO and Gregorian calendars |
 | `@throws` | TypeError for a value of another kind |
 | `@since` | 0.3 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -706,7 +706,7 @@ export declare function toDate(value: Temporal.PlainDate | Temporal.PlainDateTim
 | `@throws` | TypeError when a wall clock comes with a `disambiguation` that is not one of its four values, or the value is neither a `PlainDate` nor a `PlainDateTime` |
 | `@throws` | what a getter of `options` throws, unchanged |
 | `@since` | 0.3 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -731,7 +731,7 @@ export declare function union<T extends IntervalBound>(one: Interval<T>, other: 
 | `@complexity` | O(1) |
 | `@throws` | TypeError when a value is not an interval, as the `Result` of `interval` is not, or values differ by class, implementation or calendar |
 | `@since` | 0.3 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 

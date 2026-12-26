@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { assertScales, declareAdversarial, fc } from '@yaltaan/testing';
 import { IMPLEMENTATIONS, testOnEach } from '@yaltaan/testing/temporal';
+import { Temporal as EveryCalendar } from 'temporal-polyfill/full/implementation';
 import { runInNewContext } from 'node:vm';
 import {
   addBusinessDays,
@@ -155,9 +156,21 @@ testOnEach('the kinds: what is neither a date nor a date and time is refused, ne
   const monday = T.PlainDate.from('2024-01-08');
   for (const weekend of [undefined, null, ['6', '7'], [0], [8], [6.5], [1, 2, 3, 4, 5, 6, 7, 7], { length: 0 }, 'x']) {
     const bad = { weekend: weekend as number[], holidays: [] };
-    assert.throws(() => isBusinessDay(monday, bad), TypeError);
-    assert.throws(() => addBusinessDays(monday, { ...bad, days: 1 }), TypeError);
-    assert.throws(() => businessDaysBetween(monday, monday, bad), TypeError);
+    const refused = { name: 'TypeError', message: 'weekend holds days from 1 to 7' };
+    assert.throws(() => isBusinessDay(monday, bad), refused);
+    assert.throws(() => addBusinessDays(monday, { ...bad, days: 1 }), refused);
+    assert.throws(() => businessDaysBetween(monday, monday, bad), refused);
+  }
+  for (const thrown of [undefined, null, 'a text']) {
+    const calling = (): unknown =>
+      addBusinessDays(monday, {
+        weekend: [],
+        days: 1,
+        get holidays(): never {
+          throw thrown;
+        },
+      });
+    assert.throws(calling, (error: unknown) => error === thrown);
   }
   const sixDays = addBusinessDays(monday, { weekend: [1, 2, 3, 4, 5, 6], holidays: [], days: 1 });
   assert.ok(sixDays.ok && sixDays.value.dayOfWeek === 7);
@@ -197,16 +210,19 @@ testOnEach('a failure says what failed: the name, or the limit of Temporal', (T)
 });
 
 test('a quarter is refused outside the ISO and Gregorian calendars, whatever the date', () => {
-  const native = (globalThis as { Temporal?: typeof Temporal }).Temporal;
-  if (native !== undefined && typeof native.PlainDate.from('2024-01-15').withCalendar === 'function') {
+  const native = IMPLEMENTATIONS.filter(([name]) => name === 'native').map(([, T]) => T);
+  for (const T of [EveryCalendar as typeof Temporal, ...native]) {
     for (const text of ['2024-01-15', '2024-11-15']) {
-      let hebrew: Temporal.PlainDate | undefined;
-      try {
-        hebrew = native.PlainDate.from(text).withCalendar('hebrew');
-      } catch {
-        return;
+      const date = T.PlainDate.from(text);
+      // Neither begins its year in January.
+      for (const calendar of ['hebrew', 'indian']) {
+        const refused = { name: 'RangeError', message: 'A quarter needs the ISO or Gregorian calendar' };
+        assert.throws(() => startOf(date.withCalendar(calendar), 'quarter'), refused);
+        assert.throws(() => endOf(date.withCalendar(calendar), 'quarter'), refused);
       }
-      assert.throws(() => startOf(hebrew, 'quarter'), RangeError);
+      const gregorian = startOf(date.withCalendar('gregory'), 'quarter');
+      assert.equal(gregorian.calendarId, 'gregory');
+      assert.ok(gregorian.withCalendar('iso8601').equals(startOf(date, 'quarter')));
     }
   }
 });
@@ -241,6 +257,11 @@ testOnEach('the three kinds agree: a date, a date and time and a zoned value giv
       assert.equal(startOf(wall, unit).hour, 0);
       assert.equal(endOf(wall, unit).nanosecond, 999);
       assert.equal(endOf(wall, unit).hour, 23);
+      for (const value of [date, wall, zoned]) {
+        const kind = Object.prototype.toString.call(value);
+        assert.equal(Object.prototype.toString.call(startOf(value, unit)), kind);
+        assert.equal(Object.prototype.toString.call(endOf(value, unit)), kind);
+      }
     }),
     { numRuns: 300 },
   );
@@ -347,6 +368,11 @@ testOnEach('a time zone and a calendar from outside: a Result, whatever they hol
       'temporal.invalid_calendar',
     );
   }
+  // The time zone is said first, and a date alone needs no disambiguation: what it holds is not read.
+  assert.equal(errorCode(fromDate(date, { timeZone: 'Mars/Olympus', calendar: 'nope' })), 'temporal.invalid_time_zone');
+  const unread = { timeZone: 'UTC', disambiguation: 'nope' as 'reject' };
+  assert.ok(toDate(T.PlainDate.from('2024-01-01'), unread).ok);
+  assert.throws(() => toDate(T.PlainDateTime.from('2024-01-01T10:00'), unread), TypeError);
   const iso = fromDate(date, { timeZone: 'UTC', calendar: 'iso8601' });
   assert.ok(iso.ok);
   assert.equal(iso.value.calendarId, 'iso8601');
@@ -354,10 +380,9 @@ testOnEach('a time zone and a calendar from outside: a Result, whatever they hol
     assert.equal(errorCode(fromDate(invalid as Date, { timeZone: 'UTC' })), 'temporal.invalid_date');
   }
   assert.equal(errorCode(fromDate(date, undefined as unknown as { timeZone: string })), 'temporal.invalid_time_zone');
-  assert.equal(
-    errorCode(toDate(T.PlainDateTime.from('2024-01-01T10:00'), null as unknown as { timeZone: string })),
-    'temporal.invalid_time_zone',
-  );
+  for (const value of [T.PlainDateTime.from('2024-01-01T10:00'), T.PlainDate.from('2024-01-01')]) {
+    assert.equal(errorCode(toDate(value, null as unknown as { timeZone: string })), 'temporal.invalid_time_zone');
+  }
 });
 
 testOnEach('toDate refuses a wall clock that does not exist or exists twice, and the very end of the range', (T) => {

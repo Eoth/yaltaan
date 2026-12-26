@@ -31,8 +31,8 @@ import { mutantsOf, type Mutant } from './lib/mutants.ts';
 import { PLANTED, secondsOf, verdictOf, type Ending, type Planted, type Verdict } from './lib/mutation.ts';
 import { describeError, repositoryRoot, report } from './lib/workspace.ts';
 
-/** The packages whose modules are judged: the folders of their `src`. */
-const PACKAGES = ['packages/core'];
+/** The packages whose modules are judged: the folders of their `src`, or `src` itself where none divides it. */
+const PACKAGES = ['packages/core', 'packages/temporal', 'packages/rules'];
 export const EQUIVALENTS = 'tests/mutation';
 /** What a run may take: this many times the processor of the same file without a fault, and some seconds. */
 const TIMES = 5;
@@ -42,9 +42,10 @@ const HEAP = 512;
 const TOOLS = pathToFileURL(import.meta.dirname).href;
 /** What Node keeps of the code it compiled, most of it the same from one fault to the next. */
 const COMPILED = 'node_modules/.cache/yaltaan-mutation';
-/** What the tests of a module load or read outside its folder, besides the packages: issue codes, a list of letters. */
+/** What the tests of a module load or read outside its folder: packages, issue codes, a list of letters, the pilot. */
 const READ_ELSEWHERE = [
-  'packages/{core,testing}/src/**/*.ts',
+  'packages/{core,schema,testing}/src/**/*.ts',
+  'examples/pilot/*.ts',
   'scripts/{mutate,test-env,check-issue-codes,latin-letters}.ts',
   'scripts/lib/{mut*,internal-packages,workspace}.ts',
   `${REGISTRY_DIR}/*.md`,
@@ -117,19 +118,18 @@ interface Module {
 }
 
 function modulesOf(root: string, packages: readonly string[]): readonly Module[] {
-  return packages.flatMap((name) =>
-    readdirSync(path.join(root, name, 'src'), { withFileTypes: true })
-      .filter((entry) => entry.isDirectory())
-      .map((entry) => {
-        const dir = `${name}/src/${entry.name}`;
-        const files = globSync(`${dir}/**/*.ts`, { cwd: root }).sort();
-        return {
-          dir,
-          sources: files.filter((file) => !file.endsWith('.test.ts')),
-          tests: files.filter((file) => file.endsWith('.test.ts')),
-        };
-      }),
-  );
+  return packages.flatMap((name) => {
+    const src = `${name}/src`;
+    const folders = readdirSync(path.join(root, src), { withFileTypes: true }).filter((entry) => entry.isDirectory());
+    return (folders.length === 0 ? [src] : folders.map((entry) => `${src}/${entry.name}`)).map((dir) => {
+      const files = globSync(`${dir}/**/*.ts`, { cwd: root }).sort();
+      return {
+        dir,
+        sources: files.filter((file) => !file.endsWith('.test.ts')),
+        tests: files.filter((file) => file.endsWith('.test.ts')),
+      };
+    });
+  });
 }
 
 /** The files changed since a commit, in the commits after it and in the working tree. */
@@ -259,9 +259,12 @@ const show = (text: string): string => {
   return short.length > 70 ? `${short.slice(0, 69)}…` : short;
 };
 
-/** The file of tests/mutation/ for a module: `packages/core/src/path` has `core-path.tsv`. */
+/** The file of tests/mutation/ for a module: `core-path.tsv` for `core/src/path`, `rules.tsv` for `rules/src`. */
 const registerOf = (dir: string): string =>
-  `${EQUIVALENTS}/${dir.replace(/^packages\//, '').replace('/src/', '-')}.tsv`;
+  `${EQUIVALENTS}/${dir
+    .replace(/^packages\//, '')
+    .replace(/\/src$/, '')
+    .replace('/src/', '-')}.tsv`;
 
 /** What the verdicts on a module depend on: every file of its folder, and what its tests load or read elsewhere. */
 export function contentOf(root: string, dir: string): string {

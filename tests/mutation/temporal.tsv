@@ -1,0 +1,8 @@
+# The faults of scripts/mutate.ts in packages/temporal/src/ that no test can catch, since the code gives the same answers
+# with them, each with its reason. A fault that a test catches, or that is gone from the code, is refused.
+# Taken as given: what is read twice gives the same value, and nothing is added to the prototypes of the platform.
+file	function	line	planted	reason
+packages/temporal/src/parse.ts	readFields	let mismatch = isText && !«tooLong» ? undefined : 0;	false	speed only: a text too long is refused at the end, whatever was read of it; reading one makes V8 flatten it
+packages/temporal/src/shared.ts	inZone	if («zoned.ok») {	false	speed only: the zone is asked about once more, and the same value returned
+packages/temporal/src/shared.ts	inZone	«return zoned;»		speed only: the zone is asked about once more, and the same value returned
+packages/temporal/src/shared.ts	inZone	const known = refusing('temporal.invalid_time_zone', () => value.with({ year: «2000» }).toZonedDateTime(timeZone));	2001	any year far from the limits of Temporal tells whether the zone is known

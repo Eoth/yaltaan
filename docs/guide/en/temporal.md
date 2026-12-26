@@ -69,7 +69,7 @@ interval(day('2024-02-01'), day('2024-01-01')).ok; // → false
 
 Pass `result.value` to list operations after testing `result.ok`. Passing the whole `Result` throws a `TypeError`. So does comparing bounds from different classes, implementations or calendars. A list over a million intervals gives `temporal.too_large`.
 
-`mergeAll` sorts and merges spans. `gaps` gives the spaces between them. For two intervals use `union` and `intersect`. An empty intersection has `start` set to `undefined`.
+`mergeAll` sorts and merges spans. `gaps` gives the spaces between them. For two intervals use `union` and `intersect`. An empty intersection has `start` set to `undefined`. Two time zones can name one instant: when two bounds are equal, the one of the first interval given is kept, and for a gap that of `within`.
 
 ```ts
 import 'temporal-polyfill/global';
@@ -237,6 +237,10 @@ next.ok && next.value.toString(); // → '2024-05-02'
 businessDaysBetween(tuesday, tuesday.add({ days: 7 }), calendar); // → { ok: true, value: 4 }
 addBusinessDays(tuesday, { weekend: [1, 2, 3, 4, 5, 6, 7], holidays: [], days: 1 }).ok; // → false
 ```
+
+## A stay in a room
+
+Two dates typed in a form, each issue on its own field, a room that may already be taken, the nights left in the season and the day a payment is due: [`examples/recipes/book-room.ts`](../../../examples/recipes/book-room.ts).
 
 ## What it does not do
 

@@ -20,7 +20,7 @@ import type { Path } from '@yaltaan/core/path';
  * - `temporal.out_of_range`: the result would fall outside the range of Temporal;
  * - `temporal.no_business_day`: every day of the week is in the weekend.
  * @since 0.3
- * @experimental
+ * @stable
  */
 export type TemporalIssue =
   | {
@@ -59,10 +59,9 @@ export function temporal(): typeof Temporal {
 
 /**
  * What to do with a wall clock that does not exist or exists twice in a zone: the values of Temporal, `reject` by
- * default
- * here where it is `compatible` there.
+ * default here where it is `compatible` there.
  * @since 0.3
- * @experimental
+ * @stable
  */
 export type Disambiguation = 'compatible' | 'earlier' | 'later' | 'reject';
 
@@ -91,9 +90,26 @@ export function refusing<T>(code: TemporalIssue['code'], make: () => T): Result<
 }
 
 /**
- * This wall clock in this zone, refusing by default one that does not exist or that exists twice. A `RangeError` of
- * Temporal says one of three things here, and is told apart by asking again.
+ * This value in this zone, as Temporal puts it there by default. What it refuses is told apart by asking again: a value
+ * far from the limits of Temporal tells whether the name is at fault, as a value at the limit may fit in one zone and
+ * not in the next.
  */
+export function inZone(
+  value: Temporal.PlainDateTime | Temporal.PlainDate,
+  timeZone: string,
+): Result<Temporal.ZonedDateTime, TemporalIssue> {
+  if (!isPlausibleName(timeZone)) {
+    return failure('temporal.invalid_time_zone');
+  }
+  const zoned = refusing('temporal.out_of_range', () => value.toZonedDateTime(timeZone));
+  if (zoned.ok) {
+    return zoned;
+  }
+  const known = refusing('temporal.invalid_time_zone', () => value.with({ year: 2000 }).toZonedDateTime(timeZone));
+  return known.ok ? zoned : known;
+}
+
+/** This wall clock in this zone, refusing by default one that does not exist or that exists twice. */
 export function wallInZone(
   wall: Temporal.PlainDateTime,
   timeZone: string,
@@ -102,24 +118,11 @@ export function wallInZone(
   if (!['compatible', 'earlier', 'later', 'reject'].includes(disambiguation)) {
     throw new TypeError('disambiguation is compatible, earlier, later or reject');
   }
-  if (!isPlausibleName(timeZone)) {
-    return failure('temporal.invalid_time_zone');
-  }
-  const compatible = refusing('temporal.invalid_time_zone', () => wall.toZonedDateTime(timeZone));
-  if (!compatible.ok) {
-    return zoneFailure(wall, timeZone);
-  }
-  return refusing(
-    compatible.value.toPlainDateTime().equals(wall) ? 'temporal.ambiguous_time' : 'temporal.nonexistent_time',
-    () => wall.toZonedDateTime(timeZone, { disambiguation }),
-  );
-}
-
-/**
- * Why a value has no instant in this zone: a value far from the limits of Temporal tells whether the name is at fault,
- * as a value at the limit may fit in one zone and not in the next.
- */
-export function zoneFailure(value: Temporal.PlainDateTime | Temporal.PlainDate, timeZone: string): Err<TemporalIssue> {
-  const known = refusing('temporal.invalid_time_zone', () => value.with({ year: 2000 }).toZonedDateTime(timeZone));
-  return failure(known.ok ? 'temporal.out_of_range' : 'temporal.invalid_time_zone');
+  const compatible = inZone(wall, timeZone);
+  return compatible.ok
+    ? refusing(
+        compatible.value.toPlainDateTime().equals(wall) ? 'temporal.ambiguous_time' : 'temporal.nonexistent_time',
+        () => wall.toZonedDateTime(timeZone, { disambiguation }),
+      )
+    : compatible;
 }

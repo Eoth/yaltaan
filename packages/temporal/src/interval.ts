@@ -10,7 +10,7 @@ const MAX_INTERVALS = 1_000_000;
 /**
  * A value an interval can hold: every Temporal class that has `compare`.
  * @since 0.3
- * @experimental
+ * @stable
  */
 export type IntervalBound =
   | Temporal.PlainDate
@@ -23,7 +23,7 @@ export type IntervalBound =
 /**
  * An interval that holds something: from `start`, included, to `end`, left out; `start` comes first.
  * @since 0.3
- * @experimental
+ * @stable
  */
 export interface Span<T extends IntervalBound> {
   readonly start: T;
@@ -33,7 +33,7 @@ export interface Span<T extends IntervalBound> {
 /**
  * The interval that holds nothing.
  * @since 0.3
- * @experimental
+ * @stable
  */
 export interface EmptyInterval {
   readonly start: undefined;
@@ -43,14 +43,14 @@ export interface EmptyInterval {
 /**
  * An interval, half-open: a span, or nothing.
  * @since 0.3
- * @experimental
+ * @stable
  */
 export type Interval<T extends IntervalBound> = Span<T> | EmptyInterval;
 
 /**
  * The interval that holds nothing.
  * @since 0.3
- * @experimental
+ * @stable
  */
 export const emptyInterval: EmptyInterval = { start: undefined, end: undefined };
 
@@ -76,6 +76,10 @@ function order(one: IntervalBound, other: IntervalBound): number {
   return kind.compare(one, other);
 }
 
+// On a tie, the bound given first: two bounds in two time zones can name one instant.
+const earlier = <T extends IntervalBound>(one: T, other: T): T => (order(other, one) < 0 ? other : one);
+const later = <T extends IntervalBound>(one: T, other: T): T => (order(one, other) < 0 ? other : one);
+
 /**
  * The interval from `start` to `end`, left out; `emptyInterval` when they are equal.
  * @pure
@@ -83,7 +87,7 @@ function order(one: IntervalBound, other: IntervalBound): number {
  * @complexity O(1)
  * @throws TypeError when the bounds differ by class, implementation or calendar
  * @since 0.3
- * @experimental
+ * @stable
  * @example interval(end, start) // err: temporal.inverted_interval
  */
 export function interval<T extends IntervalBound>(start: T, end: T): Result<Interval<T>, TemporalIssue> {
@@ -102,7 +106,7 @@ export function interval<T extends IntervalBound>(start: T, end: T): Result<Inte
  * @throws TypeError when a value is not an interval, as the `Result` of `interval` is not, or values differ by class,
  * implementation or calendar
  * @since 0.3
- * @experimental
+ * @stable
  * @example contains(span, span.start) // true
  */
 export function contains<T extends IntervalBound>(within: Interval<T>, value: T): boolean {
@@ -117,32 +121,36 @@ export function contains<T extends IntervalBound>(within: Interval<T>, value: T)
  * @throws TypeError when a value is not an interval, as the `Result` of `interval` is not, or values differ by class,
  * implementation or calendar
  * @since 0.3
- * @experimental
+ * @stable
  * @example overlaps(january, february) // false
  */
 export function overlaps<T extends IntervalBound>(one: Interval<T>, other: Interval<T>): boolean {
-  return isSpan(one) && isSpan(other) && order(one.start, other.end) < 0 && order(other.start, one.end) < 0;
+  // Both are looked at: an empty one does not hide one that is no interval.
+  const first = isSpan(one);
+  const second = isSpan(other);
+  return first && second && order(one.start, other.end) < 0 && order(other.start, one.end) < 0;
 }
 
 /**
- * What two intervals hold in common.
+ * What two intervals hold in common; each bound is that of `one` when both have the same.
  * @pure
  * @sharing identity-preserving
  * @complexity O(1)
  * @throws TypeError when a value is not an interval, as the `Result` of `interval` is not, or values differ by class,
  * implementation or calendar
  * @since 0.3
- * @experimental
+ * @stable
  * @example intersect(january, february) // emptyInterval
  */
 export function intersect<T extends IntervalBound>(one: Interval<T>, other: Interval<T>): Interval<T> {
-  if (!isSpan(one) || !isSpan(other) || !overlaps(one, other)) {
+  const first = isSpan(one);
+  const second = isSpan(other);
+  if (!first || !second) {
     return emptyInterval;
   }
-  return {
-    start: order(one.start, other.start) >= 0 ? one.start : other.start,
-    end: order(one.end, other.end) <= 0 ? one.end : other.end,
-  };
+  const start = later(one.start, other.start);
+  const end = earlier(one.end, other.end);
+  return order(start, end) < 0 ? { start, end } : emptyInterval;
 }
 
 function merged<T extends IntervalBound>(list: readonly Interval<T>[]): Span<T>[] {
@@ -171,7 +179,7 @@ function merged<T extends IntervalBound>(list: readonly Interval<T>[]): Span<T>[
  * @throws TypeError when a value is not an interval, as the `Result` of `interval` is not, or values differ by class,
  * implementation or calendar
  * @since 0.3
- * @experimental
+ * @stable
  * @example union(january, february) // one span, from January to the end of February
  */
 export function union<T extends IntervalBound>(one: Interval<T>, other: Interval<T>): readonly Span<T>[] {
@@ -179,14 +187,15 @@ export function union<T extends IntervalBound>(one: Interval<T>, other: Interval
 }
 
 /**
- * What these intervals hold, as the fewest spans in order. Over 1,000,000 intervals, `temporal.too_large`, none read.
+ * What these intervals hold, as the fewest spans in order, each bound from the first interval of the list that has it.
+ * Over 1,000,000 intervals, `temporal.too_large`, none read.
  * @pure
  * @sharing identity-preserving
  * @complexity O(n log n) comparisons (n = intervals), O(n) when they come in order
  * @throws TypeError when a value is not an interval, as the `Result` of `interval` is not, or values differ by class,
  * implementation or calendar
  * @since 0.3
- * @experimental
+ * @stable
  * @example mergeAll([february, january]) // ok: one span
  */
 export function mergeAll<T extends IntervalBound>(
@@ -198,15 +207,15 @@ export function mergeAll<T extends IntervalBound>(
 }
 
 /**
- * What lies between these intervals, in order; with `within`, what it holds that they do not, its two ends included.
- * Over 1,000,000 intervals, `temporal.too_large`, none read.
+ * What lies between these intervals, in order; with `within`, what it holds that they do not, its two ends included,
+ * and its bound where an interval has the same. Over 1,000,000 intervals, `temporal.too_large`, none read.
  * @pure
  * @sharing identity-preserving
  * @complexity O(n log n) comparisons (n = intervals), O(n) when they come in order
  * @throws TypeError when a value is not an interval, as the `Result` of `interval` is not, or values differ by class,
  * implementation or calendar
  * @since 0.3
- * @experimental
+ * @stable
  * @example gaps([january, march]) // ok: February, as one span
  */
 export function gaps<T extends IntervalBound>(
@@ -217,25 +226,23 @@ export function gaps<T extends IntervalBound>(
     return failure('temporal.too_large', { maximum: MAX_INTERVALS });
   }
   const within = options?.within;
+  const spans = merged(intervals);
   if (within !== undefined && !isSpan(within)) {
     return ok([]);
   }
   const holes: Span<T>[] = [];
-  const stop = within?.end;
   let from = within?.start;
-  for (const { start, end } of merged(intervals)) {
-    if (from !== undefined && order(from, start) < 0) {
-      const to = stop !== undefined && order(stop, start) < 0 ? stop : start;
-      if (order(from, to) < 0) {
-        holes.push({ start: from, end: to });
-      }
+  const close = (to: T): void => {
+    if (from !== undefined && order(from, to) < 0) {
+      holes.push({ start: from, end: to });
     }
-    if (from === undefined || order(from, end) < 0) {
-      from = end;
-    }
+  };
+  for (const { start, end } of spans) {
+    close(within === undefined ? start : earlier(within.end, start));
+    from = from === undefined ? end : later(from, end);
   }
-  if (stop !== undefined && from !== undefined && order(from, stop) < 0) {
-    holes.push({ start: from, end: stop });
+  if (within !== undefined) {
+    close(within.end);
   }
   return ok(holes);
 }

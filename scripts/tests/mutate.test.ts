@@ -224,6 +224,23 @@ test('a file in a folder of the module is judged, one without a test refused, a 
   assert.deepEqual(gone.problems, [`${EQUIVALENTS}: no longer in the code: inner/src/gone/index.ts | f | «a»; | `]);
 });
 
+test('a package that no folder divides is a module by itself, and its list of equivalents has its name', async () => {
+  const src = path.join(root, 'flat/src');
+  fs.mkdirSync(src, { recursive: true });
+  fs.writeFileSync(path.join(src, 'index.ts'), isIndex);
+  fs.writeFileSync(path.join(src, 'index.test.ts'), law('assert.deepEqual([-1, 1].map(isIndex), [false, true]);'));
+  const { faults, problems } = await judgeAll(root, { packages: ['flat'], equivalents: none });
+  assert.equal(faults, 4);
+  assert.deepEqual(problems, [
+    'no test catches flat/src/index.ts:1:58 bound: >= → >',
+    'no test catches flat/src/index.ts:1:61 number: 0 → 1',
+  ]);
+  const before = contentOf(root, 'flat/src');
+  fs.mkdirSync(path.join(root, EQUIVALENTS), { recursive: true });
+  fs.writeFileSync(path.join(root, EQUIVALENTS, 'flat.tsv'), 'more');
+  assert.notEqual(contentOf(root, 'flat/src'), before);
+});
+
 test('a fault in a file that no test loads is refused, whatever its reason', async () => {
   const unread = write('unread', {
     'index.ts': isIndex,

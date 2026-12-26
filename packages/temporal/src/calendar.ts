@@ -1,15 +1,13 @@
 /// <reference lib="esnext.temporal" preserve="true" />
 // The boundary with `Date`, units, and business days. A conversion always names its time zone: the implicit zone of the
 // machine is the first source of date bugs, and a function here has no way to fall back on it. A time zone or a
-// calendar
-// comes from outside, so a refusal of Temporal is a `Result`. Business days hold no data: holidays are a finite list,
-// so
-// that a loop ends, and the scan is integer arithmetic on days, with one call of Temporal at each end.
+// calendar comes from outside, so a refusal of Temporal is a `Result`. Business days hold no data: holidays are a
+// finite list, so that a loop ends, and the scan is integer arithmetic on days, with one call of Temporal at each end.
 import { ok, type Result } from '@yaltaan/core/result';
 import {
   failure,
+  inZone,
   isPlausibleName,
-  zoneFailure,
   temporal,
   wallInZone,
   refusing,
@@ -21,6 +19,10 @@ const MAX_HOLIDAYS = 100_000;
 const MAX_DAYS = 1_000_000;
 const MS_PER_DAY = 86_400_000;
 
+/** From 1, Monday, to 7, Sunday, as Temporal counts them. */
+const WEEKDAYS: readonly unknown[] = [1, 2, 3, 4, 5, 6, 7];
+const isWeekday = (day: unknown): day is number => WEEKDAYS.includes(day);
+
 /**
  * This `Date` in this time zone, and in this calendar if one is given. An invalid `Date` is `temporal.invalid_date`.
  * @pure
@@ -29,7 +31,7 @@ const MS_PER_DAY = 86_400_000;
  * @throws TypeError when the platform has no Temporal
  * @throws what a getter of `options` throws, unchanged
  * @since 0.3
- * @experimental
+ * @stable
  * @example fromDate(new Date(0), { timeZone: 'Asia/Tokyo' }) // ok: 1970-01-01T09:00:00+09:00[Asia/Tokyo]
  */
 export function fromDate(
@@ -37,11 +39,11 @@ export function fromDate(
   options: { readonly timeZone: string; readonly calendar?: string },
 ): Result<Temporal.ZonedDateTime, TemporalIssue> {
   const T = temporal();
-  let time: number;
+  let time = Number.NaN;
   try {
     time = Date.prototype.getTime.call(date);
   } catch {
-    return failure('temporal.invalid_date');
+    // Not a `Date`: refused below, as a `Date` that holds no time is.
   }
   const instant = refusing('temporal.invalid_date', () => T.Instant.fromEpochMilliseconds(time));
   if (!instant.ok) {
@@ -52,7 +54,7 @@ export function fromDate(
     return failure('temporal.invalid_time_zone');
   }
   const zoned = refusing('temporal.invalid_time_zone', () => instant.value.toZonedDateTimeISO(timeZone));
-  const calendar = options?.calendar;
+  const { calendar } = options;
   if (!zoned.ok || calendar === undefined) {
     return zoned;
   }
@@ -72,46 +74,36 @@ export function fromDate(
  * neither a `PlainDate` nor a `PlainDateTime`
  * @throws what a getter of `options` throws, unchanged
  * @since 0.3
- * @experimental
+ * @stable
  * @example toDate(date, { timeZone: 'UTC' }) // ok: the Date of that midnight
  */
 export function toDate(
   value: Temporal.PlainDate | Temporal.PlainDateTime,
   options: { readonly timeZone: string; readonly disambiguation?: Disambiguation },
 ): Result<Date, TemporalIssue> {
-  const timeZone = options?.timeZone;
-  let zoned: Result<Temporal.ZonedDateTime, TemporalIssue>;
-  if ('hour' in value) {
-    zoned = wallInZone(value, timeZone, options?.disambiguation);
-  } else if (isPlausibleName(timeZone)) {
-    zoned = refusing('temporal.invalid_time_zone', () => value.toZonedDateTime(timeZone));
-    if (!zoned.ok) {
-      zoned = zoneFailure(value, timeZone);
-    }
-  } else {
-    zoned = failure('temporal.invalid_time_zone');
-  }
+  const zoned =
+    'hour' in value ? wallInZone(value, options?.timeZone, options?.disambiguation) : inZone(value, options?.timeZone);
   return zoned.ok ? ok(new Date(zoned.value.epochMilliseconds)) : zoned;
 }
 
 /**
  * A unit of the calendar that `startOf` and `endOf` know.
  * @since 0.3
- * @experimental
+ * @stable
  */
 export type CalendarUnit = 'day' | 'week' | 'month' | 'quarter' | 'year';
 
 /**
  * A value with a date in it: what has a start and an end of a unit.
  * @since 0.3
- * @experimental
+ * @stable
  */
 export type DatedValue = Temporal.PlainDate | Temporal.PlainDateTime | Temporal.ZonedDateTime;
 
 /**
  * What a week starts on, from 1, Monday, to 7, Sunday. No locale decides for an application.
  * @since 0.3
- * @experimental
+ * @stable
  */
 export interface WeekOptions {
   readonly firstDayOfWeek: number;
@@ -132,8 +124,8 @@ function firstDay(date: Temporal.PlainDate, unit: CalendarUnit, options: WeekOpt
     case 'day':
       return date;
     case 'week': {
-      const first = options?.firstDayOfWeek ?? 0;
-      if (!Number.isInteger(first) || first < 1 || first > 7) {
+      const first = options?.firstDayOfWeek;
+      if (!isWeekday(first)) {
         throw new RangeError('firstDayOfWeek goes from 1 to 7');
       }
       return date.subtract({ days: (date.dayOfWeek - first + 7) % 7 });
@@ -166,8 +158,7 @@ function dateOf(value: DatedValue): Temporal.PlainDate {
 
 /**
  * The start of this unit, of the same kind as this value. In a zone, the start of a day comes from the zone: 01:00
- * where
- * the clock jumps over midnight.
+ * where the clock jumps over midnight.
  * @pure
  * @sharing none
  * @complexity O(1)
@@ -175,7 +166,7 @@ function dateOf(value: DatedValue): Temporal.PlainDate {
  * Gregorian calendars
  * @throws TypeError for a value of another kind
  * @since 0.3
- * @experimental
+ * @stable
  * @example startOf(date, 'quarter') // the first of January, April, July or October
  */
 export function startOf<T extends DatedValue>(value: T, unit: 'week', options: WeekOptions): T;
@@ -199,7 +190,7 @@ export function startOf(value: DatedValue, unit: CalendarUnit, options?: WeekOpt
  * Gregorian calendars
  * @throws TypeError for a value of another kind
  * @since 0.3
- * @experimental
+ * @stable
  * @example endOf(date, 'month') // the last day of its month
  */
 export function endOf<T extends DatedValue>(value: T, unit: 'week', options: WeekOptions): T;
@@ -221,7 +212,7 @@ export function endOf(value: DatedValue, unit: CalendarUnit, options?: WeekOptio
  * Which days a business does not work: both lists are required, as no country is a default. `weekend` holds days from
  * 1, Monday, to 7, Sunday; an application fills `holidays` for the years it needs.
  * @since 0.3
- * @experimental
+ * @stable
  */
 export interface BusinessCalendar {
   readonly weekend: readonly number[];
@@ -237,11 +228,7 @@ function dayNumber(date: Temporal.PlainDate): number {
 }
 
 function checkWeekend(weekend: readonly number[]): void {
-  if (
-    !Array.isArray(weekend) ||
-    weekend.length > 7 ||
-    !weekend.every((day) => Number.isInteger(day) && day >= 1 && day <= 7)
-  ) {
+  if (!Array.isArray(weekend) || weekend.length > 7 || !weekend.every(isWeekday)) {
     throw new TypeError('weekend holds days from 1 to 7');
   }
 }
@@ -256,7 +243,7 @@ function openDays(calendar: BusinessCalendar): Result<(day: number) => boolean, 
     return failure('temporal.too_large', { maximum: MAX_HOLIDAYS });
   }
   const closed = new Set(weekend);
-  if ([1, 2, 3, 4, 5, 6, 7].every((weekday) => closed.has(weekday))) {
+  if (closed.size === 7) {
     return failure('temporal.no_business_day');
   }
   const off = new Set(holidays.map(dayNumber));
@@ -271,7 +258,7 @@ function openDays(calendar: BusinessCalendar): Result<(day: number) => boolean, 
  * @throws RangeError for a date at the very limits of Temporal
  * @throws TypeError when a date is not a `PlainDate`, or `weekend` is not a list of days from 1 to 7
  * @since 0.3
- * @experimental
+ * @stable
  * @example isBusinessDay(sunday, { weekend: [6, 7], holidays: [] }) // false
  */
 export function isBusinessDay(date: Temporal.PlainDate, calendar: BusinessCalendar): boolean {
@@ -287,14 +274,14 @@ function guarded<T>(run: () => Result<T, TemporalIssue>): Result<T, TemporalIssu
 
 /**
  * This date moved by `days` business days, forwards or backwards; 0 days does not move a day off to a working day.
- * More than
- * 1,000,000 days, or a number of days that is not an integer, or more than 100,000 holidays: `temporal.too_large`.
+ * More than 1,000,000 days, or a number of days that is not an integer, or more than 100,000 holidays:
+ * `temporal.too_large`.
  * @pure
  * @sharing none
  * @complexity O(d + h) (d = days, h = holidays)
  * @throws TypeError when a date is not a `PlainDate`, or `weekend` is not a list of days from 1 to 7
  * @since 0.3
- * @experimental
+ * @stable
  * @example addBusinessDays(friday, { days: 1, weekend: [6, 7], holidays: [] }) // ok: the Monday after
  */
 export function addBusinessDays(
@@ -311,7 +298,7 @@ export function addBusinessDays(
       return open;
     }
     const start = dayNumber(date);
-    const step = days < 0 ? -1 : 1;
+    const step = Math.sign(days);
     let day = start;
     for (let left = Math.abs(days); left > 0;) {
       day += step;
@@ -325,14 +312,13 @@ export function addBusinessDays(
 
 /**
  * How many business days lie from `start`, included, to `end`, left out; when `end` comes first, minus the count from
- * `end` to `start`. Over 1,000,000
- * days apart, or more than 100,000 holidays: `temporal.too_large`.
+ * `end` to `start`. Over 1,000,000 days apart, or more than 100,000 holidays: `temporal.too_large`.
  * @pure
  * @sharing none
  * @complexity O(d + h) (d = days apart, h = holidays)
  * @throws TypeError when a date is not a `PlainDate`, or `weekend` is not a list of days from 1 to 7
  * @since 0.3
- * @experimental
+ * @stable
  * @example businessDaysBetween(monday, nextMonday, { weekend: [6, 7], holidays: [] }) // ok: 5
  */
 export function businessDaysBetween(
@@ -350,12 +336,13 @@ export function businessDaysBetween(
     if (Math.abs(to - from) > MAX_DAYS) {
       return failure('temporal.too_large', { maximum: MAX_DAYS });
     }
+    const step = Math.sign(to - from);
     let count = 0;
     for (let day = Math.min(from, to); day < Math.max(from, to); day += 1) {
       if (open.value(day)) {
-        count += 1;
+        count += step;
       }
     }
-    return ok(to < from ? 0 - count : count);
+    return ok(count);
   });
 }

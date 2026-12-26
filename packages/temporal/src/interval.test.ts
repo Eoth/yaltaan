@@ -21,7 +21,11 @@ const SUBPATH = '@yaltaan/temporal';
 const DAYS = 120;
 
 /** Days from an origin stand for dates: the arbitrary is an integer, each implementation builds its own values. */
-const dayPair = fc.tuple(fc.integer({ min: 0, max: DAYS }), fc.integer({ min: 0, max: DAYS }));
+const dayPair = fc.oneof(
+  fc.tuple(fc.integer({ min: 0, max: DAYS }), fc.integer({ min: 0, max: DAYS })),
+  // Close together, so that intervals touch and share their bounds.
+  fc.tuple(fc.integer({ min: 0, max: 5 }), fc.integer({ min: 0, max: 5 })),
+);
 const dayLists = fc.array(dayPair, { maxLength: 30 });
 
 type Date_ = Temporal.PlainDate;
@@ -60,7 +64,10 @@ testOnEach('intersection holds the days both hold; commutative and associative',
   fc.assert(
     fc.property(dayPair, dayPair, dayPair, (a, b, c) => {
       const [x, y, z] = [make(a), make(b), make(c)];
-      const both = daysIn(intersect(x, y));
+      const common = intersect(x, y);
+      const both = daysIn(common);
+      // Nothing in common has one form, never a span whose end is its start or comes before.
+      assert.equal(both.size === 0, common === emptyInterval);
       sameDays(both, new Set([...daysIn(x)].filter((d) => daysIn(y).has(d))));
       sameDays(both, daysIn(intersect(y, x)));
       sameDays(daysIn(intersect(intersect(x, y), z)), daysIn(intersect(x, intersect(y, z))));
@@ -102,7 +109,7 @@ testOnEach('mergeAll keeps the days, in order, without a touching or empty span;
       }
       const shuffled = mergeAll([...list].reverse());
       assert.ok(shuffled.ok);
-      assert.deepEqual(shuffled.value.map(String), result.value.map(String));
+      assert.equal(JSON.stringify(shuffled.value), JSON.stringify(result.value));
     }),
     { numRuns: 100 },
   );
@@ -180,6 +187,34 @@ testOnEach('every kind of value with compare makes an interval; the zone of a bo
   }
 });
 
+testOnEach('two zones name one instant: the bound kept is the first given, that of within for a gap', (T) => {
+  const at = (hour: number, timeZone: string): Temporal.ZonedDateTime =>
+    T.Instant.from('2024-03-10T00:00Z').add({ hours: hour }).toZonedDateTimeISO(timeZone);
+  const span = (start: number, end: number, timeZone: string): Span<Temporal.ZonedDateTime> => ({
+    start: at(start, timeZone),
+    end: at(end, timeZone),
+  });
+  const told = (spans: readonly Interval<Temporal.ZonedDateTime>[]): string[] =>
+    spans.map(({ start, end }) => `${start?.timeZoneId} ${start?.hour} - ${end?.timeZoneId} ${end?.hour}`);
+  const [here, there] = [span(1, 3, 'UTC'), span(1, 3, 'Asia/Tokyo')];
+  assert.deepEqual(told([intersect(here, there), intersect(there, here)]), [
+    'UTC 1 - UTC 3',
+    'Asia/Tokyo 10 - Asia/Tokyo 12',
+  ]);
+  assert.deepEqual(told(union(here, there)), ['UTC 1 - UTC 3']);
+  assert.deepEqual(told(union(there, here)), ['Asia/Tokyo 10 - Asia/Tokyo 12']);
+  const day = span(1, 9, 'Asia/Tokyo');
+  const inside = (...list: Span<Temporal.ZonedDateTime>[]): string[] => {
+    const holes = gaps(list, { within: day });
+    assert.ok(holes.ok);
+    return told(holes.value);
+  };
+  // Touching the start of within from outside, and its end from outside.
+  assert.deepEqual(inside(span(0, 1, 'UTC')), ['Asia/Tokyo 10 - Asia/Tokyo 18']);
+  assert.deepEqual(inside(span(9, 10, 'UTC')), ['Asia/Tokyo 10 - Asia/Tokyo 18']);
+  assert.deepEqual(inside(span(2, 3, 'UTC')), ['Asia/Tokyo 10 - UTC 2', 'UTC 3 - Asia/Tokyo 18']);
+});
+
 testOnEach('compare ignores the calendar and equals does not: an interval never mixes two calendars', (T) => {
   const iso = T.PlainDate.from('2024-03-15');
   const other = iso.withCalendar('gregory');
@@ -240,6 +275,11 @@ testOnEach('what is not an interval is refused, never read as empty: the Result 
     assert.throws(() => intersect(wrong, made.value), TypeError);
     assert.throws(() => union(made.value, wrong), TypeError);
     assert.throws(() => gaps([made.value], { within: wrong }), TypeError);
+    // An empty interval beside it does not hide it.
+    assert.throws(() => overlaps(emptyInterval, wrong), TypeError);
+    assert.throws(() => intersect(wrong, emptyInterval), TypeError);
+    assert.throws(() => intersect(emptyInterval, wrong), TypeError);
+    assert.throws(() => gaps([wrong], { within: emptyInterval }), TypeError);
   }
   const [empty] = [emptyInterval];
   assert.deepEqual(mergeAll([empty]), { ok: true, value: [] });

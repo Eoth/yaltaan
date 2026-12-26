@@ -3,8 +3,8 @@
 // where a date library goes wrong: a text that follows no declared format is refused, a date that does not exist is
 // refused, and a `RangeError` of Temporal never leaves. There is no regular expression and no backtracking: one pass
 // over a format of at most 64 code units, reading at most as many of a text of at most 64. The format is judged
-// whatever
-// the text, so that an application learns of a bad format from its first text. An issue holds no part of the text.
+// whatever the text, so that an application learns of a bad format from its first text. An issue holds no part of the
+// text.
 import { ok, type Result } from '@yaltaan/core/result';
 import { failure, refusing, temporal, wallInZone, type Disambiguation, type TemporalIssue } from './shared.ts';
 
@@ -29,10 +29,9 @@ const TOKENS = {
 /**
  * How to read a text. Without `format`, only the ISO form is read, and anything else is `temporal.ambiguous_format`.
  * A format is made of `yyyy yy MM M dd d HH H mm ss SSS` and of literal characters, `T` among them; `M`, `d` and `H`
- * read
- * one or two digits. `yy` needs `pivotYear`: the year falls from `pivotYear` to `pivotYear + 99`.
+ * read one or two digits. `yy` needs `pivotYear`: the year falls from `pivotYear` to `pivotYear + 99`.
  * @since 0.3
- * @experimental
+ * @stable
  */
 export interface ParseOptions {
   readonly format?: string;
@@ -43,7 +42,7 @@ export interface ParseOptions {
  * How to read a text as a wall clock in a time zone. `disambiguation` says what to do with a wall clock that does not
  * exist or exists twice there; by default it is refused.
  * @since 0.3
- * @experimental
+ * @stable
  */
 export interface ParseZonedOptions extends ParseOptions {
   readonly timeZone: string;
@@ -63,7 +62,7 @@ function readFields(
   needed: string,
   iso: string,
 ): Result<Fields, TemporalIssue> {
-  const declared = options?.format;
+  const { format: declared, pivotYear } = options ?? {};
   const format = declared === undefined ? iso : declared;
   if (typeof format !== 'string' || format.length > MAX_LENGTH) {
     return failure('temporal.invalid_format');
@@ -73,13 +72,13 @@ function readFields(
   const fields = { __proto__: null } as unknown as Record<string, number>;
   const isText = typeof text === 'string';
   const tooLong = isText && text.length > MAX_LENGTH;
-  let mismatch = isText && !tooLong ? -1 : 0;
+  let mismatch = isText && !tooLong ? undefined : 0;
   let at = 0;
   let short = false;
   for (let i = 0; i < format.length;) {
     const code = format.charCodeAt(i);
     if (!isLetter(code) || code === LITERAL_T) {
-      if (mismatch < 0 && (text as string).charCodeAt(at) !== code) {
+      if (mismatch === undefined && (text as string).charCodeAt(at) !== code) {
         mismatch = at;
       }
       at += 1;
@@ -104,7 +103,7 @@ function readFields(
     const most = token[1] === 1 ? 2 : token[1];
     let value = 0;
     let digits = 0;
-    if (mismatch < 0) {
+    if (mismatch === undefined) {
       while (digits < most && isDigit((text as string).charCodeAt(at))) {
         value = value * 10 + (text as string).charCodeAt(at) - 48;
         at += 1;
@@ -126,23 +125,22 @@ function readFields(
     return failure('temporal.invalid_format');
   }
   if (short) {
-    const pivot = options?.pivotYear;
-    if (pivot === undefined) {
+    if (pivotYear === undefined) {
       return failure('temporal.ambiguous_format');
     }
-    if (!Number.isInteger(pivot) || pivot < 0 || pivot > 9900) {
+    if (!Number.isInteger(pivotYear) || pivotYear < 0 || pivotYear > 9900) {
       return failure('temporal.invalid_format');
     }
-    const year = pivot - (pivot % 100) + (fields['y'] as number);
-    fields['y'] = year < pivot ? year + 100 : year;
+    const year = pivotYear - (pivotYear % 100) + (fields['y'] as number);
+    fields['y'] = year < pivotYear ? year + 100 : year;
   }
   if (tooLong) {
     return failure('temporal.too_long', { maximum: MAX_LENGTH });
   }
-  if (mismatch >= 0 || at !== (text as string).length) {
+  if (mismatch !== undefined || at !== (text as string).length) {
     return declared === undefined
       ? failure('temporal.ambiguous_format')
-      : failure('temporal.format_mismatch', { at: mismatch >= 0 ? mismatch : at });
+      : failure('temporal.format_mismatch', { at: mismatch ?? at });
   }
   return ok(fields);
 }
@@ -180,7 +178,7 @@ const ISO_WALL = 'yyyy-MM-ddTHH:mm:ss';
  * @throws TypeError when the platform has no Temporal
  * @throws what a getter of `options` throws, unchanged
  * @since 0.3
- * @experimental
+ * @stable
  * @example parsePlainDate(text, { format: 'dd/MM/yyyy' }) // err: temporal.invalid_date, for the 31st of February
  */
 export function parsePlainDate(text: string, options?: ParseOptions): Result<Temporal.PlainDate, TemporalIssue> {
@@ -199,7 +197,7 @@ export function parsePlainDate(text: string, options?: ParseOptions): Result<Tem
  * @throws TypeError when the platform has no Temporal
  * @throws what a getter of `options` throws, unchanged
  * @since 0.3
- * @experimental
+ * @stable
  * @example parsePlainTime('25:00', { format: 'HH:mm' }) // err: temporal.invalid_date
  */
 export function parsePlainTime(text: string, options?: ParseOptions): Result<Temporal.PlainTime, TemporalIssue> {
@@ -226,7 +224,7 @@ export function parsePlainTime(text: string, options?: ParseOptions): Result<Tem
  * @throws TypeError when the platform has no Temporal
  * @throws what a getter of `options` throws, unchanged
  * @since 0.3
- * @experimental
+ * @stable
  * @example parsePlainDateTime(text, { format: 'yyyy-MM-dd HH:mm' }) // ok, when the text follows it
  */
 export function parsePlainDateTime(
@@ -248,7 +246,7 @@ export function parsePlainDateTime(
  * @throws TypeError when the platform has no Temporal, or `disambiguation` is not one of its four values
  * @throws what a getter of `options` throws, unchanged
  * @since 0.3
- * @experimental
+ * @stable
  * @example parseZonedDateTime(text, { timeZone: 'America/New_York' }) // err: temporal.nonexistent_time
  */
 export function parseZonedDateTime(

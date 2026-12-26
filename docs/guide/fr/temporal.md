@@ -69,7 +69,7 @@ interval(day('2024-02-01'), day('2024-01-01')).ok; // → false
 
 Passez `result.value` aux opérations sur les listes après avoir testé `result.ok`. Passer le `Result` entier lève une `TypeError`. Il en va de même quand les bornes comparées viennent de classes, d'implémentations ou de calendriers différents. Au-delà d'un million d'intervalles, vous obtenez `temporal.too_large`.
 
-`mergeAll` trie et fusionne les plages. `gaps` donne les espaces entre elles. Pour deux intervalles, utilisez `union` et `intersect`. Une intersection vide a pour début `start` égal à `undefined`.
+`mergeAll` trie et fusionne les plages. `gaps` donne les espaces entre elles. Pour deux intervalles, utilisez `union` et `intersect`. Une intersection vide a pour début `start` égal à `undefined`. Deux fuseaux peuvent nommer le même instant : quand deux bornes sont égales, celle du premier intervalle donné est gardée, et pour un trou celle de `within`.
 
 ```ts
 import 'temporal-polyfill/global';
@@ -237,6 +237,10 @@ next.ok && next.value.toString(); // → '2024-05-02'
 businessDaysBetween(tuesday, tuesday.add({ days: 7 }), calendar); // → { ok: true, value: 4 }
 addBusinessDays(tuesday, { weekend: [1, 2, 3, 4, 5, 6, 7], holidays: [], days: 1 }).ok; // → false
 ```
+
+## Un séjour dans une chambre
+
+Deux dates saisies dans un formulaire, chaque issue sur son champ, une chambre peut-être déjà prise, les nuits libres de la saison et le jour où un paiement est dû : [`examples/recipes/book-room.ts`](../../../examples/recipes/book-room.ts).
 
 ## Ce qu'il ne fait pas
 
