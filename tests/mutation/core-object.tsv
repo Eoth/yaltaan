@@ -2,9 +2,6 @@
 # answers with them, each with its reason. A fault that a test catches, or that is gone from the code, is refused.
 # Taken as given: what is read twice gives the same value, and nothing is added to the prototypes of the platform.
 file	function	line	planted	reason
-packages/core/src/object/access.ts	put	if («key !== '__proto__'») {	false	what is defined on a new record is the same field as what is assigned: the condition spares the definition, which is slower
-packages/core/src/object/access.ts	put	«target[key] = value; return;»		what is defined on a new record is the same field as what is assigned: the assignment spares the definition, which is slower
-packages/core/src/object/access.ts	put	«try { target[key] = value; return; } catch { // The name is one of a frozen prototype. }»		what is defined on a new record is the same field as what is assigned: the attempt spares the definition, which is slower
 packages/core/src/object/access.ts		const REMOVE = «'remove'»;	''	the constant is only compared with itself, and with changes that are objects: its text is never read
 packages/core/src/object/access.ts	replaced	const length = change === REMOVE ? container.length - 1 : Math.max(container.length, index «+» 1);	-	the array is then made one element shorter for an append, and the write at its end below gives it its length
 packages/core/src/object/access.ts	replaced	if («change !== REMOVE» && index === container.length) {	true	only a slot that is present is removed, so its index is never the length of the array
@@ -16,6 +13,6 @@ packages/core/src/object/access.ts	write	return ok(«next === REMOVE» ? value :
 packages/core/src/object/access.ts	write	const made = created(segments, index + 1, «next === REMOVE» ? undefined : next.value, createMissing);	false	`next` is never REMOVE here, since a removal returned before: the test is there for the compiler
 packages/core/src/object/access.ts	write	leaf = change(«end.present» ? current : undefined);	true	only `set` comes here with a slot that is not present, and its change reads no argument
 packages/core/src/object/access.ts	update	return write(value, path, «'update'», next, options as WriteOptions) as Result<T, WriteIssue>;	''	the ending is only compared with 'set' and 'remove': any other text is an update
-packages/core/src/object/index.ts	put	if («key !== '__proto__'») {	false	what is defined on a new record is the same field as what is assigned: the condition spares the definition, which is slower
-packages/core/src/object/index.ts	put	«try { target[key] = value; return; } catch { // The name is one of a frozen prototype. }»		what is defined on a new record is the same field as what is assigned: the attempt spares the definition, which is slower
-packages/core/src/object/index.ts	put	«target[key] = value; return;»		what is defined on a new record is the same field as what is assigned: the assignment spares the definition, which is slower
+packages/core/src/object/mask.ts	Copy.put	if («key !== '__proto__'») {	false	what is defined on a new record is the same field as what is assigned: the condition spares the definition, which is slower
+packages/core/src/object/mask.ts	Copy.put	«try { copy[key] = value; return; } catch { // "toString", or another name of a prototype that an application has frozen: asking of each key whether the // prototype holds it takes `omit` 10 to 17 % more instructions, the attempt 1 % at most. }»		what is defined on a new record is the same field as what is assigned: the attempt spares the definition, which is slower
+packages/core/src/object/mask.ts	Copy.put	«copy[key] = value; return;»		what is defined on a new record is the same field as what is assigned: the assignment spares the definition, which is slower
