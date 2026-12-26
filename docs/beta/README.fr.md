@@ -29,7 +29,7 @@ Il vous faut Node 22.12 ou plus récent. Dans un dossier vide, avec `KIT` régl�
 npm init -y
 npm pkg set type=module
 npm install "$KIT"/yaltaan-core-*.tgz "$KIT"/yaltaan-temporal-*.tgz
-npm install --save-exact temporal-polyfill@1.0.8
+npm install --save-exact temporal-polyfill@1.0.9
 cp "$KIT/try.mjs" .
 node try.mjs
 ```
@@ -86,7 +86,7 @@ Ouvrez `docs/comparisons/dayjs-migration.md` : une ligne par besoin, l'appel à 
 
 | Juge | Sur quoi | Résultat |
 |---|---|---|
-| test262, les tests officiels de Temporal, 6 634 tests | Natif de Node 26.12.1 ; `temporal-polyfill` 1.0.8, entrées par défaut et `full` ; `@js-temporal/polyfill` 0.5.1 | `docs/test262/` |
+| test262, les tests officiels de Temporal, 6 634 tests | Natif de Node 26.12.1 ; `temporal-polyfill` 1.0.9, entrées par défaut et `full` ; `@js-temporal/polyfill` 0.5.1 | `docs/test262/` |
 | Comparaison avec dayjs et java.time, cas générés sur 418 fuseaux | Node 26.12.1, natif et polyfill ; `java.time` du JDK 17 en départage | `docs/comparisons/dayjs.md`, rejoué à l'octet |
 | Lois et fuzzing de chaque fonction, sur des entrées générées | Natif de Node 26 ; polyfill sous Node 22, 24 et 26 ; `@js-temporal/polyfill` sous Node 26 | Dans la porte du dépôt |
 | Limites : texte, format, fuseau, calendrier, un million d'intervalles, nombres de jours énormes, calendriers où tout est férié | Idem | Dans la porte du dépôt |

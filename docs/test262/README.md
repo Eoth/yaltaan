@@ -6,7 +6,7 @@ test262 commit `0b4e0812022b18236b5276d2804948fdd9f71603`; node 26.12.1, v8 14.6
 
 | Area | Tests | native: not passed | polyfill: not passed | polyfill-full: not passed | js-temporal: not passed |
 |---|---:|---:|---:|---:|---:|
-| built-ins/Temporal/Duration | 540 | 2 | 3 | 3 | 10 |
+| built-ins/Temporal/Duration | 540 | 2 | 1 | 1 | 10 |
 | built-ins/Temporal/Instant | 467 | 0 | 1 | 1 | 4 |
 | built-ins/Temporal/Now | 66 | 0 | 0 | 0 | 0 |
 | built-ins/Temporal/PlainDate | 652 | 2 | 1 | 1 | 2 |

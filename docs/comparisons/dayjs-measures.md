@@ -10,9 +10,9 @@ Minified and brotli-compressed, through `scripts/lib/bundle.ts`, esbuild then Ro
 |---|---:|---:|
 | dayjs alone, ESM build | 2809 | 2788 |
 | dayjs and the six plugins of the comparison, ESM build | 6131 | 6112 |
-| temporal-polyfill, imported | 17554 | 17616 |
-| temporal-polyfill, installed as a global | 18195 | 18235 |
-| @yaltaan/temporal, every function | 2945 | 2962 |
+| temporal-polyfill, imported | 17409 | 17479 |
+| temporal-polyfill, installed as a global | 18125 | 18169 |
+| @yaltaan/temporal, every function | 2966 | 2979 |
 | dayjs alone, main UMD file | 2772 | not bundled |
 | dayjs and the six plugins, main UMD files | 6018 | not bundled |
 
@@ -21,7 +21,7 @@ What a platform adds to it:
 | Platform | Temporal costs | Lighter than dayjs and its plugins? |
 |---|---:|---|
 | Chrome and Edge 144+, Firefox 139+, Node 26 | 0 bytes: native | Yes |
-| Safari and iOS before 27.3, Node 22, Node 24 | 17554 / 17616 bytes: the polyfill, once for the whole application | **No: dayjs is about three times lighter** |
+| Safari and iOS before 27.3, Node 22, Node 24 | 17409 / 17479 bytes: the polyfill, once for the whole application | **No: dayjs is about three times lighter** |
 
 Platform support as ADR 0005 recorded it; only Node 24 and 26 are run on this machine.
 
@@ -43,15 +43,15 @@ Callgrind, valgrind-3.26.0, Node 26.12.1 with --predictable --random-seed=1 --ha
 
 | Operation | dayjs | native | polyfill | yaltaan | Fewest | Fewer of dayjs and polyfill |
 |---|---:|---:|---:|---:|---|---|
-| one business day after a date | none | 24,000 | 60,700 | 26,200 | native | no equivalent |
-| add one month to a date | 73,100 | 15,100 | 48,500 | none | native | polyfill |
+| one business day after a date | none | 24,000 | 59,900 | 26,400 | native | no equivalent |
+| add one month to a date | 73,100 | 14,600 | 48,500 | none | native | polyfill |
 | months between two dates | 165,000 | 14,700 | 83,000 | none | native | polyfill |
-| read a wall clock in a zone | 159,000 | 13,600 | 71,900 | none | native | polyfill |
-| add one day in a zone | 197,000 | 31,800 | 127,000 | none | native | polyfill |
-| start of the month in a zone | 607,000 | 33,000 | 123,000 | 34,600 | native | polyfill |
-| an instant in a zone | 432,000 | 13,000 | 26,600 | 17,200 | native | polyfill |
-| read and check a date, dd/MM/yyyy | 55,600 | none | none | 34,900 | yaltaan | no equivalent |
-| read and check an ISO date | 55,600 | 3,940 | 27,600 | 33,300 | native | polyfill |
-| compare two instants | 25,800 | 16,600 | 5,540 | none | polyfill | polyfill |
+| read a wall clock in a zone | 159,000 | 13,600 | 72,500 | none | native | polyfill |
+| add one day in a zone | 197,000 | 31,700 | 127,000 | none | native | polyfill |
+| start of the month in a zone | 607,000 | 32,700 | 123,000 | 34,800 | native | polyfill |
+| an instant in a zone | 433,000 | 13,000 | 26,600 | 17,200 | native | polyfill |
+| read and check a date, dd/MM/yyyy | 55,600 | none | none | 35,000 | yaltaan | no equivalent |
+| read and check an ISO date | 55,600 | 3,950 | 27,600 | 33,300 | native | polyfill |
+| compare two instants | 25,800 | 16,600 | 5,590 | none | polyfill | polyfill |
 
 dayjs does fewer instructions than the polyfill on 0 operations out of 8.

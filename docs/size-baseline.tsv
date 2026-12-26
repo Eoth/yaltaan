@@ -32,8 +32,8 @@ references/number	esbuild	5028	1796	1623	999f5a9662815305
 references/number	rollup	4900	1754	1590	99d7005ce6c6acbe
 references/preact-signals	esbuild	4697	1687	1571	47d30d2904f9b33d
 references/preact-signals	rollup	4697	1690	1565	a09ac416806961e9
-references/temporal-polyfill	esbuild	56107	19422	17554	503d84247b12c465
-references/temporal-polyfill	rollup	56829	19450	17616	c53bdf27f483ae74
+references/temporal-polyfill	esbuild	55857	19346	17409	17641c3539794b32
+references/temporal-polyfill	rollup	56571	19395	17479	e678c5546a223f1a
 references/valibot-login	esbuild	3471	1416	1286	99c05eac4b65819c
 references/valibot-login	rollup	3353	1374	1249	9c1ec3b025ef5a7f
 yaltaan/angular-adapter	esbuild	3897	1879	1693	9ec3672e78092340

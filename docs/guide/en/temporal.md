@@ -23,7 +23,7 @@ flowchart LR
 
 ## Where Temporal comes from
 
-On Chrome, Edge, Firefox, Safari and iOS from 27.3, Node 26, Deno and Bun, Temporal is native and costs nothing. On an older Safari or iOS, Node 22 and 24, install `temporal-polyfill` and import it once, at the start of the application: about 18 kB, once. Importing this package never needs Temporal; calling a function that builds a value does, and the error names what to install. Run `npm install --save-exact temporal-polyfill@1.0.8` in the application; where `globalThis.Temporal` exists, leave the first import of each example out.
+On Chrome, Edge, Firefox, Safari and iOS from 27.3, Node 26, Deno and Bun, Temporal is native and costs nothing. On an older Safari or iOS, Node 22 and 24, install `temporal-polyfill` and import it once, at the start of the application: about 18 kB, once. Importing this package never needs Temporal; calling a function that builds a value does, and the error names what to install. Run `npm install --save-exact temporal-polyfill@1.0.9` in the application; where `globalThis.Temporal` exists, leave the first import of each example out.
 
 ```ts
 import 'temporal-polyfill/global';
@@ -36,7 +36,7 @@ nextDay; // → '2024-03-01'
 
 The declarations of this package bring the types of Temporal with them: no `lib` to add, from TypeScript 6.0.
 
-Use `temporal-polyfill` 1.0.8. Earlier versions miss short daylight saving periods in some zones, including `Africa/Casablanca` and `Africa/Cairo` ([comparison](../../comparisons/dayjs.md)). The polyfill caches zone data. Prefer native Temporal on servers that accept dates and zones from outside.
+Use `temporal-polyfill` 1.0.9. Versions before 1.0.8 miss short daylight saving periods in some zones, including `Africa/Casablanca` and `Africa/Cairo` ([comparison](../../comparisons/dayjs.md)). The polyfill caches zone data. Prefer native Temporal on servers that accept dates and zones from outside.
 
 An application that already has `@js-temporal/polyfill` can keep it: [what to set, and what it cannot do](../../../packages/temporal/README.md#with-js-temporalpolyfill).
 

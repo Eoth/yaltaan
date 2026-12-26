@@ -23,7 +23,7 @@ flowchart LR
 
 ## D'où vient Temporal
 
-Sur Chrome, Edge, Firefox, Safari et iOS à partir de 27.3, Node 26, Deno et Bun, Temporal est natif et ne coûte rien. Sur un Safari ou un iOS plus ancien, Node 22 et 24, installez `temporal-polyfill` et importez-le une fois, au début de l'application : environ 18 ko, une seule fois. Importer ce paquet n'a jamais besoin de Temporal ; appeler une fonction qui fabrique une valeur, si, et l'erreur dit quoi installer. Lancez `npm install --save-exact temporal-polyfill@1.0.8` dans l'application ; là où `globalThis.Temporal` existe, omettez le premier import de chaque exemple.
+Sur Chrome, Edge, Firefox, Safari et iOS à partir de 27.3, Node 26, Deno et Bun, Temporal est natif et ne coûte rien. Sur un Safari ou un iOS plus ancien, Node 22 et 24, installez `temporal-polyfill` et importez-le une fois, au début de l'application : environ 18 ko, une seule fois. Importer ce paquet n'a jamais besoin de Temporal ; appeler une fonction qui fabrique une valeur, si, et l'erreur dit quoi installer. Lancez `npm install --save-exact temporal-polyfill@1.0.9` dans l'application ; là où `globalThis.Temporal` existe, omettez le premier import de chaque exemple.
 
 ```ts
 import 'temporal-polyfill/global';
@@ -36,7 +36,7 @@ nextDay; // → '2024-03-01'
 
 Les déclarations de ce paquet apportent les types de Temporal avec elles : aucune `lib` à ajouter, à partir de TypeScript 6.0.
 
-Utilisez `temporal-polyfill` 1.0.8. Des versions antérieures manquent de courtes périodes d'heure d'été, notamment dans `Africa/Casablanca` et `Africa/Cairo` ([comparaison](../../comparisons/dayjs.md)). Le polyfill garde les données des fuseaux en mémoire. Préférez Temporal natif sur un serveur qui reçoit des dates et des fuseaux de l'extérieur.
+Utilisez `temporal-polyfill` 1.0.9. Les versions d'avant la 1.0.8 manquent de courtes périodes d'heure d'été, notamment dans `Africa/Casablanca` et `Africa/Cairo` ([comparaison](../../comparisons/dayjs.md)). Le polyfill garde les données des fuseaux en mémoire. Préférez Temporal natif sur un serveur qui reçoit des dates et des fuseaux de l'extérieur.
 
 Une application qui a déjà `@js-temporal/polyfill` peut le garder : [ce qu'il faut régler, et ce qu'il ne sait pas faire](../../../packages/temporal/README.md#with-js-temporalpolyfill) (en anglais).
 
