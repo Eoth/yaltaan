@@ -148,7 +148,8 @@ function checkThrown(error: unknown, expected: Expected | undefined, message: Me
     const wanted = (expected as Record<string, unknown>)[field];
     const held = (error as Record<string, unknown> | null | undefined)?.[field];
     const isMatch = wanted instanceof RegExp && typeof held === 'string';
-    if (!(isMatch ? wanted.test(held) : isDeepStrictEqual(held, wanted))) {
+    const isHeld = Object(error) === error && field in (error as object);
+    if (!isHeld || !(isMatch ? wanted.test(held) : isDeepStrictEqual(held, wanted))) {
       refuse(message, `an error with another ${field}`, held, wanted);
     }
   }

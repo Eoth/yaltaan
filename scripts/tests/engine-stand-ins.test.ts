@@ -99,7 +99,17 @@ test('two values are deeply equal when Node says so', JUDGE, () => {
   assert.ok(equal > 2000 && equal < 18_000, `${equal} pairs of 20,000 are equal`);
 });
 
-const ERRORS = [new TypeError('a'), new RangeError('b'), new Error('a'), new Point(1), 'a', undefined, null] as const;
+const ERRORS = [
+  new TypeError('a'),
+  new RangeError('b'),
+  new Error('a'),
+  Object.assign(new Error('a'), { code: undefined }),
+  new Point(1),
+  new Point(undefined),
+  'a',
+  undefined,
+  null,
+] as const;
 const EXPECTED: readonly unknown[] = [
   undefined,
   'a message',
@@ -111,6 +121,9 @@ const EXPECTED: readonly unknown[] = [
   { message: 'a' },
   { message: /b/, name: 'RangeError' },
   { x: 1 },
+  { x: undefined },
+  { message: 'a', code: undefined },
+  { length: 1 },
   new Error('a'),
   (error: unknown) => error instanceof RangeError,
   () => 1,
@@ -183,7 +196,8 @@ test('the listeners of a target are those Node holds', () => {
   const law = fc.property(fc.array(step, { maxLength: 12 }), (steps) => {
     const target = new EventTarget();
     const controller = new AbortController();
-    const listeners = [0, 1, 2].map(() => () => {});
+    // The first one stops the event, and the ones after it are not called.
+    const listeners = [(event: Event) => event.stopImmediatePropagation(), () => {}, () => {}];
     for (const { does, listener, options } of steps) {
       const given = 'signal' in options ? { ...options, signal: controller.signal } : options;
       if (does === 'add') {
@@ -195,7 +209,9 @@ test('the listeners of a target are those Node holds', () => {
       } else {
         controller.abort();
       }
-      const expected = getEventListeners(target, 'abort').filter((each) => listeners.includes(each as () => void));
+      const expected = getEventListeners(target, 'abort').filter((each) =>
+        listeners.includes(each as (event: Event) => void),
+      );
       assert.deepEqual(getStandIn(target, 'abort'), expected);
       held = Math.max(held, expected.length);
     }

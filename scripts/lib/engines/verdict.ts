@@ -113,12 +113,19 @@ export function partings(own: Results, standIn: Results): string[] {
   return differences(wanted, comparable);
 }
 
-/** What the two tests of the witness say of the setting an engine was played under. */
+/** What the four tests of the witness say of the setting an engine was played under. */
 export function unsettled(witness: Played | undefined, isFirst: boolean, isLanguageFixed: boolean): string[] {
   return ['zone', 'language'].flatMap((name) => {
-    const outcome = witness?.tests.find((test) => test.name === name)?.outcome;
-    const isExpected = outcome === (isFirst || (name === 'language' && isLanguageFixed) ? 'passed' : 'failed');
-    return isExpected ? [] : [`the ${name} of the machine is not the one set: its witness ${outcome ?? 'did not run'}`];
+    const isAsFirst = isFirst || (name === 'language' && isLanguageFixed);
+    const [first, second] = [name, `second ${name}`].map(
+      (each) => witness?.tests.find((test) => test.name === each)?.outcome,
+    );
+    return first === (isAsFirst ? 'passed' : 'failed') && second === (isAsFirst ? 'failed' : 'passed')
+      ? []
+      : [
+          `the ${name} of the machine is not the one set: its witnesses ${first ?? 'did not run'}, ` +
+            (second ?? 'did not run'),
+        ];
   });
 }
 

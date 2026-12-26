@@ -36,18 +36,21 @@ const isFor =
     entry.type === type && entry.listener === listener && entry.capture === captures(options);
 
 proto.addEventListener = function addEventListener(type, listener, options) {
-  add.call(this, type, listener, options);
   const { once = false, signal } = typeof options === 'object' ? options : {};
   // One held already is not added again, whatever the options.
   if (!listener || signal?.aborted === true || heldBy(this).some(isFor(type, listener, options))) {
+    add.call(this, type, listener, options);
     return;
   }
-  const entry: Listening = { type, listener, capture: captures(options) };
-  heldBy(this).push(entry);
+  const capture = captures(options);
+  const entry: Listening = { type, listener, capture };
   const forgetIt = (): void => forget(this, (each) => each === entry);
   if (once) {
-    add.call(this, type, forgetIt, { once: true });
+    // Before the listener, which is left before it is called and may stop the event there.
+    add.call(this, type, forgetIt, { once, capture });
   }
+  add.call(this, type, listener, options);
+  heldBy(this).push(entry);
   if (signal !== undefined) {
     add.call(signal, 'abort', forgetIt, { once: true });
   }

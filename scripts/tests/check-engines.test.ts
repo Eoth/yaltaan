@@ -67,19 +67,25 @@ test('the stand-ins give the tests of the own runner of Node, but for what they 
 });
 
 test('an engine that does not take the zone or the language it is given shows nothing', () => {
-  const witness = (zone: Ran['outcome'], language: Ran['outcome']): Played => ({
+  const [first, second, other] = ['first', 'second', 'other'] as const;
+  type Taken = typeof first | typeof second | typeof other;
+  const witness = (zone: Taken, language: Taken): Played => ({
     temporal: false,
-    tests: [
-      { name: 'zone', outcome: zone },
-      { name: 'language', outcome: language },
-    ],
+    tests: Object.entries({ zone, language }).flatMap(([name, taken]) => [
+      { name, outcome: taken === first ? 'passed' : 'failed' },
+      { name: `second ${name}`, outcome: taken === second ? 'passed' : 'failed' },
+    ]),
   });
-  assert.deepEqual(unsettled(witness('passed', 'passed'), true, false), []);
-  assert.deepEqual(unsettled(witness('failed', 'failed'), false, false), []);
-  assert.deepEqual(unsettled(witness('failed', 'passed'), false, true), []);
-  assert.equal(unsettled(witness('passed', 'failed'), false, false).length, 1);
-  assert.equal(unsettled(witness('failed', 'passed'), false, false).length, 1);
-  assert.equal(unsettled(witness('failed', 'failed'), false, true).length, 1);
+  assert.deepEqual(unsettled(witness(first, first), true, false), []);
+  assert.deepEqual(unsettled(witness(second, second), false, false), []);
+  assert.deepEqual(unsettled(witness(second, first), false, true), []);
+  assert.equal(unsettled(witness(first, second), false, false).length, 1);
+  assert.equal(unsettled(witness(second, first), false, false).length, 1);
+  assert.equal(unsettled(witness(second, second), false, true).length, 1);
+  // A setting that is neither of the two, as the one of the machine that plays them.
+  assert.equal(unsettled(witness(other, other), true, false).length, 2);
+  assert.equal(unsettled(witness(other, other), false, false).length, 2);
+  assert.equal(unsettled(witness(second, other), false, true).length, 1);
   assert.equal(unsettled(undefined, true, false).length, 2);
 });
 

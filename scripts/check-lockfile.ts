@@ -182,6 +182,7 @@ export const WORKSPACE_FIELDS: readonly string[] = [
   'license',
   'engines',
   'dependencies',
+  'devDependencies',
   'peerDependencies',
   'optionalDependencies',
 ];
@@ -250,19 +251,33 @@ const FREE_INSTALL = new RegExp(
   '^[^#]*?(?:^|[;&|({!]|\\b(?:then|do|else|run:))\\s*(?:\\w+=\\S*\\s+)*' +
     '(?:npm\\s+(?:install|i|add|exec|x)|npx(?!\\s+--no-install))\\b',
 );
-const TAKES_NPMRC = /^\s*cp "\$root\/\.npmrc" /;
+const TAKES_NPMRC = /^\s*cp "\$root\/\.npmrc" (\S+)$/;
+/** Where a line goes, the text it names, before it installs anything; and an installation in another folder. */
+const GOES_TO = /(?:^|[;&|({]|\b(?:then|do|else|run:))\s*(?:cd|pushd)\s+(?:--\s+)?("[^"]*"|[^\s;&|)]+)/g;
+const ELSEWHERE = /\s(?:--prefix|--global|--location|-g|-C)\b/;
 
-/** The scripts and workflows (name -> text) that install a package without the .npmrc of the repository. */
+/**
+ * The scripts and workflows (name -> text) that install a package without the .npmrc of the repository: npm reads the
+ * one of the folder it installs in, so the file is copied there, by the name the script then goes to, or as `.`.
+ */
 export function checkFreeInstalls(scripts: ReadonlyMap<string, string>): string[] {
   const problems: string[] = [];
   for (const [file, text] of scripts) {
-    let protectedHere = false;
+    let taken: string | undefined;
+    let isHere = false;
     for (const [index, line] of text.split('\n').entries()) {
-      protectedHere ||= TAKES_NPMRC.test(line);
-      if (!protectedHere && FREE_INSTALL.test(line)) {
+      const [, copied] = TAKES_NPMRC.exec(line) ?? [];
+      if (copied !== undefined) {
+        taken = copied;
+        isHere = copied === '.';
+      }
+      for (const [, folder] of line.matchAll(GOES_TO)) {
+        isHere = taken !== '.' && folder === taken;
+      }
+      if (FREE_INSTALL.test(line) && (!isHere || ELSEWHERE.test(line))) {
         problems.push(
-          `${file}: line ${index + 1}: installs from npm without the .npmrc of the repository, so without its seven ` +
-            'days and with the scripts of the packages: cp "$root/.npmrc" first',
+          `${file}: line ${index + 1}: installs from npm without the .npmrc of the repository in that folder, so ` +
+            'without its seven days and with the scripts of the packages: cp "$root/.npmrc" there first',
         );
       }
     }

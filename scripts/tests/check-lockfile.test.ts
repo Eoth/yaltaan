@@ -292,6 +292,10 @@ test('the lockfile entry of a workspace package matches its package.json', () =>
   const stale = checkWorkspaceEntries(lock, new Map([['packages/core', { ...entry, engines: { node: '>=24' } }]]));
   assert.equal(stale.length, 1);
   assert.match(stale[0] ?? '', /engines/);
+  const undeclared = { ...entry, devDependencies: { prettier: '3.9.9' } };
+  const added = checkWorkspaceEntries(lock, new Map([['packages/core', undeclared]]));
+  assert.equal(added.length, 1);
+  assert.match(added[0] ?? '', /devDependencies/);
   const missing = checkWorkspaceEntries(lock, new Map([['packages/schema', entry]]));
   assert.match(missing[0] ?? '', /packages\["packages\/schema"\] is missing/);
 });
@@ -300,7 +304,6 @@ test('a script that installs outside the lockfile takes the .npmrc of the reposi
   const check = (text: string) => checkFreeInstalls(new Map([['run.sh', text]]));
   const free = [
     'npm install left-pad',
-    'cd "$work" && npm i left-pad',
     '  npm  add left-pad',
     'npm exec left-pad',
     'npm x left-pad',
@@ -313,9 +316,18 @@ test('a script that installs outside the lockfile takes the .npmrc of the reposi
   for (const line of free) {
     assertOneProblem(check(line), 'run.sh: line 1: installs from npm without the .npmrc');
     assert.deepEqual(check(`cp "$root/.npmrc" .\n${line}`), [], line);
-    // Taken after, it protects nothing.
+    assert.deepEqual(check(`cp "$root/.npmrc" "$1"\ncd "$1"\n${line}`), [], line);
+    // Taken after, or for another folder, it protects nothing.
     assertOneProblem(check(`${line}\ncp "$root/.npmrc" .`), 'run.sh: line 1');
+    assertOneProblem(check(`cp "$root/.npmrc" "$out"\n${line}`), 'run.sh: line 2');
+    assertOneProblem(check(`cp "$root/.npmrc" "$out"\ncd "$work"\n${line}`), 'run.sh: line 3');
+    assertOneProblem(check(`cp "$root/.npmrc" .\n(cd "$work"\n${line})`), 'run.sh: line 3');
   }
+  for (const line of ['cd "$work" && npm i left-pad', 'npm install --prefix "$work" left-pad', 'npm i -g left-pad']) {
+    assertOneProblem(check(line), 'run.sh: line 1');
+    assertOneProblem(check(`cp "$root/.npmrc" .\n${line}`), 'run.sh: line 2');
+  }
+  assert.deepEqual(check('cp "$root/.npmrc" "$work"\ncd "$work" && npm i left-pad'), []);
   for (const line of [
     'npm ci --ignore-scripts',
     'npx --no-install tsc -b',

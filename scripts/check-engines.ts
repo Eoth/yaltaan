@@ -1,7 +1,8 @@
 // Plays the tests of the packages on the engines the packages are for, and compares what each gives with what Node
 // gives for the same bytes: the same tests, in the same order, with the same outcomes. Each engine plays them twice,
 // under two time zones and two languages of the machine, so that a test that depends on either fails here whatever the
-// machine; a witness of each, which must fail under the second, shows that the setting reached the engine.
+// machine; two witnesses of each, one that holds under the first only and one under the second only, show that the
+// setting reached the engine.
 //
 // Usage: node scripts/check-engines.ts [options] [engine...], after scripts/build.sh
 //   engine               node, node-22, node-26, deno, bun, chromium, firefox or webkit; all of them by default

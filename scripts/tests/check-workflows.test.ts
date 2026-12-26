@@ -67,7 +67,7 @@ interface Step {
 interface Workflow {
   on: Record<string, unknown>;
   permissions: unknown;
-  jobs: Record<string, { permissions?: unknown; steps: Step[] }>;
+  jobs: Record<string, { permissions?: unknown; needs?: string | string[]; steps: Step[] }>;
 }
 
 const folder = path.join(repositoryRoot, '.github/workflows');
@@ -166,6 +166,11 @@ test('every installation follows the input checks and disables lifecycle scripts
   }
 });
 
+test('the one check a merge waits for needs every other job', () => {
+  const { 'ci-passed': last, ...others } = workflows.get('ci.yml')!.jobs;
+  assert.deepEqual([last?.needs].flat().sort(), Object.keys(others).sort());
+});
+
 const release = workflows.get('release.yml')!.jobs;
 
 test('npm publishes with provenance from a public repository and ignores lifecycle scripts', () => {
@@ -222,9 +227,11 @@ for (const name of ['publish', 'github-release']) {
       write('SHA512SUMS', 'other list\n');
       assert.notEqual(check().status, 0, 'changed checksum file');
       write('SHA512SUMS', sums + '\n');
-      write('extra.cdx.json', '{}');
-      assert.notEqual(check().status, 0, 'extra attachment');
-      fs.unlinkSync(path.join(dir, 'extra.cdx.json'));
+      for (const extra of ['extra.cdx.json', '.hidden']) {
+        write(extra, '{}');
+        assert.notEqual(check().status, 0, extra);
+        fs.unlinkSync(path.join(dir, extra));
+      }
       write('a.tgz', 'other bytes');
       assert.notEqual(check().status, 0, 'changed archive');
     } finally {
