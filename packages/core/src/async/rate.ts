@@ -82,7 +82,7 @@ function rated<A extends readonly unknown[]>(
   const replace = (next?: readonly [unknown]): void => {
     const over = timer;
     timer = next;
-    signal?.[next ? 'addEventListener' : 'removeEventListener']('abort', cancel);
+    signal?.[next ? 'addEventListener' : 'removeEventListener']('abort', check);
     if (over) {
       clock.clearTimeout(over[0]);
     }

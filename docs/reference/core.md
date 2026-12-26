@@ -30,7 +30,11 @@ What stops a call.
 
 ```ts
 export interface CallOptions {
-    /** An `AbortSignal`: aborted, it rejects the call at once with its `reason`; aborted already, nothing starts. */
+    /**
+     * An `AbortSignal`: aborted, it rejects the call at once with its `reason`; aborted already, nothing starts. It is
+     * heard by a listener of its own, which one added before may keep the event from (`stopImmediatePropagation`): the
+     * call then rejects at the next event of its wait, if there is one.
+     */
     readonly signal?: Signal | undefined;
 }
 ```

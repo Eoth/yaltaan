@@ -207,5 +207,6 @@ await call.catch((error: Error) => error.message); // → 'no answer in 60000 ms
 
 - An abort rejects at once with the reason of the signal, even when the task does not hear it. The task then goes on for nobody, and its failure is not reported as unhandled.
 - A signal aborted already starts nothing.
+- An abort is heard by a listener. If another one, added before on the same signal, calls `stopImmediatePropagation()`, ours never runs, and the wait ends at its next event only. The platform's own `fetch` does not depend on it; `AbortSignal.any([signal])` gives a signal that does not either, at the cost of one object per wait.
 - A wait is a number of milliseconds from 0 to 2³¹ − 1, about 24 days. The platform would turn a longer one into 1 ms without a word; here it is a `RangeError`.
 - These failures are exceptions, as with `fetch`. For a [`Result`](result.md), turn them at the edge: `withTimeout(load, 5000).then(ok, err)`.

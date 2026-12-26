@@ -329,7 +329,12 @@ class Calls {
 
 async function* resultsOf(calls: Calls, signal: Signal | undefined): AsyncGenerator<unknown, undefined, undefined> {
   signal?.throwIfAborted();
-  const stop = (): void => calls.stop(signal!.reason);
+  // An event sent by hand aborts nothing.
+  const stop = (): void => {
+    if (signal!.aborted) {
+      calls.stop(signal!.reason);
+    }
+  };
   signal?.addEventListener('abort', stop);
   let failure: { readonly error: unknown } | undefined;
   try {

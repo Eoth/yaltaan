@@ -207,5 +207,6 @@ await call.catch((error: Error) => error.message); // → 'no answer in 60000 ms
 
 - Une annulation rejette aussitôt avec la raison du signal, même quand la tâche ne l'écoute pas. La tâche continue alors pour personne, et son échec n'est pas signalé comme non traité.
 - Un signal déjà annulé ne lance rien.
+- Une annulation s'entend par un écouteur. Si un autre, posé avant sur le même signal, appelle `stopImmediatePropagation()`, le nôtre ne s'exécute pas, et l'attente ne finit qu'à son prochain événement. Le `fetch` de la plateforme n'en dépend pas ; `AbortSignal.any([signal])` donne un signal qui n'en dépend pas non plus, au prix d'un objet par attente.
 - Une attente est un nombre de millisecondes de 0 à 2³¹ − 1, environ 24 jours. La plateforme changerait une attente plus longue en 1 ms sans un mot ; ici, c'est une `RangeError`.
 - Ces échecs sont des exceptions, comme avec `fetch`. Pour un [`Result`](result.md), changez-les au bord : `withTimeout(load, 5000).then(ok, err)`.

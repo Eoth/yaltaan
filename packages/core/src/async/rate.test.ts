@@ -357,6 +357,25 @@ test('a signal aborted already lets nothing run, and one that outlives the funct
   }
 });
 
+test('an abort event that comes from no abort lets go of no call, and the abort after it is still heard', () => {
+  const clock = new TestClock();
+  for (const functionOf of [debounce, throttle]) {
+    const controller = new AbortController();
+    const ran: string[] = [];
+    const fn = functionOf((text: string) => ran.push(text), 5, { clock, signal: controller.signal, leading: false });
+    fn('kept');
+    controller.signal.dispatchEvent(new Event('abort'));
+    clock.tick(5);
+    assert.deepEqual(ran, ['kept']);
+    fn('let go');
+    controller.signal.dispatchEvent(new Event('abort'));
+    controller.abort();
+    clock.tick(10);
+    assert.deepEqual(ran, ['kept']);
+    assert.equal(clock.waiting, 0);
+  }
+});
+
 test('the clock is the one of the platform by default, an argument that is not what is asked is refused', async () => {
   const clock = new TestClock();
   const runs = await clock.asGlobal(() => {

@@ -85,6 +85,23 @@ test('withTimeout rejects as AbortSignal.timeout does, and tells its task the sa
   assert.equal(started[0]!.signal.reason, error);
 });
 
+test('an abort another listener hides ends the wait at its next event, or at once by AbortSignal.any', async () => {
+  const controller = new AbortController();
+  controller.signal.addEventListener('abort', (event) => event.stopImmediatePropagation());
+  let resolve!: (answer: string) => void;
+  const promise = new Promise<string>((settle) => (resolve = settle));
+  const ended: string[] = [];
+  const said = (name: string) => (reason: unknown) => ended.push(`${name}: ${String(reason)}`);
+  const hidden = withTimeout(() => promise, 60_000, { signal: controller.signal }).catch(said('hidden'));
+  const heard = withTimeout(() => promise, 60_000, { signal: AbortSignal.any([controller.signal]) }).catch(said('any'));
+  controller.abort('left');
+  await heard;
+  assert.deepEqual(ended, ['any: left']);
+  resolve('late');
+  await hidden;
+  assert.deepEqual(ended, ['any: left', 'hidden: left']);
+});
+
 test('what await reads of an answer is read: a value, a promise, anything with a then', async () => {
   const answers = [
     1,

@@ -436,6 +436,24 @@ test('signal ends a wait at once with its reason, and the calls with it', async 
   assert.deepEqual(log, ['next 0', 'next 1', 'closed']);
 });
 
+test('an abort event that comes from no abort ends nothing, and the abort after it is still heard', async () => {
+  const { started, mapper } = calls();
+  const controller = new AbortController();
+  const { signal } = controller;
+  const results = mapConcurrent(['a', 'b'], mapper, { concurrency: 1, signal });
+  const first = results.next();
+  await turn();
+  signal.dispatchEvent(new Event('abort'));
+  assert.equal(started[0]!.context.signal.aborted, false);
+  started[0]!.resolve('A');
+  assert.deepEqual(await first, { done: false, value: 'A' });
+  const second = results.next();
+  await turn();
+  signal.dispatchEvent(new Event('abort'));
+  controller.abort('enough');
+  await assert.rejects(second, (reason) => reason === 'enough');
+});
+
 test('signal aborted between two results aborts the calls at once, and is thrown at the next one', async () => {
   const { started, mapper } = calls();
   const controller = new AbortController();
