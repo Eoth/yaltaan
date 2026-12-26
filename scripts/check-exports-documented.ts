@@ -35,7 +35,7 @@ export function namesInChangelog(markdown: string): ReadonlyMap<string, Readonly
   const names = new Map<string, Set<string>>();
   // An entry is a list item, on one line (scripts/check-text-format.sh).
   for (const entry of markdown.split('\n').filter((line) => /^\s*- /.test(line))) {
-    const spans = [...entry.matchAll(/`([^`]+)`/g)].map((match) => match[1] ?? '');
+    const spans = codeOf(entry);
     const specifiers = spans.filter((span) => span.startsWith('@'));
     // `Path<T>` and `get(value, path)` name `Path` and `get`.
     const told = spans.flatMap((span) => /^([A-Za-z_$][\w$]*)(?:[<(]|$)/.exec(span)?.[1] ?? []);
