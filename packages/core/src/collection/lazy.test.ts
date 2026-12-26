@@ -185,6 +185,21 @@ test('zip types a row of sources, or a padding, of unknown length by all that ma
   );
 });
 
+test('zip types the place of what is missing by a padding that may not be there', () => {
+  const some = Math.random() < 2;
+  const maybe = some ? undefined : (['x', 'y'] as [string, string]);
+  const given = zip([[1], []] as [number[], number[]], { mode: 'longest', padding: maybe });
+  assertType<
+    Equal<typeof given, Generator<[number | string | undefined, number | string | undefined], undefined, undefined>>
+  >();
+  const options: { readonly mode: 'longest'; readonly padding?: [string, string] } = { mode: 'longest' };
+  const held = zip([[1], []] as [number[], number[]], options);
+  assertType<Equal<typeof held, typeof given>>();
+  const none = zip([[1], []] as [number[], number[]], { mode: 'longest', padding: undefined });
+  assertType<Equal<typeof none, Generator<[number | undefined, number | undefined], undefined, undefined>>>();
+  assert.deepEqual([...given, ...held, ...none], Array(3).fill([1, undefined]));
+});
+
 test('a source is opened, asked and closed as for…of does it, whatever it answers', () => {
   function* native(source: Iterable<unknown>): Generator<unknown[]> {
     for (const item of source) {

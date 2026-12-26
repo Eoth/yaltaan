@@ -1810,8 +1810,8 @@ The first elements of each source together, then the second ones, and so on: an 
 export declare function zip<S extends readonly Source[] | readonly []>(iterables: S, options?: ZipOptions): Generator<{
     -readonly [K in keyof S]: ElementOf<S[K]>;
 }, undefined, undefined>;
-export declare function zip<S extends readonly Source[] | readonly [], P extends readonly unknown[] | readonly [] = readonly []>(iterables: S, options: ZipLongestOptions<P>): Generator<{
-    -readonly [K in keyof S]: ElementOf<S[K]> | PaddingAt<P, K>;
+export declare function zip<S extends readonly Source[] | readonly [], O extends ZipLongestOptions<readonly unknown[] | readonly []>>(iterables: S, options: O): Generator<{
+    -readonly [K in keyof S]: ElementOf<S[K]> | PaddingAt<'padding' extends keyof O ? O['padding'] : undefined, K>;
 }, undefined, undefined>;
 ```
 

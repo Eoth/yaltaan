@@ -126,6 +126,19 @@ update(box, ['label'], (label) => ({ color: 'red', ...label, text: 'fragile' }),
 
 - Un champ facultatif ou nullable se parcourt comme ce qu'il contient, puisque `get` dit par une issue qu'il n'y a rien.
 - Un chemin connu seulement à l'exécution, de type `Path` ou avec un segment de type `string`, est accepté tel quel, et ce qu'il trouve est `unknown` : vérifiez-le par un schéma. De même pour tout chemin d'une valeur `unknown`.
+- Dans une fonction à vous dont le champ est un paramètre de type, le compilateur ne peut pas encore dire ce que la place accepte, et refuse l'écriture. Donnez le chemin comme un `Path`, et laissez la signature de votre fonction vérifier la valeur :
+
+```ts
+import type { Path } from '@yaltaan/core/path';
+import { set } from '@yaltaan/core/object';
+
+const form = { name: 'Ada', age: 36 };
+const setField = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) => set(form, [key] as Path, value);
+setField('age', 37); // → { ok: true, value: { name: 'Ada', age: 37 } }
+// @ts-expect-error un âge est un nombre
+setField('age', 'Ada');
+```
+
 - Une clé numérique d'un objet s'écrit comme JavaScript l'écrit : `['42']`, et ni `['042']` ni `[42]`, un nombre étant un index.
 - Le compilateur ne voit pas tout : un index au-delà de la fin, ou un champ d'une instance de classe, que ces fonctions ne parcourent pas, est une issue à l'exécution. Et `remove` rend le type reçu : c'est vous qui garantissez que la valeur peut se passer de ce champ.
 

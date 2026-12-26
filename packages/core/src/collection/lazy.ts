@@ -6,7 +6,8 @@
 // Differences from the language, each with its tests in docs/test262/README.md:
 //   - they take an iterable, and open it at the first step, not at the call: what is never read is neither opened nor
 //     closed, and an argument refused closes nothing
-//   - an iterator without `Symbol.iterator` is refused, a text is a source of `chunks` and `windows`
+//   - an iterator without `Symbol.iterator` is refused, a text is a source of `chunks` and `windows`; that method is
+//     read once more than by the language, to refuse at the call what is not iterable
 //   - `zip` does not read `padding` when it has no source, and takes for no options what is not an object
 //
 // Differences from es-toolkit 1.53.2 (`chunk`, `windowed`, `zip`), checked on arrays by the judge of the tests:
@@ -152,15 +153,18 @@ type ElementOf<S> = S extends Iterable<infer E> ? E : never;
 
 /**
  * What takes the place of the element of the source at `K` once it has ended: the element of the padding there. Where
- * the type of either says no position, an array of unknown length, any element of the padding or none.
+ * the type of either says no position, an array of unknown length, any element of the padding or none; none as well
+ * where the options may hold no padding.
  */
-type PaddingAt<P extends readonly unknown[], K> = number extends K
-  ? P[number] | undefined
-  : K extends keyof P
-    ? P[K]
-    : number extends P['length']
-      ? P[number] | undefined
-      : undefined;
+type PaddingAt<P, K> = P extends readonly unknown[]
+  ? number extends K
+    ? P[number] | undefined
+    : K extends keyof P
+      ? P[K]
+      : number extends P['length']
+        ? P[number] | undefined
+        : undefined
+  : undefined;
 
 /** An iterator that is read, its `next` read once, as the language does. */
 interface Reading {
@@ -260,11 +264,15 @@ export function zip<S extends readonly Source[] | readonly []>(
 ): Generator<{ -readonly [K in keyof S]: ElementOf<S[K]> }, undefined, undefined>;
 export function zip<
   S extends readonly Source[] | readonly [],
-  P extends readonly unknown[] | readonly [] = readonly [],
+  O extends ZipLongestOptions<readonly unknown[] | readonly []>,
 >(
   iterables: S,
-  options: ZipLongestOptions<P>,
-): Generator<{ -readonly [K in keyof S]: ElementOf<S[K]> | PaddingAt<P, K> }, undefined, undefined>;
+  options: O,
+): Generator<
+  { -readonly [K in keyof S]: ElementOf<S[K]> | PaddingAt<'padding' extends keyof O ? O['padding'] : undefined, K> },
+  undefined,
+  undefined
+>;
 export function zip(
   iterables: readonly Source[],
   options: ZipOptions | ZipLongestOptions<readonly unknown[]> = {},

@@ -276,6 +276,17 @@ test('a signal read after a failure says why, and what the source says as it clo
   }
 });
 
+test('the mapper is called alone, and learns nothing of the iteration', async () => {
+  const seen: unknown[] = [];
+  const mapper = function (this: unknown): number {
+    return seen.push(this);
+  };
+  for await (const _ of mapConcurrent([1, 2], mapper, { concurrency: 2 })) {
+    // Read to the end.
+  }
+  assert.deepEqual(seen, [undefined, undefined]);
+});
+
 test('what the mapper and the source throw are failures too, and a source that threw is not closed', async () => {
   const error = new Error('thrown');
   const thrown = mapConcurrent(

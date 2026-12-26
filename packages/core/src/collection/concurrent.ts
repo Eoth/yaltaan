@@ -259,9 +259,11 @@ class Calls {
   async #start(item: unknown): Promise<void> {
     const index = this.#position;
     const call = this.#add();
+    // Called alone: as a method, it would receive this object as its `this`.
+    const mapper = this.#mapper;
     let answer: Answer;
     try {
-      answer = { failed: false, value: await this.#mapper(item, contextOf(index, call.stopping)) };
+      answer = { failed: false, value: await mapper(item, contextOf(index, call.stopping)) };
     } catch (error) {
       answer = { failed: true, value: error };
     }

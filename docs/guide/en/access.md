@@ -126,6 +126,19 @@ update(box, ['label'], (label) => ({ color: 'red', ...label, text: 'fragile' }),
 
 - An optional or nullable field is walked as what it holds, since `get` says by an issue that nothing is there.
 - A path known at run time only, of type `Path` or with a segment of type `string`, is accepted as it is, and what it finds is `unknown`: check it with a schema. So is any path of an `unknown` value.
+- In a function of your own whose field is a type parameter, the compiler cannot say yet what the place takes, and refuses the write. Give the path as a `Path`, and let the signature of your function check the value:
+
+```ts
+import type { Path } from '@yaltaan/core/path';
+import { set } from '@yaltaan/core/object';
+
+const form = { name: 'Ada', age: 36 };
+const setField = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) => set(form, [key] as Path, value);
+setField('age', 37); // → { ok: true, value: { name: 'Ada', age: 37 } }
+// @ts-expect-error an age is a number
+setField('age', 'Ada');
+```
+
 - A numeric key of a record is written as JavaScript writes it: `['42']`, not `['042']` nor `[42]`, a number being an index.
 - The compiler does not see everything: an index past the end, or a field of a class instance, which these functions do not walk, is an issue at run time. And `remove` gives back the type it was given: you vouch that the value can do without that field.
 
