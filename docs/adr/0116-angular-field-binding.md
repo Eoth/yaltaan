@@ -41,23 +41,36 @@ Counting calls to the description in the initial binding gives zero for each pai
 
 For numeric selection, run the `bindField` work of `packages/angular/bench/scales.ts` through `countMarked` with the same flags. The option at index `i` spells it with two decimal places. Search for the last number three times, taking the least instruction count. For 128, 256 and 512 options the lookup took 142,137, 284,217 and 568,377 instructions. The second increase is twice the first. This isolates the scan from the cost of the browser's collection.
 
+On 2026-12-26, the extended event table below took the Angular supplier page from 20,766 / 20,679 to 20,777 / 20,775 B with `node bench/pilot/cross-framework.ts`, where the page wired by hand takes 21,488 / 21,041 B. Using the same isolated import as above gives 811 / 730 B for `bindField`. With `node --test packages/react/bench/budget.test.ts`, `useInput` takes 869 / 798 B and all three hooks take 1,333 / 1,333 B.
+
+Repeating the legal name count above with both engines in one process on 2026-12-26 gave 5,527,226 then 5,540,648 instructions for Angular and 4,237,216 then 4,252,073 for React, taking the least of three pairs. Use the same interpreter flags with `NODE_ENV=production`, the React supplier page from `reactBundles` and `flushSync` around each React input event.
+
+Run `node --test packages/angular/src/field.test.ts packages/react/src/input.test.ts` for the 25 prefixes and generated event sequences shared by the two bindings. In Chromium 161.0.8219.4, `node packages/react/bench/input-browser.ts` shows `Ada` when Suspense releases the input and `Bea` after the next write. A choice of B restored to A produces two notifications. A partial date reset to an empty string then set to `NaN` stays blank and invalid. `node packages/angular/bench/field-browser.ts` checks the same reset and restoration on the supplier page.
+
 ## Decision
 
 Choose option 3. Call `bindField` once for a native control in its directive's injection context. A function gives the current field, reading a signal when the field can change. The DOM judges parsing, selection and sanitization. Angular judges when the options exist. Generated sequences check both the raw value and the control after each transition. jsdom supplies the control with a simulated bad-input flag. Chromium supplies the real flag and decides whether Enter submits.
 
 | Event | Text | Checkbox | Number | Date | Single select |
 |---|---|---|---|---|---|
+| Control attached, even after its parent rendered | Current string | Current boolean | Current number or blank | Current date or blank | Current choice |
+| Control detached | Stop listening | Stop listening | Stop listening | Stop listening | Stop listening |
 | Input | Element string | Element boolean | Element's `valueAsNumber`, empty gives `null` | Element string | Element string, nonempty decimal converted by `Number` only with `numeric` |
+| Change alone | — | — | — | — | Read like input |
+| Change confirming input | — | — | — | — | No second write, even if a listener restored the node |
 | Silent bad input | — | — | Element keeps edit | Element keeps edit | — |
 | Bad input reported | — | — | Write `NaN`, keep edit | Write `NaN`, keep edit | — |
 | Blur or Enter with any modifiers | Touch | Touch | Check edit then touch | Check edit then touch | Touch |
 | Other key | No change | No change | No change | No change | No change |
 | Application write or reset | Node string | Node boolean | Node, keep equivalent spelling | Node, clear bad input even for an empty string | Node choice |
+| Several notifications before rendering | Last string | Last boolean | Last number or blank | Last date or blank | Last choice |
 | Node replaced | New string | New boolean | New number or blank | New date or blank | New choice |
 | Options replaced | — | — | — | — | Node choice, after every render |
 | Unrelated render | Keep | Keep | Keep edit | Keep edit | Node choice |
 
 Check an edit synchronously before submission. Read a bad input even if it sent no input event. Read its silent erasure only if this control reported the unreadable entry for this node. A new node with `NaN` has no such edit. Clear the old presentation and leave that node invalid. A value change reported by the node and an input event both request reconciliation at the next render, even when the application restored the previous value in the same batch. If the application resets an unreadable input or replaces the field before rendering, blur and Enter touch the current node without restoring the previous edit. A fresh input event starts a new edit. A reset that changes no observable value cannot signal an unreported edit.
+
+Each notification of a value other than `NaN` ends the reported edit immediately. Returning to `NaN` before the next render leaves a blank invalid field. A new input can start another edit before that render. On a select, the first change confirming the preceding input belongs to that input. Compare the selected index with the one left by the input or by an intervening render. An empty option and no selection both read as the empty string. A different choice or a change on its own is a new entry.
 
 For a select, prefer the exact option string, then the first numerically equal nonempty option in numeric mode. Leave no selection when neither exists. An empty option never stands for zero. The application supplies finite decimal values. The lookup takes one pass over the options and constant extra space.
 

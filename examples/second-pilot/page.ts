@@ -13,15 +13,15 @@ import {
 import type { InferOutput } from '@yaltaan/schema';
 import { cents, openDraft, quantityLength, receiptLength, type shape } from './policy.ts';
 
-type Field = 'quantity' | 'receipt';
+export type Field = 'quantity' | 'receipt' | 'unit';
 export interface Editor {
   values: Draft;
   reset(draft: Draft): void;
   add(line: Line): void;
   remove(index: number): void;
   up(index: number): void;
-  write(index: number, field: Field | 'unit', value: string): void;
-  issues(index?: number, field?: Field): readonly string[];
+  input(index: number, name: Field, label: string): ReactElement | null;
+  issues: readonly string[];
   submit(): InferOutput<typeof shape> | undefined;
 }
 
@@ -39,6 +39,22 @@ function errors(id: string, codes: readonly string[]): ReactElement {
     { id },
     codes.map((code) => h('span', { key: code, 'data-code': code }, messages[code] ?? code)),
   );
+}
+
+const options = units.map((unit) => h('option', { key: unit }, unit));
+
+interface PropsForControl {
+  'aria-describedby': string | undefined;
+  'aria-invalid': boolean;
+}
+
+export function control(name: Field, label: string, props: PropsForControl, codes: readonly string[]): ReactElement {
+  const maxLength = name === 'quantity' ? quantityLength : receiptLength;
+  const input =
+    name === 'unit'
+      ? h('select', { name, ...props }, options)
+      : h('input', { name, ...props, required: true, maxLength });
+  return h('div', null, h('label', null, label, input), errors(props['aria-describedby']!, codes));
 }
 
 const button = (text: string, onClick: () => void, disabled = false) =>
@@ -108,49 +124,13 @@ function Expenses({ initial, useEditor, save, pay }: Props): ReactElement {
   const rows = lines.map((row, i) => {
     const amount = cents(row);
     total = total === undefined || amount === undefined ? undefined : total + amount;
-    const distance = row.unit === 'km';
-    const change = (field: Field | 'unit') => (event: SyntheticEvent) => {
-      if (!pending.current) editor.write(i, field, (event.target as unknown as { value: string }).value);
-    };
-    function input(field: Field, label: string, maxLength: number): ReactElement {
-      const codes = editor.issues(i, field);
-      const id = prefix + i + field;
-      return h(
-        'div',
-        null,
-        h(
-          'label',
-          null,
-          label,
-          h('input', {
-            name: field,
-            value: row[field],
-            required: true,
-            maxLength,
-            onInput: change(field),
-            'aria-invalid': codes.length > 0,
-            'aria-describedby': id,
-          }),
-        ),
-        errors(id, codes),
-      );
-    }
     return h(
       'fieldset',
       { key: row.key },
       h('legend', null, 'Expense ' + (i + 1)),
-      h(
-        'label',
-        null,
-        'Unit',
-        h(
-          'select',
-          { name: 'unit', value: row.unit, onChange: change('unit') },
-          units.map((unit) => h('option', { key: unit }, unit)),
-        ),
-      ),
-      input('quantity', distance ? 'Kilometres' : 'Amount', quantityLength),
-      distance ? null : input('receipt', 'Receipt reference', receiptLength),
+      editor.input(i, 'unit', 'Unit'),
+      editor.input(i, 'quantity', row.unit === 'km' ? 'Kilometres' : 'Amount'),
+      editor.input(i, 'receipt', 'Receipt reference'),
       h('output', { 'aria-label': 'Line in EUR' }, money(amount)),
       button('Move up', () => editor.up(i), i === 0),
       button('Remove', () => editor.remove(i)),
@@ -166,7 +146,7 @@ function Expenses({ initial, useEditor, save, pay }: Props): ReactElement {
       'fieldset',
       { disabled: !editing, 'aria-describedby': prefix },
       h('legend', null, 'Expenses'),
-      errors(prefix, editor.issues()),
+      errors(prefix, editor.issues),
       rows,
       button('Add', add, lines.length === limit),
       button('Save draft', () => {

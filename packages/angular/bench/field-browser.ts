@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url';
 import type { ApplicationRef } from '@angular/core';
 import { stop } from 'esbuild-wasm';
 
+import type { LibraryPage } from '../pilot/pages/library.ts';
 import { bundleBuilt } from '../../../bench/pilot/report.ts';
 import { complete, edit } from '../../../examples/pilot/interactions.ts';
 import { germanSupplier } from '../../../examples/pilot/scenarios.ts';
@@ -58,6 +59,46 @@ try {
     console.log(browser.version(), key, { called, codes });
     if (key === 'control') assert.ok(called, 'the empty date is optional');
     else if (called || codes.sort().join() !== 'rules.ordered,schema.invalid_type') failures.push(key);
+    if (key === 'Enter') {
+      await application.evaluate(async (app: ApplicationRef) => {
+        const { form } = app.components[0]!.instance as LibraryPage;
+        const field = form.children.terms.children.validTo;
+        field.reset('');
+        field.set(NaN);
+        await app.whenStable();
+      });
+      assert.equal(await date.evaluate((input: HTMLInputElement) => input.validity.badInput), false);
+      await date.press('Backspace');
+      await date.press('Enter');
+      const raw = await application.evaluate((app: ApplicationRef) => {
+        const { form } = app.components[0]!.instance as LibraryPage;
+        return form.children.terms.children.validTo.raw.get();
+      });
+      assert.equal(raw, NaN);
+
+      const changes = await application.evaluateHandle((app: ApplicationRef) => {
+        const { form } = app.components[0]!.instance as LibraryPage;
+        const field = form.children.terms.children.paymentTerm;
+        const previous = field.raw.get();
+        const seen: unknown[] = [];
+        field.raw.subscribe(() => {
+          seen.push(field.raw.get());
+          if (seen.length === 1) field.set(previous);
+        });
+        return seen;
+      });
+      const terms = page.locator('#terms-paymentTerm');
+      const previous = await terms.inputValue();
+      await terms.selectOption('NET30');
+      await application.evaluate((app: ApplicationRef) => app.whenStable());
+      assert.deepEqual(await changes.jsonValue(), ['NET30', previous]);
+      assert.equal(await terms.inputValue(), previous);
+      await terms.evaluate((select: HTMLSelectElement) => {
+        select.value = 'NET30';
+        select.dispatchEvent(new Event('change'));
+      });
+      assert.deepEqual(await changes.jsonValue(), ['NET30', previous, 'NET30']);
+    }
     await page.close();
   }
   assert.deepEqual(failures, []);

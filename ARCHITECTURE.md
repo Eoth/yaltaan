@@ -229,7 +229,7 @@ A function changes only what its `@mutates` tags name, and most name nothing. A 
 @yaltaan/rules      declarative relational rules, pure, usable without a form
 @yaltaan/form       form state on reactive nodes; kept by the trial on two frameworks (ADR 0102)
 @yaltaan/angular    Signal Forms bridge (plus Reactive Typed Forms interop)
-@yaltaan/react      useSyncExternalStore bridge
+@yaltaan/react      useSyncExternalStore bridge and /input
 @yaltaan/vue        customRef bridge
 ```
 
@@ -468,6 +468,7 @@ aggregate(arrayPath, options)  when(discriminantPath, cases)  withContext(contex
 **React**
 
 - A `useSyncExternalStore` bridge for React 19: `useNode(node, selector?)` and `useField(form, path, selector?)`, whose selector limits re-renders; no context provider ([ADR 0099](docs/adr/0099-react-bridge.md)).
+- `useInput(node, options?)`, imported apart from `@yaltaan/react/input`, gives the props that connect a native control to a field, with the event table of `bindField` and no markup of its own ([ADR 0119](docs/adr/0119-react-input-binding.md)).
 - Scope decided in ADR 0007: Yaltaan's own hooks only. TanStack Form already reads Standard Schema natively, so a Yaltaan schema or rule works there without a bridge; a dedicated TanStack Form adapter is reconsidered only if the vertical slice measures glue code that users repeat.
 
 **Vue**: `nodeRef` gives a reactive node as a `customRef`, for as long as the effect scope it is called in; server rendering subscribes to nothing ([ADR 0117](docs/adr/0117-vue-bridge.md)).

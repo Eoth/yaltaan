@@ -57,3 +57,52 @@ export declare function useNode<T, R>(node: ReadableNode<T>, selector: ((value: 
 ```ts
 const waiting = useNode(form.pending);
 ```
+
+## `@yaltaan/react/input`
+
+### `InputOptions`
+
+A type.
+
+Presentation of a single native control.
+
+```ts
+export interface InputOptions {
+    /** The ID of the description rendered by the application. */
+    readonly describedBy?: string;
+    /** Whether errors are visible, excluding warnings. */
+    readonly invalid?: boolean;
+    /** Read nonempty values of a single select as numbers. Use finite decimal values. */
+    readonly numeric?: boolean;
+}
+```
+
+| Contract | Value |
+|---|---|
+| `@since` | 0.3 |
+| `@experimental` | yes |
+
+### `useInput`
+
+A function.
+
+Spread the props on one uncontrolled input or single select. Keep its type fixed. React attaches the control on commit. Text and dates write strings, checkboxes booleans, numbers their value or null. Bad input writes NaN even for dates. Choose a raw type admitting those entries and a schema rejecting NaN. Blur and Enter recheck silent edits before touching. Render options with the hook. A numeric select prefers an exact spelling, then the first numerically equal nonempty choice. Supply HTML bounds separately. Rules supply requiredness.
+
+```ts
+export declare function useInput(node: Field, { numeric, describedBy, invalid }?: InputOptions): Props;
+```
+
+| Contract | Value |
+|---|---|
+| `@mutates` | node |
+| `@sharing` | none |
+| `@complexity` | O(n) per numeric selection (n = options), O(1) otherwise, plus DOM operations, decimal conversions, React and node operations |
+| `@throws` | what the node, DOM or React throws |
+| `@since` | 0.3 |
+| `@experimental` | yes |
+
+**Example**
+
+```ts
+const props = useInput(form.children.email, { describedBy: id, invalid: errors.length > 0 });
+```

@@ -1,11 +1,12 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
+    "lib": ["es2023", "dom"],
     "isolatedDeclarations": true,
     "declaration": true,
     "rootDir": "src",
     "outDir": "dist",
     "tsBuildInfoFile": "tsconfig.build.tsbuildinfo"
   },
-  "include": ["src/index.ts"]
+  "include": ["src/index.ts", "src/input.ts"]
 }

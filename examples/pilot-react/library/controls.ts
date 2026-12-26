@@ -1,9 +1,10 @@
 import { createElement as h, memo, useContext, createContext, useId, type ReactElement, type ReactNode } from 'react';
 import { useNode } from '@yaltaan/react';
+import { useInput } from '@yaltaan/react/input';
 import type { Issue } from '@yaltaan/core/issue';
-import type { ArrayNode, FormNode, ItemOf, RawOf, Spec } from '@yaltaan/form';
+import type { ArrayNode, FieldNode, FormNode, ItemOf, RawOf, Spec } from '@yaltaan/form';
 
-import { button, messages, renderField, type Options } from '../inputs.ts';
+import { blocks, button, messages, renderField, type Options } from '../inputs.ts';
 import type { Kind } from '../application.ts';
 
 type Node = FormNode<unknown, unknown>;
@@ -21,8 +22,9 @@ export function trimName(node: Node): void {
 }
 
 const noOptions: Options = [];
+type Leaf = FieldNode<unknown, unknown>;
 interface FieldProps {
-  node: Node;
+  node: Leaf;
   label: string;
   kind?: Kind;
   options?: Options;
@@ -40,21 +42,23 @@ export const Field = memo(function Field({
   const touched = useNode(node.touched);
   const dirty = useNode(node.dirty);
   const pending = useNode(node.pending);
-  const required = useNode(node.required);
   const issues = useShown(node, touched);
   const inputId = useId();
+  const props = useInput(node, {
+    describedBy: inputId + '-issues',
+    invalid: blocks(issues),
+    numeric: kind === 'rate',
+  });
   return renderField(
-    { label, kind, options, value, inputId, issues, touched, dirty, pending, required },
+    { label, kind, options, value, inputId, issues, touched, dirty, pending },
+    props,
     () => node.raw.get(),
     (value) => node.set(value),
-    () => {
-      onLeave?.(node);
-      node.touch();
-    },
+    kind === 'choices' ? () => node.touch() : onLeave && (() => onLeave(node)),
   );
 });
 
-export function field(node: Node, label: string, kind: Kind = 'text', options = noOptions): ReactElement {
+export function field(node: Leaf, label: string, kind: Kind = 'text', options = noOptions): ReactElement {
   return h(Field, { node, label, kind, options });
 }
 

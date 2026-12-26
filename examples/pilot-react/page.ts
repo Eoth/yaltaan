@@ -19,7 +19,7 @@ import {
   type PilotOptions,
   type PilotServer,
 } from './application.ts';
-import { button, messages, renderField, type FieldState, type Options } from './inputs.ts';
+import { button, messages, nativeField, type FieldState, type Options } from './inputs.ts';
 import type { Placed } from '../pilot/replay.ts';
 import type { PilotPath, Step } from '../pilot/model.ts';
 import { supplier, type Name, type SupplierForm } from './form.ts';
@@ -37,7 +37,7 @@ interface Props extends FieldState {
 const Field = memo(function Field(props: Props): ReactElement {
   const { pilot, name } = props;
   const { state, read, write } = pilot;
-  return renderField(
+  return nativeField(
     props,
     () => read(name),
     (value) => write(name, value),

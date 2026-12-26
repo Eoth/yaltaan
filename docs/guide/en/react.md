@@ -64,4 +64,47 @@ If a component manages the form in an effect, create a fresh controller and form
 
 ## Render on the server
 
-Both hooks use the same read for `getServerSnapshot` and `getSnapshot`. Create one form per request. Recreate it in the browser with the same initial values, item order and visible states. Wait for hydration before writing. In a Server Components application, call the hooks from a client component. These hooks and the form are experimental.
+`useField` and `useNode` use the same read for `getServerSnapshot` and `getSnapshot`. Create one form per request. Recreate it in the browser with the same initial values, item order and visible states. Wait for hydration before writing. In a Server Components application, call the hooks from a client component. These hooks and the form are experimental.
+
+## Bind a native input
+
+Import `useInput` separately. Spread the props on one uncontrolled input or single select. Let the hook own its ref and value. Keep its type fixed. The browser receives the initial value when React attaches the control, even if a child inside `Suspense` appears later. The server example checks the accessibility attributes. It leaves the input value to the client.
+
+```ts react
+import { createElement as h, useId } from 'react';
+import { renderToString } from 'react-dom/server';
+import { createForm, field } from '@yaltaan/form';
+import { number } from '@yaltaan/schema';
+import { useNode } from '@yaltaan/react';
+import { useInput, type InputOptions } from '@yaltaan/react/input';
+
+const price = createForm(field<number | null, number>(null, { schema: number() }));
+function Price() {
+  const id = useId();
+  const issues = useNode(price.issues);
+  const touched = useNode(price.touched);
+  const error = touched && issues.some((issue) => issue.severity !== 'warning');
+  const options: InputOptions = { describedBy: id, invalid: error };
+  const props = useInput(price, options);
+  return h(
+    'label',
+    null,
+    'Price',
+    h('input', { ...props, type: 'number', step: 'any' }),
+    h('span', { id }, error ? 'Enter a number' : ''),
+  );
+}
+
+renderToString(h(Price)).includes('aria-invalid="false"'); // → true
+price.set(NaN);
+price.touch();
+renderToString(h(Price)).includes('aria-invalid="true"'); // → true
+```
+
+The field supplies `required` from rules. Set other constraints such as `maxLength` or `step` explicitly. Pass the ID of your messages as `describedBy` and set `invalid` when you show errors. Read `useNode(field.hidden)` to decide whether to render the label and control together, as on the [expense page](../../../examples/second-pilot/library.ts). Always call the hook before a conditional return.
+
+A checkbox writes a boolean. Text, dates and single selects write strings. A number writes a number or `null` when empty. An unreadable date or number writes `NaN`. Allow those values in the raw type and reject `NaN` in the schema. The browser keeps an unfinished edit such as `1.0` on the way to `1.05`. Blur and Enter, including modified Enter, check silent edits before touching the field. A direct submission without either event cannot detect a silent edit. A reset that changes the raw value or a replacement field takes precedence over the old edit. If the field reports an empty value and then `NaN` before the next render, the editor stays blank and the field remains invalid.
+
+A single select accepts `change` alone. When the browser sends `input` followed by `change`, the binding writes once, even if a listener restores the previous value.
+
+For a numeric select, pass `{ numeric: true }` and use finite decimal options. An empty option still writes `''`. Render the options with the hook. It selects the exact spelling first, then the first numerically equal nonempty option. An absent value leaves no selection. Include extra draft choices yourself. The [supplier page](../../../examples/pilot-react/library/controls.ts) also shows how to handle a group of checkboxes.

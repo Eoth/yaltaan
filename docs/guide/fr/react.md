@@ -64,4 +64,47 @@ Si un composant gère le formulaire dans un effet, créez un contrôleur et un f
 
 ## Rendre sur le serveur
 
-Les deux hooks font la même lecture pour `getServerSnapshot` et `getSnapshot`. Créez un formulaire par requête. Recréez-le dans le navigateur avec les mêmes valeurs initiales, le même ordre des lignes et les mêmes états visibles. Attendez la fin de l’hydratation avant d’écrire. Dans une application avec des composants serveur, appelez les hooks depuis un composant client. Ces hooks et le formulaire sont expérimentaux.
+`useField` et `useNode` font la même lecture pour `getServerSnapshot` et `getSnapshot`. Créez un formulaire par requête. Recréez-le dans le navigateur avec les mêmes valeurs initiales, le même ordre des lignes et les mêmes états visibles. Attendez la fin de l’hydratation avant d’écrire. Dans une application avec des composants serveur, appelez les hooks depuis un composant client. Ces hooks et le formulaire sont expérimentaux.
+
+## Relier une saisie native
+
+Importez `useInput` séparément. Passez ses propriétés à une seule saisie non contrôlée ou à une liste à choix unique. Laissez le hook gérer sa référence et sa valeur. Gardez le même type de saisie. Le navigateur reçoit la valeur initiale lorsque React attache le contrôle, même si un enfant de `Suspense` apparaît plus tard. Cet exemple sur le serveur vérifie les attributs d’accessibilité. Il laisse au client le soin de remplir la saisie.
+
+```ts react
+import { createElement as h, useId } from 'react';
+import { renderToString } from 'react-dom/server';
+import { createForm, field } from '@yaltaan/form';
+import { number } from '@yaltaan/schema';
+import { useNode } from '@yaltaan/react';
+import { useInput, type InputOptions } from '@yaltaan/react/input';
+
+const price = createForm(field<number | null, number>(null, { schema: number() }));
+function Price() {
+  const id = useId();
+  const issues = useNode(price.issues);
+  const touched = useNode(price.touched);
+  const error = touched && issues.some((issue) => issue.severity !== 'warning');
+  const options: InputOptions = { describedBy: id, invalid: error };
+  const props = useInput(price, options);
+  return h(
+    'label',
+    null,
+    'Price',
+    h('input', { ...props, type: 'number', step: 'any' }),
+    h('span', { id }, error ? 'Enter a number' : ''),
+  );
+}
+
+renderToString(h(Price)).includes('aria-invalid="false"'); // → true
+price.set(NaN);
+price.touch();
+renderToString(h(Price)).includes('aria-invalid="true"'); // → true
+```
+
+Le champ donne `required` d’après les règles. Précisez les autres contraintes comme `maxLength` ou `step`. Passez l’identifiant des messages à `describedBy` et mettez `invalid` à vrai lorsque vous affichez des erreurs. Lisez `useNode(field.hidden)` pour décider d’afficher ensemble le libellé et la saisie, comme sur la [page de frais](../../../examples/second-pilot/library.ts). Appelez toujours le hook avant un retour conditionnel.
+
+Une case à cocher écrit un booléen. Un texte, une date ou une liste à choix unique écrivent une chaîne. Un nombre écrit un nombre ou `null` si la saisie est vide. Une date ou un nombre illisible écrit `NaN`. Acceptez ces valeurs dans le type brut et refusez `NaN` dans le schéma. Le navigateur conserve une saisie en cours comme `1.0` avant `1.05`. La perte du focus et Entrée, même avec une touche de modification, vérifient les changements silencieux avant de marquer le champ comme touché. Un envoi direct sans ces événements ne peut pas les détecter. Une réinitialisation qui change la valeur brute ou un remplacement du champ l’emporte sur l’ancienne saisie. Si le champ signale une valeur vide puis `NaN` avant le rendu suivant, la saisie reste vide et le champ reste invalide.
+
+Une liste à choix unique accepte `change` seul. Quand le navigateur envoie `input` puis `change`, la liaison écrit une seule fois, même si un abonné rétablit la valeur précédente.
+
+Pour un choix numérique, passez `{ numeric: true }` et proposez des nombres décimaux finis. L’option vide écrit toujours `''`. Rendez les options avec le hook. Il sélectionne d’abord l’écriture exacte, puis la première option non vide de même valeur numérique. Une valeur absente ne sélectionne rien. Ajoutez vous-même les choix propres au brouillon. La [page du fournisseur](../../../examples/pilot-react/library/controls.ts) montre aussi comment gérer un groupe de cases à cocher.

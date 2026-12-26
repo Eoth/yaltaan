@@ -9,7 +9,11 @@ export const button = (text: string, onClick: () => void, disabled = false) =>
 
 interface Message {
   readonly code: string;
+  readonly severity?: string;
 }
+
+/** A warning is shown and blocks nothing: the control beside it stays valid. */
+export const blocks = (issues: readonly Message[]): boolean => issues.some(({ severity }) => severity !== 'warning');
 
 export function messages(id: string, issues: readonly Message[]): ReactElement {
   return h(
@@ -32,97 +36,100 @@ export interface FieldState {
   required: boolean;
 }
 
+interface ControlProps {
+  'aria-describedby': string | undefined;
+  'aria-invalid': boolean;
+  required: boolean;
+}
+
 export function renderField(
-  { label, kind, options, value, inputId, issues, touched, dirty, pending, required }: FieldState,
+  { label, kind, options, value, inputId, issues, touched, dirty, pending }: Omit<FieldState, 'required'>,
+  props: ControlProps,
   read: () => unknown,
   write: (value: unknown) => void,
-  leaveField: () => void,
+  leave?: (event: SyntheticEvent) => void,
 ): ReactElement {
-  const described = { 'aria-describedby': inputId + '-issues', id: inputId };
-  const attrs = { ...described, 'aria-invalid': issues.length > 0, required };
   function offered(): Options {
     const held = [value as string | number].flat();
     return [...new Set([...options, ...held.filter((each) => each !== '')])];
   }
 
-  function enter(event: SyntheticEvent): void {
-    const { value, validity } = event.target as unknown as Input;
-    if (validity.badInput) write(NaN);
-    else if (kind === 'number') write(value === '' ? null : Number(value));
-    else if (kind === 'rate') write(value === '' ? '' : Number(value));
-    else write(value);
-  }
-
-  function leave(event: SyntheticEvent): void {
-    // Partially filling or clearing a date can leave its value empty without firing input.
-    const input = event.target as unknown as Input;
-    if (input.validity.badInput || Number.isNaN(read())) enter(event);
-    leaveField();
-  }
-
   function control(): ReactElement {
-    switch (kind) {
-      case 'choices': {
-        const choices = offered();
-        return h(
-          'div',
-          { ...described, 'aria-invalid': issues.length > 0, role: 'group', 'aria-label': label },
-          choices.map((option) => {
-            const chosen = (value as Options).includes(option);
-            return h(
-              'label',
-              { key: option },
-              h('input', {
-                type: 'checkbox',
-                checked: chosen,
-                onChange: () =>
-                  write(choices.filter((each) => (read() as Options).includes(each) !== (each === option))),
-              }),
-              option,
-            );
-          }),
-        );
-      }
-      case 'choice':
-      case 'rate':
-        return h(
-          'select',
-          { ...attrs, value: value as string, onChange: enter },
-          h('option', { value: '' }),
-          offered().map((each) => h('option', { key: each, value: each }, each)),
-        );
-      case 'boolean':
-        return h('input', {
-          ...attrs,
-          type: 'checkbox',
-          checked: value === true,
-          onChange: (event: SyntheticEvent<HTMLInputElement>) =>
-            write((event.currentTarget as unknown as Input).checked),
-        });
-      case 'text':
-      case 'date':
-      case 'number':
-        return h('input', {
-          ...attrs,
-          type: kind,
-          step: kind === 'number' ? 'any' : undefined,
-          value: Number.isNaN(value) ? '' : (value ?? ''),
-          onInput: enter,
-        });
+    if (kind === 'choice' || kind === 'rate') {
+      return h(
+        'select',
+        { id: inputId, ...props },
+        h('option', { value: '' }),
+        offered().map((each) => h('option', { key: each, value: each }, each)),
+      );
     }
+    if (kind !== 'choices') {
+      const type = kind === 'boolean' ? 'checkbox' : kind;
+      return h('input', { id: inputId, ...props, type, step: kind === 'number' ? 'any' : undefined });
+    }
+    const choices = offered();
+    const described = { id: inputId, 'aria-describedby': props['aria-describedby'] };
+    return h(
+      'div',
+      { ...described, 'aria-invalid': props['aria-invalid'], role: 'group', 'aria-label': label },
+      choices.map((option) =>
+        h(
+          'label',
+          { key: option },
+          h('input', {
+            type: 'checkbox',
+            checked: (value as Options).includes(option),
+            onChange: () => write(choices.filter((each) => (read() as Options).includes(each) !== (each === option))),
+          }),
+          option,
+        ),
+      ),
+    );
   }
   return h(
     'pilot-field',
     {
       class: `${touched ? 'touched' : ''} ${dirty ? 'changed' : ''}`,
       onBlur: leave,
-      onKeyDown: (event: KeyboardEvent) => {
-        if (event.key === 'Enter') leave(event);
-      },
+      onKeyDown:
+        leave &&
+        ((event: KeyboardEvent) => {
+          if (event.key === 'Enter') leave(event);
+        }),
     },
     h('label', { htmlFor: inputId }, label),
     control(),
     pending && h('span', { role: 'status' }, 'Checking…'),
-    messages(described['aria-describedby'], issues),
+    messages(inputId + '-issues', issues),
   );
+}
+
+export function nativeField(
+  state: FieldState,
+  read: () => unknown,
+  write: (value: unknown) => void,
+  leaveField: () => void,
+): ReactElement {
+  const { kind, value, inputId, issues, required } = state;
+  function enter(event: SyntheticEvent): void {
+    const { value, validity, checked } = event.target as unknown as Input;
+    if (validity.badInput) write(NaN);
+    else if (kind === 'boolean') write(checked);
+    else if (kind === 'number') write(value === '' ? null : Number(value));
+    else if (kind === 'rate') write(value === '' ? '' : Number(value));
+    else write(value);
+  }
+  function leave(event: SyntheticEvent): void {
+    const input = event.target as unknown as Input;
+    if (input.validity.badInput || Number.isNaN(read())) enter(event);
+    leaveField();
+  }
+  const attrs = { 'aria-describedby': inputId + '-issues', 'aria-invalid': blocks(issues), required };
+  const entry =
+    kind === 'boolean'
+      ? { checked: value === true, onChange: enter }
+      : kind === 'rate' || kind === 'choice'
+        ? { value, onChange: enter }
+        : { value: Number.isNaN(value) ? '' : (value ?? ''), onInput: enter };
+  return renderField(state, { ...attrs, ...entry }, read, write, leave);
 }

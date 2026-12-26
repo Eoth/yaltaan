@@ -1,9 +1,10 @@
-import { useState } from 'react';
-import { array, createForm, field, group } from '@yaltaan/form';
+import { createElement as h, memo, useId, useState } from 'react';
+import { array, createForm, field, group, type FieldNode } from '@yaltaan/form';
 import { useNode } from '@yaltaan/react';
+import { useInput } from '@yaltaan/react/input';
 import { anyElement } from '@yaltaan/rules';
 import { limit, type Draft, type Unit } from './model.ts';
-import { page, type Editor } from './page.ts';
+import { control, page, type Editor, type Field } from './page.ts';
 import { rules, shape } from './policy.ts';
 
 const row = group({
@@ -11,6 +12,21 @@ const row = group({
   unit: field<Unit>('EUR'),
   quantity: field(''),
   receipt: field('', { hidden: { reads: [['lines', anyElement, 'unit']], when: (unit) => unit === 'km' } }),
+});
+
+interface Props {
+  node: FieldNode<unknown, unknown>;
+  name: Field;
+  label: string;
+  reveal: boolean;
+}
+
+const Input = memo(function Input({ node, name, label, reveal }: Props) {
+  const id = useId();
+  const issues = useNode(node.issues);
+  const codes = reveal ? issues.map(({ code }) => code) : [];
+  const props = useInput(node, { describedBy: id, invalid: codes.length > 0 });
+  return useNode(node.hidden) ? null : control(name, label, props, codes);
 });
 
 function useExpenses(initial: Draft, reveal: boolean): Editor {
@@ -26,16 +42,8 @@ function useExpenses(initial: Draft, reveal: boolean): Editor {
     add: (line) => list.insert(list.items.get().length, line),
     remove: (i) => list.remove(at(i)),
     up: (i) => list.move(at(i), i - 1),
-    write(i, field, value) {
-      const fields = at(i).children;
-      if (field === 'unit') fields.unit.set(value as Unit);
-      else fields[field].set(value);
-    },
-    issues(i, field) {
-      if (!reveal) return [];
-      const node = i === undefined ? list : at(i).children[field!];
-      return node.issues.get().map((issue) => issue.code);
-    },
+    input: (i, name, label) => h(Input, { node: at(i).children[name], name, label, reveal }),
+    issues: reveal ? list.issues.get().map(({ code }) => code) : [],
     submit() {
       const result = form.submit();
       return result.ok ? result.value : undefined;

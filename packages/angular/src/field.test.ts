@@ -13,6 +13,7 @@ import { string } from '@yaltaan/schema';
 import { CallbackError, declareAdversarial, fc, type Callback } from '@yaltaan/testing';
 import { JSDOM } from 'jsdom';
 
+import { checkEvents } from '../../../bench/pilot/field-events.ts';
 import { bindField, fromNode } from './index.ts';
 
 const { window } = new JSDOM('<!doctype html><html><body></body></html>');
@@ -27,6 +28,7 @@ TestBed.configureTestingModule({
 type Node = FieldNode<unknown, unknown>;
 
 class Host {
+  readonly visible = signal(true);
   readonly node = signal<Node>(createForm(field<unknown>('')));
   readonly id = signal('errors');
   readonly errors = signal<readonly Issue[]>([]);
@@ -50,7 +52,7 @@ Directive({ selector: '[control]' })(Control);
 Component({
   imports: [Control],
   template: `
-    @if (kind === 'choice' || kind === 'rate') {
+    @if (!visible()) {} @else if (kind === 'choice' || kind === 'rate') {
       <select control>
         @for (option of options(); track $index) { <option [value]="option">{{ option }}</option> }
       </select>
@@ -73,200 +75,38 @@ function render(kind = 'text') {
   const input = page.querySelector('input')!;
   const select = page.querySelector('select')!;
 
-  return { host, input, select, draw, destroy: () => fixture.destroy() };
+  const show = (next: boolean) => {
+    host.visible.set(next);
+    draw();
+  };
+  const control = () => page.querySelector<HTMLInputElement | HTMLSelectElement>('input,select')!;
+  return { host, input, select, show, control, draw, destroy: () => fixture.destroy() };
 }
 
 const enter = (element: Element): void => {
   element.dispatchEvent(new window.Event('input'));
 };
 
-const actions = [
-  'input',
-  'clear',
-  'bad',
-  'silent',
-  'erase',
-  'blur',
-  'Enter',
-  'Shift',
-  'Control',
-  'Alt',
-  'Meta',
-  'Tab',
-  'set',
-  'zero',
-  'reset',
-  'resetBeforeEnter',
-  'replaceBeforeEnter',
-  'replace',
-  'unreadable',
-  'options',
-  'restore',
-  'render',
-] as const;
-type Action = (typeof actions)[number];
-
-const cases: readonly [string, Action[]][] = [
-  ['date', ['silent', 'Shift']],
-  ['date', ['silent', 'Control']],
-  ['date', ['set', 'unreadable', 'Enter']],
-  ['number', ['set', 'unreadable', 'Enter']],
-  ['date', ['silent', 'blur', 'reset', 'Enter']],
-  ['date', ['bad', 'resetBeforeEnter']],
-  ['date', ['unreadable', 'silent', 'resetBeforeEnter']],
-  ['number', ['silent', 'replaceBeforeEnter']],
-  ['rate', ['input']],
-  ['rate', ['set', 'restore', 'zero', 'options', 'restore']],
-  ['choice', ['set', 'options']],
-  ['checkbox', ['input', 'reset']],
-  ['text', ['clear', 'replace']],
-];
-
-for (const [kind, prefix] of cases) {
-  test(`${kind} follows the event table from ${prefix.join(', ')}`, () => {
-    const { host, select, input, draw, destroy } = render(kind);
-    const control = select ?? input;
-    const number = kind === 'number';
-    const box = kind === 'checkbox';
-    const partial = number || kind === 'date';
-    const rate = kind === 'rate';
-    const empty = box ? false : number ? null : '';
-    const value = box ? true : number ? 123 : kind === 'date' ? '2024-02-29' : rate ? 5.5 : '10';
-    const validity = { badInput: false };
-    if (partial) {
-      const native = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!;
-      Object.defineProperties(input, {
-        validity: { value: validity },
-        value: {
-          get: () => native.get!.call(input),
-          set: (text: string) => {
-            native.set!.call(input, text);
-            validity.badInput = false;
-          },
-        },
-      });
-    }
-    try {
-      fc.assert(
-        fc.property(fc.array(fc.constantFrom(...actions), { maxLength: 24 }), (tail) => {
-          let raw: unknown = empty;
-          let bad = false;
-          let editing = false;
-          let touched = false;
-          let choices = ['', '5.50', '10'];
-          host.options.set(choices);
-          host.node.set(createForm(field<unknown>(empty)));
-          draw();
-          for (const action of [...prefix, ...tail]) {
-            const current = host.node();
-            switch (action) {
-              case 'input':
-              case 'clear':
-              case 'bad':
-                if (action === 'bad' && !partial) continue;
-                if (box) input.checked = action === 'input';
-                else control.value = action === 'input' ? (select ? choices[1]! : String(value)) : '';
-                editing = bad = validity.badInput = action === 'bad';
-                if (bad) raw = NaN;
-                else if (box) raw = input.checked;
-                else if (!control.value) raw = empty;
-                else raw = number || rate ? Number(control.value) : control.value;
-                enter(control);
-                break;
-              case 'silent':
-              case 'erase':
-                if (!partial || input.value !== '' || (action === 'erase' && !bad)) continue;
-                input.value = '';
-                bad = validity.badInput = action === 'silent';
-                break;
-              case 'blur':
-              case 'Enter':
-              case 'Shift':
-              case 'Control':
-              case 'Alt':
-              case 'Meta':
-              case 'Tab':
-                if (action === 'blur') control.dispatchEvent(new window.Event('blur'));
-                else
-                  control.dispatchEvent(
-                    new window.KeyboardEvent('keydown', {
-                      key: action === 'Tab' ? 'Tab' : 'Enter',
-                      shiftKey: action === 'Shift',
-                      ctrlKey: action === 'Control',
-                      altKey: action === 'Alt',
-                      metaKey: action === 'Meta',
-                    }),
-                  );
-                if (action !== 'Tab') {
-                  touched = true;
-                  if (bad || editing) raw = bad ? NaN : empty;
-                  editing = bad;
-                }
-                break;
-              case 'set':
-              case 'zero':
-              case 'reset': {
-                if (action === 'zero' && !rate) continue;
-                const next = action === 'zero' ? 0 : action === 'set' ? value : empty;
-                if (!Object.is(raw, next)) editing = bad = false;
-                raw = next;
-                if (action !== 'reset') current.set(raw);
-                else {
-                  current.reset(raw);
-                  touched = false;
-                }
-                break;
-              }
-              case 'resetBeforeEnter':
-              case 'replaceBeforeEnter':
-                if (!partial) continue;
-                raw = action === 'resetBeforeEnter' ? empty : value;
-                if (action === 'resetBeforeEnter') {
-                  if (Object.is(current.raw.get(), raw)) continue;
-                  current.reset(raw);
-                } else host.node.set(createForm(field<unknown>(raw)));
-                editing = bad = false;
-                touched = true;
-                control.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter' }));
-                break;
-              case 'replace':
-              case 'unreadable':
-                if (action === 'unreadable' && !partial) continue;
-                editing = bad = touched = false;
-                raw = action === 'replace' ? value : NaN;
-                host.node.set(createForm(field<unknown>(raw)));
-                break;
-              case 'options':
-              case 'restore':
-                choices = action === 'options' ? ['', '10', '20'] : ['', '5.50', '5.5', '0.00'];
-                host.options.set(choices);
-                break;
-              case 'render':
-                host.id.update((id) => id + 'x');
-                break;
-            }
-            assert.equal(host.node().raw.get(), raw, action);
-            assert.equal(host.node().touched.get(), touched, action);
-            draw();
-            assert.equal(host.node().raw.get(), raw, action);
-            if (select) {
-              const match = choices.indexOf(String(raw));
-              const index = match >= 0 || !rate ? match : choices.findIndex((x) => x !== '' && Number(x) === raw);
-              assert.equal(select.selectedIndex, index, action);
-            } else if (box) assert.equal(input.checked, raw, action);
-            else {
-              assert.equal(validity.badInput, bad, action);
-              assert.equal(input.value, bad || Number.isNaN(raw) ? '' : String(raw ?? ''), action);
-            }
-          }
-        }),
-        { numRuns: 25 },
-      );
-    } finally {
-      destroy();
-    }
-  });
-}
+checkEvents((kind) => {
+  const { host, control, show, draw, destroy } = render(kind);
+  return {
+    get node() {
+      return host.node();
+    },
+    set node(node: Node) {
+      host.node.set(node);
+    },
+    set options(choices: string[]) {
+      host.options.set(choices);
+    },
+    control,
+    show,
+    draw,
+    destroy,
+    replaceBeforeEnter: host.node.set,
+    redraw: () => host.id.update((id) => id + 'x'),
+  };
+});
 
 test('only the signals read by the description and errors cause another read', () => {
   const { host, input, draw, destroy } = render();

@@ -1,12 +1,4 @@
-import {
-  afterEveryRender,
-  afterRenderEffect,
-  ChangeDetectorRef,
-  DestroyRef,
-  effect,
-  inject,
-  Renderer2,
-} from '@angular/core';
+import { afterEveryRender, afterRenderEffect, ChangeDetectorRef, effect, inject, Renderer2 } from '@angular/core';
 import type { Issue } from '@yaltaan/core/issue';
 import type { FieldNode } from '@yaltaan/form';
 
@@ -56,26 +48,45 @@ export function bindField(
   options: BindFieldOptions,
 ): void {
   const renderer = inject(Renderer2);
-  const destroy = inject(DestroyRef);
   const view = inject(ChangeDetectorRef);
-  const select = 'options' in element ? element : undefined;
-  const input = element as HTMLInputElement;
+  const select = 'options' in element;
+
   const read = (): string | number | boolean | null => {
     const { type, value } = element;
-    if (type === 'checkbox') return input.checked;
-    if (type === 'number') return value === '' ? null : input.valueAsNumber;
-    return select && options.numeric && value !== '' ? Number(value) : value;
+    if (type === 'checkbox') return (element as HTMLInputElement).checked;
+    if (type === 'number') return value === '' ? null : (element as HTMLInputElement).valueAsNumber;
+    return value && select && options.numeric ? Number(value) : value;
   };
   let active: ReturnType<typeof node>;
-  let pending: 'clear' | 'render' | undefined;
-  let editing = false;
-  const refresh = (next: 'clear' | 'render' = element.validity.badInput ? 'clear' : 'render'): void => {
-    if (!pending) view.markForCheck();
-    pending = next;
+  // Undefined when current. A pending write must discard an unreadable edit if its node moved on.
+  let clear: boolean | undefined;
+  let editing: boolean;
+  let choice: number | undefined;
+  const badInput = () => element.validity.badInput;
+  const refresh = (): void => {
+    if (clear === undefined) view.markForCheck();
+    editing &&= Number.isNaN(active.raw.get());
+    clear = !editing && badInput();
+  };
+  const enter = (): void => {
+    editing = badInput();
+    if (select) choice = element.selectedIndex;
+    node().set(editing ? NaN : read());
+    // Even when a batch or a listener restored the old value before the render.
+    refresh();
+  };
+  const leave = (): void => {
+    const field = node();
+    // An old editor can still report bad input between a reset or replacement and the next render.
+    if (field === active && !clear && (editing ? Number.isNaN(field.raw.get()) : badInput())) {
+      enter();
+    }
+    field.touch();
   };
   effect((cleanup) => {
     active = node();
-    pending = 'render';
+    choice = undefined;
+    clear = false;
     editing = false;
     cleanup(active.raw.subscribe(refresh));
     const mark = (): void => {
@@ -83,53 +94,41 @@ export function bindField(
     };
     cleanup(active.required.subscribe(mark));
     mark();
-  });
 
-  const enter = (): void => {
-    editing = element.validity.badInput;
-    node().set(editing ? NaN : read());
-    // Even when a batch or a listener restored the old value before the render.
-    refresh('render');
-  };
-  const leave = (): void => {
-    const field = node();
-    // An old editor can still report bad input between a reset or replacement and the next render.
-    if (
-      field === active &&
-      pending !== 'clear' &&
-      (editing ? Number.isNaN(field.raw.get()) : element.validity.badInput)
-    ) {
-      enter();
+    cleanup(renderer.listen(element, 'input', enter));
+    if (select) {
+      cleanup(
+        renderer.listen(element, 'change', () => {
+          if (element.selectedIndex !== choice) enter();
+          choice = undefined;
+        }),
+      );
     }
-    field.touch();
-  };
-  destroy.onDestroy(renderer.listen(element, 'input', enter));
-  destroy.onDestroy(renderer.listen(element, 'blur', leave));
-  destroy.onDestroy(
-    renderer.listen(element, 'keydown', (event: KeyboardEvent) => {
-      if (event.key === 'Enter') leave();
-    }),
-  );
-
+    cleanup(renderer.listen(element, 'blur', leave));
+    cleanup(
+      renderer.listen(element, 'keydown', (event: KeyboardEvent) => {
+        if (event.key === 'Enter') leave();
+      }),
+    );
+  });
   afterEveryRender({
     write: () => {
       // Angular may reuse an option at the same index with a different value.
-      if (!pending && !select) return;
-      pending = undefined;
+      if (clear === undefined && !select) return;
+      clear = undefined;
       const raw = active.raw.get();
       if (select && options.numeric && typeof raw === 'number') {
-        const index = numericChoice(select.options, raw);
-        if (select.selectedIndex !== index) select.selectedIndex = index;
+        const index = numericChoice(element.options, raw);
+        if (element.selectedIndex !== index) element.selectedIndex = index;
       } else if (element.type === 'checkbox') {
-        input.checked = raw === true;
+        (element as HTMLInputElement).checked = raw === true;
       } else if (Number.isNaN(raw)) {
         if (!editing) element.value = '';
-      } else {
-        editing = false;
-        if (read() !== raw || (select ? select.selectedIndex < 0 : element.validity.badInput)) {
-          element.value = String(raw ?? '');
-        }
+      } else if ((select ? element.selectedIndex < 0 : badInput()) || read() !== raw) {
+        element.value = String(raw ?? '');
       }
+      // A render can fall between input and its matching change.
+      if (choice !== undefined) choice = (element as HTMLSelectElement).selectedIndex;
     },
   });
   // A change of description or requiredness must not erase a date edited without an input event.

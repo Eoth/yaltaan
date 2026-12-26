@@ -29,7 +29,7 @@ Outillage de développement (empreinte installée, à ne laisser croître que pa
 
 Une version utilisable d'abord (décision du 2026-10-23, §3) : la 0.1.0 livre `@yaltaan/core`, les utilitaires que les équipes recodent, sur les contrats de §5 d'`ARCHITECTURE.md` ; la 0.2.0 ajoute schéma et règles, validés sur le formulaire pilote ; la 0.3.0 le formulaire et Angular. L'outillage qui reste attend d'être utile. Ces versions sont des jalons de travail : **rien n'est publié avant la v1** (décision du 2026-11-02, §3). Les contrats sont gelés depuis le pilote (T2.7 a, ADR 0052). Une itération peut prendre deux tickets S ou M d'un même domaine.
 
-**Avancement** : 137 étapes closes sur 151 ; prochaine : T0.35 ; premiers tickets que rien ne retient : T6.2, T6.3, T6.7.
+**Avancement** : 138 étapes closes sur 151 ; prochaine : T0.35 ; premiers tickets que rien ne retient : T6.2, T6.3, T6.7.
 
 | # | Lot | Tickets, dans l'ordre | Avancement | Sortie |
 |---|---|---|---|---|
@@ -42,7 +42,7 @@ Une version utilisable d'abord (décision du 2026-10-23, §3) : la 0.1.0 livre `
 | 7 | 3 — Données (suite) | T3.13, T3.3 c, T3.10, T3.11, T3.12 a, b, T3.14, T3.15, T3.6 a, b, c, T3.7 a, b, c, T3.8, T3.9 | 15 / 16 clos ; prochain : T3.7 c | Modules `@experimental`. |
 | 8 | 4 — Temporal (suite) | T4.4, T4.8 | 2 / 2 clos, terminé | Codecs des types Temporal, après T5.2 ; second polyfill. |
 | 9 | 5 — Schéma et règles complets | T5.1 a, b, T5.2, T5.3, T5.4, T5.5, T5.6, T5.7, T5.8, T5.9 | 10 / 10 clos, terminé | Interopérabilité Standard Schema vérifiée avec au moins deux moteurs tiers. |
-| 10 | 6 — Formulaire complet (gardé, ADR 0102) | T6.4, T6.5 a, b, T6.1, T6.2, T6.3, T6.6, T6.7, T6.8, T6.9, T6.10, T6.11 | 7 / 12 clos ; prochain : T6.2 | Second projet pilote. |
+| 10 | 6 — Formulaire complet (gardé, ADR 0102) | T6.4, T6.5 a, b, T6.1, T6.2, T6.3, T6.6, T6.7, T6.8, T6.9, T6.10, T6.11 | 8 / 12 clos ; prochain : T6.2 | Second projet pilote. |
 | 11 | 7 — Durcissement | T0.11, T0.12, T7.1, T7.2, T7.3, T7.6, T1.8, T7.4 a, b, c, d, e, f, g, h, i, j, k, T7.5, T0.23 | 13 / 20 clos ; prochain : T7.4 e | 1.0 = uniquement des modules `@stable`. |
 
 `core/async` et `core/cache` (`ARCHITECTURE.md` §7.6, §7.7) n'avaient pas de phase : ils entrent au lot 3 (T3.7, T3.8). La validation asynchrone du formulaire n'en a pas eu besoin (T2.4 c, ADR 0045 : un délai qui respecte le signal suffit à attendre) : T3.7 a reste au lot 3.
@@ -180,13 +180,6 @@ Une décision de produit (nom, licence, API publique, contrat transverse, exclus
 - **Où** : `packages/form/src/array.ts`.
 - **Accepté si** : loi du modèle naïf où le `dirty` d'un tableau ne voit aucun champ laissé de côté, écrite en règle sur l'état ; tas d'une ligne de cinq champs mesuré avant et après.
 - **Taille** S · **Prio** P2 · **Dépend de** T2.7 b (go)
-
-#### T6.10 — Pont React : câbler un champ sans le recopier
-- **Pourquoi** : les deux pages React (T6.5) écrivent chacune comment une saisie lit et écrit un nœud, montre ses bornes et désigne ses issues, et redisent dans le balisage la condition qui cache un champ ; le pont lit les nœuds, il ne relie pas une saisie (ADR 0118).
-- **Faire** : une liaison facultative, importée à part, sans balisage imposé, avec les règles de `bindField` d'Angular (T6.8) pour une saisie partielle, une entrée illisible et la perte du focus ; ou écrire pourquoi non.
-- **Où** : `packages/react/`, `examples/pilot-react/`, `examples/second-pilot/`.
-- **Accepté si** : moins de lignes sur les deux formulaires, scénarios verts, budgets tenus.
-- **Taille** M · **Prio** P2 · **Dépend de** T6.8
 
 #### T6.11 — Un brouillon dont deux éléments ont la même clé se refuse, il ne lève pas
 - **Pourquoi** : `reset` d'une liste à identité lève une exception quand deux éléments portent la même clé ; un brouillon relu d'un stockage est une entrée non fiable, que la page de la note de frais contrôle elle-même avant d'ouvrir le formulaire (ADR 0118).
@@ -375,3 +368,4 @@ Une ligne par ticket : `identifiant — commit — résultat mesuré — itérat
 | T5.4 | `feat(schema): compose, bound, invert, version and refine schemas` | ADR 0096 accepté : `refineAsync` et `parseAsync`, qu'un `AbortSignal` arrête ; le contexte est passé à chaque lecture, jamais global. `parse` refuse un schéma asynchrone à la compilation et à l'exécution. L'ordre des réponses est tiré par l'ordonnanceur de fast-check. | 1,5 (M) |
 | T5.5 | `feat(schema): compose, bound, invert, version and refine schemas` | ADR 0093 accepté : profondeur, clés, éléments et issues ont une limite finie par lecture, réglable, et la limite atteinte donne une issue à code stable. Un accesseur ou un proxy qui lève donne `schema.unreadable`. Une liste qui dépasse son `maxLength` ne lit pas ses éléments. Fuzz quotidien des lecteurs. | 1 (S) |
 | T4.4 | `feat(temporal): add reversible schema fields for the eight Temporal types` | ADR 0106 accepté : `temporalCodec`, dans `@yaltaan/temporal/schema`, relie les huit types de Temporal à un texte, dans les deux sens. L'application passe les fonctions du schéma : `temporal` ne dépend pas de `schema`, et l'entrée principale ne change pas d'un octet. Aller-retour exact par lois sur les huit types, 96 fautes plantées, aucune manquée. | 0,5 (S) |
+| T6.10 | `feat(react): connect a native control to a field` | ADR 0119 accepté : `useInput`, importé à part de `@yaltaan/react/input`, rend les attributs qui relient une saisie, une case ou une liste à choix unique à un champ, avec les règles de `bindField` et aucun balisage imposé. Les deux pages React perdent 27 et 28 lignes. Une table d'événements commune, 25 débuts de saisie et leurs suites tirées, jugée par le DOM, Chromium, React et Angular : elle a trouvé cinq défauts, dont trois aussi dans `bindField` (remise à zéro oubliée, liste écrite deux fois, choix par `change` seul ignoré), corrigés des deux côtés. `useInput` pèse 869 / 798 octets, les trois fonctions du pont 1 333 sous 1 500. | 1 (M) |
