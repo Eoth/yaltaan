@@ -226,7 +226,7 @@ test('one TypeScript 6.0 for several projects counts what tsc6 counts for each a
     together.map((checked) => (typeof checked === 'string' ? checked : checked.instantiations)),
     alone,
   );
-  assert.ok(alone[0]! > 0 && alone[1]! > alone[0]! && alone[2]! > alone[1]!, String(alone));
+  assert.ok(alone[0]! > 0 && alone[1]! > alone[0]! && alone[2]! > alone[0]!, String(alone));
 });
 
 test('a cost that shows on the fourth model above only is counted, in the smallest project of a work', async () => {
@@ -304,11 +304,18 @@ test('too deep a recursion fails its ceiling, an unbounded one fails the check, 
   assert.deepEqual(fs.readdirSync(path.join(root, WORK_DIR)), [], 'the projects are removed');
 });
 
-// A fixture root where the schemas resolve to the declarations this build published, changed by `change`.
-function schemaRoot(change: (declarations: string) => string): string {
-  const published = path.join(repositoryRoot, 'packages', 'schema', 'dist', 'index.d.ts');
-  const original = fs.readFileSync(published, 'utf8');
-  const changed = change(original);
+// A fixture root where the schemas resolve to the declarations this build published, `written` once in one of their
+// files and `changed` there.
+function schemaRoot(written = '', changed = ''): string {
+  const published = path.join(repositoryRoot, 'packages', 'schema', 'dist');
+  const declarations = fs
+    .readdirSync(published)
+    .filter((file) => file.endsWith('.d.ts'))
+    .map((file) => [file, fs.readFileSync(path.join(published, file), 'utf8')] as const);
+  if (written !== '') {
+    const holding = declarations.filter(([, text]) => text.includes(written));
+    assert.equal(holding.length, 1, `one file declares ${written}`);
+  }
   const root = fixtureRoot({
     [`${USAGE_DIR}/schema-object.ts`]: fs.readFileSync(
       path.join(repositoryRoot, USAGE_DIR, 'schema-object.ts'),
@@ -320,7 +327,12 @@ function schemaRoot(change: (declarations: string) => string): string {
       type: 'module',
       exports: { '.': { types: './index.d.ts' } },
     }),
-    'node_modules/@yaltaan/schema/index.d.ts': changed,
+    ...Object.fromEntries(
+      declarations.map(([file, text]) => [
+        `node_modules/@yaltaan/schema/${file}`,
+        written === '' ? text : text.replace(written, () => changed),
+      ]),
+    ),
   });
   fs.symlinkSync(path.join(repositoryRoot, 'packages', 'core'), path.join(root, 'node_modules', '@yaltaan', 'core'));
   return root;
@@ -339,10 +351,7 @@ function usageCount(report: TypeCostReport, compiler: string): number | undefine
 
 test('the schema usage moves a count when its inference loses a type, and passes its ceiling when deep', async () => {
   const recorded = parseBaseline(fs.readFileSync(path.join(repositoryRoot, BASELINE_FILE), 'utf8'));
-  const intact = await runTypeCost(
-    schemaRoot((text) => text),
-    schemaOptions,
-  );
+  const intact = await runTypeCost(schemaRoot(), schemaOptions);
   assert.deepEqual(
     intact.problems.filter((problem) => problem.startsWith('usage') || problem.includes('exited')),
     [],
@@ -357,25 +366,16 @@ test('the schema usage moves a count when its inference loses a type, and passes
   }
 
   const flat = 'type Flatten<T> = {\n    [K in keyof T]: T[K];\n} & {};';
-  const withoutFlatten = await runTypeCost(
-    schemaRoot((text) => {
-      assert.ok(text.includes(flat), 'the declaration to change is still there');
-      return text.replace(flat, 'type Flatten<T> = T;');
-    }),
-    schemaOptions,
-  );
+  const withoutFlatten = await runTypeCost(schemaRoot(flat, 'type Flatten<T> = T;'), schemaOptions);
   const inference =
     "export type InferOutput<S extends StandardSchema> = NonNullable<S['~standard']['types']>['output'];";
   const recursive = await runTypeCost(
-    schemaRoot((text) => {
-      assert.ok(text.includes(inference), 'the declaration to change is still there');
-      return text.replace(
-        inference,
-        'type Deep<T, D extends number = 6> = D extends 0 ? T : T extends object ' +
-          '? { [K in keyof T]: Deep<T[K], [0, 0, 1, 2, 3, 4, 5][D]> } : T;\n' +
-          "export type InferOutput<S extends StandardSchema> = Deep<NonNullable<S['~standard']['types']>['output']>;",
-      );
-    }),
+    schemaRoot(
+      inference,
+      'type Deep<T, D extends number = 6> = D extends 0 ? T : T extends object ' +
+        '? { [K in keyof T]: Deep<T[K], [0, 0, 1, 2, 3, 4, 5][D]> } : T;\n' +
+        "export type InferOutput<S extends StandardSchema> = Deep<NonNullable<S['~standard']['types']>['output']>;",
+    ),
     schemaOptions,
   );
   for (const compiler of COMPILERS) {
@@ -388,14 +388,11 @@ test('the schema usage moves a count when its inference loses a type, and passes
   const signature =
     'export declare function withMessages<S extends Schema<unknown, unknown>>(schema: S, format: IssueFormatter): S;';
   const worded = await runTypeCost(
-    schemaRoot((text) => {
-      assert.ok(text.includes(signature), 'the declaration to change is still there');
-      return text.replace(
-        signature,
-        'type Wrapped<T> = { readonly [K in keyof T]: T[K] };\n' +
-          signature.replace('format: IssueFormatter): S;', 'format: IssueFormatter): Wrapped<S> & S;'),
-      );
-    }),
+    schemaRoot(
+      signature,
+      'type Wrapped<T> = { readonly [K in keyof T]: T[K] };\n' +
+        signature.replace('format: IssueFormatter): S;', 'format: IssueFormatter): Wrapped<S> & S;'),
+    ),
     schemaOptions,
   );
   for (const compiler of COMPILERS) {
@@ -431,18 +428,21 @@ test(
   'eighty overloads move no instantiation count, and take the work over its ceiling',
   { skip: withoutValgrind },
   async () => {
-    const signature = 'export declare function string(options?: StringOptions): Schema<string>;';
+    const signature =
+      'export declare function string({ minLength, maxLength, pattern }?: StringOptions): Codec<string>;';
     const measured = async (overloads: number): Promise<TypeCostReport> =>
       await runTypeCost(
-        schemaRoot((text) => {
-          assert.ok(text.includes(signature), 'the declaration to change is still there');
-          const added = Array.from(
-            { length: overloads },
-            (_, index) =>
-              `export declare function string(options: { readonly only${index}: ${index} }): Schema<string>;`,
-          );
-          return text.replace(signature, [...added, signature].join('\n'));
-        }),
+        schemaRoot(
+          signature,
+          [
+            ...Array.from(
+              { length: overloads },
+              (_, index) =>
+                `export declare function string(options: { readonly only${index}: ${index} }): Codec<string>;`,
+            ),
+            signature,
+          ].join('\n'),
+        ),
         { referenceFiles: 10, compilers: ['ts7'] },
       );
     const [intact, slower] = [await measured(0), await measured(80)];

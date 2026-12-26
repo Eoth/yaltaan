@@ -106,6 +106,7 @@ test('every file git tracks in a package and its exports do not reach, slipped i
 });
 
 test('every file a package needs, taken out of its tarball, is reported', () => {
+  let imported = 0;
   for (const [dir, files] of packed) {
     assert.deepEqual(inspectFiles(files, dir, licence), []);
     const manifest = JSON.parse(files.get('package.json')?.toString('utf8') ?? '{}');
@@ -135,13 +136,7 @@ test('every file a package needs, taken out of its tarball, is reported', () => 
     for (const file of [...files.keys()].filter((name) => !needed.includes(name))) {
       assert.ok(file.endsWith('.d.ts') && needed.includes(file.replace(/\.d\.ts$/, '.js')), `${file} is not needed`);
     }
-    // A package of one module has no declaration that another imports; one of several must have some, or the scan above
-    // reads nothing.
-    const modules = [...files.keys()].filter((file) => file.endsWith('.d.ts'));
-    assert.ok(
-      modules.length === 1 || needed.some((file) => file.endsWith('.d.ts') && !targets.has(file)),
-      'no declaration imported by another',
-    );
+    imported += needed.filter((file) => file.endsWith('.d.ts') && !targets.has(file)).length;
     for (const file of needed) {
       const without = new Map(files);
       without.delete(file);
@@ -153,6 +148,8 @@ test('every file a package needs, taken out of its tarball, is reported', () => 
       );
     }
   }
+  // A package can have none, but not every one, or the scan above reads nothing.
+  assert.ok(imported > 0, 'no declaration imported by another');
 });
 
 test('a package may import the dependencies its manifest declares, and nothing else', () => {

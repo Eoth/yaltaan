@@ -375,7 +375,8 @@ test('the graph is read from the architecture document, transitively', () => {
 test('the subpaths are read under the package that has them, on as many lines as it takes', () => {
   const named = parseNamedSubpaths(ARCHITECTURE);
   assert.ok(named.get('@yaltaan/core')?.has('./issue'));
-  assert.deepEqual([...(named.get('@yaltaan/form') ?? ['absent'])], []);
+  assert.deepEqual([...named.get('@yaltaan/form')!], ['./draft']);
+  assert.deepEqual([...named.get('@yaltaan/rules')!], []);
   const markdown = [
     '## 6. Packages',
     '```text',
