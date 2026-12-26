@@ -132,6 +132,56 @@ form.dirty.get(); // → false
 form.submitted.get(); // → false
 ```
 
+## Recipe: check one step of a multi-step form
+
+Keep one form. The first step here covers two paths, `['company']` and `['address']`. The contact comes later. Select the nodes at those paths. Each node's `parsed` already accounts for issues on that branch, including its descendants. Reading `company.issues` alone would miss an error on `company.children.name`.
+
+```ts
+import { createForm, field, group } from '@yaltaan/form';
+import { string } from '@yaltaan/schema';
+
+const required = field('', { schema: string({ minLength: 1 }) });
+const form = createForm(group({
+  company: group({ name: required }),
+  address: group({ city: required }),
+  contact: required,
+}));
+const { company, address, contact } = form.children;
+const step = [company, address];
+
+function next() {
+  form.graph.batch(() => step.forEach(part => part.touch()));
+  return step.every(part => part.parsed.get().ok);
+}
+
+function errors() {
+  return step.flatMap(part => {
+    const result = part.parsed.get();
+    return result.ok ? [] : result.error.filter(issue => issue.severity !== 'warning');
+  });
+}
+
+next(); // → false
+errors().map(issue => issue.path); // → [['company', 'name'], ['address', 'city']]
+address.children.city.touched.get(); // → true
+contact.touched.get(); // → false
+form.submitted.get(); // → false
+company.children.name.set('Acme');
+next(); // → false
+errors().map(issue => issue.path); // → [['address', 'city']]
+address.children.city.set('Lyon');
+next(); // → true
+form.submit().ok; // → false
+contact.set('Ada');
+form.submit().ok; // → true
+```
+
+**Next** touches the whole step first because `every` stops at the first failure. A warning does not block progress. A pending check that can affect this step does, even when `errors()` is empty. Try again once it settles. For a summary, choose non-overlapping branches so each error appears once. Show warnings beside their fields through `issues`.
+
+Choose branches that stay in the submission. A hidden or disabled field or an empty optional group can have `parsed.get().ok === false` solely because it is omitted. If the step must select such nodes directly, use `!step.some(part => part.pending.get()) && errors().length === 0` for the return value of `next`. To hide other screens, change the view. The form's `hidden` option would exclude their values.
+
+Keep track of checked steps in the page so you can also show errors on empty lists and newly added rows. Clear that record on reset. A rule that reads one step and marks another counts where the issue lands. **Submit** checks the whole form again, including earlier steps and errors placed at the root.
+
 ## Disabled, hidden, read only, and sub-forms left empty
 
 Three conditions, each written `{ reads, when }` with the paths it reads from the root of the form, hold on a node and on everything below it:
@@ -140,7 +190,7 @@ Three conditions, each written `{ reads, when }` with the paths it reads from th
 - `hidden`: the input is not shown. The form treats it as a disabled one: a value the user cannot see is neither sent nor checked.
 - `readonly`: the input is shown and cannot be changed. It is submitted, so it is checked.
 
-None of the three shows `touched`, since the user cannot act on it; `dirty` follows what is submitted, so a read-only node shows it and a disabled or hidden one does not. Every check that remains reads what the form submits: a rule finds a hidden field blank, the schema of a group finds `undefined` where a child is left out, so that schema says it is `optional`. No issue is hidden: a rule that requires a hidden field shows its issue on that field, and the submission waits.
+None of the three shows `touched`, since the user cannot act on it; `dirty` stays visible on a read-only node. A hidden or disabled field stays clean but can still make an array dirty. Every check that remains reads what the form submits: a rule finds a hidden field blank, the schema of a group finds `undefined` where a child is left out, so that schema says it is `optional`. No issue is hidden: a rule that requires a hidden field shows its issue on that field, and the submission waits.
 
 For an optional section, put `optional: true` on its group. The form leaves it out while every field is blank (`undefined`, `null`, `''` or an empty array) and every list has no items. Enter one value to enable the section's checks. Both `false` and `0` count as values.
 
@@ -200,10 +250,27 @@ contacts.raw.get(); // → [{ email: '' }, { email: 'grace@example.org' }]
 
 - `insert(index, raw?)` builds an item from `raw`, or from the initial value of the element, and returns it; `remove(item)` and `move(item, index)` return whether the item was there. An index out of range throws a `RangeError`, a value that does not fit the element a `TypeError`: nothing is written.
 - `set(list)` keeps the items by position, or with `identity` the item that holds the key of each value; a value left builds an item, an item left is removed. `reset()` gives back the items of the last reset, in their order.
-- `dirty` compares the raw value of the list with its initial one: a row moved makes it dirty, moved back it is not.
+- `dirty` compares the length and raw values with the initial list at the same positions. This includes hidden and disabled fields and omitted optional groups.
 - A schema of the list names an item by its index in the value it read: the issue goes to that item, its index replaced by the item's `{ key }`. A schema of the element, on each item, is not asked again when the item moves.
 - A condition inside an item reads a field of the same item through `anyElement` of `@yaltaan/rules`, the segment `{ key: undefined }`: `{ reads: [['contacts', anyElement, 'primary']], when: (primary) => primary === true }`. TypeScript checks the constant faster than the segment written inline.
 - An array holds at most `maxLength` items, 1,000 by default, and one write reads at most `maxItems` items of the whole form, 10,000 by default (an option of `createForm`): past either, the write throws a `RangeError` and writes nothing.
+
+To track only active fields in fixed rows, read the groups’ `dirty` flags. Keep the same rows in the same order, with no nested lists or partial resets. Each row compares fields with their own initial values.
+
+```ts
+import { array, createForm, field, group } from '@yaltaan/form';
+
+const price = field(0, { disabled: { reads: [['locked']], when: Boolean } });
+const lines = array(group({ price }), { initial: [{ price: 10 }] });
+const { locked, rows } = createForm(group({ locked: field(true), rows: lines })).children;
+const items = rows.items.get();
+const changed = () => items.some(row => row.dirty.get());
+items[0]!.children.price.set(12);
+rows.dirty.get(); // → true
+changed(); // → false
+locked.set(false);
+changed(); // → true
+```
 
 If `insert` throws `TypeError` with `identity`, supply a row with a nonblank key that no other row uses. A blank initial key makes `insert(index)` fail. Use `insert(index, raw)` to provide the key.
 
@@ -296,6 +363,8 @@ login.issues.get().map((issue) => issue.params?.['message']); // → ['This name
 ```
 
 A promise that rejects, a server that cannot be reached for instance, places `form.validation_failed` on the node, with the reason as `cause`: the parsed value is not `ok`, and the form has an issue to show. So does a schema that fails without an issue.
+
+A foreign Standard Schema can return a result directly or through a promise. When `issues` is missing or falsy, the result must contain `value`. For example, `{ value: 'a', issues: null }` succeeds. Even `{ value: undefined }` supplies a value, but JSON drops that property. A reply such as `{}` or `{ error: 'down' }` gives `form.validation_failed` with the reply as its cause.
 
 An issue of another engine has the code `issue.external`, with its message in `params.message`; a schema of `@yaltaan/schema` keeps its own codes and data, for your formatter.
 
@@ -465,12 +534,12 @@ placeIssues(rows, [{ code: 'app.bad_a', path: [0] }]);
 rows.items.get()[0]!.issues.get(); // → []
 ```
 
-The form reads only `code`, `path`, `params`, `severity` and `cause` from each issue, once per occurrence. Getters on the prototype count. Put additional data in `params`. This also applies to validators, rules and native schemas. Each local answer may contain up to 1,000,000 issues and 1,000,000 path segments in total. Reading a larger answer throws a `RangeError`. For an asynchronous check the form reports it as `form.validation_failed` with that error in `cause`.
+The form reads only `code`, `path`, `params`, `severity` and `cause` from each issue, once per occurrence. Getters on the prototype count. Put additional data in `params`. This also applies to validators, rules and native schemas. For a foreign Standard Schema the form reads `message` and the optional path, keeping the original issue as its cause. It reads paths by index and compares causes by identity. If reading a validation result throws, the field receives `form.validation_failed` with the exception as its cause. Each local answer may contain up to 1,000,000 issues and 1,000,000 path segments in total. Reading a larger answer throws a `RangeError`. For an asynchronous check the form reports it as `form.validation_failed` with that error in `cause`.
 
 - **Paths** start at the root: `{ key }` names an item by its business key with `identity`, or by the key the form gave it (`item.key`) without; a number names an item among those the array submits. Of the `{ key, index }` that a rule run by the server gives, the key counts first with `identity`, since the user may have moved the rows meanwhile, and the index alone without. A path that names no node puts its issue on the deepest node it names, the rest of the path kept, so that nothing the server says is lost.
 - **When an issue goes**: the first time the issues of its node are read or watched after what the node submits changed (`Object.is`; a node hidden or disabled, or under one, submits nothing). A value typed, then set back within one batch or before anything read the issues, keeps it, as Angular's `linkedSignal` does. `placeIssues(form, [])` drops them all.
 - **A warning** (`severity: 'warning'`) is shown and holds nothing back. An answer that is not about the values, a server that could not be reached, is shown beside the form or placed as a warning, so that the user can send again.
-- **One submission at a time.** A failed validation keeps the snapshot. The next successful `submitWithSnapshot(form)` replaces it. A successful `form.submit()` clears it. A root `reset` clears it too. Without a snapshot, `placeIssues` reads the current form. Ignore replies to older or abandoned requests.
+- **One submission at a time.** A failed validation keeps the snapshot. The next successful `submitWithSnapshot(form)` replaces it. A successful `form.submit()` clears it. A root `reset` clears it too. Without a snapshot, `placeIssues` captures the current form before reading the reply. Ignore replies to older or abandoned requests.
 - **Values compared.** Paths describe schema inputs. Replace field objects instead of modifying them in place. Comparison uses `Object.is` at receipt. A field restored in the meantime can receive its issue. A recomputed group may be a new object.
 - **Limits.** Above `maxItems` issues (10,000 by default) or 1,000,000 path segments in total, `placeIssues` throws a `RangeError` and keeps the previous issues.
 - **Order and validators**: these issues come after those of schemas, validators and rules on their node, and hold no validator back nor abort one.

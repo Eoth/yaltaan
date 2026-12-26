@@ -11,9 +11,10 @@ import { rewire } from '@yaltaan/core/reactive';
 import { ABSENT, check, locate, Node, now, readIssues, sourcesOf, under } from './node.ts';
 import type { Form, OutputOf, Spec } from './types.ts';
 
-function save(node: Node, inputs: Map<Node, unknown>): void {
-  inputs.set(node, node.judged.get());
+function save(node: Node, inputs = new Map<Node, unknown>()): Map<Node, unknown> {
+  inputs.set(node, now(node));
   for (const child of under(node)) save(child, inputs);
+  return inputs;
 }
 
 /**
@@ -36,36 +37,22 @@ export function submitWithSnapshot<S extends Spec>(form: Form<S>): Result<Output
   const root = form as unknown as Node;
   check(root instanceof Node && !root.parent, 'form is the root of a form');
   const result = form.submit();
-  if (result.ok) {
-    const inputs = new Map<Node, unknown>();
-    save(root, inputs);
-    root.shared.snapshot = {
-      read: (node) => inputs.get(node),
-      accepts: (node, value) => Object.is(value, inputs.get(node)) && !removed(node),
-    };
-  }
+  if (result.ok) root.shared.snapshot = save(root);
   return result;
-}
-
-function removed(node: Node): boolean {
-  for (let at: Node | undefined = node; at; at = at.parent) {
-    if (at.late.out) {
-      return true;
-    }
-  }
-  return false;
 }
 
 // Keep the snapshot out of the callbacks, since a warning can outlive the submission.
 // An old cleanup may run after a new answer has replaced this one.
-function follow(placed: Map<Node, Issue[]>, accepts?: (at: Node, value: unknown) => boolean): (node?: Node) => void {
+function follow(placed: Map<Node, Issue[]>, inputs: Map<Node, unknown>): (node?: Node) => void {
   const none = new Map<Node, Issue[]>();
   function release(at: Node): void {
     if (placed.delete(at)) rewire(at.issues, sourcesOf(at));
   }
   for (const at of placed.keys()) {
-    const heard = now(at);
-    if (accepts && !accepts(at, heard)) {
+    let up: Node | undefined = at;
+    while (up && !up.late.out) up = up.parent;
+    const heard = inputs.get(at);
+    if (up || !Object.is(heard, now(at))) {
       placed.delete(at);
       continue;
     }
@@ -94,7 +81,7 @@ function follow(placed: Map<Node, Issue[]>, accepts?: (at: Node, value: unknown)
  * Puts `issues`, what a server answered a submission of `form` with, on the nodes their paths name from the root, in
  * place of those a previous call put. With a snapshot from `submitWithSnapshot(form)`, read paths in the saved
  * submission and skip issues whose node has left the form or submits a different value (`Object.is`). Without one,
- * read paths in the current submission. Each issue goes on the deepest included node its path names,
+ * capture the current tree before reading the reply. Each issue goes on the deepest included node its path names,
  * through a child's own key, and an item's index among the items its array submits or its `{ key }`, the key its value
  * holds at `identity` (the form's key without `identity`), replaced by the item's own `{ key }`; of a `{ key, index }`,
  * the index names the item when its value holds the key, or without `identity`; the rest of the path
@@ -130,19 +117,19 @@ export function placeIssues<S extends Spec>(form: Form<S>, issues: readonly Issu
   const root = form as unknown as Node;
   check(root instanceof Node && !root.parent, 'form is the root of a form');
   const { shared, graph } = root;
-  const given = readIssues(issues, root.path, shared.maxItems);
+  const inputs = shared.snapshot ?? save(root);
+  const given = readIssues(issues, shared.maxItems);
+  if (given instanceof RangeError) throw given;
   check(given, 'expected issues with code and path');
-  const { snapshot } = shared;
-  const sent = snapshot?.read ?? now;
   const placed = new Map<Node, Issue[]>();
-  locate(root, given, sent(root), placed, undefined, (at) => {
-    while (at.parent && sent(at) === ABSENT) {
+  locate(root, given, inputs.get(root), placed, undefined, (at) => {
+    while (at.parent && inputs.get(at) === ABSENT) {
       at = at.parent;
     }
     return at;
   });
   graph.batch(() => {
     shared.drop?.();
-    shared.drop = follow(placed, snapshot?.accepts);
+    shared.drop = follow(placed, inputs);
   });
 }

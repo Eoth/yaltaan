@@ -132,6 +132,56 @@ form.dirty.get(); // → false
 form.submitted.get(); // → false
 ```
 
+## Recette : valider une seule étape
+
+Gardez le même formulaire d'une étape à l'autre. La première étape couvre ici deux chemins, `['company']` et `['address']`. Le contact vient ensuite. Sélectionnez les nœuds à ces chemins. Le `parsed` de chacun tient déjà compte des issues de sa branche, descendants compris. Lire seulement `company.issues` laisserait passer une erreur sur `company.children.name`.
+
+```ts
+import { createForm, field, group } from '@yaltaan/form';
+import { string } from '@yaltaan/schema';
+
+const required = field('', { schema: string({ minLength: 1 }) });
+const form = createForm(group({
+  company: group({ name: required }),
+  address: group({ city: required }),
+  contact: required,
+}));
+const { company, address, contact } = form.children;
+const step = [company, address];
+
+function next() {
+  form.graph.batch(() => step.forEach(part => part.touch()));
+  return step.every(part => part.parsed.get().ok);
+}
+
+function errors() {
+  return step.flatMap(part => {
+    const result = part.parsed.get();
+    return result.ok ? [] : result.error.filter(issue => issue.severity !== 'warning');
+  });
+}
+
+next(); // → false
+errors().map(issue => issue.path); // → [['company', 'name'], ['address', 'city']]
+address.children.city.touched.get(); // → true
+contact.touched.get(); // → false
+form.submitted.get(); // → false
+company.children.name.set('Acme');
+next(); // → false
+errors().map(issue => issue.path); // → [['address', 'city']]
+address.children.city.set('Lyon');
+next(); // → true
+form.submit().ok; // → false
+contact.set('Ada');
+form.submit().ok; // → true
+```
+
+**Suivant** appelle d'abord `touch()` sur toute l'étape car `every` s'arrête au premier échec. Un avertissement laisse passer. Une vérification en attente qui peut toucher cette étape bloque le passage, même si `errors()` est vide. Réessayez après la réponse. Pour un récapitulatif, choisissez des branches qui ne se recouvrent pas afin que chaque erreur apparaisse une seule fois. Affichez les avertissements près des champs avec `issues`.
+
+Choisissez des branches qui restent dans l'envoi. Un champ caché ou désactivé ou un groupe facultatif vide peut avoir `parsed.get().ok === false` du seul fait de son exclusion. Si l'étape doit sélectionner directement de tels nœuds, faites renvoyer à `next` la valeur de `!step.some(part => part.pending.get()) && errors().length === 0`. Pour masquer les autres écrans, agissez sur la vue. L'option `hidden` du formulaire exclurait leurs valeurs.
+
+Gardez dans la page la liste des étapes déjà vérifiées pour montrer aussi les erreurs des listes vides et des lignes ajoutées depuis. Videz cette liste à la remise à zéro. Une règle qui lit une étape et en marque une autre compte là où l'issue se pose. **Envoyer** vérifie de nouveau le formulaire entier, étapes précédentes et erreurs à la racine comprises.
+
 ## Désactivé, caché, en lecture seule, et sous-formulaires laissés vides
 
 Trois conditions, chacune écrite `{ reads, when }` avec les chemins qu'elle lit depuis la racine du formulaire, tiennent sur un nœud et sur tout ce qui est en dessous :
@@ -140,7 +190,7 @@ Trois conditions, chacune écrite `{ reads, when }` avec les chemins qu'elle lit
 - `hidden` : la saisie n'est pas montrée. Le formulaire la traite comme une saisie désactivée : une valeur que l'utilisateur ne voit pas n'est ni envoyée ni vérifiée.
 - `readonly` : la saisie est montrée et ne peut pas être changée. Elle est envoyée, donc vérifiée.
 
-Aucune des trois ne montre `touched`, puisque l'utilisateur ne peut pas agir dessus ; `dirty` suit ce qui est envoyé, si bien qu'un nœud en lecture seule le montre et qu'un nœud désactivé ou caché ne le montre pas. Tout contrôle qui reste lit ce que le formulaire envoie : une règle trouve vide un champ caché, le schéma d'un groupe trouve `undefined` là où un enfant est laissé de côté, et ce schéma le dit donc `optional`. Aucune issue n'est cachée : une règle qui exige un champ caché montre son issue sur ce champ, et l'envoi attend.
+Aucune des trois ne montre `touched`, puisque l'utilisateur ne peut pas agir dessus ; `dirty` reste visible sur un nœud en lecture seule. Un champ caché ou désactivé reste propre mais peut rendre une liste sale. Tout contrôle qui reste lit ce que le formulaire envoie : une règle trouve vide un champ caché, le schéma d'un groupe trouve `undefined` là où un enfant est laissé de côté, et ce schéma le dit donc `optional`. Aucune issue n'est cachée : une règle qui exige un champ caché montre son issue sur ce champ, et l'envoi attend.
 
 Pour une section facultative, mettez `optional: true` sur le groupe. Le formulaire l'écarte tant que tous les champs sont vides (`undefined`, `null`, `''` ou tableau vide) et que les listes n'ont aucun élément. Saisissez une valeur pour activer les contrôles de la section. `false` et `0` comptent comme des valeurs.
 
@@ -200,10 +250,27 @@ contacts.raw.get(); // → [{ email: '' }, { email: 'grace@example.org' }]
 
 - `insert(index, raw?)` construit un élément à partir de `raw`, ou de la valeur initiale de l'élément décrit, et le rend ; `remove(item)` et `move(item, index)` disent si l'élément était là. Un index hors limites lève une `RangeError`, une valeur qui ne va pas à l'élément une `TypeError` : rien n'est écrit.
 - `set(list)` garde les éléments par position, ou avec `identity` l'élément qui porte la clé de chaque valeur ; une valeur de reste construit un élément, un élément de reste est retiré. `reset()` rend les éléments de la dernière remise à zéro, dans leur ordre.
-- `dirty` compare la valeur brute de la liste à sa valeur initiale : une ligne déplacée la rend modifiée, remise en place elle ne l'est plus.
+- `dirty` compare la longueur et les valeurs brutes à celles de la liste initiale, aux mêmes positions. La comparaison inclut les champs cachés ou désactivés et les groupes facultatifs laissés de côté.
 - Un schéma de la liste nomme un élément par son index dans la valeur qu'il a lue : l'issue va à cet élément, son index remplacé par la `{ key }` de l'élément. Le schéma de l'élément, sur chaque élément, n'est pas interrogé de nouveau quand l'élément bouge.
 - Une condition dans un élément lit un champ du même élément par `anyElement` de `@yaltaan/rules`, le segment `{ key: undefined }` : `{ reads: [['contacts', anyElement, 'primary']], when: (primary) => primary === true }`. TypeScript vérifie la constante plus vite que le segment écrit en ligne.
 - Une liste tient au plus `maxLength` éléments, 1 000 par défaut, et une écriture lit au plus `maxItems` éléments de tout le formulaire, 10 000 par défaut (une option de `createForm`) : au-delà de l'une ou l'autre, l'écriture lève une `RangeError` et n'écrit rien.
+
+Pour surveiller uniquement les champs actifs de lignes fixes, lisez le `dirty` des groupes. Gardez les mêmes lignes, dans le même ordre, sans liste imbriquée ni réinitialisation partielle. Chaque ligne compare ses champs à leur propre valeur initiale.
+
+```ts
+import { array, createForm, field, group } from '@yaltaan/form';
+
+const price = field(0, { disabled: { reads: [['locked']], when: Boolean } });
+const lines = array(group({ price }), { initial: [{ price: 10 }] });
+const { locked, rows } = createForm(group({ locked: field(true), rows: lines })).children;
+const items = rows.items.get();
+const changed = () => items.some(row => row.dirty.get());
+items[0]!.children.price.set(12);
+rows.dirty.get(); // → true
+changed(); // → false
+locked.set(false);
+changed(); // → true
+```
 
 Si `insert` lève une `TypeError` avec `identity`, donnez à la nouvelle ligne une clé non vide qui lui est propre. Une clé initiale vide fait échouer `insert(index)`. Passez la clé dans la valeur de `insert(index, raw)`.
 
@@ -296,6 +363,8 @@ login.issues.get().map((issue) => issue.params?.['message']); // → ['This name
 ```
 
 Une promesse rejetée, un serveur injoignable par exemple, place `form.validation_failed` sur le nœud, avec la raison dans `cause` : la valeur lue n'est pas `ok`, et le formulaire a une issue à montrer. De même pour un schéma qui échoue sans issue.
+
+Un schéma externe conforme à Standard Schema peut rendre son résultat directement ou par une promesse. Si `issues` est absent ou vaut faux au sens de JavaScript, le résultat doit contenir `value`. Par exemple, `{ value: 'a', issues: null }` réussit. Même `{ value: undefined }` fournit une valeur, mais JSON omet cette propriété. Une réponse comme `{}` ou `{ error: 'down' }` donne `form.validation_failed` avec la réponse comme cause.
 
 Une issue d'un autre moteur porte le code `issue.external`, son message dans `params.message` ; un schéma de `@yaltaan/schema` garde ses propres codes et données, pour votre formateur.
 
@@ -465,12 +534,12 @@ placeIssues(rows, [{ code: 'app.bad_a', path: [0] }]);
 rows.items.get()[0]!.issues.get(); // → []
 ```
 
-Le formulaire lit uniquement `code`, `path`, `params`, `severity` et `cause` sur chaque issue, une fois par occurrence. Les accesseurs du prototype comptent aussi. Placez les données supplémentaires dans `params`. Cette règle vaut aussi pour les validateurs, les règles et les schémas natifs. Chaque réponse locale peut contenir jusqu’à 1 000 000 d’issues et 1 000 000 de segments de chemin au total. Au-delà, la lecture lève une `RangeError`. Pour une vérification asynchrone, le formulaire place `form.validation_failed` avec cette erreur dans `cause`.
+Le formulaire lit uniquement `code`, `path`, `params`, `severity` et `cause` sur chaque issue, une fois par occurrence. Les accesseurs du prototype comptent aussi. Placez les données supplémentaires dans `params`. Cette règle vaut aussi pour les validateurs, les règles et les schémas natifs. Avec un autre schéma Standard Schema, le formulaire lit `message` et le chemin éventuel, puis garde l’issue d’origine comme cause. Il lit les chemins par indice et compare les causes par identité. Si la lecture d’une réponse de validation lève une exception, le champ reçoit `form.validation_failed` avec cette exception comme cause. Chaque réponse locale peut contenir jusqu’à 1 000 000 d’issues et 1 000 000 de segments de chemin au total. Au-delà, la lecture lève une `RangeError`. Pour une vérification asynchrone, le formulaire place `form.validation_failed` avec cette erreur dans `cause`.
 
 - **Les chemins** partent de la racine : `{ key }` nomme un élément par sa clé métier avec `identity`, ou par la clé que le formulaire lui a donnée (`item.key`) sans ; un nombre nomme un élément parmi ceux que la liste envoie. Du `{ key, index }` que donne une règle appliquée par le serveur, la clé compte d'abord avec `identity`, puisque l'utilisateur a pu déplacer les lignes entre-temps, et le rang seul sans. Un chemin qui ne nomme aucun nœud pose son issue sur le nœud le plus profond qu'il nomme, le reste du chemin gardé, si bien que rien de ce que dit le serveur n'est perdu.
 - **Quand une issue disparaît** : la première fois que les issues de son nœud sont lues ou écoutées après que ce que le nœud envoie a changé (`Object.is` ; un nœud caché ou désactivé, ou placé sous l'un d'eux, n'envoie rien). Une valeur tapée puis remise dans un même lot, ou avant que rien ne lise les issues, la garde, comme le fait le `linkedSignal` d'Angular. `placeIssues(form, [])` les retire toutes.
 - **Un avertissement** (`severity: 'warning'`) est montré et ne retient rien. Une réponse qui ne porte pas sur les valeurs, un serveur injoignable, se montre à côté du formulaire ou se pose en avertissement, pour que l'utilisateur puisse renvoyer.
-- **Un seul envoi en mémoire.** Un échec de validation conserve l’instantané. Le prochain appel réussi à `submitWithSnapshot(form)` le remplace. Un appel réussi à `form.submit()` l’efface. Un `reset` de la racine l’efface aussi. Sans instantané, `placeIssues` lit le formulaire actuel. Ignorez les réponses aux requêtes précédentes ou abandonnées.
+- **Un seul envoi en mémoire.** Un échec de validation conserve l’instantané. Le prochain appel réussi à `submitWithSnapshot(form)` le remplace. Un appel réussi à `form.submit()` l’efface. Un `reset` de la racine l’efface aussi. Sans instantané, `placeIssues` saisit l’état actuel du formulaire avant de lire la réponse. Ignorez les réponses aux requêtes précédentes ou abandonnées.
 - **Valeurs comparées.** Les chemins décrivent les entrées des schémas. Remplacez les objets des champs au lieu de les modifier sur place. La comparaison par `Object.is` a lieu à la réception. Un champ rétabli entre-temps peut recevoir son issue. Un groupe recalculé peut être un nouvel objet.
 - **Limites.** Au-delà de `maxItems` issues (10 000 par défaut) ou de 1 000 000 de segments de chemin au total, `placeIssues` lève une `RangeError` et garde les issues précédentes.
 - **Ordre et vérifications** : ces issues viennent après celles des schémas, des vérifications `validate` et des règles de leur nœud, et ne retiennent ni n'interrompent aucune vérification.

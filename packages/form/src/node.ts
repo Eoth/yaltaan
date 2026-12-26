@@ -2,12 +2,12 @@
 // how a node is built and wired on the graph, how a write is planned and made. What only arrays do is in array.ts,
 // reached through the spec `array` builds, so that a form without an array ships none of it.
 import { equal } from '@yaltaan/core/equal';
-import { fromStandardIssue, type Issue } from '@yaltaan/core/issue';
+import type { Issue } from '@yaltaan/core/issue';
 import type { Path } from '@yaltaan/core/path';
 import { createGraph, type Graph, type ReadableNode, type SourceNode } from '@yaltaan/core/reactive';
 import { err, ok, type Result } from '@yaltaan/core/result';
 import type { Condition, Rule } from '@yaltaan/rules';
-import { parse, type Schema, type StandardResult, type StandardSchema } from '@yaltaan/schema';
+import { parse, type Schema, type StandardSchema } from '@yaltaan/schema';
 
 import type { ArrayInternal, List } from './array.ts';
 import type {
@@ -30,7 +30,7 @@ import type {
 
 export type Finder = 'rule' | 'schema';
 
-// What a schema or a validator answered: its value, or its issues, their paths from the root of the form, and the raw
+// What a schema or a validator answered: its value, or its issues, their paths from the node, and the raw
 // value it read, through which an index names an item.
 interface Answer {
   readonly value?: unknown;
@@ -48,13 +48,11 @@ export const ABSENT = {};
 const GONE: Answer = { value: ABSENT, issues: NONE };
 const CONDITIONS = ['disabled', 'hidden', 'readonly'] as const;
 const DANGEROUS = ['__proto__', 'constructor', 'prototype'];
-const MAX_ITEMS = 10_000;
+export const MAX_ITEMS = 10_000;
 export const INITIAL = {};
 
 export function check(holds: unknown, message: string): asserts holds {
-  if (!holds) {
-    throw new TypeError(message);
-  }
+  if (!holds) throw new TypeError(message);
 }
 
 export function isObject(value: unknown): value is Record<string, unknown> {
@@ -64,7 +62,7 @@ export function isObject(value: unknown): value is Record<string, unknown> {
 const callable = (value: unknown): boolean => typeof value === 'function';
 
 function isThenable(value: unknown): value is PromiseLike<unknown> {
-  return isObject(value) && callable(value['then']);
+  return isObject(value) && !Array.isArray(value) && callable(value['then']);
 }
 
 // An array's spec carries the class of its node, so that a form without an array ships no code of arrays.
@@ -96,7 +94,7 @@ export function checkOptions(options: unknown, kind?: Spec['kind']): void {
     optional?: unknown;
     equals?: unknown;
   };
-  if (schema !== undefined) check(callable(schema?.['~standard']?.validate), 'schema: not a Standard Schema');
+  if (schema !== undefined) check(callable(schema?.['~standard']?.validate), 'expected Standard Schema');
   for (const name of CONDITIONS) {
     const condition = options[name] as Partial<Condition> | null | undefined;
     if (condition !== undefined)
@@ -196,73 +194,109 @@ export function group<const C extends Children, Output = OutputOf<C>>(
   return { kind: 'group', children, options };
 }
 
-export function limit(size: number, left: number, name: string): void {
-  if (!Number.isInteger(size) || size < 0 || size > left) throw new RangeError(`${name}: ${size}`);
+export function natural(value: unknown): boolean {
+  return Number.isInteger(value) && (value as number) >= 0;
 }
 
-// Copy the five members once, including inherited getters. Indexed reads cannot invoke a supplied iterator or species.
-export function readIssues(list: unknown, prefix: Path, max = 1_000_000): readonly Issue[] | undefined {
+function outside(size: number, max: number, name: string): RangeError {
+  const got = typeof size === 'number' ? size : typeof size;
+  return new RangeError(`${name}: ${max < 0 ? 'empty list' : '0..' + max}, got ${got}`);
+}
+
+export function limit(size: number, max: number, name: string): void {
+  if (!natural(size) || size > max) throw outside(size, max, name);
+}
+
+const KEY_TYPES = ['number', 'string', 'symbol'];
+
+// Read each foreign member once. Copy even the suffix that does not name a node.
+export function readIssues(
+  list: unknown,
+  maxItems?: number,
+  standard = false,
+): readonly Issue[] | RangeError | undefined {
   if (!Array.isArray(list)) return;
   const { length } = list;
-  limit(length, max, 'issue count');
+  const max = maxItems ?? 1_000_000;
+  if (!natural(length) || length > max)
+    return outside(length, max, maxItems === undefined ? 'issues' : 'maxItems issues');
   if (!length) return NONE;
   const issues: Issue[] = [];
-  let left = 1_000_000;
+  let segments = 0;
   for (let i = 0; i < length; i++) {
-    const { code, path, params, severity, cause } = (list[i] ?? {}) as Issue;
-    if (typeof code !== 'string' || !Array.isArray(path)) return;
+    const source = list[i] as Issue & { message: string };
+    if (!source) return;
+    const { path = standard ? NONE : undefined } = source;
+    if (!Array.isArray(path)) return;
     const size = path.length;
-    limit(size, left, 'path length');
-    left -= size;
-    const full = [...prefix];
-    for (let j = 0; j < size; j++) full.push(path[j]!);
-    const issue: Writable<Issue> = { code, path: full };
-    if (params !== undefined) issue.params = params;
-    if (severity !== undefined) issue.severity = severity;
-    if (cause !== undefined) issue.cause = cause;
-    issues.push(issue);
+    if (!natural(size)) return outside(size, 1_000_000, 'path segments');
+    segments += size;
+    if (segments > 1_000_000) return outside(segments, 1_000_000, 'path segments');
+    const full: Path[number][] = [];
+    for (let j = 0; j < size; j++) {
+      let part = path[j];
+      if (isObject(part)) {
+        const { key } = part;
+        const index = standard ? undefined : part['index'];
+        part = standard ? key : index === undefined ? { key } : { key, index };
+      }
+      if (standard) check(KEY_TYPES.includes(typeof part), 'invalid issue key');
+      full.push(part);
+    }
+    if (standard) {
+      const { message } = source;
+      check(typeof message === 'string', 'invalid issue message');
+      issues.push({ code: 'issue.external', path: full, params: { message }, cause: source });
+    } else {
+      const { code, params, severity, cause } = source;
+      if (typeof code !== 'string') return;
+      const issue: Writable<Issue> = { code, path: full };
+      if (params !== undefined) issue.params = params;
+      if (severity !== undefined) issue.severity = severity;
+      if (cause !== undefined) issue.cause = cause;
+      issues.push(issue);
+    }
   }
   return issues;
 }
 
-// What a schema that gave nothing to show answers, on its node.
-const failed = (path: Path, cause?: unknown): Answer => {
-  const issue: Writable<FormIssue> = { code: 'form.validation_failed', path };
+const failed = (cause?: unknown): Answer => {
+  const issue: Writable<FormIssue> = { code: 'form.validation_failed', path: NONE };
   if (cause !== undefined) issue.cause = cause;
   return { issues: [issue] };
 };
 
-// A schema's answer for `value`, read at `path` of the form: an answer, or a promise of one, always settled after the
-// read that asked for it, whatever kind of promise the schema gave, and never rejected: a node never stays pending for
-// an answer it cannot read. A schema of @yaltaan/schema is told by its vendor and its `~run`, which valibot's schemas
-// also have, with another meaning.
-function judge(schema: StandardSchema, value: unknown, path: Path): Answer | Promise<Answer> {
-  const answer = (result: StandardResult<unknown>): Answer => {
-    const { issues } = result;
-    return issues
-      ? issues.length
-        ? heard(issues.map(fromStandardIssue), value, path)
-        : failed(path)
-      : { value: result.value, issues: NONE };
-  };
+function judge(schema: StandardSchema, value: unknown): Answer | Promise<Answer> {
   const props = schema['~standard'];
-  if (props.vendor === 'yaltaan' && typeof (schema as Partial<Schema>)['~run'] === 'function') {
+  if (props.vendor === 'yaltaan' && callable((schema as Partial<Schema>)['~run'])) {
     const result = parse(schema as Schema, value);
-    return result.ok ? { value: result.value, issues: NONE } : heard(result.error, value, path);
+    return result.ok ? { value: result.value, issues: NONE } : heard(result.error, value);
   }
-  const result = props.validate(value);
-  return isThenable(result) ? later(result, answer, path) : answer(result);
+  return answer(props.validate(value), value, true);
 }
 
-function later<T>(promise: PromiseLike<T>, read: (value: T) => Answer, path: Path): Promise<Answer> {
-  return Promise.resolve(promise)
-    .then(read)
-    .catch((reason: unknown) => failed(path, reason));
+function answer(result: unknown, value: unknown, standard = false): Answer | Promise<Answer> {
+  if (!isThenable(result)) return heard(result, value, standard);
+  return Promise.resolve(result)
+    .then((list) => heard(list, value, standard))
+    .catch(failed);
 }
 
-function heard(list: unknown, read: unknown, path: Path): Answer {
-  const issues = readIssues(list, path);
-  return issues ? (issues.length ? { issues, read } : CLEAR) : failed(path, list);
+function heard(list: unknown, read: unknown, standard = false): Answer {
+  let issues;
+  try {
+    if (standard) {
+      if (!isObject(list)) return failed(list);
+      const problems = list['issues'];
+      if (!problems) return 'value' in list ? { value: list['value'], issues: NONE } : failed(list);
+      list = problems;
+    }
+    issues = readIssues(list, undefined, standard);
+  } catch (error) {
+    return failed(error);
+  }
+  if (issues instanceof RangeError) throw issues;
+  return issues ? (issues.length ? { issues, read } : standard ? failed() : CLEAR) : failed(list);
 }
 
 // The object of `values` by `keys`, a value left out holding `undefined`.
@@ -271,12 +305,13 @@ export const compose = (keys: readonly string[], values: readonly unknown[]): un
 
 export const some = (...values: unknown[]): boolean => values.some((value) => value === true || value === PENDING);
 
-// An array's read value: what its items submit, those left out dropped; `ABSENT` when it is left out itself.
-export const kept = (gone: unknown, ...values: unknown[]): unknown =>
-  gone ? ABSENT : values.filter((value) => value !== ABSENT);
-
 // Whether an issue blocks: any but a warning, which is shown and holds nothing back.
 const blocks = (issue: Issue): boolean => issue.severity !== 'warning';
+
+// Identity first, so equal stops at every cause without inspecting it.
+function sameIssues(a: readonly Issue[], b: readonly Issue[]): boolean {
+  return a.length === b.length && a.every((x, i) => Object.is(x.cause, b[i]!.cause)) && equal(a, b);
+}
 
 // The same read value: issues are kept by `equal` upstream, so an error compares by identity, as a value does.
 const sameParsed = (a: Result<unknown, readonly Issue[]>, b: Result<unknown, readonly Issue[]>): boolean =>
@@ -374,22 +409,27 @@ export class Node {
   }
 
   get required(): ReadableNode<boolean> {
-    return (this.late.required ??= requiredOf(this));
+    if (this.late.required) return this.late.required;
+    const needs = sourcesOf(this, true);
+    return (this.late.required = needs.length
+      ? this.graph.derived(needs, (...maps) => maps.some((map) => map.has(this)))
+      : this.shared.no);
   }
 
   get dirty(): ReadableNode<boolean> {
-    return (this.late.dirty ??= dirtyOf(this));
+    return (this.late.dirty ??= this.marked
+      ? this.graph.derived(
+          [this.start, this.raw, this.off],
+          (initial, raw, off) => !off && !((this.spec.options as FieldOptions<unknown>).equals ?? equal)(initial, raw),
+        )
+      : this.graph.derived(states(under(this), 'dirty'), some));
   }
 
-  // No issue is the shared empty list, so that a node holds no list of its own until it has one.
   get issues(): ReadableNode<readonly Issue[]> {
     return (this.late.issues ??= this.graph.derived(
       sourcesOf(this),
-      (...placed) => {
-        const issues = placed.flatMap((map): readonly Issue[] => map.get(this) ?? NONE);
-        return issues.length ? issues : NONE;
-      },
-      { equals: equal },
+      (...placed) => placed.flatMap((map): readonly Issue[] => map.get(this) ?? NONE),
+      { equals: sameIssues },
     ));
   }
 
@@ -398,7 +438,7 @@ export class Node {
     return (this.late.all ??=
       this.items || under(this).length
         ? this.graph.derived([this.issues, ...states(under(this), 'all')], (...lists) => lists.flat(), {
-            equals: equal,
+            equals: sameIssues,
           })
         : this.issues);
   }
@@ -446,10 +486,10 @@ export interface Shared {
   /** The items of each raw value of an array, as its node composed it: an index of an issue names one of them. */
   readonly rows: WeakMap<object, readonly Node[]>;
   readonly no: ReadableNode<boolean>;
-  /** Whether each array may leave out an item, or a node below it. */
-  loose?: Map<ArrayInternal, boolean>;
+  /** Specs that can omit a value, even in a row still to be inserted. */
+  readonly loose: Set<Spec>;
   /** Submitted inputs by node, including ABSENT where a group value alone would show undefined. */
-  snapshot?: { read(node: Node): unknown; accepts(node: Node, value: unknown): boolean } | undefined;
+  snapshot?: Map<Node, unknown> | undefined;
   /** Drops the issues `placeIssues` put at or below `node`, or every one without it: set by its first call. */
   drop?: (node?: Node) => void;
   /** The next key the form gives an item. */
@@ -472,34 +512,41 @@ export type Mode = 'set' | 'reset' | 'restore';
 // list of their raw values.
 export interface Writes {
   readonly fields: [Field, unknown][];
-  readonly arrays: [List, (Node | { readonly value: unknown })[], unknown[]][];
-  /** How many more items of arrays the write may read: the form's `maxItems` at its start. */
-  left: number;
+  readonly arrays: [List, readonly (Node | undefined)[], unknown[]][];
+  readonly maxItems: number;
+  count: number;
 }
 
 // What a write of the form starts from: nothing noted, its budget of items whole.
-export const writesOf = (shared: Shared): Writes => ({ fields: [], arrays: [], left: shared.maxItems });
+export const writesOf = (shared: Shared): Writes => ({ fields: [], arrays: [], maxItems: shared.maxItems, count: 0 });
 
 // Reads `raw` for `spec`, once, checking it, and returns it as the form holds it, groups and lists built anew; with
 // `node`, notes in `writes` what writing it there does: an item is kept by its key with `identity`, otherwise by
-// position. `restore` reads no value, and returns the initial raw value it gives back.
-export function plan(spec: Spec, node: Node | undefined, raw: unknown, mode: Mode, writes: Writes): unknown {
+// position. Reuse the values read along the identity path in the fields below.
+// `restore` reads no input and gives each field its own initial value.
+export function plan(
+  spec: Spec,
+  node: Node | undefined,
+  raw: unknown,
+  mode: Mode,
+  writes: Writes,
+  read: typeof own = own,
+): unknown {
   if (spec.kind === 'field') {
+    if (mode === 'restore') raw = node!.start.get();
     if (node) writes.fields.push([node as Field, raw]);
-    return raw === INITIAL ? spec.initial : mode === 'restore' ? node!.start.get() : raw;
+    return raw === INITIAL ? spec.initial : raw;
   }
   if (spec.kind === 'group') {
     check(mode === 'restore' || isObject(raw), 'group: not an object');
-    const keys = Object.keys(spec.children);
-    return compose(
-      keys,
-      keys.map((key) =>
-        plan(spec.children[key]!, node?.children![key], raw === INITIAL ? raw : own(raw, key), mode, writes),
-      ),
-    );
+    const result: Record<string, unknown> = {};
+    for (const key of node?.names ?? Object.keys(spec.children)) {
+      const value = raw === INITIAL ? raw : read(raw, key);
+      result[key] = plan(spec.children[key]!, node?.children?.[key], value, mode, writes, read);
+    }
+    return result;
   }
-  const value = raw === INITIAL ? (spec.options.initial ?? []) : raw;
-  return (spec as ArrayInternal).type.plan(spec, node as List | undefined, value, mode, writes);
+  return (spec as ArrayInternal).type.plan(spec, node as List | undefined, raw, mode, writes, read);
 }
 
 // Writes what `plan` noted, in one batch: the items of arrays first, then the fields.
@@ -515,7 +562,7 @@ function write(node: Node, raw: unknown, mode: Mode): void {
       if (mode === 'reset') {
         field.start.set(value);
       }
-      field.raw.set(mode === 'restore' ? field.start.get() : value);
+      field.raw.set(value);
       if (mode !== 'set') {
         field.marked.set(false);
       }
@@ -573,31 +620,38 @@ export function build(
 // and, for an array that holds the condition, a `{ key }` segment without a key; a rule's, as `readsOf` reads it; so
 // that a condition or a rule of an item fails when the form is built, not when an item is. An array holds the condition
 // when the path has followed `place` so far: one description may be used at two places.
-function checkReads(spec: Spec, root: Spec, place: readonly (string | undefined)[]): void {
-  for (const read of CONDITIONS.flatMap((name) => spec.options[name]?.reads ?? NONE)) {
+function checkReads(spec: Spec, root: Spec, place: readonly (string | undefined)[], shared: Shared): boolean {
+  const options = spec.options as GroupOptions<unknown>;
+  for (const read of CONDITIONS.flatMap((name) => options[name]?.reads ?? NONE)) {
     check(Array.isArray(read), 'reads: not a path');
-    let at: Spec | undefined = root;
+    let at = root;
     let above = true;
     for (const [index, key] of read.entries()) {
-      if (at?.kind === 'array') {
-        at = above && index < place.length && isObject(key) && key['key'] === undefined ? at.element : undefined;
+      if (at.kind === 'array') {
+        check(
+          above && index < place.length && isObject(key) && key['key'] === undefined,
+          'reads: no node of this form',
+        );
+        at = at.element;
       } else {
-        at = at?.kind === 'group' ? childAt(at.children, key) : undefined;
+        at = childSpec(at, key);
         above &&= key === place[index];
       }
     }
-    check(at, 'reads: no node of this form');
   }
-  for (const rule of spec.options.rules ?? NONE) {
+  for (const rule of options.rules ?? NONE) {
     readsOf(spec, rule.reads);
   }
+  let loose = !!(options.disabled || options.hidden || options.optional);
   if (spec.kind === 'array') {
-    checkReads(spec.element, root, [...place, undefined]);
+    loose = checkReads(spec.element, root, [...place, undefined], shared) || loose;
   } else if (spec.kind === 'group') {
     for (const [key, child] of Object.entries(spec.children)) {
-      checkReads(child, root, [...place, key]);
+      loose = checkReads(child, root, [...place, key], shared) || loose;
     }
   }
+  if (loose) shared.loose.add(spec);
+  return loose;
 }
 
 /**
@@ -605,6 +659,12 @@ function checkReads(spec: Spec, root: Spec, place: readonly (string | undefined)
  * every item.
  */
 export type Reads = true | Map<unknown, Reads>;
+
+function childSpec(spec: Spec, key: unknown): Spec {
+  const child = spec.kind === 'group' && childAt(spec.children, key);
+  check(child, 'reads: no node of this form');
+  return child;
+}
 
 // What `paths` read below a node of `spec`, checked against the description: a group's segment names a child, any
 // segment of an array stands for every item, and a path that reaches a field reads it whole.
@@ -626,15 +686,13 @@ function readsOf(spec: Spec, paths: readonly Path[]): Reads {
         key = 0;
         at = at.element;
       } else {
-        const child = childAt(at.children, segment);
-        check(child, 'reads: no node of this form');
-        at = child;
+        at = childSpec(at, segment);
         key = segment;
       }
     }
     map.set(key, true);
   }
-  return top.get('') ?? new Map();
+  return top.get('') ?? top;
 }
 
 /**
@@ -683,9 +741,8 @@ function partsOf(
 // that holds the node which reads it, the first of `above`, the nodes from it up to the root.
 function find(path: Path, above: readonly Node[]): Node {
   let node = above.at(-1)!;
-  for (const [index, key] of path.entries()) {
-    // Down to the last array of the path, its nodes are those of `above`.
-    node = node.items ? above.at(-2 - index)! : node.children![key as string]!;
+  for (let i = 0; i < path.length; i++) {
+    node = node.items ? above.at(-2 - i)! : node.children![path[i] as string]!;
   }
   return node;
 }
@@ -722,7 +779,7 @@ function answerOf(
   return graph.derived([asked, last], (answer) => (isThenable(answer) ? result : answer));
 }
 
-// Each of `issues`, its path from the root, put on the deepest node its path names below `node`, read in `value`, the
+// Each of `issues`, its path from this node, put on the deepest node its path names below `node`, read in `value`, the
 // value of `node` that named it: through a child's own key, and an item's index or `{ key }` in that value, replaced by
 // the item's own `{ key }`; added to `placed`, by node. `by` who found them in `value` itself: a rule, which knows no
 // key of the form, or a schema or a validator, which may have been given one.
@@ -737,9 +794,8 @@ export function locate(
   for (let issue of issues) {
     let target = node;
     let read = value;
-    const { path } = issue;
-    for (let at = node.path.length; at < path.length; at++) {
-      const segment = path[at];
+    const path = issue.path;
+    for (const segment of path) {
       if (target.items) {
         const next = (target as List).named(segment, read, by);
         if (!next) break;
@@ -751,14 +807,13 @@ export function locate(
         read = own(read, segment as string);
       }
     }
-    if (target !== node) issue = { ...issue, path: target.path.concat(path.slice(target.path.length)) };
-    const at = include ? include(target) : target;
-    const here = placed.get(at);
-    if (here) {
-      here.push(issue);
-    } else {
-      placed.set(at, [issue]);
+    if (target.path.length) {
+      issue = { ...issue, path: target.path.concat(path.slice(target.path.length - node.path.length)) };
     }
+    const at = include?.(target) ?? target;
+    const here = placed.get(at);
+    if (here) here.push(issue);
+    else placed.set(at, [issue]);
   }
 }
 
@@ -817,11 +872,12 @@ export const doubtsOf = (node: Node): ReadableNode<unknown>[] => {
 // A node's whole state, its own and that of every node below: its conditions and what it submits (`prepare`), what
 // schemas and validators answer (`ask`), then what follows from it (`connect`), so that a validator may wait for the
 // schemas below it.
-export function wire(node: Node): void {
+export function wire(node: Node): Node {
   prepare(node);
   settle(node);
   ask(node);
   connect(node);
+  return node;
 }
 
 // Either of two states, without a node when one of them never holds.
@@ -835,7 +891,7 @@ const either = (shared: Shared, a: ReadableNode<boolean>, b: ReadableNode<boolea
 function prepare(node: Node): void {
   const { spec, parent, shared } = node;
   const { graph, no } = shared;
-  const { options } = spec;
+  const options = spec.options as GroupOptions<unknown>;
   let above: Node[] | undefined;
   for (const name of CONDITIONS) {
     const condition = options[name];
@@ -862,12 +918,7 @@ function prepare(node: Node): void {
       ? node.marked
       : graph.derived([node.marked, node.idle], (marked, idle) => marked && !idle);
   // Nothing at or below the node may be left out: it submits its raw value.
-  if (
-    node.off === no &&
-    !(options as GroupOptions<unknown>).optional &&
-    !(spec.kind === 'array' && (spec as ArrayInternal).type.loose(spec as ArrayInternal, shared)) &&
-    children.every((child) => child.sent === child.raw)
-  ) {
+  if (node.off === no && !shared.loose.has(spec)) {
     node.sent = node.raw;
   } else if (spec.kind === 'field') {
     node.sent = graph.derived([node.off, node.raw], (off, raw) => (off ? ABSENT : raw));
@@ -877,7 +928,7 @@ function prepare(node: Node): void {
         return ABSENT;
       }
       const value = compose(node.names!, values);
-      return (options as GroupOptions<unknown>).optional && empty(spec, value) ? ABSENT : value;
+      return options.optional && empty(spec, value) ? ABSENT : value;
     });
   } else {
     (node as List).ship();
@@ -910,7 +961,7 @@ function ask(node: Node): void {
   const { schema, validate, rules } = spec.options as NodeSpecOptions<unknown>;
   if (schema) {
     node.own = node.answer = answerOf(graph, [node.judged], (value) =>
-      value === ABSENT ? GONE : judge(schema, value, path),
+      value === ABSENT ? GONE : judge(schema, value),
     );
     node.ownPlaced = node.placed = placedOf(node, [node.own], 'schema');
   }
@@ -925,7 +976,7 @@ function ask(node: Node): void {
       const run = (check: Rule['check']) =>
         graph.derived(deps, (...values) => {
           const read = make(values);
-          return read === ABSENT ? CLEAR : heard(check(read), read, path);
+          return read === ABSENT ? CLEAR : heard(check(read), read);
         });
       said.push(run(check));
       if (required) needed.push(run((read) => required(read).map((path) => ({ code: '', path }))));
@@ -976,16 +1027,13 @@ function ask(node: Node): void {
       }
       if (!run && shut === 0 && raw !== ABSENT && !alive.includes(null)) {
         const controller = new AbortController();
-        const answer = validate(raw, { signal: controller.signal, path });
-        let result: Answer | Promise<Answer>;
-        if (isThenable(answer)) {
+        let result = answer(validate(raw, { signal: controller.signal, path }), raw);
+        if (isThenable(result)) {
           flight = controller;
-          result = later(answer, (list) => heard(list, raw, path), path).then((value) => {
+          result = result.then((value) => {
             if (flight === controller) flight = undefined;
             return value;
           });
-        } else {
-          result = heard(answer, raw, path);
         }
         run = { raw, alive, answer: result };
       }
@@ -1005,35 +1053,18 @@ function connect(node: Node): void {
   node.above = parent?.answer ? graph.derived([parent.above, parent.answer], some) : (parent?.above ?? shared.no);
   const children = under(node);
   children.forEach(connect);
-  const below = [...(answer ? [answer] : []), ...states(children, 'below')];
+  const below: ReadableNode<unknown>[] = states(children, 'below');
+  if (answer) below.unshift(answer);
   node.below = below.length || node.items ? graph.derived(below, some) : shared.no;
   node.pending = either(shared, node.above, node.below);
   node.output = own
     ? graph.derived([own], (answer) => answer.value)
-    : node.items || node.children
-      ? graph.derived(
+    : node.marked
+      ? node.judged
+      : graph.derived(
           [node.gone, ...states(children, 'output')],
-          node.items ? kept : (gone, ...values) => (gone ? ABSENT : compose(node.names!, values)),
-        )
-      : node.judged;
-}
-
-// A node's `required`: whether what a rule of the node or of an ancestor requires names it.
-function requiredOf(node: Node): ReadableNode<boolean> {
-  const needs = sourcesOf(node, true);
-  return needs.length ? node.graph.derived(needs, (...maps) => maps.some((map) => map.has(node))) : node.shared.no;
-}
-
-// A node's `dirty`: a field's raw value against its initial one, while it is not disabled nor hidden; a group's
-// children; an array's is its own.
-function dirtyOf(node: Node): ReadableNode<boolean> {
-  const { spec, graph } = node;
-  return spec.kind === 'field'
-    ? graph.derived(
-        [node.start, node.raw, node.off],
-        (initial, raw, off) => !off && !((spec.options as FieldOptions<unknown>).equals ?? equal)(initial, raw),
-      )
-    : graph.derived(states(under(node), 'dirty'), some);
+          node.items ? (node as List).kept : (gone, ...values) => (gone ? ABSENT : compose(node.names!, values)),
+        );
 }
 
 /**
@@ -1060,16 +1091,17 @@ function dirtyOf(node: Node): ReadableNode<boolean> {
 export function createForm<S extends Spec>(spec: S, options: FormOptions = {}): Form<S> {
   check(isSpec(spec), 'spec: not a spec');
   const { graph = createGraph(), maxItems = MAX_ITEMS } = options;
-  check(Number.isInteger(maxItems) && maxItems >= 0, 'maxItems: not a whole number');
-  checkReads(spec, spec, NONE);
+  check(natural(maxItems), 'maxItems: not an integer >= 0');
   const shared: Shared = {
     graph,
     maxItems,
     submitted: graph.source(false),
+    loose: new Set(),
     rows: new WeakMap(),
     no: graph.source(false),
     keys: 0,
   };
+  checkReads(spec, spec, NONE, shared);
   const root = build(spec, [], undefined, shared, plan(spec, undefined, INITIAL, 'set', writesOf(shared)));
   wire(root);
   return Object.assign(root, {
@@ -1079,9 +1111,7 @@ export function createForm<S extends Spec>(spec: S, options: FormOptions = {}): 
         shared.submitted.set(true);
       });
       const result = root.parsed.get();
-      if (result.ok) {
-        shared.snapshot = undefined;
-      }
+      if (result.ok) shared.snapshot = undefined;
       return result;
     },
   }) as unknown as Form<S>;

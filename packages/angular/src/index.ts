@@ -27,7 +27,7 @@ import type { Issue, IssueFormatter } from '@yaltaan/core/issue';
 import type { KeySegment, Path } from '@yaltaan/core/path';
 import type { ReadableNode } from '@yaltaan/core/reactive';
 import type { FormNode } from '@yaltaan/form';
-import { checkRules, type ElementSegment, type Rule } from '@yaltaan/rules';
+import type { ElementSegment, Rule } from '@yaltaan/rules';
 
 /**
  * The options of `fromNode` and `signalsOf`.
@@ -115,31 +115,21 @@ export function signalsOf<N extends FormNode<unknown, unknown>>(
   node: N,
   options: FromNodeOptions = {},
 ): NodeSignals<N> {
-  const injector = options.injector ?? inject(Injector);
+  const context = { injector: options.injector ?? inject(Injector) };
   const view = {};
   const lazy = (name: string, make: () => unknown): void => {
-    Object.defineProperty(view, name, {
-      configurable: true,
-      enumerable: true,
-      get: () => {
-        const value = make();
-        // A property that turns from accessor to data keeps its enumerable and configurable attributes.
-        Object.defineProperty(view, name, { value });
-        return value;
-      },
-    });
+    let value: unknown;
+    Object.defineProperty(view, name, { configurable: true, enumerable: true, get: () => (value ??= make()) });
   };
   for (const name of STATES) {
     if (name in node) {
-      lazy(name, () =>
-        fromNode((node as unknown as Readonly<Record<string, ReadableNode<unknown>>>)[name]!, { injector }),
-      );
+      lazy(name, () => fromNode((node as unknown as Readonly<Record<string, ReadableNode<unknown>>>)[name]!, context));
     }
   }
   if ('children' in node) {
     const children = node.children as Readonly<Record<string, FormNode<unknown, unknown>>>;
     lazy('children', () =>
-      Object.fromEntries(Object.entries(children).map(([key, child]) => [key, signalsOf(child, { injector })])),
+      Object.fromEntries(Object.entries(children).map(([key, child]) => [key, signalsOf(child, context)])),
     );
   }
   return view as NodeSignals<N>;
@@ -186,28 +176,29 @@ interface Found {
 // is not. Angular builds no field for a key whose value is `undefined`, nor under a value that is no object; once it
 // becomes one, it builds them only where logic stands below, or a field there is asked for.
 function walk(tree: Tree, keys: readonly PropertyKey[]): readonly [Tree, number] {
-  let field = tree;
   let taken = 0;
   for (; taken < keys.length; taken += 1) {
-    const next = field[keys[taken]!];
+    const next = tree[keys[taken]!];
     if (typeof next !== 'function') {
       break;
     }
-    field = next as Tree;
+    tree = next as Tree;
   }
-  return [field, taken];
+  return [tree, taken];
 }
 
 // What a rule reads, from the field it stands on: each declared path down to its first index or `anyElement`, a path
 // under another one left to it, so that the values hold only what the rule declares and no value read is written into.
 function pointsOf(reads: readonly Path[]): readonly (readonly string[])[] {
-  const points = reads.map((declared) => {
-    // A plain copy, whose text no `toJSON` of the path given decides.
-    const keys = [...declared];
-    const end = keys.findIndex((segment) => typeof segment !== 'string');
-    return (end === -1 ? keys : keys.slice(0, end)) as readonly string[];
-  });
-  const named = new Map(points.map((keys) => [JSON.stringify(keys), keys]));
+  const named = new Map<string, string[]>();
+  for (const path of reads) {
+    const keys: string[] = [];
+    for (const key of path) {
+      if (typeof key !== 'string') break;
+      keys.push(key);
+    }
+    named.set(JSON.stringify(keys), keys);
+  }
   return [...named.values()].filter(
     (keys) => !keys.some((_, length) => named.has(JSON.stringify(keys.slice(0, length)))),
   );
@@ -304,6 +295,7 @@ function onTarget(path: AnyPath, target: Path, from: number, apply: (path: AnyPa
  *   a copy of the path before it; then a lookup per field a target names, and for each field below `path` a filter
  *   of the issues left as tree errors
  * @throws TypeError when `rules` is not an array of rules
+ * @throws RangeError for a rule returning over 1,000,000 issues
  * @throws Error when called outside a schema function of Signal Forms
  * @throws what a rule, `format` or `resolveKey` throws, unchanged, when Angular computes the errors or the required
  *   fields; TypeError when `resolveKey` returns something else than an index, -1 or undefined
@@ -316,22 +308,43 @@ export function validateRules<TValue, TPathKind extends PathKind = PathKind.Root
   rules: readonly Rule[],
   options: ValidateRulesOptions = {},
 ): void {
-  if (!Array.isArray(rules) || !rules.every((rule: Partial<Rule> | null) => typeof rule?.check === 'function')) {
+  if (!Array.isArray(rules) || rules.some((rule: Partial<Rule> | null) => typeof rule?.check !== 'function')) {
     throw new TypeError('not an array of rules');
   }
   const { format = (issue: Issue) => issue.code, resolveKey } = options;
   const gathered: Key<readonly [Map<string, Map<unknown, ValidationError[]>>, readonly Error[]]>[] = [];
   for (const rule of rules) {
     const read = reader(pointsOf(rule.reads));
-    const alone = [rule];
     // The check in a computation of its own, its errors placed in another: a field built or removed on the way of an
     // issue places it again, and checks nothing.
     const issuesOf = createMetadataKey<readonly Found[]>();
     metadata(path, issuesOf, ({ fieldTree }) => {
       const values = read(fieldTree as unknown as Tree);
-      return checkRules(alone, values)
-        .filter((issue) => issue.severity !== 'warning')
-        .map((issue) => ({ kind: issue.code, message: format(issue), keys: keysOf(issue.path, values, resolveKey) }));
+      // Each Angular validator asks just one rule. Keep the error limit of checkRules without retaining warnings.
+      const list = rule.check(values);
+      const length = list.length;
+      if (!Number.isInteger(length) || length < 0 || length > 1_000_000) {
+        throw new RangeError(`issues: 0..1000000, got ${typeof length === 'number' ? length : typeof length}`);
+      }
+      const errors: Issue[] = [];
+      for (let i = 0; i < length; i++) {
+        const { code, path, params, severity, cause } = list[i]!;
+        if (severity === 'warning') continue;
+        if (errors.length === 1000) {
+          errors.push({ code: 'rules.too_many_issues', path: [], params: { maximum: 1000 } });
+          break;
+        }
+        const issue: { -readonly [K in keyof Issue]: Issue[K] } = { code, path };
+        if (params !== undefined) issue.params = params;
+        if (severity !== undefined) issue.severity = severity;
+        if (cause !== undefined) issue.cause = cause;
+        errors.push(issue);
+      }
+      return errors.map((issue) => ({
+        kind: issue.code,
+        message: format(issue),
+        keys: keysOf(issue.path, values, resolveKey),
+      }));
     });
     // The targets of the rule by their shape, each with the errors placed on its fields, by field: a field a target
     // names reads its own in a table built once per check, so that a check costs Angular one lookup per field, not a

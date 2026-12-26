@@ -56,7 +56,8 @@ const always = { calendarName: 'always' } as const;
 
 function write(T: typeof Temporal, kind: Kind, value: unknown): string {
   const prototype = T[kind].prototype;
-  if (Reflect.getPrototypeOf(value as object) !== prototype) throw new TypeError();
+  if (Reflect.getPrototypeOf(value as object) !== prototype)
+    throw new TypeError('expected the matching Temporal prototype');
   switch (kind) {
     case 'PlainYearMonth':
     case 'PlainMonthDay':
@@ -131,7 +132,7 @@ export function temporalCodec<K extends Kind, S, A, C>(
     !Object.hasOwn(T, kind) ||
     typeof T[kind] !== 'function'
   )
-    throw new TypeError();
+    throw new TypeError('unknown Temporal type');
   const parsed = schema.transform(schema.string({ maxLength: 256 }), (text) => {
     try {
       const value = read(T, kind, text as string);

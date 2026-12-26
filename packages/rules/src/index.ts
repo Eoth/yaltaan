@@ -137,16 +137,17 @@ function checkPath(path: Path): Path {
   return Object.freeze(copy as Path);
 }
 
-function checkPaths(paths: readonly Path[], fewest: number): readonly Path[] {
+function checkPaths(paths: readonly Path[], fewest = 1): readonly Path[] {
   if (!Array.isArray(paths) || paths.length < fewest) refuse(`${fewest} path(s) or more`);
   return Object.freeze(Array.from(paths, checkPath));
 }
 
-function checkRule(rule: Rule): void {
+function checkRule(rule: Rule): Rule['check'] {
   const { check, required = check, reads, targets } = (rule ?? {}) as Partial<Rule>;
   checkFunction(check);
   checkFunction(required);
   if (!Array.isArray(reads) || !Array.isArray(targets)) refuse('a rule, with its reads and targets');
+  return check!;
 }
 
 function checkRuleList(rules: readonly Rule[]): readonly Rule[] {
@@ -173,6 +174,38 @@ function isBlank(value: unknown): boolean {
   return value === undefined || value === null || value === '' || (Array.isArray(value) && value.length === 0);
 }
 
+function size(length: number, left = MAX_ELEMENTS): number {
+  if (!Number.isInteger(length) || length < 0 || length > left) throw new RangeError(`issue length outside 0..${left}`);
+  return length;
+}
+
+type Copy = { -readonly [K in keyof Issue]: Issue[K] };
+
+// Key by the check itself. A replacement on the same rule must still cross the application boundary.
+type Merge = (values: unknown, found: Found) => boolean;
+let composed: WeakMap<Rule['check'], Merge> | undefined;
+
+function compose(run: (values: unknown) => Found): Rule['check'] {
+  const check: Rule['check'] = (values) => run(values).issues;
+  (composed ??= new WeakMap()).set(check, (values, found) => {
+    const { issues, errors } = run(values);
+    // Keep the limits local to each check. Only replay the issues when a limit can cut the list short.
+    if (found.issues.length + issues.length > MAX_ISSUES) return issues.every((issue) => add(found, issue));
+    found.issues.push(...issues);
+    found.errors += errors;
+    return true;
+  });
+  return check;
+}
+
+function readIssue({ code, path, params, severity, cause }: Issue): Copy {
+  const copy: Copy = { code, path };
+  if (params !== undefined) copy.params = params;
+  if (severity !== undefined) copy.severity = severity;
+  if (cause !== undefined) copy.cause = cause;
+  return copy;
+}
+
 // What a check holds so far. Errors have a limit, which ends the walk; a warning blocks nothing, so it neither counts
 // toward it nor ends a walk, which would hide an error behind it: the first `MAX_ISSUES` are kept, the rest dropped.
 interface Found {
@@ -184,18 +217,13 @@ interface Found {
 function add(found: Found, issue: Issue): boolean {
   const { issues, errors } = found;
   if (issue.severity === 'warning') {
-    if (issues.length - errors < MAX_ISSUES) {
-      issues.push(issue);
-    }
-    return true;
+    if (issues.length - errors >= MAX_ISSUES) return true;
+  } else if (found.errors++ === MAX_ISSUES) {
+    issues.push({ code: 'rules.too_many_issues', path: [], params: { maximum: MAX_ISSUES } } satisfies RuleIssue);
+    return false;
   }
-  if (errors < MAX_ISSUES) {
-    found.errors += 1;
-    issues.push(issue);
-    return true;
-  }
-  issues.push({ code: 'rules.too_many_issues', path: [], params: { maximum: MAX_ISSUES } } satisfies RuleIssue);
-  return false;
+  issues.push(issue);
+  return true;
 }
 
 // A non-array has no elements. Each walk takes the numeric length once, even if a proxy gives a coercible object.
@@ -257,9 +285,7 @@ function overFields(
   const split = <T>(values: unknown, read: typeof readPath, decide: (filled: Path[], blank: Path[]) => T): T => {
     const filled: Path[] = [];
     const blank: Path[] = [];
-    for (const path of paths) {
-      (isBlank(read(values, path)) ? blank : filled).push(path);
-    }
+    for (const path of paths) (isBlank(read(values, path)) ? blank : filled).push(path);
     return decide(filled, blank);
   };
   const issues = (filled: Path[], blank: Path[]): RuleIssue[] =>
@@ -303,8 +329,8 @@ export interface Condition {
  * rule.check({ country: 'FR' }) // [{ code: 'rules.required_if', path: ['siren'] }]
  */
 export function requiredIf(condition: Condition, paths: readonly Path[]): Rule {
-  const from = checkPaths(condition.reads, 1);
-  const targets = checkPaths(paths, 1);
+  const from = checkPaths(condition.reads);
+  const targets = checkPaths(paths);
   checkFunction(condition.when);
   const required = (values: unknown, read = readPath): readonly Path[] =>
     condition.when(...from.map((path) => read(values, path))) ? targets : [];
@@ -407,25 +433,18 @@ function counted(
   const { list, at = [], where } = source as ListSource;
   const path = checkPath(list);
   const field = checkPath(at);
-  if (where !== undefined) {
-    checkFunction(where);
-  }
+  if (where !== undefined) checkFunction(where);
   return {
     reads: [[...path, anyElement, ...field]],
     targets: [path],
     check: (values) => {
       const elements = elementsAt(values, path);
       const length = +elements.length;
-      if (length > MAX_ELEMENTS) {
-        return tooLarge(path);
-      }
+      if (length > MAX_ELEMENTS) return tooLarge(path);
       let count = 0;
-      for (let index = 0; index < length; index += 1) {
-        let value = own(elements, index);
-        if (field.length) value = readPath(value, field);
-        if (!isBlank(value) && (!where || where(value))) {
-          count += 1;
-        }
+      for (let index = 0; index < length; index++) {
+        const value = readPath(own(elements, index), field);
+        if (!isBlank(value) && (!where || where(value))) count++;
       }
       return holds(count) ? [] : [issueAt(path, count)];
     },
@@ -513,8 +532,7 @@ export function aggregate<T>(list: Path, options: AggregateOptions<T>): Rule {
       if (length > MAX_ELEMENTS) return tooLarge(path);
       let result = initial;
       for (let index = 0; index < length; index++) {
-        let value = own(elements, index);
-        if (field.length) value = readPath(value, field);
+        const value = readPath(own(elements, index), field);
         if (!isBlank(value)) result = reduce(result, value);
       }
       return check(result) ? [] : [{ code: 'rules.aggregate', path } satisfies RuleIssue];
@@ -532,6 +550,7 @@ type CaseKey = string | number | boolean | bigint | symbol | null | undefined;
  * @complexity O(k) (k = cases, rules and their declarations) to build, plus the path and selected rules on a check
  * @throws TypeError for an invalid path, nonprimitive case key or invalid list of rules
  * @throws what a getter or rule throws, unchanged
+ * @throws RangeError for a selected rule returning over 1,000,000 issues
  * @since 0.3
  * @experimental
  * @example when(['country'], new Map([['FR', [atLeast(1, [['siren']])]]]))
@@ -554,10 +573,10 @@ export function when(discriminant: Path, cases: ReadonlyMap<CaseKey, readonly Ru
     {
       reads,
       targets,
-      check: (values) => {
+      check: compose((values) => {
         const branch = branches.get(readPath(values, path));
-        return branch ? checkRules(branch, values) : [];
-      },
+        return collect(branch ?? [], values);
+      }),
       required: (values) => {
         const branch = branches.get(readPath(values, path));
         return branch ? requiredPaths(branch, values) : [];
@@ -581,12 +600,12 @@ export function when(discriminant: Path, cases: ReadonlyMap<CaseKey, readonly Ru
  */
 export function withContext<T>(context: T, build: (context: T) => Rule): Rule {
   const rule = build(context);
-  checkRule(rule);
+  const check = checkRule(rule);
   return described(
     {
       reads: rule.reads,
       targets: rule.targets,
-      check: (values) => rule.check(values),
+      check: composed?.has(check) ? check : (values) => rule.check(values),
       ...(rule.required && { required: (values: unknown) => rule.required!(values) }),
     },
     { context, rule },
@@ -652,9 +671,7 @@ export function unique(list: Path, at: Path, { by, identity: given }: UniqueOpti
   const path = checkPath(list);
   const field = checkPath(at);
   const identity = given === undefined ? undefined : checkPath(given);
-  if (by !== undefined) {
-    checkFunction(by);
-  }
+  if (by !== undefined) checkFunction(by);
   const element = [...path, anyElement];
   const target = [...element, ...field];
   return {
@@ -663,9 +680,7 @@ export function unique(list: Path, at: Path, { by, identity: given }: UniqueOpti
     check: (values) => {
       const elements = elementsAt(values, path);
       const length = +elements.length;
-      if (length > MAX_ELEMENTS) {
-        return tooLarge(path);
-      }
+      if (length > MAX_ELEMENTS) return tooLarge(path);
       const found: Found = { issues: [], errors: 0 };
       const mark = (index: number): boolean =>
         add(found, {
@@ -674,23 +689,18 @@ export function unique(list: Path, at: Path, { by, identity: given }: UniqueOpti
         } satisfies RuleIssue);
       // The first element of each key, until a second one marks it: -1 from then on.
       const first = new Map<unknown, number>();
-      for (let index = 0; index < length; index += 1) {
-        let value = own(elements, index);
-        if (field.length) value = readPath(value, field);
+      for (let index = 0; index < length; index++) {
+        const value = readPath(own(elements, index), field);
         if (isBlank(value)) continue;
         const read = by ? by(value) : value;
-        if (isBlank(read)) {
-          continue;
-        }
+        if (isBlank(read)) continue;
         const key = typeof read === 'string' ? read.slice(0, MAX_KEY_LENGTH) : read;
         const seen = first.get(key);
         if (seen === undefined) {
           first.set(key, index);
           continue;
         }
-        if ((seen >= 0 && !mark(seen)) || !mark(index)) {
-          break;
-        }
+        if ((seen >= 0 && !mark(seen)) || !mark(index)) break;
         first.set(key, -1);
       }
       return found.issues;
@@ -747,9 +757,7 @@ export function ordered(start: Path, end: Path, { strict = false, compare = natu
     check: (values) => {
       const first = readPath(values, from);
       const second = readPath(values, to);
-      if (isBlank(first) || isBlank(second)) {
-        return [];
-      }
+      if (isBlank(first) || isBlank(second)) return [];
       const order = compare(first, second);
       return order < 0 || (!strict && order === 0) ? [] : [{ code: 'rules.ordered', path: to } satisfies RuleIssue];
     },
@@ -765,6 +773,7 @@ export function ordered(start: Path, end: Path, { strict = false, compare = natu
  * @complexity O(e × r) (e = number of elements, r = cost of the rules on one, and the length of its path)
  * @throws TypeError when `rules` is not an array of rules, or a path is not an array of names and indexes
  * @throws what a rule or a getter of the values throws, unchanged, when checking
+ * @throws RangeError above 1,000,000 issues from one check or 1,000,000 path segments including prefixes
  * @since 0.2
  * @experimental
  * @example
@@ -782,7 +791,7 @@ export function each(list: Path, rules: readonly Rule[], options: EachOptions = 
     const elements = elementsAt(values, path);
     const length = +elements.length;
     if (length > MAX_ELEMENTS) return false;
-    for (let index = 0; index < length; index += 1) {
+    for (let index = 0; index < length; index++) {
       if (!Object.hasOwn(elements, index)) continue;
       const item = elements[index];
       if (!visit(item, segmentOf(identity && readPath(item, identity), index))) break;
@@ -799,7 +808,7 @@ export function each(list: Path, rules: readonly Rule[], options: EachOptions = 
       // Walking the list reads its elements, even for rules that declare nothing.
       reads: reads.length === 0 ? [element] : reads,
       targets: [path, ...under(inner.flatMap((rule) => rule.targets))],
-      check: (values) => checkEach(info, inner, values),
+      check: compose((values) => checkEach(info, inner, values)),
       required: (values) => requireEach(info, inner, values),
     },
     info,
@@ -808,17 +817,32 @@ export function each(list: Path, rules: readonly Rule[], options: EachOptions = 
 
 type ListWalk = Extract<Description, { walk: unknown }>;
 
-function checkEach({ walk, path }: ListWalk, inner: readonly Rule[], values: unknown): readonly Issue[] {
+function checkEach({ walk, path }: ListWalk, inner: readonly Rule[], values: unknown): Found {
   const found: Found = { issues: [], errors: 0 };
+  let left = MAX_ELEMENTS;
+  const width = path.length + 1;
   const withinLimit = walk(values, (item, segment) => {
     for (const rule of inner) {
-      for (const issue of rule.check(item)) {
-        if (!add(found, { ...issue, path: [...path, segment, ...issue.path] })) return false;
+      const { check } = rule;
+      const list = Reflect.apply(check, rule, [item]);
+      // Each walk belongs to an each check registered by compose, including its diagnostic walk.
+      const fresh = composed!.has(check);
+      const n = size(list.length);
+      for (let i = 0; i < n; i++) {
+        const issue = fresh ? (list[i]! as Copy) : readIssue(list[i]!);
+        const relative = issue.path;
+        const length = size(relative.length, left - width);
+        left -= length + width;
+        const full = path.length ? [...path, segment] : [segment];
+        for (let j = 0; j < length; j++) full.push(relative[j]!);
+        issue.path = full;
+        if (!add(found, issue)) return false;
       }
     }
     return true;
   });
-  return withinLimit ? found.issues : tooLarge(path);
+  if (!withinLimit) add(found, tooLarge(path)[0]!);
+  return found;
 }
 
 function requireEach({ walk, path }: ListWalk, inner: readonly Rule[], values: unknown): readonly Path[] {
@@ -844,18 +868,29 @@ function requireEach({ walk, path }: ListWalk, inner: readonly Rule[], values: u
  * @sharing structural
  * @complexity O(r) (r = cost of the rules); memory bounded by 2,001 issues
  * @throws what a rule or a getter of the values throws, unchanged
+ * @throws RangeError for a rule returning over 1,000,000 issues
  * @since 0.2
  * @experimental
  * @example checkRules([atLeast(1, [['a']])], { a: 1 }) // []
  */
 export function checkRules(rules: readonly Rule[], values: unknown): readonly Issue[] {
+  return collect(rules, values).issues;
+}
+
+function collect(rules: readonly Rule[], values: unknown): Found {
   const found: Found = { issues: [], errors: 0 };
   for (const rule of rules) {
-    for (const issue of rule.check(values)) {
-      if (!add(found, issue)) return found.issues;
+    const { check } = rule;
+    const merge = composed?.get(check);
+    if (merge) {
+      if (!merge(values, found)) break;
+    } else {
+      const list = Reflect.apply(check, rule, [values]);
+      const n = size(list.length);
+      for (let i = 0; i < n; i++) if (!add(found, readIssue(list[i]!))) return found;
     }
   }
-  return found.issues;
+  return found;
 }
 
 /**
@@ -1124,7 +1159,7 @@ export function assertDeclaredReads(rule: Rule, values: unknown): void {
     if (info && 'walk' in info) {
       const inner = info.rules.map(observe);
       run = {
-        check: (item) => checkEach(info, inner, item),
+        check: (item) => checkEach(info, inner, item).issues,
         required: (item) => requireEach(info, inner, item),
       };
     } else if (info && 'cases' in info) {
@@ -1145,7 +1180,7 @@ export function assertDeclaredReads(rule: Rule, values: unknown): void {
   };
   const observed = observe(rule);
   observed.check(values);
-  observed.required?.(values);
+  observed.required!(values);
   if (undeclared.size > 0) {
     throw new Error(`the rule reads what it does not declare: ${[...undeclared].join(', ')}`);
   }

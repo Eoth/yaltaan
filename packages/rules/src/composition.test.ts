@@ -37,6 +37,14 @@ const total = (limit: number): Rule =>
 
 const conditional = (): Rule => requiredIf({ reads: [['on']], when: Boolean }, [['email']]);
 
+test('each checks the remaining path budget before reading the next row', () => {
+  const long = Object.defineProperty(new Array<number>(999_999), 0, { get: () => assert.fail('read first') });
+  const rule: Rule = { reads: [[]], targets: [[]], check: (value) => [{ code: 'note', path: value ? [0] : long }] };
+  const list = each([], [rule]);
+  assert.throws(() => list.check([true, false]), RangeError);
+  assert.throws(() => list.check([false]), /read first/);
+});
+
 test('atMost and aggregate agree with filter and reduce for every threshold and every list', () => {
   fc.assert(
     fc.property(

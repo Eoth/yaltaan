@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import type { StandardSchemaV1 } from '@standard-schema/spec';
 import type { Issue } from '@yaltaan/core/issue';
 import { createGraph } from '@yaltaan/core/reactive';
 import type { Result } from '@yaltaan/core/result';
@@ -12,6 +13,7 @@ import {
   type Callback,
   CallbackError,
   declareAdversarial,
+  fc,
   HostileError,
   isRefusedName,
 } from '@yaltaan/testing';
@@ -354,6 +356,69 @@ test('what a schema or a condition throws is thrown by every state that reads it
   form.children.a.set('fine');
   assert.deepEqual([form.parsed.get().ok, form.children.b.disabled.get()], [true, false]);
 });
+
+async function submitAnswer(answer: unknown, promised: boolean) {
+  const given = answer as StandardSchemaV1.Result<unknown>;
+  const validate = () => (promised ? Promise.resolve(given) : given);
+  const form = createForm(field('raw', { schema: { '~standard': { version: 1, vendor: 'test', validate } } }));
+  assert.equal(form.pending.get(), promised);
+  if (promised) await tick();
+  assert.equal(form.pending.get(), false);
+  return form.submit();
+}
+
+const problem = { message: 'bad' } satisfies StandardSchemaV1.Issue;
+const verdicts = [
+  [{ issues: [problem], value: 'ignored' }, 'issue.external'],
+  [{ issues: [], value: 'ignored' }, 'form.validation_failed'],
+  [{ issues: true, value: 'ignored' }, 'form.validation_failed'],
+  [{ issues: [{ message: 'bad', path: ['a', null] }] }, 'form.validation_failed'],
+  [{ value: undefined }, 'success'],
+  [Object.create({ value: 0 }) as { value: number }, 'success'],
+  ...[null, false, 0, '', NaN].map((issues) => [{ value: 'a', issues }, 'success'] as const),
+  ...[undefined, null, 5, [], {}, { error: 'down' }, { issues: false }].map(
+    (answer) => [answer, 'missing value'] as const,
+  ),
+] as const;
+
+for (const promised of [false, true]) {
+  const mode = promised ? 'asynchronous' : 'synchronous';
+  test(`the ${mode} Standard Schema answer table`, async () => {
+    for (const [answer, verdict] of verdicts) {
+      const result = await submitAnswer(answer, promised);
+      if (verdict === 'success') {
+        assert.deepEqual(result, { ok: true, value: answer.value });
+      } else {
+        assert.ok(!result.ok);
+        const [issue] = result.error;
+        assert.equal(issue?.code, verdict === 'missing value' ? 'form.validation_failed' : verdict);
+        if (verdict === 'missing value') assert.equal(issue?.cause, answer);
+        if (verdict === 'issue.external') assert.equal(issue?.cause, problem);
+      }
+    }
+  });
+
+  test(`Standard Schema v1 decides success on ${mode} JSON answers`, async () => {
+    const json = fc.jsonValue();
+    const issues = fc.oneof(json, fc.constantFrom(null, false, 0, '', [problem]));
+    const answers = fc.oneof(json, fc.record({ value: json, issues }, { requiredKeys: [] }));
+    await fc.assert(
+      fc.asyncProperty(answers, async (answer) => {
+        const result = await submitAnswer(answer, promised);
+        const data = answer as Partial<Record<'value' | 'issues', unknown>> | null;
+        if (data != null && Object.hasOwn(data, 'value') && !data.issues) {
+          assert.deepEqual(result, { ok: true, value: data.value });
+        } else {
+          assert.ok(!result.ok);
+          if (!data?.issues) {
+            assert.equal(result.error[0]?.code, 'form.validation_failed');
+            assert.equal(result.error[0]?.cause, answer);
+          }
+        }
+      }),
+    );
+  });
+}
 
 test('a schema that rejects, or fails without an issue, places form.validation_failed on its node', async () => {
   const later = deferred((value) => (value === 'empty' ? { issues: [] } : { value }));

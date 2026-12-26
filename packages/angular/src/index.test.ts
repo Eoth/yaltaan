@@ -993,6 +993,34 @@ test('a rule on a list reads its whole value; an issue on a field the model lack
   assert.deepEqual([kinds(lacking()), kinds(lacking.contract())], [[], ['x']]);
 });
 
+test('the formatter sees the same five members as checkRules and no extra getters', () => {
+  const issue = Object.create({
+    code: 'app.invalid',
+    path: [],
+    severity: 'error',
+    params: { n: 1 },
+    cause: {},
+  }) as Issue;
+  Object.defineProperty(issue, 'extra', { enumerable: true, get: () => assert.fail('extra') });
+  const rule: Rule = { reads: [[]], targets: [[]], check: () => [issue] };
+  const expected = checkRules([rule], {});
+  const seen: Issue[] = [];
+  const format = (given: Issue) => {
+    seen.push(given);
+    return given.code;
+  };
+  const bridge = form(signal({}), (root) => validateRules(root, [rule], { format }), { injector: environment });
+  assert.deepEqual(kinds(bridge()), ['app.invalid']);
+  assert.deepEqual(seen, expected);
+});
+
+test('the Angular check bounds a foreign list before reading it', () => {
+  const issues = Object.defineProperty(new Array<Issue>(1_000_001), 0, { get: () => assert.fail('read first') });
+  const rule: Rule = { reads: [[]], targets: [[]], check: () => issues };
+  const bridge = form(signal({}), (root) => validateRules(root, [rule]), { injector: environment });
+  assert.throws(() => bridge().errorSummary(), { name: 'RangeError', message: 'issues: 0..1000000, got 1000001' });
+});
+
 test('past 1,000 errors of one rule: the first 1,000, then rules.too_many_issues, as checkRules gives', () => {
   const many = signal({ list: Array.from({ length: 1500 }, () => '') });
   const blanks: Rule = {

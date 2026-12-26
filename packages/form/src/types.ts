@@ -144,8 +144,8 @@ export interface NodeSpecOptions<Output, Raw = unknown> {
    * Reads what the node submits, its raw value without what is left out: any Standard Schema, which may answer with a
    * promise; its output is the node's parsed value, and each of its issues goes to the node its path names below this
    * one. Not asked while the node, or an ancestor, is left out of the submission. A rejected promise, or a failure
-   * without an issue, places `form.validation_failed` on the node. What listeners throw when an answer settles after
-   * its read rejects a promise that nothing awaits: the platform reports it as an unhandled rejection.
+   * without a readable issue list, places `form.validation_failed` on the node. The same issue and path limits
+   * apply as for `validate`. A listener throwing on settlement causes an unhandled rejection.
    */
   readonly schema?: StandardSchema<unknown, Output>;
   /**
@@ -182,8 +182,8 @@ export interface NodeSpecOptions<Output, Raw = unknown> {
    * `form.validation_failed` on the node, the reason as `cause`, and so does an answer that is not a list of issues, or
    * that throws when read, that answer or the error as `cause`; what it throws at once is thrown by every state that
    * depends on it. A list from a validator or rule can have up to 1,000,000 issues and 1,000,000 path segments in
-   * total. Reading a larger list throws a RangeError. Called from a computation of the graph, a validator must
-   * neither read nor write the form's graph.
+   * total. Exceeding either limit throws a RangeError on a synchronous read. On a promise it becomes the cause
+   * of `form.validation_failed`. A validator must neither read nor write the form's graph.
    * @supplied
    */
   validate?(raw: Raw, validation: Validation): readonly Issue[] | PromiseLike<readonly Issue[]>;
@@ -353,9 +353,9 @@ export interface FormNode<Raw, Output> {
   /** Whether a rule of the node or of an ancestor requires this node, by its `required` on the values it reads. */
   readonly required: ReadableNode<boolean>;
   /**
-   * Whether a field's raw value differs from its initial value; whether a group holds a dirty child; whether an
-   * array's raw value differs from its initial list, by its length or an item, the fields of its items left out
-   * included; never while the node is disabled or hidden, since it is not submitted.
+   * A field compares its raw value with its initial value. A group reports any dirty child. An array compares its
+   * length and raw values with its initial list at the same positions, including fields left out of submission.
+   * Disabled and hidden nodes never show dirty.
    */
   readonly dirty: ReadableNode<boolean>;
   /**
@@ -416,7 +416,8 @@ export interface FormNode<Raw, Output> {
    *   each item, r = nodes that the conditions of an item and the rules above it read, those of each rule counted,
    *   walked to refuse a cycle, b = nodes of the items it builds or brings back, d = depth of the tree, each node built
    *   holding its path and following the checks above it), plus O(i × d) (i = nodes of the form that hold issues
-   *   `placeIssues` put, each looking for this node above it), plus the notifications of the graph
+   *   `placeIssues` put, each looking for this node above it), plus the notifications of the graph.
+   *   With `identity`, numeric keys chosen to collide in a `Map` can make key checks quadratic.
    * @throws TypeError when a group, this node or one below, is given anything else than an object, or an array
    *   anything else than an array, or with `identity`, two values the same key or a blank one; nothing written
    * @throws RangeError when an array is given more values than its `maxLength`; nothing written

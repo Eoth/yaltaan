@@ -257,6 +257,8 @@ said; // → 'Error: the rule reads what it does not declare: b'
 
 ## What an input can cost
 
+A custom rule can supply issue properties through inherited getters. At the first check, `each`, `when` and `checkRules` read only `code`, `path`, `params`, `severity` and `cause`, once per issue. A warning stays a warning through every enclosing rule. Returning more than 1,000,000 issues from one check throws a `RangeError`. In `each`, the paths copied across all rows may total at most 1,000,000 segments, including prefixes.
+
 A check holds at most 1,000 errors: it then adds `rules.too_many_issues`, at the root, and stops. A warning does not count, nor end the walk, and the first 1,000 are kept; `requiredPaths` stops at 1,000 paths and says nothing, since it only says what to show and `checkRules` decides. A list over 1,000,000 elements gets `rules.too_large`, and none of its elements is read. The rest of the work is linear in the elements of a value that shares no list, as JSON cannot, and the depth is that of your rules.
 
 ## Limits

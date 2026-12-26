@@ -60,25 +60,26 @@ export function bindField(
   let active: ReturnType<typeof node>;
   // Undefined when current. A pending write must discard an unreadable edit if its node moved on.
   let clear: boolean | undefined;
-  let editing: boolean;
+  let editing: typeof active | undefined;
   let choice: number | undefined;
   const badInput = () => element.validity.badInput;
   const refresh = (): void => {
     if (clear === undefined) view.markForCheck();
-    editing &&= Number.isNaN(active.raw.get());
+    if (editing === active && !Number.isNaN(active.raw.get())) editing = undefined;
     clear = !editing && badInput();
   };
   const enter = (): void => {
-    editing = badInput();
+    const field = node();
+    editing = badInput() ? field : undefined;
     if (select) choice = element.selectedIndex;
-    node().set(editing ? NaN : read());
+    field.set(editing ? NaN : read());
     // Even when a batch or a listener restored the old value before the render.
     refresh();
   };
   const leave = (): void => {
     const field = node();
     // An old editor can still report bad input between a reset or replacement and the next render.
-    if (field === active && !clear && (editing ? Number.isNaN(field.raw.get()) : badInput())) {
+    if (editing === field ? Number.isNaN(field.raw.get()) : field === active && !clear && badInput()) {
       enter();
     }
     field.touch();
@@ -87,7 +88,7 @@ export function bindField(
     active = node();
     choice = undefined;
     clear = false;
-    editing = false;
+    if (editing !== active || !Number.isNaN(active.raw.get())) editing = undefined;
     cleanup(active.raw.subscribe(refresh));
     const mark = (): void => {
       element.required = active.required.get();

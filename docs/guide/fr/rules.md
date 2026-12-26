@@ -257,6 +257,8 @@ said; // → 'Error: the rule reads what it does not declare: b'
 
 ## Ce qu'une entrée peut coûter
 
+Une règle personnalisée peut fournir les propriétés de ses issues par des accesseurs hérités. À la première vérification, `each`, `when` et `checkRules` ne lisent que `code`, `path`, `params`, `severity` et `cause`, une fois par issue. Un avertissement reste un avertissement à chaque niveau de composition. Une vérification qui renvoie plus de 1 000 000 d’issues provoque une `RangeError`. Dans `each`, les chemins copiés sur l’ensemble des lignes comptent au plus 1 000 000 de segments, préfixes compris.
+
 Une vérification garde au plus 1 000 erreurs : elle ajoute alors `rules.too_many_issues`, à la racine, et s'arrête. Un avertissement ne compte pas et n'arrête rien, et les 1 000 premiers sont gardés ; `requiredPaths` s'arrête à 1 000 chemins sans rien dire, puisqu'il dit seulement quoi afficher et que `checkRules` décide. Une liste de plus de 1 000 000 d'éléments reçoit `rules.too_large`, sans qu'aucun élément soit lu. Le reste du travail est linéaire en nombre d'éléments d'une valeur qui ne partage aucune liste, comme tout JSON, et la profondeur est celle de vos règles.
 
 ## Limites

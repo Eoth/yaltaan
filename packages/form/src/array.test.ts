@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import type { Issue } from '@yaltaan/core/issue';
 import type { Result } from '@yaltaan/core/result';
 import type { StandardResult, StandardSchema } from '@yaltaan/schema';
-import { assertScales, assertType, declareAdversarial, type Equal, HostileError } from '@yaltaan/testing';
+import { assertScales, assertType, declareAdversarial, type Equal, fc, HostileError } from '@yaltaan/testing';
 
 import { array, createForm, field, group, type ArrayNode, type FieldNode, type ItemOf } from './index.ts';
 
@@ -172,6 +172,17 @@ test('a key is compared on its first 16,000 code units, as rules compare one', (
   assert.throws(() => node.insert(1, { id: `${long}b` }), TypeError);
 });
 
+test('an array reports the received index or count and its permitted range', () => {
+  const form = createForm(array(field(0), { maxLength: 2 }));
+  const item = form.insert(0);
+  form.remove(item);
+  assert.throws(() => form.move(item, 0), { name: 'RangeError', message: 'index: empty list, got 0' });
+  assert.throws(() => form.insert(2), { name: 'RangeError', message: 'index: 0..0, got 2' });
+  assert.throws(() => form.set([1, 2, 3]), { name: 'RangeError', message: 'maxLength: 0..2, got 3' });
+  const nested = createForm(array(array(field(0))), { maxItems: 3 });
+  assert.throws(() => nested.set([[1], [2]]), { name: 'RangeError', message: 'maxItems: 0..3, got 4' });
+});
+
 test('a write reads at most maxItems items, every array counted, so that nesting cannot multiply maxLength', () => {
   const nested = createForm(array(array(field(0), { maxLength: 1000 }), { maxLength: 1000 }));
   const rows = Array.from({ length: 101 }, () => Array.from({ length: 99 }, () => 0));
@@ -186,6 +197,79 @@ test('a write reads at most maxItems items, every array counted, so that nesting
   for (const maxItems of [-1, 1.5, '3', null]) {
     assert.throws(() => createForm(field(0), { maxItems } as never), TypeError, String(maxItems));
   }
+});
+
+test('identity reads each row once and leaves namesakes in nested objects alone', () => {
+  fc.assert(
+    fc.property(fc.array(fc.string(), { minLength: 2, maxLength: 12 }), fc.boolean(), (ids, reset) => {
+      const rows = ids.map((id, i) => ({ product: { id }, id: String(i) }));
+      const row = group({ product: group({ id: field('') }), id: field('') });
+      const form = createForm(array(row, { identity: ['id'], initial: rows.toReversed() }));
+      const items = form.items.get().toReversed();
+      const reads = ids.map(() => 0);
+      form[reset ? 'reset' : 'set'](
+        rows.map(({ product, id }, i) => ({
+          product,
+          get id() {
+            reads[i] = reads[i]! + 1;
+            return reads[i] === 1 ? id : 'changed';
+          },
+        })),
+      );
+      assert.deepEqual(form.submit(), { ok: true, value: rows });
+      assert.deepEqual(
+        reads,
+        ids.map(() => 1),
+      );
+      items.forEach((item, i) => assert.equal(form.items.get()[i], item));
+    }),
+  );
+});
+
+test('a nested key selects the row and supplies its field in a single read', () => {
+  const initial = [{ item: { id: 'A' } }, { item: { id: 'B' } }];
+  const spec = array(group({ item: group({ id: field('') }) }), { identity: ['item', 'id'], initial });
+  for (const mode of ['set', 'reset'] as const) {
+    const form = createForm(spec);
+    const [a] = form.items.get();
+    let groups = 0;
+    let keys = 0;
+    form[mode]([
+      {
+        get item() {
+          groups++;
+          return {
+            get id() {
+              return keys++ ? 'B' : 'A';
+            },
+          };
+        },
+      },
+      initial[1]!,
+    ]);
+    assert.deepEqual([groups, keys], [1, 1]);
+    assert.equal(form.items.get()[0], a);
+    assert.deepEqual(form.raw.get(), initial);
+  }
+});
+
+test('a key crossing another keyed array supplies both identities and the field', () => {
+  const initial = [[{ id: 'A' }], [{ id: 'B' }]];
+  const inner = array(group({ id: field('') }), { identity: ['id'] });
+  const form = createForm(array(inner, { identity: [0, 'id'], initial }));
+  let hits = 0;
+  form.set([
+    [
+      {
+        get id() {
+          return hits++ ? 'B' : 'A';
+        },
+      },
+    ],
+    initial[1]!,
+  ]);
+  assert.equal(hits, 1);
+  assert.deepEqual(form.raw.get(), initial);
 });
 
 test('with identity, keys compare on what the values hold now, so that the raw value of a form writes back', () => {
@@ -349,6 +433,30 @@ test('dirty compares the raw value of an array with its initial list, by the com
   node.reset();
   assert.deepEqual([node.items.get(), node.dirty.get()], [[a, b], false]);
   assert.equal(b!.raw.get(), 'b', 'the items of the last reset, given back their values');
+});
+
+test('a list compares even excluded fields while its rows skip them', () => {
+  const price = field(0, { disabled: { reads: [['locked']], when: Boolean } });
+  const lines = array(group({ price }), { initial: [{ price: 10 }] });
+  const { locked, rows } = createForm(group({ locked: field(true), rows: lines })).children;
+  const changed = () => rows.items.get().some((row) => row.dirty.get());
+  rows.items.get()[0]!.children.price.set(12);
+  assert.deepEqual([rows.dirty.get(), changed()], [true, false]);
+  locked.set(false);
+  assert.deepEqual([rows.dirty.get(), changed()], [true, true]);
+});
+
+test('dirty uses the keys a row was built with even when its description lists them in another order', () => {
+  let reverse = false;
+  const children = new Proxy(
+    { a: field(1), b: field(2, { hidden: { reads: [], when: () => true } }) },
+    { ownKeys: () => (reverse ? ['b', 'a'] : ['a', 'b']) },
+  );
+  const rows = createForm(array(group(children), { initial: [{ a: 1, b: 2 }] }));
+  reverse = true;
+  assert.equal(rows.dirty.get(), false);
+  rows.items.get()[0]!.children.a.set(2);
+  assert.equal(rows.dirty.get(), true);
 });
 
 test('reset with a list makes its items those to give back; reset() gives them back, in order, untouched', () => {

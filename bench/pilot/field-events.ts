@@ -26,6 +26,7 @@ const actions = [
   'reset',
   'resetBeforeEnter',
   'replaceBeforeEnter',
+  'replaceBeforeInput',
   'replace',
   'unreadable',
   'options',
@@ -53,6 +54,8 @@ const cases: readonly [keyof typeof entries, Action[]][] = [
   ['date', ['bad', 'resetBeforeEnter']],
   ['date', ['unreadable', 'silent', 'resetBeforeEnter']],
   ['number', ['silent', 'replaceBeforeEnter']],
+  ['date', ['replaceBeforeInput', 'erase', 'Enter']],
+  ['number', ['bad', 'replaceBeforeInput', 'blur']],
   ['rate', ['input']],
   ['rate', ['set', 'restore', 'zero', 'options', 'restore']],
   ['choice', ['set', 'options']],
@@ -229,6 +232,18 @@ function player(host: Editor, kind: keyof typeof entries) {
             current.reset(raw);
             touched = false;
           }
+          break;
+        }
+        case 'replaceBeforeInput': {
+          if (!partial) continue;
+          const previous = current.raw.get();
+          host.replaceBeforeEnter(createForm(field<unknown>(value)));
+          input.value = '';
+          editing = bad = validity.badInput = true;
+          raw = NaN;
+          touched = false;
+          enter(input);
+          assert.equal(current.raw.get(), previous, 'the previous field keeps its value');
           break;
         }
         case 'resetBeforeEnter':

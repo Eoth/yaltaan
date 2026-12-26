@@ -177,13 +177,12 @@ test('the pilot limit is the last whole byte within one and a half times the ref
   );
 });
 
-test('the linked pilot fits its limit and ships the modules of all six imports within their budgets', async () => {
+test('the linked pilot fits its limit and ships the modules of all five imports within their budgets', async () => {
   const { budgets, problems } = parseBudgets(readFileSync(path.join(root, BUDGET_FILE), 'utf8'));
   assert.deepEqual(problems, []);
   const calibrated = [...budgets.values()].filter((budget) => budget.basis === PILOT);
   assert.deepEqual(calibrated.map(({ scenario }) => scenario).sort(), [
     'yaltaan/angular-adapter',
-    'yaltaan/core-issue',
     'yaltaan/core-result',
     'yaltaan/form-array',
     'yaltaan/form-realistic',

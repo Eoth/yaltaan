@@ -116,7 +116,7 @@ export function string({ minLength, maxLength, pattern }: StringOptions = {}): C
     (bound(minLength) as number) > (bound(maxLength) as number) ||
     (pattern !== undefined && (maxLength === undefined || pattern.global || pattern.sticky))
   ) {
-    throw new TypeError();
+    throw new TypeError('minLength > maxLength, or pattern without maxLength or with g or y');
   }
   return make((input, reading) => {
     if (typeof input !== 'string') return invalid(reading, 'string');
@@ -160,7 +160,7 @@ export function number({ min, max, integer }: NumberOptions = {}): Codec<number>
     (max !== undefined && !Number.isFinite(max)) ||
     (min as number) > (max as number)
   ) {
-    throw new TypeError();
+    throw new TypeError('expected finite min <= max');
   }
   return make((input, reading) => {
     if (!Number.isFinite(input)) return invalid(reading, 'number');
@@ -352,7 +352,7 @@ export function array<S extends Schema>(
     readonly element: S;
   } & ArrayOptions {
   checkSchema(element);
-  if ((bound(minLength) as number) > (bound(maxLength) as number)) throw new TypeError();
+  if ((bound(minLength) as number) > (bound(maxLength) as number)) throw new TypeError('minLength > maxLength');
   return make(
     (input, reading) => {
       if (!Array.isArray(input)) return invalid(reading, 'array');
@@ -502,12 +502,12 @@ export function object<const E extends Entries, const U extends UnknownKeys = 's
   entries: Named<E>,
   { unknownKeys = 'strip' as U }: ObjectOptions<U> = {},
 ): ObjectSchema<E, U> {
-  if (!isRecord(entries)) throw new TypeError();
+  if (!isRecord(entries)) throw new TypeError('expected entries');
   const fields = Reflect.ownKeys(entries);
   const copy = Object.freeze(
     Object.fromEntries(
       fields.map((key): [string, Schema] => {
-        if (!enumerable(entries, key) || unsafe.includes(key)) throw new TypeError();
+        if (!enumerable(entries, key) || unsafe.includes(key)) throw new TypeError('unsafe or hidden key');
         return [key, checkSchema(entries[key])];
       }),
     ),

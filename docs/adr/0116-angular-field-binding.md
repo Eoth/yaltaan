@@ -45,7 +45,11 @@ On 2026-12-26, the extended event table below took the Angular supplier page fro
 
 Repeating the legal name count above with both engines in one process on 2026-12-26 gave 5,527,226 then 5,540,648 instructions for Angular and 4,237,216 then 4,252,073 for React, taking the least of three pairs. Use the same interpreter flags with `NODE_ENV=production`, the React supplier page from `reactBundles` and `flushSync` around each React input event.
 
-Run `node --test packages/angular/src/field.test.ts packages/react/src/input.test.ts` for the 25 prefixes and generated event sequences shared by the two bindings. In Chromium 161.0.8219.4, `node packages/react/bench/input-browser.ts` shows `Ada` when Suspense releases the input and `Bea` after the next write. A choice of B restored to A produces two notifications. A partial date reset to an empty string then set to `NaN` stays blank and invalid. `node packages/angular/bench/field-browser.ts` checks the same reset and restoration on the supplier page.
+Run `node --test packages/angular/src/field.test.ts packages/react/src/input.test.ts` for the 27 prefixes and generated event sequences shared by the two bindings. In Chromium 161.0.8219.4, `node packages/react/bench/input-browser.ts` shows `Ada` when Suspense releases the input and `Bea` after the next write. A choice of B restored to A produces two notifications. A partial date reset to an empty string then set to `NaN` stays blank and invalid. `node packages/angular/bench/field-browser.ts` checks the same reset and restoration on the supplier page.
+
+On 2026-12-26, `node --test packages/angular/src/field.test.ts` reproduced a date and a number losing a fresh edit when the field changed before rendering. Recording the receiving node kept both edits. The same generated sequences passed with React's `useInput`, which switches the control's field at commit.
+
+On the same day, isolate the Angular binding with `countMarked` and the interpreter flags above. Strip types with Node. Supply a plain control, synchronous field notifications, an inert change detector and a renderer that records listeners. Count the input listener and render write, taking the median of three calls after two warm-ups. A text change on the same field went from 6,766 to 6,963 instructions. Replace a date field before input, set the bad-input flag and run cleanup and the subscription effect between input and write. That case went from 16,499 to 15,213 instructions. Only the second version preserved the flag. Both counts exclude framework scheduling and DOM work.
 
 ## Decision
 
@@ -65,6 +69,7 @@ Choose option 3. Call `bindField` once for a native control in its directive's i
 | Application write or reset | Node string | Node boolean | Node, keep equivalent spelling | Node, clear bad input even for an empty string | Node choice |
 | Several notifications before rendering | Last string | Last boolean | Last number or blank | Last date or blank | Last choice |
 | Node replaced | New string | New boolean | New number or blank | New date or blank | New choice |
+| Input after replacement, before the next render | New field takes the string | New field takes the boolean | Keep its own partial edit | Keep its own partial edit | New field takes the choice |
 | Options replaced | — | — | — | — | Node choice, after every render |
 | Unrelated render | Keep | Keep | Keep edit | Keep edit | Node choice |
 

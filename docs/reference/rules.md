@@ -618,6 +618,7 @@ export declare function checkRules(rules: readonly Rule[], values: unknown): rea
 | `@sharing` | structural |
 | `@complexity` | O(r) (r = cost of the rules); memory bounded by 2,001 issues |
 | `@throws` | what a rule or a getter of the values throws, unchanged |
+| `@throws` | RangeError for a rule returning over 1,000,000 issues |
 | `@since` | 0.2 |
 | `@experimental` | yes |
 
@@ -644,6 +645,7 @@ export declare function each(list: Path, rules: readonly Rule[], options?: EachO
 | `@complexity` | O(e × r) (e = number of elements, r = cost of the rules on one, and the length of its path) |
 | `@throws` | TypeError when `rules` is not an array of rules, or a path is not an array of names and indexes |
 | `@throws` | what a rule or a getter of the values throws, unchanged, when checking |
+| `@throws` | RangeError above 1,000,000 issues from one check or 1,000,000 path segments including prefixes |
 | `@since` | 0.2 |
 | `@experimental` | yes |
 
@@ -903,6 +905,7 @@ export declare function when(discriminant: Path, cases: ReadonlyMap<CaseKey, rea
 | `@complexity` | O(k) (k = cases, rules and their declarations) to build, plus the path and selected rules on a check |
 | `@throws` | TypeError for an invalid path, nonprimitive case key or invalid list of rules |
 | `@throws` | what a getter or rule throws, unchanged |
+| `@throws` | RangeError for a selected rule returning over 1,000,000 issues |
 | `@since` | 0.3 |
 | `@experimental` | yes |
 

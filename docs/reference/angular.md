@@ -253,6 +253,7 @@ export declare function validateRules<TValue, TPathKind extends PathKind = PathK
 | `@sharing` | none |
 | `@complexity` | O(r × d) to define (r = rules, d = paths they declare); a check costs that of the rule, O(d) reads and O(k) (k = segments of its issues and required paths), a call of `resolveKey` for each that is a `{ key }`, with a copy of the path before it; then a lookup per field a target names, and for each field below `path` a filter of the issues left as tree errors |
 | `@throws` | TypeError when `rules` is not an array of rules |
+| `@throws` | RangeError for a rule returning over 1,000,000 issues |
 | `@throws` | Error when called outside a schema function of Signal Forms |
 | `@throws` | what a rule, `format` or `resolveKey` throws, unchanged, when Angular computes the errors or the required fields; TypeError when `resolveKey` returns something else than an index, -1 or undefined |
 | `@since` | 0.3 |

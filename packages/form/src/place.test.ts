@@ -8,7 +8,7 @@ import { test } from 'node:test';
 
 import type { Issue } from '@yaltaan/core/issue';
 import { assertScales, declareAdversarial, fc, HostileError } from '@yaltaan/testing';
-import { requiredIf } from '@yaltaan/rules';
+import { each, requiredIf, when } from '@yaltaan/rules';
 import { object, string } from '@yaltaan/schema';
 
 import { array, createForm, field, group, placeIssues, submitWithSnapshot, type FormNode } from './index.ts';
@@ -205,7 +205,201 @@ test('the read value keeps the result submit() returned until something changes:
   assert.notEqual(form.parsed.get(), sent, 'the user edited while the server answered');
 });
 
-// ECMAScript property access includes inherited getters. The five Issue members are the entire input.
+// ECMAScript property access reads inherited members. Numeric keys alone decide the sequence.
+// Each source gives the same answer as plain data, or reports the first unreadable member.
+for (const source of ['server', 'validator', 'async', 'schema', 'standard', 'rule', 'each', 'when'] as const) {
+  test(`${source} reads only the first value of each member and numeric index`, async () => {
+    const standard = source === 'standard';
+    const names = standard ? ['message', 'path'] : ['code', 'path', 'params', 'severity', 'cause'];
+    await fc.assert(
+      fc.asyncProperty(
+        fc.constantFrom('count', 'change', 'throw'),
+        fc.constantFrom(...names, 'key', 'index', '0', 'length'),
+        fc.boolean(),
+        fc.boolean(),
+        async (mode, member, inherited, warning) => {
+          const failure = new RangeError(member);
+          const hits = new Map<string, number>();
+          const get = (name: string, value: unknown): unknown => {
+            const count = (hits.get(name) ?? 0) + 1;
+            hits.set(name, count);
+            if (name === member && mode === 'throw') throw failure;
+            if (count > 1 && mode === 'change') return 'changed';
+            return value;
+          };
+          const segment = {
+            get key() {
+              return get('key', 0);
+            },
+            get index() {
+              return get('index', 0);
+            },
+          };
+          const path = new Proxy([segment], {
+            get(target, key) {
+              if (key === Symbol.iterator) return () => [1].values();
+              return get(String(key), Reflect.get(target, key));
+            },
+          });
+          const params = { warning };
+          const data = { code: 'note', path, params, severity: warning ? 'warning' : 'error', message: 'bad' };
+          const getters = Object.create(null) as Record<string, unknown>;
+          const issue = (inherited ? Object.create(getters) : getters) as Issue;
+          for (const name of names) {
+            Object.defineProperty(getters, name, {
+              enumerable: true,
+              get: () => get(name, name === 'cause' ? issue : Reflect.get(data, name)),
+            });
+          }
+          Object.defineProperty(issue, 'extra', { enumerable: true, get: () => assert.fail('extra') });
+          const list = [issue];
+          Object.defineProperties(list, {
+            map: { value: () => [] },
+            [Symbol.iterator]: { value: () => [].values() },
+          });
+          const rule = { reads: [[]], targets: [[]], check: (row: unknown) => (row === 'B' ? [] : list) };
+          const schema = {
+            '~standard': { version: 1, vendor: 'yaltaan', validate: () => ({ value: [] }) },
+            '~run': (_: unknown, reading: { issues: Issue[] }) => reading.issues.push(issue),
+          } as const;
+          const foreign = {
+            '~standard': { version: 1, vendor: 'other', validate: () => ({ issues: list as never }) },
+          } as const;
+          const options = {
+            server: {},
+            validator: { validate: rule.check },
+            async: { validate: async () => list },
+            schema: { schema },
+            standard: { schema: foreign },
+            rule: { rules: [rule] },
+            each: { rules: [each([], [rule])] },
+            when: { rules: [when(['length'], new Map([[2, [rule]]]))] },
+          };
+          const form = createForm(array(field(''), { initial: ['A', 'B'], ...options[source] }));
+          const submit = () => {
+            if (source === 'server') placeIssues(form, list);
+            return form.submit();
+          };
+          const expected = [...names, 'length', '0', 'key'];
+          if (!standard) expected.push('index');
+          const throws = mode === 'throw' && expected.includes(member);
+          if (
+            throws &&
+            (source === 'server' ||
+              ((source === 'each' || source === 'when') && names.includes(member)) ||
+              (source === 'each' && (member === 'length' || member === '0')))
+          ) {
+            assert.throws(submit, (error) => error === failure);
+            return;
+          }
+          submit();
+          if (source === 'async') await new Promise<void>((resolve) => setImmediate(resolve));
+          if (throws) {
+            const [error] = form.issues.get();
+            assert.equal(error?.code, 'form.validation_failed');
+            assert.equal(error?.cause, failure);
+            return;
+          }
+          assert.equal(form.submit().ok, !standard && warning);
+          const first = form.items.get()[0]!;
+          const [shown] = first.issues.get();
+          assert.equal(shown?.code, standard ? 'issue.external' : 'note');
+          assert.equal(shown?.cause, issue);
+          assert.deepEqual(shown?.params, standard ? { message: 'bad' } : params);
+          assert.deepEqual(shown?.path, source === 'each' ? [...first.path, { key: 0, index: 0 }] : first.path);
+          assert.deepEqual([...hits.keys()].sort(), expected.sort());
+          assert.ok([...hits.values()].every((count) => count === 1));
+        },
+      ),
+    );
+  });
+}
+
+test('standard failures are bounded before reading an issue or a segment', () => {
+  const huge = Object.defineProperty(new Array(1_000_001), 0, { get: () => assert.fail('read first') });
+  for (const issues of [huge, [{ message: 'bad', path: huge }]]) {
+    const schema = { '~standard': { version: 1, vendor: 'other', validate: () => ({ issues }) } } as const;
+    assert.throws(() => createForm(field('', { schema })).submit(), RangeError);
+  }
+});
+
+test('a reply names the rows present before even its length is read', () => {
+  for (const snapshot of [true, false]) {
+    const form = createForm(array(field(''), { initial: ['A', 'B'] }));
+    if (snapshot) submitWithSnapshot(form);
+    const [a, b] = form.items.get();
+    const reply = new Proxy([taken([0])], {
+      get(list, key) {
+        if (key === 'length') {
+          form.remove(a!);
+          form.submit();
+        }
+        return Reflect.get(list, key);
+      },
+    });
+    placeIssues(form, reply);
+    assert.deepEqual(codes(b!), []);
+    assert.deepEqual(codes(a!), []);
+    assert.ok(form.submit().ok);
+  }
+});
+
+test('a stale rank and a repeated key share one read of the submitted keys', () => {
+  let hits = 0;
+  const row = {
+    get id() {
+      hits++;
+      return 'A';
+    },
+  };
+  const form = createForm(array(field(row), { identity: ['id'], initial: [row, { id: 'B' }] }));
+  hits = 0;
+  const stale = { key: 'B', index: 0 };
+  const current = { key: 'A', index: 0 };
+  placeIssues(form, [taken([stale]), taken([current])]);
+  assert.equal(hits, 1);
+  assert.deepEqual(
+    form.items.get().map((row) => codes(row)),
+    [['app.taken'], ['app.taken']],
+  );
+});
+
+test('a failed index build can be retried on the same submitted value', () => {
+  let offline = false;
+  const row = {
+    get id() {
+      if (offline) throw new Error('offline');
+      return 'A';
+    },
+  };
+  const form = createForm(array(field(row), { identity: ['id'], initial: [row, { id: 'B' }] }));
+  const reply = [taken([{ key: 'A' }])];
+  offline = true;
+  assert.throws(() => placeIssues(form, reply), /offline/);
+  offline = false;
+  placeIssues(form, reply);
+  assert.deepEqual(codes(form.items.get()[0]!), ['app.taken']);
+});
+
+test('comparing two replies never follows a circular cause', () => {
+  const form = createForm(group({ value: field('') }));
+  for (let i = 0; i < 2; i++) {
+    const issue = {
+      code: 'bad',
+      path: ['value'],
+      get cause(): unknown {
+        return this;
+      },
+      get extra(): never {
+        return assert.fail('extra');
+      },
+    };
+    placeIssues(form, [issue]);
+    assert.equal(form.parsed.get().ok, false);
+    assert.equal(form.children.value.issues.get()[0]?.cause, issue);
+  }
+});
+
 for (const source of ['server', 'validator', 'rule', 'schema'] as const) {
   function receive(issues: Issue[]) {
     const rules = [{ reads: [[]], targets: [[]], check: () => issues }];
@@ -226,42 +420,6 @@ for (const source of ['server', 'validator', 'rule', 'schema'] as const) {
     return form;
   }
 
-  test(`${source} reads each issue member once, including inherited warnings and paths`, () => {
-    class Warning {
-      code = 'note';
-      path = [];
-      get severity() {
-        return 'warning' as const;
-      }
-    }
-    assert.ok(receive([new Warning()]).submit().ok);
-    fc.assert(
-      fc.property(fc.boolean(), fc.boolean(), (row, warning) => {
-        const path = row ? [0] : [];
-        const cause = {};
-        const data = { code: 'note', path, params: { row }, severity: warning ? 'warning' : 'error', cause } as const;
-        const reads: string[] = [];
-        class Answer {
-          get path() {
-            return path;
-          }
-        }
-        const issue = new Proxy(Object.assign(new Answer(), { code: 'note' }), {
-          get(_, key) {
-            reads.push(String(key));
-            return Reflect.get(data, key);
-          },
-        });
-        const form = receive([issue]);
-        const target = row ? form.items.get()[0]! : form;
-        assert.equal(form.submit().ok, warning);
-        assert.deepEqual(target.issues.get(), [{ ...data, path: target.path }]);
-        assert.equal(target.issues.get()[0]!.cause, cause);
-        assert.deepEqual(reads.sort(), Object.keys(data).sort());
-      }),
-    );
-  });
-
   test(`${source} ignores every extra property even on a repeated issue`, () => {
     let reads = 0;
     const issue = taken([]);
@@ -280,10 +438,25 @@ for (const source of ['rule', 'validator'] as const) {
     for (const issues of [new Array<Issue>(1_000_001), [taken([0]), taken(new Array<number>(1_000_000))]]) {
       const rules = [{ reads: [[]], targets: [[]], check: () => issues }];
       const form = createForm(field('', source === 'rule' ? { rules } : { validate: () => issues }));
-      assert.throws(() => form.submit(), RangeError);
+      const name = issues.length === 2 ? 'path segments' : 'issues';
+      assert.throws(() => form.submit(), { name: 'RangeError', message: `${name}: 0..1000000, got 1000001` });
     }
   });
 }
+
+test('a getter can throw any value without the form inspecting it', () => {
+  const { proxy, revoke } = Proxy.revocable({}, {});
+  revoke();
+  const issues = Object.defineProperty([taken([])], 0, {
+    get() {
+      throw proxy;
+    },
+  });
+  const form = createForm(field('', { validate: () => issues }));
+  const [issue] = form.issues.get();
+  assert.equal(issue?.code, 'form.validation_failed');
+  assert.equal(issue.cause, proxy);
+});
 
 test('an oversized asynchronous answer reports the limit as its cause and leaves pending', async () => {
   const form = createForm(field('', { validate: async () => new Array<Issue>(1_000_001) }));
@@ -786,7 +959,7 @@ test('an answer holds no more issues than the form may read items in one write, 
         form,
         Array.from({ length: 4 }, () => taken(['name'])),
       ),
-    RangeError,
+    { name: 'RangeError', message: 'maxItems issues: 0..3, got 4' },
   );
   assert.deepEqual(codes(form.children.name), ['app.taken'], 'nothing put');
   placeIssues(

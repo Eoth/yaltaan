@@ -37,7 +37,7 @@
 //     A field's raw value changes by `Object.is`, a group's when one of its fields' does, an array's when its items or
 //     one of their raw values do, its items even when a later write of the same batch gives the old ones back; a read
 //     value when it turns ok or not, when its issues change by content, or when its value is another (a schema's
-//     output is a new value each time it is asked); issues change by content;
+//     output is a new value each time it is asked); issues change by content, with opaque causes compared by identity;
 //   - a write that throws (a group set to anything else than an object, an array to anything else than an array or to
 //     more items than it may hold, two items with the same key or a blank one, an index out of range) writes nothing,
 //     and a batch keeps the writes made before it;
@@ -2202,7 +2202,12 @@ function changed(state: State, before: unknown, after: unknown): boolean {
   if (state === 'parsed' && a.ok && b.ok) {
     return !sameIdentity(a.identity!, b.identity!);
   }
-  return !isDeepStrictEqual(before, after);
+  if (!isDeepStrictEqual(before, after)) return true;
+  // Each foreign issue is the cause of one answer. A fresh one is observable even with the same message.
+  if (state !== 'issues' && (state !== 'parsed' || a.ok)) return false;
+  const list = (value: unknown) => (state === 'issues' ? value : (value as { error: Plain[] }).error) as Plain[];
+  const previous = list(before);
+  return list(after).some(({ cause }, i) => !Object.is(cause, previous[i]!.cause));
 }
 
 function actual(node: AnyNode, state: State): unknown {

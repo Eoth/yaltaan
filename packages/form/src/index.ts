@@ -15,8 +15,8 @@
 //     holding `undefined`, an item left out dropped from its list. A node is left out when it, or an ancestor,
 //     submits nothing;
 //   - dirty: a field whose raw value differs from its initial value, by `equal` of @yaltaan/core/equal unless its
-//     `equals` says otherwise; a group with a dirty child; an array whose raw value differs from its initial one, its
-//     length or an item, by the comparisons of its fields; never on a node disabled or hidden. Touched: a field touched
+//     `equals` says otherwise, a group with a dirty child, an array differing from its initial list in length or at
+//     a raw position, including omitted fields (ADR 0113). Never on a disabled or hidden node. Touched: a field touched
 //     since its last reset; a group or an array holding a touched field; never on a node disabled, hidden or read
 //     only. Submitted: the form's, on every node;
 //   - a node with a schema reads what it submits through it, any Standard Schema; a schema of @yaltaan/schema through

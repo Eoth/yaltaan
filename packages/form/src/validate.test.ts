@@ -244,6 +244,13 @@ test("a node shows its schema's issues while it has any, its validator's otherwi
   assert.deepEqual(parsed.ok ? [] : parsed.error.map((found) => found.code), ['app.form', 'app.name', 'app.qty']);
 });
 
+test('a validator list is synchronous even with a then method', () => {
+  const errors = Object.assign([{ code: 'bad', path: [] }], { then: () => assert.fail('followed the list') });
+  const form = createForm(field('', { validate: () => errors }));
+  assert.equal(form.pending.get(), false);
+  assert.deepEqual(form.submit(), { ok: false, error: [...errors] });
+});
+
 test('a rejection or an answer that is not a list is form.validation_failed; a throw stays thrown', async () => {
   const reason = new Error('server unreachable');
   const rejected = createForm(field('x', { validate: () => Promise.reject(reason) }));

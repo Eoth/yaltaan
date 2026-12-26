@@ -243,7 +243,7 @@ export function fail(reading: Reading, code: SchemaIssue['code'], params?: objec
 
 export function checkSchema(schema: unknown): Schema {
   if (typeof (schema as Partial<Schema> | null | undefined)?.['~run'] !== 'function') {
-    throw new TypeError();
+    throw new TypeError('expected schema');
   }
   return schema as Schema;
 }
@@ -338,7 +338,7 @@ export function startRead(
 
 export function configure(options: ParseOptions): Reading {
   const depth = bound(option(options, 'maxDepth'));
-  if ((depth as number) > 256) throw new TypeError();
+  if ((depth as number) > 256) throw new TypeError('maxDepth > 256');
   return startRead(
     depth,
     bound(option(options, 'maxKeys')),
@@ -610,6 +610,6 @@ export function merge(a: unknown, b: unknown, reading: Reading, owned: WeakSet<o
 }
 
 export function bound(value: number | undefined): number | undefined {
-  if (value !== undefined && !isLength(value)) throw new TypeError();
+  if (value !== undefined && !isLength(value)) throw new TypeError('expected integer >= 0');
   return value;
 }

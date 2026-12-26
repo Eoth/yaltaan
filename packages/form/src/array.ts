@@ -17,6 +17,7 @@ import {
   isObject,
   isSpec,
   limit,
+  natural,
   NONE,
   Node,
   own,
@@ -29,7 +30,7 @@ import {
   type Finder,
   type Mode,
   type Reads,
-  type Shared,
+  type Writable,
   type Writes,
 } from './node.ts';
 import type {
@@ -37,25 +38,24 @@ import type {
   ArrayOptionsGiven,
   ArraySpec,
   FieldOptions,
-  GroupOptions,
   OutputOf,
   RawOf,
   Spec,
   Staying,
 } from './types.ts';
 
-const MAX_LENGTH = 1000;
+export const MAX_LENGTH = 1000;
 // V8 hashes a longer string by its length alone: keys are compared on this many code units, as @yaltaan/rules does.
 const KEY_LENGTH = 16_000;
 
 // A key as two keys are compared, by SameValueZero on their first `KEY_LENGTH` code units.
-const bounded = (key: unknown): unknown => (typeof key === 'string' ? key.slice(0, KEY_LENGTH) : key);
+export const bounded = (key: unknown): unknown => (typeof key === 'string' ? key.slice(0, KEY_LENGTH) : key);
 
-const sameKey = (a: unknown, b: unknown): boolean => bounded(a) === bounded(b) || (Number.isNaN(a) && Number.isNaN(b));
+const sameKey = (a: unknown, b: unknown): boolean => bounded(a) === bounded(b) || Object.is(a, b);
 
 // The index of each key in a raw value of an array as a schema or a rule read it, as `named` builds it: made by the
 // first `named` that needs it, so that loading the module runs nothing.
-let indexes: WeakMap<object, Map<unknown, number>> | undefined;
+let indexes: WeakMap<object, readonly [Map<unknown, number>, unknown[]]> | undefined;
 
 /**
  * An array of items, each built from `element`: its raw value is the list of theirs. Each item holds a key for as long
@@ -64,7 +64,8 @@ let indexes: WeakMap<object, Map<unknown, number>> | undefined;
  * or options of a wider type, its read value may be `undefined` in its group's.
  * @pure
  * @sharing structural
- * @complexity O(r) (r = rules of the options)
+ * @complexity O(r) (r = rules of the options).
+ *   With `identity`, numeric keys chosen to collide in a `Map` can make key checks quadratic.
  * @throws TypeError when `element` is not a spec, or an option is not of its kind: `schema` a Standard Schema,
  *   `disabled`, `hidden` and `readonly` conditions, `validate` a function, `rules` rules, `initial` an array,
  *   `identity` a path, `maxLength` a whole number from 0; when given `optional`
@@ -93,24 +94,15 @@ export function array<const E extends Spec, Output = OutputOf<E>[]>(
   const { initial, identity, maxLength } = options as { readonly [K in keyof ArrayOptions<unknown>]?: unknown };
   check(initial === undefined || Array.isArray(initial), 'initial: not a list');
   check(identity === undefined || Array.isArray(identity), 'identity: not a path');
-  check(
-    maxLength === undefined || (Number.isInteger(maxLength) && (maxLength as number) >= 0),
-    'maxLength: not a whole number',
-  );
+  check(maxLength === undefined || natural(maxLength), 'maxLength: not an integer >= 0');
   return { kind: 'array', element, options, type: List } as ArraySpec<E, NoInfer<Output>>;
 }
 
-// Whether a node of `spec`, or one below it, may be left out of the submission by an option of its own.
-const loose = (spec: Spec, shared: Shared): boolean =>
-  !!(spec.options.disabled || spec.options.hidden || (spec.options as GroupOptions<unknown>).optional) ||
-  (spec.kind === 'group'
-    ? Object.values(spec.children).some((child) => loose(child, shared))
-    : spec.kind === 'array' && List.loose(spec as ArrayInternal, shared));
-
-// The key at `identity` in an item's raw value, from its segment `at` on, through own properties.
-function keyAt(value: unknown, identity: Path, at = 0): unknown {
+// Save the identity path when the write will need the same values again.
+export function keyAt(value: unknown, identity: Path, at = 0, read: typeof own = own, path?: unknown[]): unknown {
   for (; at < identity.length; at++) {
-    value = own(value, identity[at] as PropertyKey);
+    value = read(value, identity[at] as PropertyKey);
+    if (path) path[at + 1] = value;
   }
   return value;
 }
@@ -134,16 +126,6 @@ export interface ArrayInternal extends ArraySpec {
 export class List extends Node {
   declare readonly items: SourceNode<readonly Node[]>;
 
-  // Whether an item of `spec`, or a node below it, may be left out of the submission by an option of its own: read once
-  // for a form, whatever the number of its arrays that `spec` describes.
-  static loose(spec: ArrayInternal, shared: Shared): boolean {
-    const known = (shared.loose ??= new Map());
-    if (!known.has(spec)) {
-      known.set(spec, loose(spec.element, shared));
-    }
-    return known.get(spec)!;
-  }
-
   override get dirty(): ReadableNode<boolean> {
     return (this.late.dirty ??= this.graph.derived(
       [this.start, this.raw, this.off],
@@ -157,14 +139,17 @@ export class List extends Node {
     const items = value.map((inner) => item(this, inner));
     this.late.first = items;
     const list = graph.source<readonly Node[]>(items);
-    Object.assign(this, {
-      items: list,
-      start: graph.source(value),
-      raw: graph.derived([list, ...states(items, 'raw')], (named, ...values) => {
-        rows.set(values, named);
-        return values;
-      }),
+    const node: Writable<List> = this;
+    node.items = list;
+    node.start = graph.source<unknown>(value);
+    node.raw = graph.derived([list, ...states(items, 'raw')], (named, ...values) => {
+      rows.set(values, named);
+      return values;
     });
+  }
+
+  kept(gone: unknown, ...values: unknown[]): unknown {
+    return gone ? ABSENT : values.filter((value) => value !== ABSENT);
   }
 
   // What it submits: what its items submit, those left out dropped, each named in `rows`; `ABSENT` when it is left out.
@@ -202,7 +187,7 @@ export class List extends Node {
   }
 
   insert(index: number, raw?: unknown): Node {
-    const items = this.items!.get();
+    const items = this.items.get();
     const { element, options } = this.spec as ArraySpec;
     limit(index, items.length, 'index');
     limit(items.length + 1, options.maxLength ?? MAX_LENGTH, 'maxLength');
@@ -216,15 +201,14 @@ export class List extends Node {
       );
     }
     return this.graph.batch(() => {
-      const node = item(this, value);
-      wire(node);
+      const node = wire(item(this, value));
       relist(this, items.toSpliced(index, 0, node));
       return node;
     });
   }
 
   remove(node: Node): boolean {
-    const items = this.items!.get();
+    const items = this.items.get();
     const index = items.indexOf(node);
     if (index >= 0) {
       this.graph.batch(() => relist(this, items.toSpliced(index, 1)));
@@ -233,7 +217,7 @@ export class List extends Node {
   }
 
   move(node: Node, index: number): boolean {
-    const items = this.items!.get();
+    const items = this.items.get();
     limit(index, items.length - 1, 'index');
     const from = items.indexOf(node);
     if (from >= 0 && from !== index) {
@@ -244,19 +228,14 @@ export class List extends Node {
 
   // Writes what `plan` noted for this array, in the batch of the caller: its items, kept or built, and its initial
   // list on a reset.
-  commit(entries: readonly (Node | { readonly value: unknown })[], values: unknown[], how: Mode): void {
-    const items = entries.map((entry) => {
-      if (entry instanceof Node) {
-        return entry;
-      }
-      const built = item(this, entry.value);
-      wire(built);
-      return built;
-    });
+  commit(entries: readonly (Node | undefined)[], values: unknown[], how: Mode): void {
     const current = this.items.get();
-    if (items.length !== current.length || items.some((node, index) => node !== current[index])) {
-      relist(this, items);
-    }
+    let changed = entries.length !== current.length;
+    const items = entries.map((entry, index) => {
+      if (entry !== current[index]) changed = true;
+      return entry ?? wire(item(this, values[index]));
+    });
+    if (changed) relist(this, items);
     if (how !== 'set') {
       this.late.first = items;
       this.start.set(values);
@@ -269,30 +248,24 @@ export class List extends Node {
   // this key, or where the key is none the form knows, without `identity`. A value that is no list the form composed
   // names none.
   named(segment: unknown, value: unknown, by?: Finder): [Node, unknown] | undefined {
-    const items = (isObject(value) && this.shared.rows.get(value)) || NONE;
+    const items = this.shared.rows.get(value as object) ?? NONE;
     const { identity } = (this.spec as ArraySpec).options;
-    const { index: given, key } = (isObject(segment) ? segment : { index: segment }) as {
-      index?: unknown;
-      key?: unknown;
-    };
+    const given = isObject(segment) ? segment['index'] : segment;
     let index = typeof given === 'number' ? given : -1;
-    if (
-      isObject(segment) &&
-      items.length &&
-      (identity
-        ? !items[index] || !(by || sameKey(keyAt((value as unknown[])[index], identity), key))
-        : index < 0 && by !== 'rule')
-    ) {
-      // The index of each key in this value, its first item holding it, built once: an answer may name every item.
-      let keys = (indexes ??= new WeakMap()).get(value as object);
-      if (!keys) {
-        indexes.set(value as object, (keys = new Map()));
-        // From the last, so that the first one stays.
-        for (let at = items.length; at--;) {
-          keys.set(bounded(identity ? keyAt((value as unknown[])[at], identity) : items[at]!.key), at);
+    if (isObject(segment) && items.length && (identity ? !by || !items[index] : index < 0 && by !== 'rule')) {
+      const { key } = segment;
+      let saved = (indexes ??= new WeakMap()).get(value as object);
+      if (!saved) {
+        const positions = new Map<unknown, number>();
+        const keys: unknown[] = [];
+        // Preserve the first duplicate while keeping the key at every rank.
+        for (let i = items.length; i--;) {
+          keys[i] = bounded(identity ? keyAt((value as unknown[])[i], identity) : items[i]!.key);
+          positions.set(keys[i], i);
         }
+        indexes.set(value as object, (saved = [positions, keys]));
       }
-      index = keys.get(bounded(key)) ?? -1;
+      if (!items[index] || !sameKey(saved[1][index], key)) index = saved[0].get(bounded(key)) ?? -1;
     }
     const found = items[index];
     return found && [found, (value as unknown[])[index]];
@@ -305,41 +278,54 @@ export class List extends Node {
     raw: unknown,
     mode: Mode,
     writes: Writes,
+    read: typeof own,
   ): unknown {
-    const restore = mode === 'restore';
     const { element, options } = spec;
+    if (raw === INITIAL) raw = options.initial ?? [];
     const { identity, maxLength = MAX_LENGTH } = options;
-    if (restore) {
-      const values = node!.late.first!.map((item) => plan(element, item, undefined, mode, writes));
-      writes.arrays.push([node!, [...node!.late.first!], values]);
+    if (mode === 'restore') {
+      const items = node!.late.first!;
+      const values = items.map((item) => plan(element, item, undefined, mode, writes));
+      writes.arrays.push([node!, items, values]);
       return values;
     }
     check(Array.isArray(raw), 'array: not a list');
-    const { length } = raw;
+    const length = raw.length;
     limit(length, maxLength, 'maxLength');
-    limit(length, writes.left, 'maxItems');
-    writes.left -= length;
-    const current = node?.items!.get() ?? NONE;
+    limit((writes.count += length), writes.maxItems, 'maxItems');
+    const current = node?.items.get() ?? NONE;
     const kept = identity && new Map<unknown, Node | null>();
     if (kept) {
       for (const item of current) kept.set(bounded(keyOf(item, identity)), item);
     }
+    // A nested list can use the same path for its own identity. Replay its already read prefix.
+    const path = identity && Array<unknown>();
+    let at = 0;
+    const cached: typeof own = identity
+      ? (row, key) =>
+          row === path![at] && at < identity.length && String(identity[at]) === String(key)
+            ? path![++at]
+            : read(row, key)
+      : read;
     const values: unknown[] = [];
-    const items = Array.from({ length }, (_, index) => {
-      const value = own(raw, index);
+    const items = node && Array<Node | undefined>(length);
+    for (let index = 0; index < length; index++) {
+      const value = read(raw, index);
       let found = current[index];
       if (kept) {
-        const key = bounded(keyAt(value, identity));
+        path![0] = value;
+        at = 0;
+        const key = bounded(keyAt(value, identity, 0, read, path));
         const item = kept.get(key);
         check(!isBlank(key) && item !== null, "an item's key is blank or taken");
         kept.set(key, null);
         found = item;
       }
-      values.push(plan(element, found, value, mode, writes));
-      return found ?? { value: values[index] };
-    });
+      values.push(plan(element, found, value, mode, writes, cached));
+      if (items) items[index] = found;
+    }
     if (node) {
-      writes.arrays.push([node, items, values]);
+      writes.arrays.push([node, items!, values]);
     }
     return values;
   }
@@ -368,8 +354,10 @@ function same(spec: Spec, initial: unknown, raw: unknown): boolean {
   if (spec.kind === 'group') {
     return Object.keys(spec.children).every((key) => same(spec.children[key]!, own(initial, key), own(raw, key)));
   }
-  const [a, b] = [initial as unknown[], raw as unknown[]];
-  return a.length === b.length && a.every((item, index) => same(spec.element, item, b[index]));
+  return (
+    (initial as unknown[]).length === (raw as unknown[]).length &&
+    (initial as unknown[]).every((item, index) => same(spec.element, item, (raw as unknown[])[index]))
+  );
 }
 
 // An item of `array` built from `value`, a raw value as the form holds it, with the next key of the form.
@@ -387,17 +375,19 @@ function stopAll(node: Node): void {
 // Gives an array its items, and rewires to them the states that follow them, in the batch of the caller; the validators
 // of an item that leaves are aborted and stay idle until it comes back, by `reset()`, when they may ask again.
 function relist(array: Node, items: readonly Node[]): void {
-  const { answer } = array;
-  const before = array.items!.get();
-  array.items!.set(items);
-  rewire(array.raw, [array.items!, ...states(items, 'raw')]);
+  const { answer, late, items: list } = array;
+  const before = list!.get();
+  list!.set(items);
+  rewire(array.raw, [list!, ...states(items, 'raw')]);
   rewire(array.touched, states(items, 'touched'));
   if (array.sent !== array.raw) {
-    rewire(array.sent, [array.off, array.items!, ...states(items, 'sent')]);
+    rewire(array.sent, [array.off, list!, ...states(items, 'sent')]);
   }
-  rewire(array.below, [...(answer ? [answer] : []), ...states(items, 'below')]);
-  if (array.late.all) {
-    rewire(array.late.all, [array.issues, ...states(items, 'all')]);
+  const below: ReadableNode<unknown>[] = states(items, 'below');
+  if (answer) below.unshift(answer);
+  rewire(array.below, below);
+  if (late.all) {
+    rewire(late.all, [array.issues, ...states(items, 'all')]);
   }
   if (!array.own) {
     rewire(array.output, [array.gone, ...states(items, 'output')]);
@@ -405,7 +395,7 @@ function relist(array: Node, items: readonly Node[]): void {
   if (array.doubt) {
     rewire(array.doubt, doubtsOf(array));
   }
-  array.late.views?.forEach(([, refresh]) => refresh());
+  late.views?.forEach(([, refresh]) => refresh());
   for (const item of before) {
     item.late.out = true;
   }

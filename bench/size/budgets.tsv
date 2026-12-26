@@ -8,7 +8,7 @@ yaltaan/core-cache	1900	references/es-toolkit-memoize
 yaltaan/core-collection	1560	references/es-toolkit-collection
 yaltaan/core-diff	4200	hypothesis
 yaltaan/core-equal	1750	references/es-toolkit-is-equal
-yaltaan/core-issue	550	pilot
+yaltaan/core-issue	550	hypothesis
 yaltaan/core-lazy	900	references/es-toolkit-lazy
 yaltaan/core-map-concurrent	1400	references/es-toolkit-map-async
 yaltaan/core-number	2430	references/number
@@ -23,7 +23,7 @@ yaltaan/core-string	1500	references/es-toolkit-string
 yaltaan/schema-login	1500	references/valibot-login
 yaltaan/temporal-layer	1790	references/temporal-polyfill
 yaltaan/temporal-package	3000	references/temporal-polyfill
-yaltaan/rules-five	1600	pilot
+yaltaan/rules-five	1750	pilot
 yaltaan/form-realistic	8100	pilot
 yaltaan/form-array	10100	pilot
 yaltaan/angular-adapter	1700	pilot

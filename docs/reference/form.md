@@ -428,9 +428,9 @@ export interface FormNode<Raw, Output> {
     /** Whether a rule of the node or of an ancestor requires this node, by its `required` on the values it reads. */
     readonly required: ReadableNode<boolean>;
     /**
-     * Whether a field's raw value differs from its initial value; whether a group holds a dirty child; whether an
-     * array's raw value differs from its initial list, by its length or an item, the fields of its items left out
-     * included; never while the node is disabled or hidden, since it is not submitted.
+     * A field compares its raw value with its initial value. A group reports any dirty child. An array compares its
+     * length and raw values with its initial list at the same positions, including fields left out of submission.
+     * Disabled and hidden nodes never show dirty.
      */
     readonly dirty: ReadableNode<boolean>;
     /**
@@ -491,7 +491,8 @@ export interface FormNode<Raw, Output> {
      *   each item, r = nodes that the conditions of an item and the rules above it read, those of each rule counted,
      *   walked to refuse a cycle, b = nodes of the items it builds or brings back, d = depth of the tree, each node built
      *   holding its path and following the checks above it), plus O(i × d) (i = nodes of the form that hold issues
-     *   `placeIssues` put, each looking for this node above it), plus the notifications of the graph
+     *   `placeIssues` put, each looking for this node above it), plus the notifications of the graph.
+     *   With `identity`, numeric keys chosen to collide in a `Map` can make key checks quadratic.
      * @throws TypeError when a group, this node or one below, is given anything else than an object, or an array
      *   anything else than an array, or with `identity`, two values the same key or a blank one; nothing written
      * @throws RangeError when an array is given more values than its `maxLength`; nothing written
@@ -522,7 +523,7 @@ reset(raw?: Raw): void;
 |---|---|
 | `@mutates` | this |
 | `@sharing` | structural |
-| `@complexity` | O(n + r + b × d + b × r) (n = nodes at or below this node, and the segments of `identity` read in each item, r = nodes that the conditions of an item and the rules above it read, those of each rule counted, walked to refuse a cycle, b = nodes of the items it builds or brings back, d = depth of the tree, each node built holding its path and following the checks above it), plus O(i × d) (i = nodes of the form that hold issues `placeIssues` put, each looking for this node above it), plus the notifications of the graph |
+| `@complexity` | O(n + r + b × d + b × r) (n = nodes at or below this node, and the segments of `identity` read in each item, r = nodes that the conditions of an item and the rules above it read, those of each rule counted, walked to refuse a cycle, b = nodes of the items it builds or brings back, d = depth of the tree, each node built holding its path and following the checks above it), plus O(i × d) (i = nodes of the form that hold issues `placeIssues` put, each looking for this node above it), plus the notifications of the graph. With `identity`, numeric keys chosen to collide in a `Map` can make key checks quadratic. |
 | `@throws` | TypeError when a group, this node or one below, is given anything else than an object, or an array anything else than an array, or with `identity`, two values the same key or a blank one; nothing written |
 | `@throws` | RangeError when an array is given more values than its `maxLength`; nothing written |
 | `@throws` | what a getter of `raw` throws, nothing written |
@@ -719,8 +720,8 @@ export interface NodeSpecOptions<Output, Raw = unknown> {
      * Reads what the node submits, its raw value without what is left out: any Standard Schema, which may answer with a
      * promise; its output is the node's parsed value, and each of its issues goes to the node its path names below this
      * one. Not asked while the node, or an ancestor, is left out of the submission. A rejected promise, or a failure
-     * without an issue, places `form.validation_failed` on the node. What listeners throw when an answer settles after
-     * its read rejects a promise that nothing awaits: the platform reports it as an unhandled rejection.
+     * without a readable issue list, places `form.validation_failed` on the node. The same issue and path limits
+     * apply as for `validate`. A listener throwing on settlement causes an unhandled rejection.
      */
     readonly schema?: StandardSchema<unknown, Output>;
     /**
@@ -757,8 +758,8 @@ export interface NodeSpecOptions<Output, Raw = unknown> {
      * `form.validation_failed` on the node, the reason as `cause`, and so does an answer that is not a list of issues, or
      * that throws when read, that answer or the error as `cause`; what it throws at once is thrown by every state that
      * depends on it. A list from a validator or rule can have up to 1,000,000 issues and 1,000,000 path segments in
-     * total. Reading a larger list throws a RangeError. Called from a computation of the graph, a validator must
-     * neither read nor write the form's graph.
+     * total. Exceeding either limit throws a RangeError on a synchronous read. On a promise it becomes the cause
+     * of `form.validation_failed`. A validator must neither read nor write the form's graph.
      * @supplied
      */
     validate?(raw: Raw, validation: Validation): readonly Issue[] | PromiseLike<readonly Issue[]>;
@@ -786,7 +787,7 @@ export interface NodeSpecOptions<Output, Raw = unknown> {
 
 A supplied member.
 
-Checks what the node submits, as the application alone can, a server's answer for instance: returns the issues found, their paths from this node, placed as a schema's are, or a promise of them; an empty list when there is none. Called with a signal of its own when a state that needs its answer is read and no run counts, once no schema or rule of this node, of a node below or of an ancestor has placed an issue that is not a warning on it or below, nor a schema has yet to answer, while the node is submitted. A run counts until what the node submits, or the lives of the items that hold the node, change, a schema or a rule places such an issue, or the node leaves the form or the submission; a schema that has yet to answer neither starts nor drops one, so that a write elsewhere asks nothing again, and an item given back by `reset()` asks again. A promise that rejects places `form.validation_failed` on the node, the reason as `cause`, and so does an answer that is not a list of issues, or that throws when read, that answer or the error as `cause`; what it throws at once is thrown by every state that depends on it. A list from a validator or rule can have up to 1,000,000 issues and 1,000,000 path segments in total. Reading a larger list throws a RangeError. Called from a computation of the graph, a validator must neither read nor write the form's graph.
+Checks what the node submits, as the application alone can, a server's answer for instance: returns the issues found, their paths from this node, placed as a schema's are, or a promise of them; an empty list when there is none. Called with a signal of its own when a state that needs its answer is read and no run counts, once no schema or rule of this node, of a node below or of an ancestor has placed an issue that is not a warning on it or below, nor a schema has yet to answer, while the node is submitted. A run counts until what the node submits, or the lives of the items that hold the node, change, a schema or a rule places such an issue, or the node leaves the form or the submission; a schema that has yet to answer neither starts nor drops one, so that a write elsewhere asks nothing again, and an item given back by `reset()` asks again. A promise that rejects places `form.validation_failed` on the node, the reason as `cause`, and so does an answer that is not a list of issues, or that throws when read, that answer or the error as `cause`; what it throws at once is thrown by every state that depends on it. A list from a validator or rule can have up to 1,000,000 issues and 1,000,000 path segments in total. Exceeding either limit throws a RangeError on a synchronous read. On a promise it becomes the cause of `form.validation_failed`. A validator must neither read nor write the form's graph.
 
 ```ts
 validate?(raw: Raw, validation: Validation): readonly Issue[] | PromiseLike<readonly Issue[]>;
@@ -906,7 +907,7 @@ export declare function array<const E extends Spec, Output = OutputOf<E>[]>(elem
 |---|---|
 | `@pure` | yes |
 | `@sharing` | structural |
-| `@complexity` | O(r) (r = rules of the options) |
+| `@complexity` | O(r) (r = rules of the options). With `identity`, numeric keys chosen to collide in a `Map` can make key checks quadratic. |
 | `@throws` | TypeError when `element` is not a spec, or an option is not of its kind: `schema` a Standard Schema, `disabled`, `hidden` and `readonly` conditions, `validate` a function, `rules` rules, `initial` an array, `identity` a path, `maxLength` a whole number from 0; when given `optional` |
 | `@since` | 0.3 |
 | `@experimental` | yes |
@@ -1007,7 +1008,7 @@ group({ email: field(''), password: field('') })
 
 A function.
 
-Puts `issues`, what a server answered a submission of `form` with, on the nodes their paths name from the root, in place of those a previous call put. With a snapshot from `submitWithSnapshot(form)`, read paths in the saved submission and skip issues whose node has left the form or submits a different value (`Object.is`). Without one, read paths in the current submission. Each issue goes on the deepest included node its path names, through a child's own key, and an item's index among the items its array submits or its `{ key }`, the key its value holds at `identity` (the form's key without `identity`), replaced by the item's own `{ key }`; of a `{ key, index }`, the index names the item when its value holds the key, or without `identity`; the rest of the path is kept, so that what names a node left out lands on the nearest node submitted above it. An issue then follows its node, an item moved taking it along; it is shown after the other issues of its node, holds `parsed` of its node and of every ancestor in error unless it is a warning, and starts, holds back or aborts no validator. It is dropped for good the first time the issues of its node are computed, read or watched, while the node submits another value than when the issue was put there (`Object.is`, a node left out included): a write set back within one batch, or before anything read them, drops nothing, as a view never sees it. A `reset` of its node or of an ancestor drops it too, and so does the next call: `placeIssues(form, [])` drops them all.
+Puts `issues`, what a server answered a submission of `form` with, on the nodes their paths name from the root, in place of those a previous call put. With a snapshot from `submitWithSnapshot(form)`, read paths in the saved submission and skip issues whose node has left the form or submits a different value (`Object.is`). Without one, capture the current tree before reading the reply. Each issue goes on the deepest included node its path names, through a child's own key, and an item's index among the items its array submits or its `{ key }`, the key its value holds at `identity` (the form's key without `identity`), replaced by the item's own `{ key }`; of a `{ key, index }`, the index names the item when its value holds the key, or without `identity`; the rest of the path is kept, so that what names a node left out lands on the nearest node submitted above it. An issue then follows its node, an item moved taking it along; it is shown after the other issues of its node, holds `parsed` of its node and of every ancestor in error unless it is a warning, and starts, holds back or aborts no validator. It is dropped for good the first time the issues of its node are computed, read or watched, while the node submits another value than when the issue was put there (`Object.is`, a node left out included): a write set back within one batch, or before anything read them, drops nothing, as a view never sees it. A `reset` of its node or of an ancestor drops it too, and so does the next call: `placeIssues(form, [])` drops them all.
 
 ```ts
 export declare function placeIssues<S extends Spec>(form: Form<S>, issues: readonly Issue[]): void;
