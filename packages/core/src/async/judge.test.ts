@@ -143,8 +143,8 @@ judge.compareLater('retry', {
   differences: [
     {
       text:
-        'an abort rejects at once with the reason of the signal; es-toolkit waits for the attempt and for the delay ' +
-        'that run, then rejects with the last failure',
+        'an abort rejects at once with the reason of the signal; es-toolkit waits for the attempt that runs, and ' +
+        'rejects with the last failure',
       applies: ({ at }) => at !== undefined,
     },
   ],

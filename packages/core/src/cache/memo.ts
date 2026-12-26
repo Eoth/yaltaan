@@ -1,6 +1,6 @@
 // The answers of a function, kept in a cache of the caller: by the input or a key of it, or by the object it is given.
 //
-// Differences from es-toolkit 1.53.2, each checked on generated inputs by the judge of the tests:
+// Differences from es-toolkit 1.54.0, each checked on generated inputs by the judge of the tests:
 //   - memo: the function is called without `this`; es-toolkit hands on the one it is called on
 //   - memo: an entry that expires between two reads of the cache is computed again; es-toolkit gives `undefined`
 import { checkFunction } from '../collection/check.ts';

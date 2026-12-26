@@ -9,13 +9,13 @@
 //
 // A task may give a value, a promise or anything that `await` reads; what it throws is a failure like another one.
 //
-// Differences from es-toolkit 1.53.2, each checked on generated inputs by the judge of the tests:
+// Differences from es-toolkit 1.54.0, each checked on generated inputs by the judge of the tests:
 //   - delay: an abort rejects with the reason of the signal; es-toolkit rejects with an error of its own
 //   - withTimeout: an abort rejects at once with the reason of the signal; es-toolkit lifts the time limit
 //   - withTimeout: the time starts with the call, and an answer due as it ends is late; es-toolkit starts it once the
 //     task has given its promise
-//   - retry: an abort rejects at once with the reason of the signal; es-toolkit waits for the attempt and for the delay
-//     that run, then rejects with the last failure
+//   - retry: an abort rejects at once with the reason of the signal; es-toolkit waits for the attempt that runs, and
+//     rejects with the last failure
 import { checkCount, checkFunction } from '../collection/check.ts';
 import type { DelayOptions } from './clock.ts';
 import { apart, enter, leave, type Place } from './line.ts';

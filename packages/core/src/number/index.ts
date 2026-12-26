@@ -19,7 +19,7 @@
 // nearest number: the decimal a person reads is the one rounded, as Intl.NumberFormat rounds it, never the binary
 // value that `toFixed` rounds.
 //
-// Differences from es-toolkit 1.53.2, each checked on generated inputs by the judge of the tests:
+// Differences from es-toolkit 1.54.0, each checked on generated inputs by the judge of the tests:
 //   - clamp, inRange: a `NaN` bound is a RangeError; es-toolkit compares with it
 //   - clamp: a `min` above `max` is a RangeError; es-toolkit returns `max`
 //   - clamp: a value within the bounds comes back as it is, so a zero keeps its sign; es-toolkit returns the zero
@@ -27,8 +27,8 @@
 //   - inRange: a `min` equal to `max` with a bound excluded is an empty range, so false; es-toolkit throws an
 //     `Error`
 //   - inRange: a `min` above `max` is a RangeError; es-toolkit throws an `Error`
-//   - round: the shortest decimal is rounded, so 1.005 rounds to 1.01; es-toolkit rounds `x × 10^digits` in floating
-//     point, then divides it, and each step may err (1.005 to 1, 1e21 to 999999999999999900000)
+//   - round: the shortest decimal is rounded whatever its size; es-toolkit counts in floating point, and may miss the
+//     last digit of a number of some 15 (35395811412623.7 to 35395811412623.71)
 //   - round: `digits` that is not an integer is a RangeError; es-toolkit throws an `Error`
 import { err, ok, type Result } from '../result/index.ts';
 

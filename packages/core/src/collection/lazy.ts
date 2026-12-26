@@ -10,7 +10,7 @@
 //     read once more than by the language, to refuse at the call what is not iterable
 //   - `zip` does not read `padding` when it has no source, and takes for no options what is not an object
 //
-// Differences from es-toolkit 1.53.2 (`chunk`, `windowed`, `zip`), checked on arrays by the judge of the tests:
+// Differences from es-toolkit 1.54.0 (`chunk`, `windowed`, `zip`), checked on arrays by the judge of the tests:
 //   - zip: the rows stop with the shortest source unless `mode` says otherwise; es-toolkit goes on to the end of the
 //     longest, `undefined` in the place of what is missing
 import { checkObject } from './check.ts';

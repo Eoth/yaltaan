@@ -41,7 +41,7 @@
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "@typescript/typescript6": "6.0.2",
-    "es-toolkit": "1.53.2",
+    "es-toolkit": "1.54.0",
     "esbuild-wasm": "0.28.2",
     "fast-check": "4.11.0",
     "jsdom": "31.0.1",

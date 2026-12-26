@@ -246,9 +246,6 @@ const inputOf = (often: fc.Arbitrary<Edges>): fc.Arbitrary<Input> =>
     ),
     steps: stepsOf(does('cancel', 'flush', 'abort'), 7),
   });
-/** The place of the first `does`, or past the last step. */
-const stepOf = (steps: readonly Step[], does: Step['does']): number =>
-  steps.some((step) => step.does === does) ? steps.findIndex((step) => step.does === does) : steps.length;
 const neither = {
   text: 'with neither `leading` nor `trailing`, a `TypeError`; es-toolkit never runs the function',
   applies: ({ edges }: Input) => !edges.leading && !edges.trailing,
@@ -269,26 +266,11 @@ judge.compareLater('debounce', {
 });
 
 judge.compareLater('throttle', {
-  // Those without `trailing`, where no call waits, are the ones to compare.
-  input: inputOf(fc.oneof(edges, fc.constant({ leading: true, trailing: false }))),
+  input: inputOf(edges),
   ours: ({ ms, edges, steps }) => byTheirClock(steps, (fn, signal) => throttle(fn, ms, { ...edges, signal }) as never),
   theirs: ({ ms, edges, steps }) =>
     byTheirClock(steps, (fn, signal) => theirThrottle(fn, ms, { edges: theirEdges(edges), signal }) as never),
-  differences: [
-    neither,
-    flushes,
-    {
-      text: 'nothing runs once the signal is aborted; es-toolkit runs a call that finds the window over',
-      applies: ({ edges, steps }) =>
-        !edges.trailing && steps.findLastIndex((step) => step.does === 'call') > stepOf(steps, 'abort'),
-    },
-    {
-      text:
-        'a call that waits runs at the end of the window; es-toolkit runs it `ms` milliseconds after the last call, ' +
-        'or leaves it for a later one that finds the window over',
-      applies: ({ edges, steps }) => edges.trailing && steps.filter((step) => step.does === 'call').length > 1,
-    },
-  ],
+  differences: [neither],
 });
 
 test('the function may call again, stop everything or throw: the window is what it is to be before it runs', () => {

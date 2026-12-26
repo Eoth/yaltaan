@@ -74,57 +74,14 @@ judge.compare('inRange', {
   ],
 });
 
-// A finite number as an odd integer times a power of two, exactly; zero as 0n.
-function dyadic(value: number): [odd: bigint, exponent: number] {
-  if (value === 0) {
-    return [0n, 0];
-  }
-  const view = new DataView(new ArrayBuffer(8));
-  view.setFloat64(0, value);
-  const bits = view.getBigUint64(0);
-  const biased = Number((bits >> 52n) & 0x7ffn);
-  let odd = (bits & ((1n << 52n) - 1n)) | (biased === 0 ? 0n : 1n << 52n);
-  let exponent = (biased === 0 ? 1 : biased) - 1075;
-  while ((odd & 1n) === 0n) {
-    odd >>= 1n;
-    exponent += 1;
-  }
-  return [bits >> 63n === 1n ? -odd : odd, exponent];
-}
-
-// Whether `product` is exactly `a × b`, with no rounding.
-function isExactProduct(a: number, b: number, product: number): boolean {
-  if (!Number.isFinite(product)) {
-    return false;
-  }
-  const [oddA, exponentA] = dyadic(a);
-  const [oddB, exponentB] = dyadic(b);
-  const [odd, exponent] = dyadic(product);
-  return oddA * oddB === odd && (odd === 0n || exponentA + exponentB === exponent);
-}
-
-// Whether every step of es-toolkit's `Math.round(x × 10^digits) / 10^digits` is exact: the power of ten, the
-// product, and the quotient, which must be the decimal `units`e-`digits`. Then it rounds the exact value of x.
-function isExactInFloatingPoint(value: number, digits: number): boolean {
-  const multiplier = 10 ** digits;
-  const product = value * multiplier;
-  const units = Math.round(product);
-  return (
-    digits >= 0 &&
-    digits <= 22 &&
-    isExactProduct(value, multiplier, product) &&
-    units / multiplier === Number(`${String(units)}e${String(-digits)}`)
-  );
-}
-
-// Numbers whose binary value is a short decimal (integers, halves, quarters, eighths), which es-toolkit rounds
-// exactly, beside any number.
+// Decimals as a person writes them, half of them a tie of one more digit than a rounding keeps, beside any number.
+const units = fc.oneof(fc.integer({ min: -99_999, max: 99_999 }), fc.maxSafeInteger());
 const decimals = fc.oneof(
   { arbitrary: fc.double(), weight: 1 },
   {
     arbitrary: fc
-      .tuple(fc.integer({ min: -99_999, max: 99_999 }), fc.integer({ min: 0, max: 4 }))
-      .map(([numerator, power]) => numerator / 2 ** power),
+      .tuple(units, fc.constantFrom('', '5'), fc.integer({ min: 0, max: 8 }))
+      .map(([whole, tie, places]) => Number(`${whole}${tie}e-${places}`)),
     weight: 4,
   },
 );
@@ -146,9 +103,9 @@ judge.compare('round', {
     },
     {
       text:
-        'the shortest decimal is rounded, so 1.005 rounds to 1.01; es-toolkit rounds `x × 10^digits` in floating ' +
-        'point, then divides it, and each step may err (1.005 to 1, 1e21 to 999999999999999900000)',
-      applies: ([value, digits]) => Number.isFinite(value) && value !== 0 && !isExactInFloatingPoint(value, digits),
+        'the shortest decimal is rounded whatever its size; es-toolkit counts in floating point, and may miss the ' +
+        'last digit of a number of some 15 (35395811412623.7 to 35395811412623.71)',
+      applies: ([value, digits]) => Math.abs(value) * 10 ** Math.max(digits, 0) > 2 ** 48,
     },
   ],
 });

@@ -2,12 +2,12 @@
 # (gzip level 9, brotli quality 11). Written by `node scripts/size-report.ts --update`, never by hand: the gate
 # fails on any difference, and the commit that records one explains it.
 scenario	bundler	raw	gzip	brotli	sha256
-references/es-toolkit-async	esbuild	2261	990	884	1b0b246684491bec
-references/es-toolkit-async	rollup	2271	993	881	4947767889ab045b
-references/es-toolkit-collection	esbuild	12873	4577	4162	383af3ddd6f60fb3
-references/es-toolkit-collection	rollup	12927	4571	4143	a6797eff62db1ec1
-references/es-toolkit-compat-omit	esbuild	8571	2984	2729	bdea2da161e6a9cc
-references/es-toolkit-compat-omit	rollup	8648	2990	2737	f7bf5163fe907597
+references/es-toolkit-async	esbuild	2285	1000	891	3ed6440c24d89152
+references/es-toolkit-async	rollup	2295	1001	897	55363b8cbe1c3469
+references/es-toolkit-collection	esbuild	12880	4581	4167	325aa4874e32b9b9
+references/es-toolkit-collection	rollup	12934	4575	4144	2a4490807dade566
+references/es-toolkit-compat-omit	esbuild	8662	3003	2751	8db65de1746bd3b6
+references/es-toolkit-compat-omit	rollup	8739	3010	2759	dbf77e0a14b16543
 references/es-toolkit-is-equal	esbuild	3369	1311	1183	757100799e57ead7
 references/es-toolkit-is-equal	rollup	3389	1312	1176	91e089bd39a70c39
 references/es-toolkit-lazy	esbuild	745	394	342	ce468863fc7fe0f3
@@ -16,16 +16,16 @@ references/es-toolkit-map-async	esbuild	962	476	420	36de57aa971cae86
 references/es-toolkit-map-async	rollup	966	474	422	a9fbacf830f3f4d1
 references/es-toolkit-memoize	esbuild	196	164	143	509c90ccbb913641
 references/es-toolkit-memoize	rollup	202	164	146	d3820ddf81a74872
-references/es-toolkit-object	esbuild	15373	5060	4640	ce51b23280af5b96
-references/es-toolkit-object	rollup	15549	5095	4658	c69eff7f21aec0e0
+references/es-toolkit-object	esbuild	15471	5088	4663	64b0da3568c9039a
+references/es-toolkit-object	rollup	15647	5120	4685	c3a965fb99187f52
 references/es-toolkit-omit	esbuild	108	116	90	45d594c53e3c6de1
 references/es-toolkit-omit	rollup	112	116	97	51ad18dd0793fec6
-references/es-toolkit-rate	esbuild	865	433	381	14bd876bd000b64b
-references/es-toolkit-rate	rollup	889	439	392	400a37f486b37145
-references/es-toolkit-string	esbuild	2199	1120	1001	73bf2abaa4dd4018
-references/es-toolkit-string	rollup	2239	1128	1016	cbbc1edaf89de42a
-references/es-toolkit-ten-primitives	esbuild	1665	732	657	66bab324ac6f5d6a
-references/es-toolkit-ten-primitives	rollup	1705	735	661	609032171bb1c757
+references/es-toolkit-rate	esbuild	1053	487	430	de62aa5dd892fecf
+references/es-toolkit-rate	rollup	1085	494	442	3dd8622fedce210a
+references/es-toolkit-string	esbuild	2243	1144	1022	372976e2090d0b82
+references/es-toolkit-string	rollup	2289	1153	1030	b993a7d57eac4c89
+references/es-toolkit-ten-primitives	esbuild	1656	727	654	20fda2a6afba2a08
+references/es-toolkit-ten-primitives	rollup	1696	730	654	3f27a0868ef8dc4a
 references/es-toolkit-to-path	esbuild	1142	600	533	227b976b58d5cebe
 references/es-toolkit-to-path	rollup	1158	605	536	f13754e4854d1b24
 references/number	esbuild	5028	1796	1622	8aecc6c90edcdc2c

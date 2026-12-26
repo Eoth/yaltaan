@@ -11,12 +11,9 @@
 // Both give nothing back: a call may never run, and a promise of it would be one that is never settled, or one that
 // rejects at each key typed. Who waits for an answer calls `latest` around a `delay`.
 //
-// Differences from es-toolkit 1.53.2, each checked on generated inputs by the judge of the tests:
-//   - throttle: a call that waits runs at the end of the window; es-toolkit runs it `ms` milliseconds after the last
-//     call, or leaves it for a later one that finds the window over
-//   - throttle: nothing runs once the signal is aborted; es-toolkit runs a call that finds the window over
-//   - debounce, throttle: `flush` runs what the end of the window would, nothing when `trailing` is false; es-toolkit
-//     runs the last call all the same
+// Differences from es-toolkit 1.54.0, each checked on generated inputs by the judge of the tests:
+//   - debounce: `flush` runs what the end of the window would, nothing when `trailing` is false; es-toolkit runs the
+//     last call all the same
 //   - debounce, throttle: with neither `leading` nor `trailing`, a `TypeError`; es-toolkit never runs the function
 import { checkFunction } from '../collection/check.ts';
 import { checkDelay, type DelayOptions } from './clock.ts';
