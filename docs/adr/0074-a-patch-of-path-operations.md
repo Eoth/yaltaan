@@ -24,7 +24,7 @@ An application that saves what changed in a form, keeps a history or sends its e
 | json-diff-ts 5.1.2 | `diff`, `applyChangeset`, `revertChangeset` | 2,188 |
 | rfc6902 6.0.0 | `createPatch`, `applyPatch` | 3,150 |
 | fast-json-patch 3.2.0 | `compare`, `applyPatch` | 3,383 |
-| `@yaltaan/core/diff` | `diff`, `apply` | 3,814 |
+| `@yaltaan/core/diff` | `diff`, `apply` | 3,917 |
 
 Ours counts the keys and the moves of [ADR 0075](0075-arrays-by-key-and-moves.md), and `equal`, 1,595 of these bytes: `diff` and `equal` say the same of the same values, dates, maps and native objects included.
 
@@ -38,9 +38,15 @@ Ours counts the keys and the moves of [ADR 0075](0075-arrays-by-key-and-moves.md
 - **`apply(patch, value)` reads the patch and trusts nothing of it**: an operation that is none, a name that would reach a prototype, a place that is not there, an index past the end are issues that say which operation and which segment. No exception, no array of the size a patch names. The first issue ends it: nothing is half done, since the value never changes.
 - **A record or an array is copied once**, when an operation first enters it, and changed in place from then on; the rest is shared. Wide records that change in each field cost their width, not its square.
 - **What comes out may not have the type of what went in**: `apply` returns `T` because a patch of `diff` keeps it; a patch from outside asks for a schema after it, and the contract says so.
+- **Turning a patch round** asks for what it took out. `diff` writes it if told `reversible`, in fields that `apply` does not read: `old`, and for an element named by its key the index it had, `at` where it is removed and `from` where it moves. `invert` reads nothing but the patch; an operation that lacks one of them is an issue. Off by default: a patch that is sent should not show what was there.
+- **JSON Patch (RFC 6902)** is converted, not applied. `fromJsonPatch(document, value)` gives a patch of ours, `toJsonPatch(patch, value)` a document; both need the value, since `/list/0` is an element or a field according to it, and an element named by its key has an index only there.
+  - `test` is done when the document is read, and leaves nothing in the patch: a failure is an issue. Keeping it would give our format an operation that `diff` never writes.
+  - `copy`, and `move` from one place to another, become an `add` of a copy of what is there. Thirty `copy` of a field into itself ask for a billion values: all together they bring 100,000 at most, `maxCopied` to change it.
+  - `add` on a field that is there, or on the whole document, is a `replace`; `remove` of the whole document is refused, since nothing would be left to give back.
+  - What JSON does not hold is an issue, not a silent `null`: `undefined`, `NaN`, a date, a symbol key, a value inside itself. `-0` is written `0`, which `equal` takes for the same.
 - **Budget**: 4,200 bytes for `diff` and `apply` together, `yaltaan/core-diff` in `bench/size/budgets.tsv`: 1.24 times fast-json-patch, the closest in what it does, under the one and a half times that `ARCHITECTURE.md` §9.1 allows.
 
-Judges: `util.isDeepStrictEqual` for what `diff` finds; a model that changes a deep copy in place for what `apply` does.
+Judges: `util.isDeepStrictEqual` for what `diff` finds; a model that changes a deep copy in place for what `apply` does; for JSON Patch, its 112 conformance tests ([tests/json-patch](../../tests/json-patch/README.md)) and a model written from the text of the RFC.
 
 ## Consequences
 

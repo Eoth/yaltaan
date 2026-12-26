@@ -16,7 +16,7 @@ It holds one sub-path per domain, each imported on its own (`@yaltaan/core/resul
 | `string` | Length and truncation by grapheme, slugs by written rules, whitespace collapsed, detection of invisible, bidirectional and control characters. |
 | `number` | Strict parsing to a `Result` with explicit separators, bounds, comparison within explicit tolerances, rounding by the named modes of `Intl.NumberFormat`, exact conversions between `number` and `bigint`. |
 | `equal` | Configurable deep equality, on all fields or on those a mask selects. |
-| `diff` | What changed between two values as a list of operations on `Path`, by index or by key in arrays; applying it with structural sharing. |
+| `diff` | What changed between two values as a list of operations on `Path`, by index or by key in arrays; applying it with structural sharing, undoing it, and JSON Patch (RFC 6902) at the boundary. |
 | `async` | Waits, time limits, attempts, concurrency limits, the latest of several calls, one call shared by all those that ask the same thing, debouncing and throttling, each stopped by an `AbortSignal`, with an injectable clock. |
 | `cache` | Bounded caches, whose maximum size is mandatory, and memoization. |
 | `reactive` | Reactive nodes: sources and derived values in a graph instance, lazy, glitch-free and batched explicitly, behind the `get` and `subscribe` contract of React's `useSyncExternalStore`. |
@@ -96,7 +96,7 @@ patch; // → [{ op: 'replace', path: ['name'], value: 'Grace' }, { op: 'move', 
 apply([{ op: 'remove', path: ['age'] }], before).ok; // → false
 ```
 
-A patch may come from outside: it is read and never trusted, and no path of it reaches a prototype.
+A patch may come from outside: it is read and never trusted, and no path of it reaches a prototype. `invert` turns round a patch made with `reversible: true`; `toJsonPatch` and `fromJsonPatch` convert to and from JSON Patch (RFC 6902).
 
 ## `object`
 

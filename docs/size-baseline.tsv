@@ -30,8 +30,8 @@ yaltaan/angular-adapter	esbuild	3354	1640	1479	c963fa57e9f61b1c
 yaltaan/angular-adapter	rollup	3428	1656	1494	3c8d4ff9a8b0d0f2
 yaltaan/core-async	esbuild	2930	1293	1178	4d6eadd80cef6867
 yaltaan/core-async	rollup	2976	1309	1204	08fa19dc87765c48
-yaltaan/core-diff	esbuild	11256	4184	3814	4b5489c94a5f097d
-yaltaan/core-diff	rollup	11413	4216	3840	d88b5260dbc3d1cb
+yaltaan/core-diff	esbuild	11545	4289	3917	bd368ae845e4b18e
+yaltaan/core-diff	rollup	11713	4327	3947	cc1b19186061af48
 yaltaan/core-equal	esbuild	4680	1763	1595	6f7da9a91f6fee78
 yaltaan/core-equal	rollup	4738	1772	1604	098fa80884710aa5
 yaltaan/core-issue	esbuild	1072	580	487	4e3e828ba9784eb9

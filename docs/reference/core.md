@@ -1229,7 +1229,112 @@ How `diff` compares: `equality` and `symbols` as `equal` does. With `keyOf`, the
 
 ```ts
 export interface DiffOptions extends EqualOptions, AccessOptions {
+    /** Whether the patch says what it takes out, and from where, so that `invert` can turn it round; no by default. */
+    readonly reversible?: boolean;
 }
+```
+
+| Contract | Value |
+|---|---|
+| `@since` | 0.1 |
+| `@experimental` | yes |
+
+### `FromJsonPatchOptions`
+
+A type.
+
+Limits of `fromJsonPatch`.
+
+```ts
+export interface FromJsonPatchOptions {
+    /**
+     * Most values, each field and element being one, that the `copy` operations and the `move` ones from one place to
+     * another bring there, all together: 100,000 by default. A document of thirty `copy` can ask for a billion.
+     */
+    readonly maxCopied?: number;
+}
+```
+
+| Contract | Value |
+|---|---|
+| `@since` | 0.1 |
+| `@experimental` | yes |
+
+### `InvertIssue`
+
+A type.
+
+Why a patch cannot be turned round; `path` is the place, in the patch, of what is wrong. - `diff.not_invertible`: the operation does not say what it takes out or from where, in `old`, `at` or `from`. - `diff.malformed`: the patch is no patch.
+
+```ts
+export interface InvertIssue {
+    readonly code: 'diff.not_invertible' | 'diff.malformed';
+    readonly path: readonly (string | number)[];
+}
+```
+
+| Contract | Value |
+|---|---|
+| `@since` | 0.1 |
+| `@experimental` | yes |
+
+### `JsonPatchIssue`
+
+A type.
+
+Why a patch cannot be written as a JSON Patch, or read from one: it cannot be applied to the value (`PatchIssue`), or - `path.not_textual`: the segment at `index` is a symbol, which no JSON Pointer names; - `diff.not_json`: a value that JSON does not hold; `path` is its place in the patch; - `diff.test_failed`: the value does not hold at `path` what a `test` asks; - `diff.too_large`: what `copy` and `move` bring elsewhere holds more than `maximum` values.
+
+```ts
+export type JsonPatchIssue = PatchIssue | {
+    readonly code: 'path.not_textual';
+    readonly path: Path;
+    readonly params: {
+        readonly index: number;
+        readonly operation: number;
+    };
+} | {
+    readonly code: 'diff.not_json';
+    readonly path: Path;
+} | {
+    readonly code: 'diff.test_failed';
+    readonly path: Path;
+    readonly params: {
+        readonly operation: number;
+    };
+} | {
+    readonly code: 'diff.too_large';
+    readonly path: Path;
+    readonly params: {
+        readonly maximum: number;
+        readonly operation: number;
+    };
+};
+```
+
+| Contract | Value |
+|---|---|
+| `@since` | 0.1 |
+| `@experimental` | yes |
+
+### `JsonPatchOperation`
+
+A type.
+
+An operation of a JSON Patch document (RFC 6902); `path` and `from` are JSON Pointers (RFC 6901).
+
+```ts
+export type JsonPatchOperation = {
+    readonly op: 'add' | 'replace' | 'test';
+    readonly path: string;
+    readonly value: unknown;
+} | {
+    readonly op: 'remove';
+    readonly path: string;
+} | {
+    readonly op: 'move' | 'copy';
+    readonly from: string;
+    readonly path: string;
+};
 ```
 
 | Contract | Value |
@@ -1243,6 +1348,8 @@ A type.
 
 One change of a patch, at the place `path` designates once the operations before it are done. - `add`: `value` takes a place that nothing holds: a new field, or an index of an array, the elements from there on moving up by one. An element named by its key goes to the index `at`. - `remove`: the place no longer is; the elements after it move down by one. - `replace`: `value` takes the place of what is there; an empty path is the whole value. - `move`: the element of an array goes to the index `to` of the same array, counted once it has left its own.
 
+`old`, the value that was there, and for an element named by its key the index it had, `at` where it is removed and `from` where it moves, are what `invert` needs: `diff` gives them if `reversible`, and `apply` does not read them.
+
 ```ts
 export type Operation = {
     readonly op: 'add';
@@ -1252,14 +1359,18 @@ export type Operation = {
 } | {
     readonly op: 'remove';
     readonly path: Path;
+    readonly old?: unknown;
+    readonly at?: number;
 } | {
     readonly op: 'replace';
     readonly path: Path;
     readonly value: unknown;
+    readonly old?: unknown;
 } | {
     readonly op: 'move';
     readonly path: Path;
     readonly to: number;
+    readonly from?: number;
 };
 ```
 
@@ -1358,7 +1469,7 @@ export declare function diff(a: unknown, b: unknown, options?: DiffOptions): Pat
 | `@sharing` | structural |
 | `@complexity` | O(n) (n = records, arrays and what they hold, at each of their places), O(n log n) with `keyOf` |
 | `@throws` | TypeError when a record or an array of `a` is found inside itself |
-| `@throws` | TypeError when `equality` is neither 'SameValueZero' nor 'SameValue', `symbols` is not a boolean, or `keyOf` is not a function |
+| `@throws` | TypeError when `equality` is neither 'SameValueZero' nor 'SameValue', `symbols` or `reversible` is not a boolean, or `keyOf` is not a function |
 | `@throws` | what `equal`, `keyOf`, a getter or a Proxy trap throws, unchanged |
 | `@since` | 0.1 |
 | `@experimental` | yes |
@@ -1367,6 +1478,83 @@ export declare function diff(a: unknown, b: unknown, options?: DiffOptions): Pat
 
 ```ts
 diff({ name: 'Ada', age: 36 }, { name: 'Ada', age: 37 }) // [{ op: 'replace', path: ['age'], value: 37 }]
+```
+
+### `fromJsonPatch`
+
+A function.
+
+Reads a JSON Patch document (RFC 6902) made for `value` as a patch of ours, by indexes, which `apply` then does on the same value. Its `test` operations are done here: one that fails is an issue, as is any that the value cannot take. The document comes from outside: it is read, not trusted, and its JSON Pointers are never followed into `__proto__`, `constructor` or `prototype`.
+
+```ts
+export declare function fromJsonPatch(patch: unknown, value: unknown, options?: FromJsonPatchOptions): Result<Patch, JsonPatchIssue>;
+```
+
+| Contract | Value |
+|---|---|
+| `@pure` | yes |
+| `@sharing` | structural |
+| `@complexity` | O(s × w) (s = length of the pointers, and what the values of the document and those that `copy` and `move` bring elsewhere hold, w = fields and elements of the records and the arrays on their way), as `apply` |
+| `@throws` | RangeError when `maxCopied` is neither a non-negative integer nor Infinity |
+| `@throws` | what a getter or a Proxy trap throws, unchanged |
+| `@since` | 0.1 |
+| `@experimental` | yes |
+
+**Example**
+
+```ts
+fromJsonPatch([{ op: 'add', path: '/tags/-', value: 'b' }], { tags: ['a'] }) // an ok, at ['tags', 1]
+```
+
+### `invert`
+
+A function.
+
+The patch that undoes `patch`: once `patch` has made `b` of `a`, it makes of `b` a value `equal` to `a`. The patch is one that `diff` gives if `reversible`, or whose operations hold as much; it may come from outside, and one that does not say what it takes out is an issue. Turned round twice, it is itself.
+
+```ts
+export declare function invert(patch: Patch): Result<Patch, InvertIssue>;
+```
+
+| Contract | Value |
+|---|---|
+| `@pure` | yes |
+| `@sharing` | structural |
+| `@complexity` | O(n) (n = operations and segments of their paths) |
+| `@throws` | what a getter or a Proxy trap throws, unchanged |
+| `@since` | 0.1 |
+| `@experimental` | yes |
+
+**Example**
+
+```ts
+invert([{ op: 'add', path: ['a'], value: 1 }]) // an ok, [{ op: 'remove', path: ['a'], old: 1 }]
+```
+
+### `toJsonPatch`
+
+A function.
+
+Writes `patch` as a JSON Patch document (RFC 6902) for `value`, the one it is to be applied to: each element named by its key is then at the index where the operations before leave it. What the operations hold for `invert` is left out. A patch that cannot be applied to the value, that names a symbol, or that brings what JSON does not hold (`undefined`, `NaN`, a `Date`, a value inside itself) is an issue.
+
+```ts
+export declare function toJsonPatch(patch: Patch, value: unknown, options?: AccessOptions): Result<readonly JsonPatchOperation[], JsonPatchIssue>;
+```
+
+| Contract | Value |
+|---|---|
+| `@pure` | yes |
+| `@sharing` | structural |
+| `@complexity` | O(s × w) (s = operations, segments of their paths and what their values hold, w = fields and elements of the records and the arrays on these paths), as `apply` |
+| `@throws` | TypeError when `keyOf` is not a function |
+| `@throws` | what a getter, a Proxy trap or `keyOf` throws, unchanged |
+| `@since` | 0.1 |
+| `@experimental` | yes |
+
+**Example**
+
+```ts
+toJsonPatch([{ op: 'remove', path: ['tags', 0] }], { tags: ['a'] }) // an ok, at '/tags/0'
 ```
 
 ## `@yaltaan/core/equal`

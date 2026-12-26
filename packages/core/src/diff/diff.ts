@@ -25,7 +25,10 @@ import type { Operation, Patch } from './patch.ts';
  * @since 0.1
  * @experimental
  */
-export interface DiffOptions extends EqualOptions, AccessOptions {}
+export interface DiffOptions extends EqualOptions, AccessOptions {
+  /** Whether the patch says what it takes out, and from where, so that `invert` can turn it round; no by default. */
+  readonly reversible?: boolean;
+}
 
 /** The most segments of a path of a patch: as many as `parsePath` reads. */
 const MOST_SEGMENTS = 64;
@@ -72,19 +75,22 @@ function indexed(elements: Elements, keyOf: KeyOf): ReadonlyMap<unknown, number>
  * @sharing structural
  * @complexity O(n) (n = records, arrays and what they hold, at each of their places), O(n log n) with `keyOf`
  * @throws TypeError when a record or an array of `a` is found inside itself
- * @throws TypeError when `equality` is neither 'SameValueZero' nor 'SameValue', `symbols` is not a boolean, or `keyOf`
- *   is not a function
+ * @throws TypeError when `equality` is neither 'SameValueZero' nor 'SameValue', `symbols` or `reversible` is not a
+ *   boolean, or `keyOf` is not a function
  * @throws what `equal`, `keyOf`, a getter or a Proxy trap throws, unchanged
  * @since 0.1
  * @experimental
  * @example diff({ name: 'Ada', age: 36 }, { name: 'Ada', age: 37 }) // [{ op: 'replace', path: ['age'], value: 37 }]
  */
 export function diff(a: unknown, b: unknown, options: DiffOptions = {}): Patch {
-  const { equality = 'SameValueZero', symbols = false, keyOf } = options;
+  const { equality = 'SameValueZero', symbols = false, reversible = false, keyOf } = options;
   const how = { equality, symbols };
   // Nothing may be left to compare by `equal`, which checks the options.
   equal(a, a, how);
   checkKeyOf(keyOf);
+  if (typeof reversible !== 'boolean') {
+    throw new TypeError(`reversible: ${String(reversible)}`);
+  }
   const same = equality === 'SameValue' ? Object.is : (x: unknown, y: unknown) => x === y || Object.is(x, y);
   const patch: Operation[] = [];
   const path: PathSegment[] = [];
@@ -122,7 +128,7 @@ export function diff(a: unknown, b: unknown, options: DiffOptions = {}): Patch {
       }
       entered.set(x as object, false);
     } else if (!equal(x, y, how)) {
-      patch.push({ op: 'replace', path: path.slice(), value: y });
+      patch.push({ op: 'replace', path: path.slice(), value: y, ...(reversible && { old: x }) });
     }
   };
 
@@ -131,7 +137,7 @@ export function diff(a: unknown, b: unknown, options: DiffOptions = {}): Patch {
       if (has(y, key)) {
         compareAt(key, x[key], y[key]);
       } else {
-        patch.push({ op: 'remove', path: [...path, key] });
+        patch.push({ op: 'remove', path: [...path, key], ...(reversible && { old: x[key] }) });
       }
     }
     for (const key of keysOf(y, symbols)) {
@@ -159,7 +165,7 @@ export function diff(a: unknown, b: unknown, options: DiffOptions = {}): Patch {
       compareAt(index, x[index], y[index]);
     }
     for (let index = end - 1; index >= both; index -= 1) {
-      patch.push({ op: 'remove', path: [...path, index] });
+      patch.push({ op: 'remove', path: [...path, index], ...(reversible && { old: x[index] }) });
     }
     for (let index = both; index < stop; index += 1) {
       patch.push({ op: 'add', path: [...path, index], value: y[index] });
@@ -184,12 +190,19 @@ export function diff(a: unknown, b: unknown, options: DiffOptions = {}): Patch {
       }
     }
     for (const key of gone.reverse()) {
-      patch.push({ op: 'remove', path: [...path, { key }] });
+      const at = from.get(key)!;
+      patch.push({ op: 'remove', path: [...path, { key }], ...(reversible && { old: x[at], at }) });
     }
     const kept = [...to.keys()].filter((key) => ranks.has(key));
     moves(
       kept.map((key) => ranks.get(key)!),
-      (position, _, index) => patch.push({ op: 'move', path: [...path, { key: kept[position] }], to: index }),
+      (position, before, index) =>
+        patch.push({
+          op: 'move',
+          path: [...path, { key: kept[position] }],
+          to: index,
+          ...(reversible && { from: before }),
+        }),
     );
     for (const [key, at] of to) {
       if (!ranks.has(key)) {

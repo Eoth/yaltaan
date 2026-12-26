@@ -1,4 +1,4 @@
-import { apply, diff, type Operation } from '@yaltaan/core/diff';
+import { apply, diff, fromJsonPatch, invert, toJsonPatch, type Operation } from '@yaltaan/core/diff';
 import { names, nested, onRecord, record, shuffled, type Scales, type SizedWork } from '../scale.ts';
 
 interface Row {
@@ -100,6 +100,46 @@ const scales: Scales = {
         return () => apply(patch, value, BY_KEY);
       },
     },
+    'invert: n of O(n)': (n) => {
+      const patch = diff({ rows: rows(upTo(n)) }, { rows: rows(mixed(n), 1) }, { ...BY_KEY, reversible: true });
+      return () => invert(patch);
+    },
+    'toJsonPatch: s of O(s × w)': manyOn(128, (patch, value) => () => toJsonPatch(patch, value, BY_KEY)),
+    'toJsonPatch: w of O(s × w)': (w) => {
+      const [value, patch] = [{ rows: rows(upTo(w)) }, operations(64, w)];
+      return () => toJsonPatch(patch, value, BY_KEY);
+    },
+    'toJsonPatch: w of O(s × w): lists in a list': {
+      from: 512,
+      at: (w) => {
+        const [value, patch] = [listed(w), inEach(w)];
+        return () => toJsonPatch(patch, value, BY_KEY);
+      },
+    },
+    'fromJsonPatch: s of O(s × w)': (s) => {
+      const value = { rows: rows(upTo(1024)), others: [] };
+      const [places, moved] = [shuffled(s), shuffled(s + 1)];
+      const document = places.map((place, index) => {
+        const [at, to] = [place, moved[index]!].map((drawn) => `/rows/${Math.floor(drawn * 512)}`);
+        return [
+          { op: 'move', from: at, path: to },
+          { op: 'copy', from: at, path: '/others/0' },
+          { op: 'add', path: to, value: { id: index } },
+          { op: 'replace', path: `${at}/id`, value: 1 },
+        ][index % 4];
+      });
+      return () => fromJsonPatch(document, value);
+    },
+    'fromJsonPatch: w of O(s × w)': onRecord((w) => {
+      const document = upTo(64).map((at) => ({ op: 'move', from: `/key${at}`, path: `/moved${at}` }));
+      const value = record(w, 1);
+      return () => fromJsonPatch(document, value);
+    }),
+    'fromJsonPatch: w of O(s × w): lists of records': onRecord((w) => {
+      const document = upTo(64).map((at) => ({ op: 'move', from: `/0/key${at}`, path: `/0/moved${at}` }));
+      const value = [record(w, 1)];
+      return () => fromJsonPatch(document, value);
+    }),
   },
 };
 

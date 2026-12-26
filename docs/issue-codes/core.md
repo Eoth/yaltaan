@@ -22,3 +22,7 @@ A row is never deleted: a removed code keeps its row, with the version that remo
 | `number.not_integer` | | An integer was required: the number has a fraction, or is `NaN` or infinite. | 0.1 | |
 | `diff.conflict` | `index`, `operation` | The value is not the one the operation `operation` of a patch expects at the segment at `index` of its path: the place an `add` takes is held, several elements have the key, or the array is too short for the index asked. | 0.1 | |
 | `diff.malformed` | | A patch is no patch; the issue's path is the place in it of what is wrong. | 0.1 | |
+| `diff.not_invertible` | | An operation of a patch does not hold what its inverse needs, the field of the patch that the issue's path names. | 0.1 | |
+| `diff.not_json` | | A patch brings a value that JSON does not hold, at the place in the patch that the issue's path names. | 0.1 | |
+| `diff.test_failed` | `operation` | The value does not hold what the `test` operation `operation` of a JSON Patch asks. | 0.1 | |
+| `diff.too_large` | `maximum`, `operation` | What the `copy` and `move` operations of a JSON Patch bring elsewhere holds more than `maximum` values, from the operation `operation` on. | 0.1 | |

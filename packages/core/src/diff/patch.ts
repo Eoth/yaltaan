@@ -10,14 +10,17 @@ import type { KeySegment, Path } from '../path/index.ts';
  * - `remove`: the place no longer is; the elements after it move down by one.
  * - `replace`: `value` takes the place of what is there; an empty path is the whole value.
  * - `move`: the element of an array goes to the index `to` of the same array, counted once it has left its own.
+ *
+ * `old`, the value that was there, and for an element named by its key the index it had, `at` where it is removed and
+ * `from` where it moves, are what `invert` needs: `diff` gives them if `reversible`, and `apply` does not read them.
  * @since 0.1
  * @experimental
  */
 export type Operation =
   | { readonly op: 'add'; readonly path: Path; readonly value: unknown; readonly at?: number }
-  | { readonly op: 'remove'; readonly path: Path }
-  | { readonly op: 'replace'; readonly path: Path; readonly value: unknown }
-  | { readonly op: 'move'; readonly path: Path; readonly to: number };
+  | { readonly op: 'remove'; readonly path: Path; readonly old?: unknown; readonly at?: number }
+  | { readonly op: 'replace'; readonly path: Path; readonly value: unknown; readonly old?: unknown }
+  | { readonly op: 'move'; readonly path: Path; readonly to: number; readonly from?: number };
 
 /**
  * What changes a value into another: operations done in their order.

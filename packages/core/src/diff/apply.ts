@@ -8,7 +8,7 @@
 //   anything else                                  not walked; replaced whole
 import type { AccessOptions } from '../object/index.ts';
 import { err, ok, type Result } from '../result/index.ts';
-import { Draft } from './draft.ts';
+import { Draft, elementBy } from './draft.ts';
 import { checkKeyOf } from './list.ts';
 import { faultOf, type Operation, type Patch, type PatchIssue } from './patch.ts';
 
@@ -33,7 +33,7 @@ export function apply<T>(patch: Patch, value: T, options: AccessOptions = {}): R
   if (!Array.isArray(patch)) {
     return err({ code: 'diff.malformed', path: [] });
   }
-  const draft = new Draft(value, keyOf);
+  const draft = new Draft(value, elementBy(keyOf), keyOf);
   for (const [index, operation] of patch.entries() as Iterable<[number, Operation]>) {
     const fault = faultOf(operation);
     if (fault !== undefined) {

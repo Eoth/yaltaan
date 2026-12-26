@@ -30,29 +30,32 @@ class Fields {
   }
 }
 
-/** The index that a segment designates in an array, `NONE` or `SEVERAL`; nothing for a segment that names none. */
-function elementIn(list: List, segment: PathSegment, keyOf: KeyOf): number | undefined {
-  if (isKeySegment(segment) && keyOf !== undefined) {
-    return list.find(segment.key);
-  }
-  return isIndex(segment) ? segment : undefined;
-}
+/** The index that a segment of a path designates in an array, `NONE` or `SEVERAL`; nothing for one that names none. */
+export type Resolve = (list: List, segment: PathSegment) => number | undefined;
+
+/** How the segments of our own paths designate an element: by its index, or by its key. */
+export const elementBy =
+  (keyOf: KeyOf): Resolve =>
+  (list, segment) =>
+    isKeySegment(segment) && keyOf !== undefined ? list.find(segment.key) : isIndex(segment) ? segment : undefined;
 
 /** The value as the operations done so far leave it. */
 export class Draft {
   /** The value as a field, so that the whole is a place as any other. */
   readonly #root: Fields;
   readonly #keyOf: KeyOf;
+  readonly #resolve: Resolve;
   /** The copies made here, by the object that stands in the value. */
   readonly #copies = new Map<unknown, Fields | List>();
   // The place found last: what holds it, its key there, and whether something is there.
-  #holder!: Fields | List;
-  #key!: PropertyKey;
-  #held!: boolean;
+  holder!: Fields | List;
+  key!: PropertyKey;
+  held!: boolean;
 
-  constructor(value: unknown, keyOf: KeyOf) {
+  constructor(value: unknown, resolve: Resolve, keyOf?: KeyOf) {
     this.#root = new Fields({ value });
     this.#keyOf = keyOf;
+    this.#resolve = resolve;
   }
 
   /** The value as it is now. */
@@ -60,9 +63,14 @@ export class Draft {
     return this.#root.get('value');
   }
 
+  /** The value at the place found last. */
+  value(): unknown {
+    return this.holder.get(this.key as never);
+  }
+
   /** The record or the array at the place found last, copied unless it is a copy already. */
   #enter(): Fields | List | undefined {
-    const value = this.#holder.get(this.#key as never);
+    const value = this.value();
     let copy = this.#copies.get(value);
     if (copy === undefined) {
       if (isRecord(value)) {
@@ -73,26 +81,29 @@ export class Draft {
         return undefined;
       }
       this.#copies.set(copy.copy, copy);
-      this.#holder.put(this.#key as never, copy.copy);
+      this.holder.put(this.key as never, copy.copy);
     }
     return copy;
   }
 
-  /** Finds the place of a path, where nothing may be if `free`; an issue when there is none. */
-  #find(path: Path, operation: number, free: boolean): PatchIssue | undefined {
+  /**
+   * Finds the place of a path, where nothing may be if `free`; an issue when there is none. `keys` receives the key or
+   * the index that each segment designates, `NONE` for the element that has not the key asked.
+   */
+  find(path: Path, operation: number, free: boolean, keys?: PropertyKey[]): PatchIssue | undefined {
     const writable = checkWritablePath(path);
     if (!writable.ok) {
       const { params } = writable.error as Extract<PatchIssue, { readonly code: 'path.forbidden_segment' }>;
       return { code: 'path.forbidden_segment', path, params: { ...params, operation } };
     }
-    this.#holder = this.#root;
-    this.#key = 'value';
-    this.#held = true;
+    this.holder = this.#root;
+    this.key = 'value';
+    this.held = true;
     for (const [index, segment] of path.entries()) {
       const inner = this.#enter();
       const key =
         inner instanceof List
-          ? elementIn(inner, segment, this.#keyOf)
+          ? this.#resolve(inner, segment)
           : typeof segment === 'string' || typeof segment === 'symbol'
             ? segment
             : undefined;
@@ -100,10 +111,11 @@ export class Draft {
         const code = key === SEVERAL ? 'diff.conflict' : 'path.not_traversable';
         return { code, path, params: { index, operation } };
       }
-      this.#holder = inner;
-      this.#key = key;
-      this.#held = inner.holds(key as never);
-      if (!this.#held && !(free && index === path.length - 1)) {
+      this.holder = inner;
+      this.key = key;
+      this.held = inner.holds(key as never);
+      keys?.push(key);
+      if (!this.held && !(free && index === path.length - 1)) {
         return { code: 'path.missing', path, params: { index, operation } };
       }
     }
@@ -111,9 +123,9 @@ export class Draft {
   }
 
   /** Does an operation at the place found last, the one of its path; an issue when it cannot be. */
-  #change(change: Operation, operation: number): PatchIssue | undefined {
+  change(change: Operation, operation: number): PatchIssue | undefined {
     const { path, op } = change;
-    const [holder, key, held] = [this.#holder, this.#key, this.#held];
+    const [holder, key, held] = [this.holder, this.key, this.held];
     const stop = (code: 'path.missing' | 'path.not_traversable' | 'diff.conflict'): PatchIssue => {
       return { code, path, params: { index: Math.max(path.length - 1, 0), operation } };
     };
@@ -181,7 +193,7 @@ export class Draft {
   }
 
   /** Does one operation; an issue when it cannot be, the draft being then of no use. */
-  run(change: Operation, operation: number): PatchIssue | undefined {
-    return this.#find(change.path, operation, change.op === 'add') ?? this.#change(change, operation);
+  run(change: Operation, operation: number, keys?: PropertyKey[]): PatchIssue | undefined {
+    return this.find(change.path, operation, change.op === 'add', keys) ?? this.change(change, operation);
   }
 }

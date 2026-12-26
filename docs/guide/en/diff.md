@@ -1,6 +1,6 @@
 # Differences and patches: what changed, as data
 
-`import { apply, diff, type DiffOptions, type Patch } from '@yaltaan/core/diff';`
+`import { apply, diff, fromJsonPatch, invert, toJsonPatch, type DiffOptions, type Patch } from '@yaltaan/core/diff';`
 
 ## The problem
 
@@ -83,6 +83,49 @@ apply(patch, before, { keyOf }); // → { ok: true, value: after }
 - As few rows as possible are moved. The patch then applies to another copy of the list, whose rows have moved meanwhile.
 - A list where a row has no key, or two rows the same, is compared by index: `keyOf` is asked about every list of the value, and answers `undefined` for the elements that have no key.
 - The issue `diff.conflict` says that a key is there already, that two rows have it, or that the list is too short for the index asked.
+
+## Undoing
+
+With `reversible`, the patch also holds what it takes out, and from where. `invert` turns it round.
+
+```ts
+import { apply, diff, invert } from '@yaltaan/core/diff';
+
+const draft = { title: 'Offer', tags: ['new'] };
+const saved = { title: 'Offer 2', tags: [] };
+const done = diff(draft, saved, { reversible: true });
+done; // → [{ op: 'replace', path: ['title'], value: 'Offer 2', old: 'Offer' }, { op: 'remove', path: ['tags', 0], old: 'new' }]
+const undo = invert(done);
+undo.ok ? apply(undo.value, saved) : undo; // → { ok: true, value: draft }
+invert(diff(draft, saved)); // → { ok: false, error: { code: 'diff.not_invertible', path: [0, 'old'] } }
+```
+
+Such a patch is larger, and shows what was there: send the plain one where the old values must not go.
+
+## JSON Patch (RFC 6902)
+
+A server may speak JSON Patch, whose places are texts: `/lines/0/qty`. `toJsonPatch` writes ours for it, `fromJsonPatch` reads one. Both take the value the patch is for: `/lines/0` does not say whether `0` is an element or a field, and an element named by its key has an index only in a given list.
+
+```ts
+import { apply, diff, fromJsonPatch, toJsonPatch } from '@yaltaan/core/diff';
+
+const stock = { lines: [{ id: 7, qty: 1 }], 'a/b': 1 };
+const patch = diff(stock, { lines: [{ id: 7, qty: 2 }] });
+toJsonPatch(patch, stock); // → { ok: true, value: [{ op: 'replace', path: '/lines/0/qty', value: 2 }, { op: 'remove', path: '/a~1b' }] }
+const read = fromJsonPatch([{ op: 'test', path: '/lines/0/id', value: 7 }, { op: 'add', path: '/lines/-', value: { id: 8 } }], stock);
+read; // → { ok: true, value: [{ op: 'add', path: ['lines', 1], value: { id: 8 } }] }
+read.ok ? apply(read.value, { ...stock, lines: [{ id: 7 }] }) : read; // → { ok: true, value: { lines: [{ id: 7 }, { id: 8 }], 'a/b': 1 } }
+```
+
+| JSON Patch | Ours |
+|---|---|
+| `add` on a field that is there | `replace` |
+| `test` | Done by `fromJsonPatch`: a failure is the issue `diff.test_failed`, a success leaves nothing in the patch. |
+| `copy`, and `move` from one place to another | The value is copied into the patch. All together they bring 100,000 values at most, `maxCopied` to change it: thirty `copy` can ask for a billion. |
+| `move` inside one list | `move` |
+| `remove` of the whole document | Refused. |
+
+The other way, a symbol in a path (`path.not_textual`) and a value that JSON does not hold, such as `undefined`, `NaN` or a date (`diff.not_json`), have no JSON Patch. What `invert` needs is left out.
 
 ## What it costs
 

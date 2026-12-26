@@ -1,6 +1,6 @@
 # Différences et patchs : ce qui a changé, en données
 
-`import { apply, diff, type DiffOptions, type Patch } from '@yaltaan/core/diff';`
+`import { apply, diff, fromJsonPatch, invert, toJsonPatch, type DiffOptions, type Patch } from '@yaltaan/core/diff';`
 
 ## Le problème
 
@@ -83,6 +83,49 @@ apply(patch, before, { keyOf }); // → { ok: true, value: after }
 - Aussi peu de lignes que possible sont déplacées. Le patch s'applique alors à une autre copie de la liste, dont les lignes ont bougé entre-temps.
 - Une liste où une ligne n'a pas de clé, ou dont deux lignes ont la même, est comparée par index : `keyOf` est interrogée pour chaque liste de la valeur, et répond `undefined` pour les éléments sans clé.
 - L'issue `diff.conflict` dit qu'une clé est déjà là, que deux lignes l'ont, ou que la liste est trop courte pour l'index demandé.
+
+## Annuler
+
+Avec `reversible`, le patch garde aussi ce qu'il enlève, et d'où. `invert` le retourne.
+
+```ts
+import { apply, diff, invert } from '@yaltaan/core/diff';
+
+const draft = { title: 'Offer', tags: ['new'] };
+const saved = { title: 'Offer 2', tags: [] };
+const done = diff(draft, saved, { reversible: true });
+done; // → [{ op: 'replace', path: ['title'], value: 'Offer 2', old: 'Offer' }, { op: 'remove', path: ['tags', 0], old: 'new' }]
+const undo = invert(done);
+undo.ok ? apply(undo.value, saved) : undo; // → { ok: true, value: draft }
+invert(diff(draft, saved)); // → { ok: false, error: { code: 'diff.not_invertible', path: [0, 'old'] } }
+```
+
+Un tel patch est plus gros, et montre ce qu'il y avait : envoyez le patch simple là où les anciennes valeurs ne doivent pas aller.
+
+## JSON Patch (RFC 6902)
+
+Un serveur peut parler JSON Patch, dont les places sont des textes : `/lines/0/qty`. `toJsonPatch` écrit les nôtres pour lui, `fromJsonPatch` lit les siens. Les deux prennent la valeur à laquelle le patch est destiné : `/lines/0` ne dit pas si `0` est un élément ou un champ, et un élément nommé par sa clé n'a d'index que dans une liste donnée.
+
+```ts
+import { apply, diff, fromJsonPatch, toJsonPatch } from '@yaltaan/core/diff';
+
+const stock = { lines: [{ id: 7, qty: 1 }], 'a/b': 1 };
+const patch = diff(stock, { lines: [{ id: 7, qty: 2 }] });
+toJsonPatch(patch, stock); // → { ok: true, value: [{ op: 'replace', path: '/lines/0/qty', value: 2 }, { op: 'remove', path: '/a~1b' }] }
+const read = fromJsonPatch([{ op: 'test', path: '/lines/0/id', value: 7 }, { op: 'add', path: '/lines/-', value: { id: 8 } }], stock);
+read; // → { ok: true, value: [{ op: 'add', path: ['lines', 1], value: { id: 8 } }] }
+read.ok ? apply(read.value, { ...stock, lines: [{ id: 7 }] }) : read; // → { ok: true, value: { lines: [{ id: 7 }, { id: 8 }], 'a/b': 1 } }
+```
+
+| JSON Patch | Le nôtre |
+|---|---|
+| `add` sur un champ déjà là | `replace` |
+| `test` | Fait par `fromJsonPatch` : un échec est l'issue `diff.test_failed`, une réussite ne laisse rien dans le patch. |
+| `copy`, et `move` d'une place à une autre | La valeur est copiée dans le patch. Ensemble, elles apportent au plus 100 000 valeurs, `maxCopied` pour changer cette limite : trente `copy` peuvent en demander un milliard. |
+| `move` dans une même liste | `move` |
+| `remove` du document entier | Refusé. |
+
+Dans l'autre sens, un symbole dans un chemin (`path.not_textual`) et une valeur que JSON ne contient pas, comme `undefined`, `NaN` ou une date (`diff.not_json`), n'ont pas de JSON Patch. Ce dont `invert` a besoin est laissé de côté.
 
 ## Ce que ça coûte
 

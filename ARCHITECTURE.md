@@ -325,13 +325,15 @@ Each domain is described by its scope, its decisions, what it does not do, and i
 - `apply` reads a patch as an input from outside: what it asks that the value cannot give is an issue.
 - Array diff by index or by key (a key function), producing `move` operations, as few as can be, inside one array ([ADR 0075](docs/adr/0075-arrays-by-key-and-moves.md)).
 - Invertible patches are opt-in (`reversible: true` records the old values).
+- Both conversions read the value the patch is for; a `test` of RFC 6902 is done when it is read, and what `copy` brings is bounded.
 - `diff` rejects cycles explicitly.
 
 **Invariants**
 
 - `apply(diff(a, b), a)` equals `b` (under the chosen equality).
 - `diff(a, a)` is empty.
-- `apply(invert(p), apply(p, a))` equals `a`.
+- `apply(invert(p), apply(p, a))` equals `a`, and `invert(invert(p))` is `p`.
+- What `fromJsonPatch` reads and `apply` does is what RFC 6902 says; what `toJsonPatch` writes does, by RFC 6902, what `apply` does.
 - `apply` never mutates its input and keeps the references of the subtrees it does not touch.
 
 ### 7.6 `core/async`

@@ -524,7 +524,7 @@ test('types: a patch is data, and what is applied keeps the type of the value', 
   const result = apply(diff({ a: 1 }, { a: 2 }), { a: 1 });
   assertType<Equal<typeof result, Result<{ a: number }, PatchIssue>>>();
   assertType<Equal<ReturnType<typeof diff>, readonly Operation[]>>();
-  assertType<Equal<keyof DiffOptions, 'equality' | 'keyOf' | 'symbols'>>();
+  assertType<Equal<keyof DiffOptions, 'equality' | 'keyOf' | 'reversible' | 'symbols'>>();
   // @ts-expect-error the patch comes first
   apply({ a: 1 }, []);
   // @ts-expect-error an operation that adds has a value
