@@ -290,7 +290,7 @@ const readers: Record<string, s.Schema> = {
   partial: s.partial(leaf),
   deepPartial: s.deepPartial(leaf),
   pick: s.pick(leaf, ['key']),
-  omit: s.omit(s.extend(leaf, { extra: s.number() }), ['extra']),
+  omit: s.omit(s.object({ ...leaf.entries, extra: s.number() }), ['extra']),
   extend: s.extend(s.object({}), leaf.entries),
 };
 for (const [name, schema] of Object.entries(readers)) {

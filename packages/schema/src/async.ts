@@ -3,7 +3,7 @@ import { mapConcurrent } from '@yaltaan/core/collection';
 import { err, type Result } from '@yaltaan/core/result';
 
 import {
-  checkSchema,
+  checkedRun,
   configure,
   fail,
   MAX_ISSUES,
@@ -42,7 +42,7 @@ interface AsyncProps<I, O> extends StandardProps<I, O> {
 /**
  * A completed schema with independent asynchronous checks. Read it with `parseAsync` or Standard Schema.
  * @since 0.2
- * @experimental
+ * @stable
  */
 export interface AsyncSchema<I = unknown, O = I> extends StandardSchema<I, O> {
   readonly '~standard': AsyncProps<I, O>;
@@ -53,7 +53,7 @@ export interface AsyncSchema<I = unknown, O = I> extends StandardSchema<I, O> {
 /**
  * Options for one asynchronous read. Only own properties count. The signal and deadline cover all checks together.
  * @since 0.2
- * @experimental
+ * @stable
  */
 export interface ParseAsyncOptions extends ParseOptions, DelayOptions {
   /** A positive safe integer. One by default, with `abortEarly` or with a zero issue limit. */
@@ -85,13 +85,13 @@ function copyPath(path?: SchemaPath): SchemaPath {
  * @throws TypeError for an invalid schema, empty list, invalid predicate or path
  * @throws RangeError for more than 1,000 checks
  * @since 0.2
- * @experimental
+ * @stable
  */
 export function refineAsync<I, O>(
   schema: Schema<I, O>,
   checks: Predicate<NoInfer<O>> | readonly Check<NoInfer<O>>[],
 ): AsyncSchema<I, O> {
-  checkSchema(schema);
+  checkedRun(schema);
   const list = typeof checks === 'function' ? [{ test: checks }] : checks;
   if (!Array.isArray(list)) throw new TypeError('expected a list of checks');
   const count = list.length;
@@ -130,7 +130,7 @@ type Answer<O> = Result<O, readonly SchemaIssue[]>;
  * @throws RangeError for invalid concurrency or timeout, TypeError for invalid limits, signal or answer
  * @throws option access and callback errors, the abort reason or a TimeoutError, as rejections
  * @since 0.2
- * @experimental
+ * @stable
  */
 export async function parseAsync<I, O>(
   schema: AsyncSchema<I, O>,
@@ -176,7 +176,7 @@ async function read<I, O>(
     signal,
   });
   if (signal?.aborted) throw signal.reason;
-  const local = readResult(schema['~base'], input, reading);
+  const local = readResult(schema['~base']['~run'], input, reading);
   if (signal?.aborted) throw signal.reason;
   if (!local.ok) return local;
   const { value } = local;

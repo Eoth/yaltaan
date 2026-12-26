@@ -1,5 +1,5 @@
 import {
-  checkSchema,
+  checkedRun,
   fail,
   isRecord,
   make,
@@ -65,7 +65,7 @@ function tag(value: Readonly<Record<string, unknown>>): unknown {
  * @throws TypeError for incomplete tables, invalid schemas or non-function migrations
  * @throws what a schema callback throws outside a migration
  * @since 0.2
- * @experimental
+ * @stable
  */
 export function versioned<const S extends Record<keyof S, Schema> & { 1: Schema }>(
   schemas: S & Tagged<S>,
@@ -80,9 +80,9 @@ export function versioned(
   const readers: Schema[] = [];
   const steps: ((value: unknown) => unknown)[] = [];
   for (let i = 1; i <= count; i++) {
-    const schema = Object.hasOwn(schemas, i) ? schemas[i] : undefined;
-    checkSchema(schema);
-    readers.push(schema!);
+    const schema = (Object.hasOwn(schemas, i) ? schemas[i] : undefined)!;
+    checkedRun(schema);
+    readers.push(schema);
     if (i < count) {
       const step = Object.hasOwn(migrations, i) ? migrations[i] : undefined;
       if (typeof step !== 'function') throw new TypeError('missing migration');

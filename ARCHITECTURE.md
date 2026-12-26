@@ -4,7 +4,7 @@ Yaltaan is a TypeScript standard library for applications: native-first, frugal,
 
 The product is named Yaltaan and its packages are published under the npm scope `@yaltaan` (ADR 0001).
 
-Status: no package is published; the APIs that exist are `@experimental`, and the [reference](docs/reference/README.md) lists them. ROADMAP.md tracks what is built and in which order; this document states the rules the code follows as it lands.
+Status: no package is published; the [reference](docs/reference/README.md) lists the APIs that exist and says which are `@stable`. ROADMAP.md tracks what is built and in which order; this document states the rules the code follows as it lands.
 
 ## 1. How to read this document
 
@@ -403,7 +403,7 @@ Each domain is described by its scope, its decisions, what it does not do, and i
 - An API of functions, not methods, on the pattern of valibot: it is the condition for tree-shaking. valibot is the size reference to beat or to match.
 - An interpreted implementation, without `new Function` (compatibility with a strict Content Security Policy).
 - Unknown keys: `'strip' | 'reject' | 'passthrough'`. Default `strip`: a field added on the server must not break deployed clients. `reject` is recommended for untrusted input. Decided in ADR 0008.
-- A missing key, `undefined` and `null` are three distinct states; `optional` accepts absence, and the `exactOptional` option refuses an explicit `undefined`. An object is a plain object, read by its own keys; a number is finite ([ADR 0032](docs/adr/0032-schema-package.md)).
+- A missing key, `undefined` and `null` are three distinct states; `optional` accepts absence, and the `exactOptional` option hands an explicit `undefined` to the inner schema, which may accept, replace or reject it. An object is a plain object, read by its own keys; a number is finite ([ADR 0032](docs/adr/0032-schema-package.md)).
 - `boolean()` checks a checkbox and `picklist(options)` checks a choice of texts or numbers (ADR 0039). `union` keeps the first successful alternative. `intersect` checks all parts on the original input and merges compatible outputs. Only guaranteed parts contribute required fields to an intersection type. An exact optional field reused on its own still admits absence. An outer `withDefault` substitutes for absence and explicit `undefined` before validation (ADR 0090).
 - Check structure first, then children, then local `refine` and `transform` callbacks on success. Derive object fields before attaching whole-object checks. Declarations, extensions and selections keep exact types for a single shape with known literal names. Otherwise unguaranteed output fields are unknown and writing requires an explicit codec. `abortEarly` stops at the first committed issue (ADR 0092).
 - `parse` and `parseAsync` accept an explicit `context` and inclusive limits. Defaults are 64 path segments and independently 64 active lazy calls, 10,000 keys, 1,000,000 collection entries and 1,000 issues. The first excess issue adds `schema.too_many_issues` at the root. A shared work budget covers slots, merges, failed trials, tags and migrations. An array comparison or merge checks depth first and reserves the larger valid length in either order. Each pattern test costs an extra unit per full 64 UTF-16 code units. A record checks the name before reading the value and skips values under rejected names. Exhaustion gives `schema.too_complex` unless the same step exceeds a local width limit. Throwing input access gives `schema.unreadable` (ADRs 0091 and 0093).

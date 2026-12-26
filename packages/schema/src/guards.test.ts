@@ -65,7 +65,7 @@ function counted(schema: s.Schema, input: unknown, maxIssues: number, budget?: n
       return Reflect.set(target, name, value);
     },
   });
-  const result = readResult(schema, input, { ...reading, issues });
+  const result = readResult(schema['~run'], input, { ...reading, issues });
   return { result, created };
 }
 
@@ -141,7 +141,7 @@ test('the first overdraw ends even enclosing trials without another reservation'
   const reading = startRead();
   reading.remaining = 2;
   const retry = s.union([s.array(n), n]);
-  assert.deepEqual(readResult(s.union([retry, n]), [1], reading), {
+  assert.deepEqual(readResult(s.union([retry, n])['~run'], [1], reading), {
     ok: false,
     error: [{ code: 'schema.too_complex', path: [] }],
   });

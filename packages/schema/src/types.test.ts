@@ -456,6 +456,31 @@ assertType<Equal<Merged['when'], Date>>();
 assertType<Equal<Merged['read'], () => string>>();
 assertType<Equal<keyof Merged['prices'], never>>();
 
+type Email = string & { readonly __brand: 'Email' };
+class Money {
+  readonly #cents = 100;
+  currency?: string;
+  get cents() {
+    return this.#cents;
+  }
+}
+const branded = intersect([
+  object({
+    email: s.transform(string(), (value) => value as Email),
+    size: s.transform(string(), (value) => value as 'small' | (string & {})),
+    emails: array(s.transform(string(), (value) => value as Email)),
+    price: s.transform(number(), () => new Money()),
+    note: optional(string()),
+  }),
+  object({ id: number() }),
+]);
+type Branded = InferOutput<typeof branded>;
+assertType<Equal<Branded['email'], Email>>();
+assertType<Equal<Branded['size'], 'small' | (string & {})>>();
+assertType<Equal<Branded['emails'], Email[]>>();
+assertType<Equal<Branded['price'], Money>>();
+assertType<Equal<keyof Branded, 'email' | 'size' | 'emails' | 'price' | 'id'>>();
+
 export function exactPatch(flag: boolean) {
   const shape = object({ name: optional(string(), { exactOptional: true }) });
   const field = s.deepPartial(shape).entries.name;
@@ -487,4 +512,46 @@ export function computed(flag: boolean, key: string, name: `a${string}`): void {
   // @ts-expect-error the explicit union keeps the branch with the transformation
   s.encode(object<typeof a | typeof b>(flag ? b : a), { id: 'id', x: 1 });
   void [input, output];
+}
+
+export function report(errors: readonly s.SchemaIssue[]) {
+  const email = errors.filter((issue) => issue.path.includes('email'));
+  const first = errors.find((issue) => issue.path.indexOf('email') === 0);
+  const byField = new Map<string | number | undefined, s.SchemaIssue[]>();
+  for (const issue of errors) {
+    const field = issue.path[0];
+    const group = byField.get(field);
+    if (group) group.push(issue);
+    else byField.set(field, [issue]);
+  }
+  const nested: s.SchemaIssue[] = errors.map((issue) => ({ ...issue, path: ['user', ...issue.path] }));
+  return { email, first, byField, nested };
+}
+
+export function unknownOptions(flag: boolean) {
+  // @ts-expect-error a valid policy does not excuse a second unknown option
+  object({}, { unknownKeys: 'reject', foo: 1 });
+  // @ts-expect-error the misspelled branch would silently strip unknown keys
+  object({}, flag ? { unknownKeys: 'reject' } : { unknownKey: 'strip' });
+  // @ts-expect-error an omitted branch cannot hide an extra key
+  object({}, flag ? { unknownKeys: 'reject', foo: 1 } : undefined);
+  // @ts-expect-error only exactOptional is supported
+  optional(string(), { exactOptional: true, foo: 1 });
+  // @ts-expect-error both branches must name valid options
+  optional(string(), flag ? { exactOptional: true } : { exactOption: false });
+}
+
+export function optionUnions(flag: boolean) {
+  const name = optional(string(), flag ? { exactOptional: true } : {});
+  const fields = object({ name }, flag ? { unknownKeys: 'reject' } : {});
+  assertType<Equal<typeof name.exact, boolean>>();
+  assertType<Equal<typeof fields.unknownKeys, 'strip' | 'reject'>>();
+  assertType<Equal<InferOutput<typeof fields>, { name?: string | undefined }>>();
+}
+
+export function maybeOptions(flag: boolean) {
+  const name = optional(string(), flag ? { exactOptional: true } : undefined);
+  const fields = object({ name }, flag ? { unknownKeys: 'reject' } : undefined);
+  assertType<Equal<typeof name.exact, boolean>>();
+  assertType<Equal<typeof fields.unknownKeys, 'strip' | 'reject'>>();
 }

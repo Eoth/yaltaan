@@ -1,15 +1,9 @@
-// The schemas of ARCHITECTURE.md §7.9: functions that read unknown data into a Result of typed values or of every
-// issue found, and that speak Standard Schema version 1 to any engine. Nothing runs on import, and a bundler drops
-// every function nobody calls: that is why these are functions and not methods.
+// Standard Schema v1 readers (ARCHITECTURE.md §7.9). Free functions let a bundler drop unused combinators.
+// Each branch checks its own fields, including a tag already read to choose a branch or version. Containers
+// are fresh. Passthrough values and callback results can be shared.
 //
-// A read writes nothing to its input and reads each field once per branch. A discriminated union reads its key
-// once more to choose its option, whose own read then decides. Every declared container is fresh in the output.
-// A value kept by `passthrough` is unchecked and shared. A conversion can also return a shared value.
-//
-// The path is one stack pushed and popped along the walk, so that a success copies no path at all. What an input can
-// make a read hold is bounded by the issue and collection limits. A lazy read counts active calls, including ones
-// that consume no path segment. Failed alternatives spend work even when their issues are discarded (ADR 0091).
-// A pattern comes from the application and requires maxLength. Exponential backtracking stays its author's to avoid.
+// Only an issue copies the path stack. Lazy calls count even at the same path. Discarded trials spend work
+// (ADR 0091). Patterns require maxLength and the application must still avoid exponential backtracking.
 //
 // Differences from valibot 1.5.0, each checked by the judge of this package:
 //   - parse: number takes finite numbers only; valibot also takes an infinite one
@@ -32,7 +26,7 @@
 //   - refine: a failed child check blocks the parent check even if the child has the right type
 import {
   bound,
-  checkSchema,
+  checkedRun,
   enumerable,
   fail,
   isLength,
@@ -40,6 +34,7 @@ import {
   lengthOf,
   make,
   merge,
+  option,
   overBudget,
   put,
   unsafe,
@@ -50,6 +45,7 @@ import {
   type InferOutput,
   type Leaf,
   type Reading,
+  type RequiredOutput,
   type Schema,
   type SchemaLiteral,
 } from './read.ts';
@@ -89,7 +85,7 @@ function invalid(reading: Reading, expected: string): void {
  * The bounds of a text, in UTF-16 code units, and the pattern it must match. A pattern requires `maxLength`: it is not
  * tested on a text over it, so that it only ever meets a bounded text.
  * @since 0.2
- * @experimental
+ * @stable
  */
 export type StringOptions =
   | { readonly minLength?: number; readonly maxLength?: number; readonly pattern?: undefined }
@@ -108,7 +104,7 @@ export type StringOptions =
  * @throws TypeError when a bound is not a whole number from 0, `minLength` is over `maxLength`, or `pattern` has the
  *   `g` or `y` flag or comes without `maxLength`
  * @since 0.2
- * @experimental
+ * @stable
  * @example parse(string({ minLength: 2 }), 'a') // an error, code 'schema.too_short'
  */
 export function string({ minLength, maxLength, pattern }: StringOptions = {}): Codec<string> {
@@ -136,7 +132,7 @@ export function string({ minLength, maxLength, pattern }: StringOptions = {}): C
 /**
  * The bounds of a number, both included, and whether it must be whole.
  * @since 0.2
- * @experimental
+ * @stable
  */
 export interface NumberOptions {
   readonly min?: number;
@@ -145,13 +141,13 @@ export interface NumberOptions {
 }
 
 /**
- * A schema of finite numbers: `NaN` and the infinities are refused, as they are by JSON; `-0` is kept.
+ * A schema of finite numbers. Even JSON numbers can overflow. Infinities and `NaN` fail and `-0` is kept.
  * @pure
  * @sharing structural
  * @complexity O(1)
  * @throws TypeError when a bound is not a finite number, or `min` is over `max`
  * @since 0.2
- * @experimental
+ * @stable
  * @example parse(number({ max: 10 }), 11) // an error, code 'schema.too_large'
  */
 export function number({ min, max, integer }: NumberOptions = {}): Codec<number> {
@@ -185,7 +181,7 @@ export function number({ min, max, integer }: NumberOptions = {}): Codec<number>
  * @complexity O(1)
  * @throws never
  * @since 0.2
- * @experimental
+ * @stable
  * @example parse(boolean(), 'true') // an error, code 'schema.invalid_type'
  */
 export function boolean(): Codec<boolean> {
@@ -195,7 +191,7 @@ export function boolean(): Codec<boolean> {
 /**
  * A schema that holds its literal, which an option of a `discriminatedUnion` reads.
  * @since 0.2
- * @experimental
+ * @stable
  */
 export interface LiteralSchema<T extends SchemaLiteral> extends Codec<T> {
   readonly literal: T;
@@ -206,9 +202,9 @@ export interface LiteralSchema<T extends SchemaLiteral> extends Codec<T> {
  * @pure
  * @sharing identity-preserving
  * @complexity O(1)
- * @throws TypeError when `value` is `NaN`, which no value equals, or is not a literal
+ * @throws TypeError for a non-finite number or a value outside the literal types
  * @since 0.2
- * @experimental
+ * @stable
  * @example parse(literal('card'), 'cash') // an error, code 'schema.invalid_value'
  */
 export function literal<const T extends SchemaLiteral>(value: T): LiteralSchema<T> {
@@ -235,24 +231,18 @@ export function literal<const T extends SchemaLiteral>(value: T): LiteralSchema<
  * @complexity O(n) to build (n = number of options); a read is O(1)
  * @throws TypeError when there is no option, an option is not a string or a finite number, or two options are the same
  * @since 0.2
- * @experimental
+ * @stable
  * @example parse(picklist(['EUR', 'USD']), 'GBP') // an error, code 'schema.invalid_value'
  */
 export function picklist<const T extends readonly (string | number)[]>(options: T): Codec<T[number]> {
   // A Set compares as `===` does once NaN is refused: `0` and `-0` are one option.
-  const allowed = new Set<unknown>(Array.isArray(options) ? options : []);
-  if (
-    allowed.size === 0 ||
-    allowed.size !== options.length ||
-    options.some((option) => typeof option !== 'string' && !Number.isFinite(option))
-  ) {
-    throw new TypeError(`not a list of distinct texts or finite numbers: ${String(options)}`);
+  const expected = Object.freeze(snapshot(options));
+  const allowed = new Set<unknown>(expected);
+  if (allowed.size !== expected.length || expected.some((item) => typeof item !== 'string' && !Number.isFinite(item))) {
+    throw new TypeError('expected distinct texts or finite numbers');
   }
-  const expected = Object.freeze([...options]);
   return make((input, reading) => {
-    if (!allowed.has(input)) {
-      fail(reading, 'schema.invalid_value', { expected });
-    }
+    if (!allowed.has(input)) fail(reading, 'schema.invalid_value', { expected });
     return input;
   });
 }
@@ -260,7 +250,7 @@ export function picklist<const T extends readonly (string | number)[]>(options: 
 /**
  * A schema an object may leave out.
  * @since 0.2
- * @experimental
+ * @stable
  */
 export interface OptionalSchema<Input, Output = Input> extends Schema<Input, Output> {
   readonly optional: true;
@@ -269,30 +259,47 @@ export interface OptionalSchema<Input, Output = Input> extends Schema<Input, Out
 /**
  * The options of `optional`.
  * @since 0.2
- * @experimental
+ * @stable
  */
 export interface OptionalOptions {
-  /** Takes an absent key only, and refuses an explicit `undefined`. */
+  /** Leaves an absent key out and delegates an explicit `undefined` to the inner schema. */
   readonly exactOptional?: boolean;
 }
 
+// Check every branch's keys. Plain keyof keeps only the keys common to all branches.
+type OptionKeys<O> = O extends unknown ? keyof O : never;
+
+// An omitted setting in one branch still contributes its default.
+type Setting<O, K extends PropertyKey, D> = O extends unknown
+  ? K extends keyof O
+    ? undefined extends O[K]
+      ? Exclude<O[K], undefined> | D
+      : O[K]
+    : D
+  : never;
+
 /**
- * `schema`, or nothing: an object may leave the key out, and an explicit `undefined` is kept as it is, unless
- * `exactOptional` refuses it. Under `exactOptionalPropertyTypes`, the types say the same.
+ * An object may leave the key out. An explicit `undefined` passes through unchanged by default.
+ * With `exactOptional`, the inner schema reads it and can accept, replace or reject it.
  * @pure
  * @sharing structural
  * @complexity O(1) to build; a read costs that of `schema`
  * @throws TypeError when `schema` is not a schema
  * @since 0.2
- * @experimental
+ * @stable
  * @example parse(object({ age: optional(number()) }), {}) // { ok: true, value: {} }
  */
-export function optional<S extends Schema, const Exact extends boolean = false>(
+export function optional<S extends Schema>(
   schema: S,
-  options: OptionalOptions & { readonly exactOptional?: Exact } = {},
 ): OptionalSchema<InferInput<S> | undefined, InferOutput<S> | undefined> &
-  Through<S> & { readonly inner: S; readonly exact: Exact } {
-  checkSchema(schema);
+  Through<S> & { readonly inner: S; readonly exact: false };
+export function optional<S extends Schema, const O extends OptionalOptions | undefined>(
+  schema: S,
+  options: O & (OptionKeys<O> extends keyof OptionalOptions ? unknown : never),
+): OptionalSchema<InferInput<S> | undefined, InferOutput<S> | undefined> &
+  Through<S> & { readonly inner: S; readonly exact: Setting<O, 'exactOptional', false> };
+export function optional(schema: Schema, options: OptionalOptions = {}): Schema {
+  checkedRun(schema);
   const exact = options.exactOptional === true;
   return make((input, reading) => (input === undefined && !exact ? input : schema['~run'](input, reading)), {
     optional: true,
@@ -308,7 +315,7 @@ export function optional<S extends Schema, const Exact extends boolean = false>(
  * @complexity O(1) to build; a read costs that of `schema`
  * @throws TypeError when `schema` is not a schema
  * @since 0.2
- * @experimental
+ * @stable
  * @example parse(nullable(string()), null) // { ok: true, value: null }
  */
 export function nullable<S extends Schema>(
@@ -317,14 +324,14 @@ export function nullable<S extends Schema>(
   Through<S> & {
     readonly nullable: S;
   } {
-  checkSchema(schema);
+  checkedRun(schema);
   return make((input, reading) => (input === null ? input : schema['~run'](input, reading)), { nullable: schema });
 }
 
 /**
  * Bounds on the number of elements of an array. The read limit applies independently.
  * @since 0.2
- * @experimental
+ * @stable
  */
 export interface ArrayOptions {
   readonly minLength?: number;
@@ -341,7 +348,7 @@ export interface ArrayOptions {
  * @throws TypeError when `element` is not a schema, a bound is not a whole number from 0, or `minLength` is over
  *   `maxLength`
  * @since 0.2
- * @experimental
+ * @stable
  * @example parse(array(number()), [1, 'a']) // an error at path [1], code 'schema.invalid_type'
  */
 export function array<S extends Schema>(
@@ -351,7 +358,7 @@ export function array<S extends Schema>(
   Through<S> & {
     readonly element: S;
   } & ArrayOptions {
-  checkSchema(element);
+  checkedRun(element);
   if ((bound(minLength) as number) > (bound(maxLength) as number)) throw new TypeError('minLength > maxLength');
   return make(
     (input, reading) => {
@@ -379,23 +386,23 @@ export function array<S extends Schema>(
 /**
  * The fields of an object schema: a schema per key.
  * @since 0.2
- * @experimental
+ * @stable
  */
 export type Entries = Readonly<Record<string, Schema<unknown, unknown>>>;
 
 /**
- * What an object does with a key it does not declare: drop it (`strip`), give it the issue `schema.unknown_key`
+ * For extra own enumerable string keys, drop each (`strip`), report `schema.unknown_key` for each
  * (`reject`, for untrusted input), or keep it unchecked (`passthrough`), but for `__proto__`, `constructor` and
  * `prototype` among the keys of that object. A value kept is not walked: what it holds is its own.
  * @since 0.2
- * @experimental
+ * @stable
  */
 export type UnknownKeys = 'strip' | 'reject' | 'passthrough';
 
 /**
  * The options of `object`.
  * @since 0.2
- * @experimental
+ * @stable
  */
 export interface ObjectOptions<U extends UnknownKeys = UnknownKeys> {
   /** `strip` by default. */
@@ -403,24 +410,28 @@ export interface ObjectOptions<U extends UnknownKeys = UnknownKeys> {
 }
 
 // An index signature, even a template pattern, requires no particular key.
-type LiteralNames<K> = K extends PropertyKey ? ({} extends Record<K, unknown> ? never : K) : never;
-type Certain<T, All = T> = T extends unknown
+type LiteralNames<K> = K extends PropertyKey ? ({} extends { [P in K]: unknown } ? never : K) : never;
+type KnownFields<T, All = T> = T extends unknown
+  ? All extends T
+    ? keyof T extends LiteralNames<keyof T>
+      ? T extends Record<keyof T, unknown>
+        ? true
+        : false
+      : false
+    : false
+  : never;
+
+type KnownNames<T, All = T> = T extends unknown
   ? All extends T
     ? T extends readonly FieldName[]
       ? number extends T['length']
         ? false
-        : false extends { [I in keyof T]: Certain<T[I]> }[number]
+        : false extends { [I in keyof T]: KnownNames<T[I]> }[number]
           ? false
           : true
-      : T extends FieldName
-        ? T extends LiteralNames<T>
-          ? true
-          : false
-        : keyof T extends LiteralNames<keyof T>
-          ? T extends Record<keyof T, unknown>
-            ? true
-            : false
-          : false
+      : T extends LiteralNames<T>
+        ? true
+        : false
     : false
   : never;
 
@@ -449,10 +460,10 @@ type Fields<E extends Entries, P extends Side, Keys extends keyof E> = [Keys] ex
 /**
  * The type of a value an object schema takes.
  * @since 0.2
- * @experimental
+ * @stable
  */
 export type ObjectInput<E extends Entries> =
-  Certain<E> extends true ? Fields<E, 'input', OptionalKeys<E>['input']> : never;
+  KnownFields<E> extends true ? Fields<E, 'input', OptionalKeys<E>['input']> : never;
 
 type Guaranteed<E extends Entries> = {
   [K in keyof E as {} extends Pick<E, K> ? never : K extends OptionalKeys<E>['output'] ? never : K]: InferOutput<E[K]>;
@@ -461,15 +472,17 @@ type Guaranteed<E extends Entries> = {
 /**
  * The type of the value an object schema gives.
  * @since 0.2
- * @experimental
+ * @stable
  */
 export type ObjectOutput<E extends Entries> =
-  Certain<E> extends true ? Fields<E, 'output', OptionalKeys<E>['output']> : Guaranteed<E> & Record<string, unknown>;
+  KnownFields<E> extends true
+    ? Fields<E, 'output', OptionalKeys<E>['output']>
+    : Guaranteed<E> & Record<string, unknown>;
 
 /**
  * A schema of objects, which holds its fields.
  * @since 0.2
- * @experimental
+ * @stable
  */
 export interface ObjectSchema<E extends Entries, U extends UnknownKeys = 'strip'>
   extends
@@ -477,7 +490,7 @@ export interface ObjectSchema<E extends Entries, U extends UnknownKeys = 'strip'
       ObjectInput<E>,
       U extends 'passthrough' ? ObjectOutput<E> & { readonly [key: string]: unknown } : ObjectOutput<E>
     >,
-    Through<Certain<E> extends true ? E[keyof E] : Schema> {
+    Through<KnownFields<E> extends true ? E[keyof E] : Schema> {
   readonly entries: E;
   readonly unknownKeys: U;
 }
@@ -495,20 +508,26 @@ type Named<E> = E & { [key: symbol]: never };
  *   not a schema, is hidden, has a symbol key, or its key is `__proto__`, `constructor` or `prototype`
  * @throws what a callback throws when reading
  * @since 0.2
- * @experimental
+ * @stable
  * @example parse(object({ name: string() }), { name: 'Ada', x: 1 }) // { ok: true, value: { name: 'Ada' } }
  */
-export function object<const E extends Entries, const U extends UnknownKeys = 'strip'>(
+export function object<const E extends Entries>(entries: Named<E>): ObjectSchema<E>;
+export function object<const E extends Entries, const O extends ObjectOptions | undefined>(
   entries: Named<E>,
-  { unknownKeys = 'strip' as U }: ObjectOptions<U> = {},
-): ObjectSchema<E, U> {
-  if (!isRecord(entries)) throw new TypeError('expected entries');
+  options: O & (OptionKeys<O> extends keyof ObjectOptions ? unknown : never),
+): ObjectSchema<E, Setting<O, 'unknownKeys', 'strip'>>;
+export function object(entries: Entries, options?: ObjectOptions): Schema {
+  // Own only: a prototype that somebody polluted must not let unknown keys through.
+  const unknownKeys = option(options, 'unknownKeys') ?? 'strip';
+  if (!isRecord(entries)) throw new TypeError('expected an object');
   const fields = Reflect.ownKeys(entries);
   const copy = Object.freeze(
     Object.fromEntries(
       fields.map((key): [string, Schema] => {
         if (!enumerable(entries, key) || unsafe.includes(key)) throw new TypeError('unsafe or hidden key');
-        return [key, checkSchema(entries[key])];
+        const field = entries[key]!;
+        checkedRun(field);
+        return [key, field];
       }),
     ),
   );
@@ -552,7 +571,7 @@ export function object<const E extends Entries, const U extends UnknownKeys = 's
 /**
  * An option of a discriminated union under the key `K`: an object schema whose field `K` is a literal.
  * @since 0.2
- * @experimental
+ * @stable
  */
 export type UnionOption<K extends string> = Schema<unknown, unknown> & {
   readonly entries: { readonly [Key in K]: LiteralSchema<SchemaLiteral> };
@@ -565,10 +584,10 @@ export type UnionOption<K extends string> = Schema<unknown, unknown> & {
  * @pure
  * @sharing structural
  * @complexity O(n) to build (n = number of options); a read is O(1), plus the cost of the option
- * @throws TypeError when an option is not a schema or has no literal under `key`, or two options have the same one
+ * @throws TypeError for an empty list, an invalid schema, a missing own literal under `key` or a duplicate literal
  * @throws what a callback throws when reading
  * @since 0.2
- * @experimental
+ * @stable
  * @example
  * const pay = discriminatedUnion('by', [object({ by: literal('card') }), object({ by: literal('cash') })]);
  * parse(pay, { by: 'cash' }) // { ok: true, value: { by: 'cash' } }
@@ -578,14 +597,16 @@ export function discriminatedUnion<K extends string, const O extends readonly Un
   options: O,
 ): Schema<InferInput<O[number]>, InferOutput<O[number]>> & Through<O[number]> {
   const optionOf = new Map<unknown, Schema>();
-  for (const option of options) {
-    checkSchema(option);
-    const field = (option as Partial<UnionOption<K>> | undefined)?.entries?.[key] as
-      Partial<LiteralSchema<SchemaLiteral>> | undefined;
-    if (field === undefined || !('literal' in field) || optionOf.has(field.literal)) {
-      throw new TypeError(`an option needs its own literal under ${key}`);
-    }
-    optionOf.set(field.literal, option);
+  const size = listSize(options);
+  for (let i = 0; i < size; i++) {
+    const option = options[i]!;
+    checkedRun(option);
+    const entries = option.entries;
+    const field = entries && Object.hasOwn(entries, key) ? entries[key] : undefined;
+    if (!field || !Object.hasOwn(field, 'literal')) throw new TypeError(`an option needs its own literal under ${key}`);
+    const value = field.literal;
+    if (optionOf.has(value)) throw new TypeError(`duplicate literal under ${key}`);
+    optionOf.set(value, option);
   }
   const expected = Object.freeze([...optionOf.keys()]);
   return make((input, reading) => {
@@ -620,7 +641,7 @@ export function discriminatedUnion<K extends string, const O extends readonly Un
  * @complexity O(1) plus the cost of the inner read
  * @throws TypeError when given no schema, and whatever the inner schema throws on a read
  * @since 0.2
- * @experimental
+ * @stable
  */
 export function withDefault<S extends Schema>(
   schema: S,
@@ -629,7 +650,7 @@ export function withDefault<S extends Schema>(
   Through<S> & {
     readonly optional: false;
   } {
-  checkSchema(schema);
+  checkedRun(schema);
   return make((input, reading) => schema['~run'](input === undefined && !reading[writing()] ? value : input, reading), {
     optional: false,
   });
@@ -642,7 +663,7 @@ export function withDefault<S extends Schema>(
  * @complexity O(1) per call plus the factory and the schema it returns
  * @throws TypeError for a missing factory or a result that is no schema, and whatever the factory throws
  * @since 0.2
- * @experimental
+ * @stable
  */
 export function lazy<I, O = I>(factory: () => Schema<I, O>): Schema<I, O> {
   if (typeof factory !== 'function') throw new TypeError('expected a schema factory');
@@ -652,7 +673,7 @@ export function lazy<I, O = I>(factory: () => Schema<I, O>): Schema<I, O> {
     if (resolved === undefined) {
       reading.callback = true;
       const schema = factory();
-      checkSchema(schema);
+      checkedRun(schema);
       resolved = schema;
       reading.callback = false;
     }
@@ -674,7 +695,7 @@ type Dictionary<K extends string, V> = string extends K ? Record<string, V> : Pa
  * @complexity O(n) (n = names), plus the key and value reads
  * @throws TypeError for an invalid schema, and whatever the inner schemas throw on a read
  * @since 0.2
- * @experimental
+ * @stable
  */
 export function record<K extends Schema<string, string>, V extends Schema>(
   key: K,
@@ -684,8 +705,8 @@ export function record<K extends Schema<string, string>, V extends Schema>(
     readonly recordValue: V;
     readonly recordKey: K;
   } {
-  checkSchema(key);
-  checkSchema(value);
+  checkedRun(key);
+  checkedRun(value);
   return make(
     (input, reading) => {
       if (!isRecord(input)) return invalid(reading, 'object');
@@ -721,10 +742,24 @@ export function record<K extends Schema<string, string>, V extends Schema>(
   );
 }
 
-function snapshot(items: readonly Schema[], allowEmpty = false): Schema[] {
-  if (!Array.isArray(items) || (!allowEmpty && !items.length)) throw new TypeError('expected a list of schemas');
-  const copy = [...items];
-  for (const item of copy) checkSchema(item);
+// A subclass can replace its iterator or species. The declared positions determine both the types and the order.
+function listSize(items: readonly unknown[], allowEmpty = false): number {
+  if (!Array.isArray(items)) throw new TypeError('expected an array');
+  const size = items.length;
+  if (!isLength(size) || size >= 2 ** 32 || (!allowEmpty && !size)) throw new TypeError('invalid list length');
+  return size;
+}
+
+function snapshot<T>(items: readonly T[], allowEmpty = false): T[] {
+  const size = listSize(items, allowEmpty);
+  const copy: T[] = [];
+  for (let i = 0; i < size; i++) copy.push(items[i]!);
+  return copy;
+}
+
+function schemas(items: readonly Schema[], allowEmpty = false): Schema[] {
+  const copy = snapshot(items, allowEmpty);
+  for (const item of copy) checkedRun(item);
   return copy;
 }
 
@@ -735,7 +770,7 @@ function snapshot(items: readonly Schema[], allowEmpty = false): Schema[] {
  * @complexity O(n) (n = items), plus the element reads
  * @throws TypeError for an invalid schema list, and whatever the inner schemas throw on a read
  * @since 0.2
- * @experimental
+ * @stable
  */
 export function tuple<const T extends readonly Schema[]>(
   items: T,
@@ -743,7 +778,7 @@ export function tuple<const T extends readonly Schema[]>(
   Through<T[number]> & {
     readonly items: Readonly<T>;
   } {
-  const fields = snapshot(items, true);
+  const fields = schemas(items, true);
   const size = fields.length;
   return make(
     (input, reading) => {
@@ -787,15 +822,15 @@ function sizeOf(input: unknown, reading: Reading, expected: 'map' | 'set'): numb
  * @complexity O(n) (n = entries, up to one million by default), plus the key and value reads
  * @throws TypeError for an invalid schema, and whatever the inner schemas throw on a read
  * @since 0.2
- * @experimental
+ * @stable
  */
 export function map<K extends Schema, V extends Schema>(
   key: K,
   value: V,
 ): Schema<Map<InferInput<K>, InferInput<V>>, Map<InferOutput<K>, InferOutput<V>>> &
   Through<K | V> & { readonly mapValue: V; readonly mapKey: K } {
-  checkSchema(key);
-  checkSchema(value);
+  checkedRun(key);
+  checkedRun(value);
   return make(
     (input, reading) => {
       const size = sizeOf(input, reading, 'map');
@@ -830,12 +865,12 @@ export function map<K extends Schema, V extends Schema>(
  * @complexity O(n) (n = members, up to one million by default), plus the member reads
  * @throws TypeError for an invalid schema, and whatever the inner schemas throw on a read
  * @since 0.2
- * @experimental
+ * @stable
  */
 export function set<V extends Schema>(
   value: V,
 ): Schema<Set<InferInput<V>>, Set<InferOutput<V>>> & Through<V> & { readonly member: V } {
-  checkSchema(value);
+  checkedRun(value);
   return make(
     (input, reading) => {
       const size = sizeOf(input, reading, 'set');
@@ -869,12 +904,12 @@ type Options = readonly [Schema, ...Schema[]];
  * @complexity O(n) (n = options), plus the reads and the issues of the options tried
  * @throws TypeError for an empty or invalid schema list, and whatever the inner schemas throw on a read
  * @since 0.2
- * @experimental
+ * @stable
  */
 export function union<const T extends Options>(
   options: T,
 ): Schema<InferInput<T[number]>, InferOutput<T[number]>> & Through<T[number]> {
-  const choices = snapshot(options);
+  const choices = schemas(options);
   const schema = make<Schema<InferInput<T[number]>, InferOutput<T[number]>> & Through<T[number]>>((input, reading) => {
     const { issues } = reading;
     const start = issues.length;
@@ -888,7 +923,7 @@ export function union<const T extends Options>(
       try {
         const output = choice['~run'](input, reading);
         if (issues.length === start) {
-          reading[writing()]?.(schema, output, input, reading);
+          reading[writing()]?.(schema['~run'], output, input, reading);
           if (issues.length === start) return output;
         }
       } finally {
@@ -909,16 +944,6 @@ export function union<const T extends Options>(
   return schema;
 }
 
-// A missing optional field places no constraint on the value another branch contributes.
-type RequiredOutput<T> = T extends
-  ReadonlyMap<unknown, unknown> | ReadonlySet<unknown> | Date | ((...args: never[]) => unknown)
-  ? T
-  : T extends readonly unknown[]
-    ? { [K in keyof T]: RequiredOutput<T[K]> }
-    : T extends object
-      ? { [K in keyof T as {} extends Pick<T, K> ? never : K]: RequiredOutput<T[K]> }
-      : T;
-
 // Numeric literal keys exclude a spread that can contribute no parts.
 type Common<T extends Options, Side extends 'input' | 'output'> = T extends unknown
   ? {
@@ -936,12 +961,12 @@ type Common<T extends Options, Side extends 'input' | 'output'> = T extends unkn
  * @complexity O(n) (n = options and slots visited while merging), plus the option reads
  * @throws TypeError for an empty or invalid schema list, and whatever the inner schemas throw on a read
  * @since 0.2
- * @experimental
+ * @stable
  */
 export function intersect<const T extends Options>(
   options: T,
 ): Schema<Common<T, 'input'>, T extends readonly [Schema] ? InferOutput<T[0]> : Common<T, 'output'>> {
-  const parts = snapshot(options);
+  const parts = schemas(options);
   return make((input, reading) => {
     if (overBudget(reading, parts.length, Infinity, -1)) return input;
     const start = reading.issues.length;
@@ -962,7 +987,7 @@ export function intersect<const T extends Options>(
 type Shape<E extends Entries, U extends UnknownKeys> = Schema & { readonly entries: E; readonly unknownKeys: U };
 
 function checkObject(schema: Shape<Entries, UnknownKeys>): void {
-  checkSchema(schema);
+  checkedRun(schema);
   if (!Object.hasOwn(schema, 'entries')) throw new TypeError('expected an object schema');
 }
 
@@ -972,17 +997,19 @@ function select(
   keep: boolean,
 ): Shape<Entries, UnknownKeys> {
   checkObject(schema);
+  const { entries } = schema;
   const names = new Set<string>();
-  for (const key of keys) {
-    const name = String(key);
-    if (!Object.hasOwn(schema.entries, name)) throw new TypeError('undeclared field');
+  const size = listSize(keys, true);
+  for (let i = 0; i < size; i++) {
+    const name = String(keys[i]);
+    if (!Object.hasOwn(entries, name)) throw new TypeError('undeclared field');
     names.add(name);
   }
   const fields: Record<string, Schema> = Object.create(null);
-  for (const name of Object.keys(schema.entries)) {
-    if (names.has(name) === keep) fields[name] = schema.entries[name]!;
+  for (const name of Object.keys(entries)) {
+    if (names.has(name) === keep) fields[name] = entries[name]!;
   }
-  return object(fields, schema);
+  return object<Entries, ObjectOptions>(fields, schema);
 }
 
 type FieldName = string | number;
@@ -992,7 +1019,9 @@ type Matching<E, K extends FieldName> = {
   [P in keyof E & FieldName]: `${P}` extends `${K}` ? P : never;
 }[keyof E & FieldName];
 
-type Selection<E, K extends readonly FieldName[], Fields> = false extends Certain<E> | Certain<K> ? Entries : Fields;
+type Selection<E, K extends readonly FieldName[], Fields> = false extends KnownFields<E> | KnownNames<K>
+  ? Entries
+  : Fields;
 
 /**
  * Keeps the named fields in declaration order, with the original unknown key policy.
@@ -1002,7 +1031,7 @@ type Selection<E, K extends readonly FieldName[], Fields> = false extends Certai
  * @complexity O(n) to build (n = declared and requested names)
  * @throws TypeError for a non-object schema or an undeclared name
  * @since 0.2
- * @experimental
+ * @stable
  */
 export function pick<E extends Entries, U extends UnknownKeys, const K extends readonly NamesOf<E>[]>(
   schema: Shape<E, U>,
@@ -1019,7 +1048,7 @@ export function pick<E extends Entries, U extends UnknownKeys, const K extends r
  * @complexity O(n) to build (n = declared and requested names)
  * @throws TypeError for a non-object schema or an undeclared name
  * @since 0.2
- * @experimental
+ * @stable
  */
 export function omit<E extends Entries, U extends UnknownKeys, const K extends readonly NamesOf<E>[]>(
   schema: Shape<E, U>,
@@ -1028,7 +1057,7 @@ export function omit<E extends Entries, U extends UnknownKeys, const K extends r
   return select(schema, keys, false) as ObjectSchema<Selection<E, K, Omit<E, Matching<E, K[number]>>>, U>;
 }
 
-type Extended<E, F> = false extends Certain<E> | Certain<F>
+type Extended<E, F> = false extends KnownFields<E> | KnownFields<F>
   ? Entries & { [K in keyof F as {} extends Pick<F, K> ? never : K]: F[K] }
   : Omit<E, Matching<E, keyof F & FieldName>> & F;
 
@@ -1039,7 +1068,7 @@ type Extended<E, F> = false extends Certain<E> | Certain<F>
  * @complexity O(n) to build (n = original and supplied fields)
  * @throws TypeError for a non-object schema or invalid entries, and whatever an entry getter throws
  * @since 0.2
- * @experimental
+ * @stable
  */
 export function extend<E extends Entries, U extends UnknownKeys, const F extends Entries>(
   schema: Shape<E, U>,
@@ -1047,12 +1076,12 @@ export function extend<E extends Entries, U extends UnknownKeys, const F extends
 ): ObjectSchema<Extended<E, F>, U> {
   checkObject(schema);
   const extra = object<F>(entries).entries;
-  const extended: Shape<Entries, U> = object<Entries, U>({ ...schema.entries, ...extra }, schema);
+  const extended: Shape<Entries, UnknownKeys> = object<Entries, ObjectOptions>({ ...schema.entries, ...extra }, schema);
   return extended as ObjectSchema<Extended<E, F>, U>;
 }
 
 type Loose<S extends Schema> = S extends { optional: true } ? S : ReturnType<typeof optional<S>>;
-type Patch<E extends Entries> = { [K in keyof E]: Loose<E[K]> };
+type PatchFields<E extends Entries> = { [K in keyof E]: Loose<E[K]> };
 type DeepTuple<T extends readonly Schema[], P extends Side> = { -readonly [K in keyof T]: Deep<T[K], P> };
 type Deep<S extends Schema, P extends Side> =
   S extends Shape<infer E, infer U>
@@ -1077,7 +1106,7 @@ type Deep<S extends Schema, P extends Side> =
                       ? Value<S, P>
                       : unknown;
 type DeepField<S extends Schema> = S extends { exact: true; inner: infer V extends Schema }
-  ? ReturnType<typeof optional<Schema<Deep<V, 'input'>, Deep<V, 'output'>>, true>>
+  ? ReturnType<typeof optional<Schema<Deep<V, 'input'>, Deep<V, 'output'>>, { exactOptional: true }>>
   : OptionalSchema<Deep<S, 'input'> | undefined, Deep<S, 'output'> | undefined>;
 type DeepFields<E extends Entries> = {
   [K in keyof E]: DeepField<E[K]> & Through<E[K]>;
@@ -1087,14 +1116,15 @@ function patchFields(
   schema: Shape<Entries, UnknownKeys>,
   visit?: (child: Schema) => Schema,
 ): Shape<Entries, UnknownKeys> {
+  const { entries } = schema;
   const fields: Record<string, Schema> = Object.create(null);
-  for (const name of Object.keys(schema.entries)) {
-    const child = schema.entries[name]!;
+  for (const name of Object.keys(entries)) {
+    const child = entries[name]!;
     const field = visit ? visit(child) : child;
     fields[name] =
       Object.hasOwn(field, 'optional') && 'optional' in field && field.optional === true ? field : optional(field);
   }
-  return object(fields, schema);
+  return object<Entries, ObjectOptions>(fields, schema);
 }
 
 /**
@@ -1104,11 +1134,13 @@ function patchFields(
  * @complexity O(n) to build (n = declared fields)
  * @throws TypeError for a non-object schema
  * @since 0.2
- * @experimental
+ * @stable
  */
-export function partial<E extends Entries, U extends UnknownKeys>(schema: Shape<E, U>): ObjectSchema<Patch<E>, U> {
+export function partial<E extends Entries, U extends UnknownKeys>(
+  schema: Shape<E, U>,
+): ObjectSchema<PatchFields<E>, U> {
   checkObject(schema);
-  return patchFields(schema) as ObjectSchema<Patch<E>, U>;
+  return patchFields(schema) as ObjectSchema<PatchFields<E>, U>;
 }
 
 /**
@@ -1120,7 +1152,7 @@ export function partial<E extends Entries, U extends UnknownKeys>(schema: Shape<
  * @complexity O(n) to build (n = schema nodes and slots visited)
  * @throws TypeError for a non-object schema
  * @since 0.2
- * @experimental
+ * @stable
  */
 export function deepPartial<E extends Entries, U extends UnknownKeys>(
   schema: Shape<E, U>,

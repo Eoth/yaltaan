@@ -4,19 +4,20 @@ import type { Result } from '@yaltaan/core/result';
 /**
  * Where an issue of a schema is: property names and indexes, from the root of the value read.
  * @since 0.2
- * @experimental
+ * @stable
  */
 export type SchemaPath = readonly (string | number)[];
 
 /**
  * A value a literal schema can hold.
  * @since 0.2
- * @experimental
+ * @stable
  */
 export type SchemaLiteral = string | number | boolean | null;
 
 /**
- * An expected failure of a read:
+ * An expected failure of a read. A minor release may add a code, a name in `params.expected` or an optional
+ * parameter. Existing names and meanings stay the same. Keep a default branch when switching on them.
  * - `schema.invalid_type`: the value is outside the expected type of primitive or container;
  * - `schema.unknown_version`: no own numeric version selects a schema;
  * - `schema.migration_failed`: migration to `version` threw or gave invalid input;
@@ -35,7 +36,7 @@ export type SchemaLiteral = string | number | boolean | null;
  * - `schema.invalid_format`: the text does not match `pattern`, the source of the regular expression;
  * - `schema.too_many_issues`: the read stopped at `maximum` issues, the last in the list, at the root.
  * @since 0.2
- * @experimental
+ * @stable
  */
 export type SchemaIssue =
   | { readonly code: 'schema.unknown_version'; readonly path: SchemaPath }
@@ -91,7 +92,7 @@ export type SchemaIssue =
 /**
  * The options of `validate` in the Standard Schema interface. Schemas of this package read none of them.
  * @since 0.2
- * @experimental
+ * @stable
  */
 export interface StandardOptions {
   readonly libraryOptions?: Record<string, unknown> | undefined;
@@ -100,7 +101,7 @@ export interface StandardOptions {
 /**
  * The inferred types a Standard Schema advertises to a consumer.
  * @since 0.2
- * @experimental
+ * @stable
  */
 export interface StandardTypes<Input = unknown, Output = Input> {
   readonly input: Input;
@@ -110,7 +111,7 @@ export interface StandardTypes<Input = unknown, Output = Input> {
 /**
  * The result of `validate` in the Standard Schema interface: a value, or issues.
  * @since 0.2
- * @experimental
+ * @stable
  */
 export type StandardResult<Output> =
   { readonly value: Output; readonly issues?: undefined } | { readonly issues: readonly StandardIssue[] };
@@ -118,7 +119,7 @@ export type StandardResult<Output> =
 /**
  * The properties of the Standard Schema interface, version 1.
  * @since 0.2
- * @experimental
+ * @stable
  */
 export interface StandardProps<Input = unknown, Output = Input> {
   readonly version: 1;
@@ -141,7 +142,7 @@ export interface StandardProps<Input = unknown, Output = Input> {
 /**
  * The Standard Schema interface, version 1: what any engine that accepts a schema reads.
  * @since 0.2
- * @experimental
+ * @stable
  */
 export interface StandardSchema<Input = unknown, Output = Input> {
   readonly '~standard': StandardProps<Input, Output>;
@@ -157,7 +158,7 @@ export interface Reading extends Required<Omit<ParseOptions, 'abortEarly'>> {
   readonly path: (string | number)[];
   readonly issues: SchemaIssue[];
   callback?: boolean;
-  [key: symbol]: ((schema: Schema, input: unknown, output: unknown, reading: Reading) => void) | undefined;
+  [key: symbol]: ((run: Schema['~run'], input: unknown, output: unknown, reading: Reading) => void) | undefined;
   limit: number;
   maxIssues: number;
   depth: number;
@@ -180,7 +181,7 @@ interface SynchronousProps<Input, Output> extends StandardProps<Input, Output> {
  * A schema: it reads an unknown value into an `Output`, and is the type of a value of its own `Input`. Its `validate`
  * is synchronous, and its issues carry the code as their message until `withMessages` gives them words.
  * @since 0.2
- * @experimental
+ * @stable
  */
 export interface Schema<Input = unknown, Output = Input> extends StandardSchema<Input, Output> {
   readonly '~standard': SynchronousProps<Input, Output>;
@@ -198,16 +199,31 @@ export interface Schema<Input = unknown, Output = Input> extends StandardSchema<
 /**
  * The type of a value a schema takes.
  * @since 0.2
- * @experimental
+ * @stable
  */
 export type InferInput<S extends StandardSchema> = NonNullable<S['~standard']['types']>['input'];
 
 /**
  * The type of the value a schema gives.
  * @since 0.2
- * @experimental
+ * @stable
  */
 export type InferOutput<S extends StandardSchema> = NonNullable<S['~standard']['types']>['output'];
+
+// A missing optional field places no constraint on the value another branch contributes. What would lose more than its
+// optional fields is kept whole: a branded text, which is an object to a mapped type, or a class with a private field.
+export type RequiredOutput<T> = T extends
+  ReadonlyMap<unknown, unknown> | ReadonlySet<unknown> | Date | ((...args: never[]) => unknown)
+  ? T
+  : T extends readonly unknown[]
+    ? { [K in keyof T]: RequiredOutput<T[K]> }
+    : T extends object
+      ? { [K in keyof T as {} extends Pick<T, K> ? never : K]: RequiredOutput<T[K]> } extends infer Kept
+        ? Kept extends T
+          ? Kept
+          : T
+        : never
+      : T;
 
 export function standardIssue(issue: SchemaIssue): StandardIssue {
   const { code: message, path } = issue;
@@ -215,19 +231,18 @@ export function standardIssue(issue: SchemaIssue): StandardIssue {
 }
 
 export function make<S>(run: Schema['~run'], extra?: object, convert: typeof standardIssue = standardIssue): S {
-  const schema: Schema = {
+  return {
     ...extra,
     '~run': run,
     '~standard': {
       version: 1,
       vendor: 'yaltaan',
       validate: (value) => {
-        const result = readResult(schema, value);
+        const result = readResult(run, value);
         return result.ok ? { value: result.value } : { issues: result.error.map(convert) };
       },
     },
-  };
-  return schema as S;
+  } satisfies Schema as S;
 }
 
 export function fail(reading: Reading, code: SchemaIssue['code'], params?: object): void {
@@ -241,17 +256,16 @@ export function fail(reading: Reading, code: SchemaIssue['code'], params?: objec
   }
 }
 
-export function checkSchema(schema: unknown): Schema {
-  if (typeof (schema as Partial<Schema> | null | undefined)?.['~run'] !== 'function') {
-    throw new TypeError('expected schema');
-  }
-  return schema as Schema;
+export function checkedRun<O>(schema: Schema<unknown, O>): Schema<unknown, O>['~run'] {
+  const run = schema?.['~run'];
+  if (typeof run !== 'function') throw new TypeError('expected schema');
+  return run;
 }
 
 /**
  * Options for one synchronous read. Only own properties count.
  * @since 0.2
- * @experimental
+ * @stable
  */
 export interface ParseOptions {
   /** Shared by reference with the refinements of this read only. */
@@ -276,27 +290,27 @@ export interface ParseOptions {
  * @pure
  * @sharing structural
  * @complexity O(n) (n = slots visited), plus callback costs and the copy of a path for each issue
- * @throws TypeError for a missing or asynchronous schema or an invalid limit, and whatever a callback throws
+ * @throws TypeError for a missing or asynchronous schema or an invalid limit
+ * @throws what option access or a callback throws
  * @since 0.2
- * @experimental
+ * @stable
  * @example parse(number(), '1') // an error at path [], code 'schema.invalid_type'
  */
-export function parse<I, O>(
-  schema: Schema<I, O>,
+export function parse<S extends Schema>(
+  schema: S,
   input: unknown,
   options?: ParseOptions,
-): Result<O, readonly SchemaIssue[]> {
-  checkSchema(schema);
-  return readResult(schema, input, options && configure(options));
+): Result<InferOutput<S>, readonly SchemaIssue[]> {
+  return readResult(checkedRun<InferOutput<S>>(schema), input, options && configure(options));
 }
 
 export function readResult<O>(
-  schema: Schema<unknown, O>,
+  run: Schema<unknown, O>['~run'],
   input: unknown,
   reading: Reading = startRead(),
 ): Result<O, readonly SchemaIssue[]> {
   try {
-    const value = schema['~run'](input, reading);
+    const value = run(input, reading);
     if (!reading.issues.length) return { ok: true, value };
   } catch (error) {
     // The path still names the failing access. Never inspect a value thrown by the input.
@@ -363,12 +377,12 @@ export function isLength(bound: number): boolean {
  * @throws TypeError when `schema` is not a schema
  * @throws TypeError when `format` is not a function, or returns something else than a string, at the read
  * @since 0.2
- * @experimental
+ * @stable
  * @example withMessages(number(), (issue) => `Invalid: ${issue.code}`)
  */
 export function withMessages<S extends Schema<unknown, unknown>>(schema: S, format: IssueFormatter): S {
-  checkSchema(schema);
-  return make(schema['~run'], schema, (issue) => {
+  const copy = { ...schema };
+  return make(checkedRun(copy), copy, (issue) => {
     const message = format(issue);
     if (typeof message !== 'string') throw new TypeError('expected a string');
     return issue.path.length ? { message, path: issue.path } : { message };
@@ -400,7 +414,7 @@ declare const leaf: unique symbol;
 /**
  * A schema whose output stays whole under a deep patch.
  * @since 0.2
- * @experimental
+ * @stable
  */
 export interface Leaf<I, O> extends Schema<I, O> {
   readonly [leaf]: true;
@@ -418,7 +432,7 @@ type InverseOf<S> = (S & { readonly [provideAnInverseWithCodec]?: unknown })[typ
 /**
  * Evidence of an inverse inherited from every child schema.
  * @since 0.2
- * @experimental
+ * @stable
  */
 export interface Through<Children> {
   readonly [provideAnInverseWithCodec]: InverseOf<Children>;
@@ -427,12 +441,12 @@ export interface Through<Children> {
 /**
  * A schema with an inverse, either supplied by the caller or inherited from all its children.
  * @since 0.2
- * @experimental
+ * @stable
  */
 export interface Codec<Input = unknown, Output = Input> extends Schema<Input, Output>, Reversible {}
 
 export function checkCallback(schema: Schema, callback: unknown): void {
-  checkSchema(schema);
+  checkedRun(schema);
   if (typeof callback !== 'function') throw new TypeError('expected a function');
 }
 
@@ -443,7 +457,7 @@ export function checkCallback(schema: Schema, callback: unknown): void {
  * @complexity O(1) plus the inner read and the predicate
  * @throws TypeError for an invalid schema, predicate or non-boolean answer, and whatever the read or predicate throws
  * @since 0.2
- * @experimental
+ * @stable
  */
 export function refine<S extends Schema>(
   schema: S,
@@ -471,7 +485,7 @@ export function refine<S extends Schema>(
  * @complexity O(1) plus the inner read and the conversion
  * @throws TypeError for an invalid schema or conversion, and whatever the read or conversion throws
  * @since 0.2
- * @experimental
+ * @stable
  */
 export function transform<I, O, T>(
   schema: Schema<I, O>,
@@ -497,7 +511,8 @@ export const unsafe: string[] = ['__proto__', 'constructor', 'prototype'];
 // Object.prototype, which a hardened application may have frozen, would throw or take the value.
 export function put(output: Record<string, unknown>, key: string, value: unknown): void {
   if (key in output) {
-    Object.defineProperty(output, key, { value, writable: true, enumerable: true, configurable: true });
+    const descriptor = { __proto__: null, value, writable: true, enumerable: true, configurable: true };
+    Object.defineProperty(output, key, descriptor);
   } else {
     output[key] = value;
   }

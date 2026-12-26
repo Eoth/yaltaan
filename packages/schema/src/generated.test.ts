@@ -163,7 +163,7 @@ test('stable reads have the judged output or an issue prefix ending at the chose
   fc.assert(
     fc.property(sample, fc.nat(4), fc.nat(), ({ schema, input, accepts }, maximum, cut) => {
       const reading = startRead();
-      const full = readResult(schema, input, reading);
+      const full = readResult(schema['~run'], input, reading);
       assert.deepEqual(reading.path, []);
       assert.equal(reading.depth, 0);
       assert.equal(reading.callback, false);
@@ -187,7 +187,7 @@ test('stable reads have the judged output or an issue prefix ending at the chose
       const used = limited.remaining - reading.remaining;
       limited.remaining = cut % (used + 1);
       const enough = limited.remaining === used;
-      const result = readResult(schema, input, limited);
+      const result = readResult(schema['~run'], input, limited);
       if (enough) return assert.deepEqual(result, full);
       assert.ok(!result.ok);
       const last = result.error.at(-1);
@@ -271,7 +271,7 @@ test('changing properties never leak a schema into the output or change its decl
         threw = true;
         throw new Error();
       });
-      const result = readResult(schema, source, reading);
+      const result = readResult(schema['~run'], source, reading);
       assert.deepEqual(Object.getOwnPropertyDescriptors(Object.prototype), prototype);
       if (threw) {
         assert.ok(!result.ok);

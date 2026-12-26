@@ -244,6 +244,28 @@ test('map paths spend two segments per pair and the right side of a merge obeys 
   assert.deepEqual(issues(s.intersect([a, b]), 0, { maxElements: 1 }), [large(1)]);
 });
 
+test('path segments and active lazy calls each have the full depth allowance', () => {
+  fc.assert(
+    fc.property(fc.nat(8), fc.nat(8), fc.nat(8), (segments, calls, maxDepth) => {
+      let schema: s.Schema = s.number();
+      let input: unknown = 1;
+      for (let i = 0; i < calls; i++) {
+        const inner = schema;
+        schema = s.lazy(() => inner);
+      }
+      for (let i = 0; i < segments; i++) {
+        schema = s.array(schema);
+        input = [input];
+      }
+      const result = s.parse(schema, input, { maxDepth });
+      if (segments <= maxDepth && calls <= maxDepth) assert.deepEqual(result, { ok: true, value: input });
+      else
+        assert.deepEqual(result, { ok: false, error: [deep(maxDepth, Array(Math.min(segments, maxDepth)).fill(0))] });
+    }),
+    { examples: [[1, 1, 1]] },
+  );
+});
+
 test('depth options leave stack space for the caller even on a cycle', () => {
   const shape: s.Schema = s.lazy(() => s.object({ next: shape }));
   const input = { next: {} };

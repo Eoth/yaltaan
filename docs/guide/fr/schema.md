@@ -14,6 +14,15 @@ Le paquet n'est pas encore publié : [l'essayer depuis le dépôt](README.md#les
 
 Partez de `unknown` pour le corps d'une requête. `JSON.parse` vérifie la syntaxe JSON. Passez la valeur décodée à `parse` pour vérifier ses champs. Une conversion de type TypeScript seule ne vérifie rien à l'exécution. Consultez la [référence du schéma](../../reference/schema.md) et les [codes d’issue](../../issue-codes/schema.md).
 
+## Ce qu'il ne fait pas
+
+- Il vérifie une valeur déjà en mémoire. Limitez les octets avant de lire le JSON. JavaScript liste toutes les clés propres avant que leur nombre puisse entraîner un refus. Bornez aussi les noms de clés et les libellés des options. La répétition des chemins et des paramètres peut rendre une erreur brève très coûteuse à sérialiser.
+- Il ne peut interrompre ni un accesseur, ni un piège de proxy, ni une expression régulière, ni un rappel synchrone. Utilisez des motifs bornés que vous maîtrisez. Sur un texte de plusieurs millions de caractères, un motif qui répète un choix peut aussi arrêter la lecture par la `RangeError` du moteur : bornez le texte. Une échéance met fin à l'attente des vérifications asynchrones. Pour interrompre le travail, l'opération doit tenir compte de son signal.
+- Il ne protège pas une valeur des modifications ultérieures. Employez des données stables. Le choix de la branche ou de la version et la vérification des champs peuvent chacun lire la même clé. Un accesseur qui efface un champ voisin pendant la comparaison peut invalider une écriture réussie si l'inverse rend le même objet.
+- Une lecture réussie ne garantit pas un budget suffisant pour écrire. Une union ordonnée peut essayer de nombreux inverses et vérifier chaque candidat depuis la première branche. Préférez `discriminatedUnion` pour des alternatives récursives qui portent des étiquettes distinctes. Même avec un inverse global, la lecture finale ou la comparaison peut épuiser son budget.
+- Il ne fournit pas de messages traduits. Appliquez `withMessages` à un schéma synchrone ou traduisez vous-même les issues reçues. L'adaptateur Temporal séparé a son propre niveau de stabilité.
+- Ne mélangez pas les schémas de versions différentes du paquet. Pour les échanger, passez par Standard Schema.
+
 ## Ce que vous écrivez
 
 Construisez un schéma avec des fonctions et lisez avec `parse` : un `Result` de la sortie, ou de toutes les issues trouvées.
@@ -40,7 +49,25 @@ errors[1]?.code; // → 'schema.missing'
 errors.slice(2).map(issue => issue.code); // → ['schema.too_small', 'schema.not_integer']
 ```
 
-Vérifiez `result.ok` avant de lire `result.value`. En cas d'échec, `result.error` contient les issues. `parse` ne modifie jamais son entrée. Si un accesseur ou un piège de proxy lève une exception, la lecture s'arrête avec `schema.unreadable` au chemin de l'accès. Les exceptions de vos rappels, dont la fabrique de `lazy`, se propagent. Un argument invalide à la construction du schéma provoque une `TypeError`. Passer un schéma absent ou asynchrone à `parse` ou à `encode` provoque aussi une `TypeError`.
+Vérifiez `result.ok` avant de lire `result.value`. En cas d'échec, `result.error` contient les issues. `parse` ne modifie jamais son entrée. Si un accesseur ou un piège de proxy lève une exception, la lecture s'arrête avec `schema.unreadable` au chemin de l'accès. À la lecture, les exceptions des raffinements, des conversions et de la fabrique de `lazy` se propagent. Une migration qui lève une exception donne `schema.migration_failed`. Des bornes invalides provoquent une `TypeError`. Déclarer plus de 1 000 vérifications asynchrones provoque une `RangeError` à la construction. Passer un schéma absent ou asynchrone à `parse` ou à `encode` provoque aussi une `TypeError`.
+
+Une version mineure peut ajouter un code d’erreur, un nom de type dans `params.expected` ou un paramètre facultatif. Elle conserve les noms existants et leur sens. Dans un `switch` sur un code ou un type attendu, gardez une branche `default` pour que le formateur fonctionne encore après une mise à jour.
+
+```ts
+import { number, object, parse, type SchemaIssue } from '@yaltaan/schema';
+
+function message(issue: SchemaIssue): string {
+  switch (issue.code) {
+    case 'schema.missing':
+      return 'Required.';
+    default:
+      return 'Invalid value.';
+  }
+}
+
+const result = parse(object({ quantity: number(), price: number() }), { price: 'free' });
+!result.ok && result.error.map(message); // → ['Required.', 'Invalid value.']
+```
 
 ## Limites d'une lecture
 
@@ -111,7 +138,7 @@ result.ok ? result.value.length : result.error.map(location); // → ['1.price s
 parse(cart, [{ name: 'Milk', price: 120 }]).ok; // → true
 ```
 
-Un tableau qui dépasse `maxLength` (1 000 000 par défaut) échoue avant la lecture des éléments. Si la construction lève une `TypeError`, vérifiez les bornes. Pour `pattern`, fixez `maxLength` et retirez les indicateurs `g` et `y`.
+Un tableau qui dépasse le `maxLength` du champ ou le `maxElements` de la lecture (1 000 000 par défaut) échoue avant la lecture des éléments. Si la construction lève une `TypeError`, vérifiez les bornes. Pour `pattern`, fixez `maxLength` et retirez les indicateurs `g` et `y`.
 
 ## Une case à cocher, un choix
 
@@ -146,7 +173,7 @@ Ce sont trois états, et un champ dit lesquels il accepte :
 | `optional(nullable(string()))` | valide | valide | valide |
 | `nullable(optional(string()))` | `schema.missing` | valide | valide |
 
-Pour ces combinaisons, la sortie garde l'état : une clé absente reste absente, et un `undefined` explicite reste là. Les types disent la même chose sous `exactOptionalPropertyTypes`. Le type d'un schéma facultatif isolé inclut `undefined` pour que l'élargissement de son type ne masque pas une absence possible. Dans un objet, un champ déclaré avec `exactOptional: true` conserve le type du schéma interne quand il est présent.
+Pour ces combinaisons, la sortie garde l'état : une clé absente reste absente, et un `undefined` explicite reste là. Les types disent la même chose sous `exactOptionalPropertyTypes`. Le type d'un schéma facultatif isolé inclut `undefined` pour que l'élargissement de son type ne masque pas une absence possible. Dans un objet, un champ déclaré avec `exactOptional: true` conserve le type du schéma interne quand il est présent. Le schéma interne lit un `undefined` explicite et peut l'accepter, le remplacer par une valeur par défaut ou le refuser.
 
 ```ts
 import { object, optional, parse, string, type OptionalOptions, type OptionalSchema } from '@yaltaan/schema';
@@ -165,6 +192,8 @@ const bad = parse(profile, { nick: null });
 ```
 
 ## Les clés que le schéma ne déclare pas
+
+Ces règles concernent les clés supplémentaires propres, énumérables et de type chaîne. Les clés cachées et les symboles comptent aussi dans la limite quand `reject` ou `passthrough` énumère l'entrée.
 
 `strip`, le défaut, les retire : un champ ajouté par un serveur plus récent ne casse pas un client déployé. Sur une entrée non fiable, utilisez `reject` : chacune reçoit sa propre issue. `passthrough` les garde sans les vérifier ni les copier, sauf les clés `__proto__`, `constructor` et `prototype` de cet objet : une valeur gardée n'est pas parcourue, ne la fusionnez donc jamais en profondeur sans la vérifier.
 
@@ -195,7 +224,7 @@ import type {
 
 const fields = { city: string({ minLength: 1 }) } satisfies Entries;
 const policy = 'reject' satisfies UnknownKeys;
-const options: ObjectOptions<typeof policy> = { unknownKeys: policy };
+const options = { unknownKeys: policy } satisfies ObjectOptions;
 const address: ObjectSchema<typeof fields, typeof policy> = object(fields, options);
 
 const draft: ObjectInput<typeof fields> = { city: 'Lyon' };
@@ -210,7 +239,7 @@ if (read.ok) {
 
 ## Plusieurs formes d'un même objet
 
-Donnez à chaque option une valeur littérale distincte sous la même clé. `discriminatedUnion` vérifie seulement l'option désignée. Une clé absente donne `schema.missing`. Si la construction lève une `TypeError`, cherchez un doublon ou un champ sans littéral.
+Prévoyez au moins une option et déclarez sur chacune une valeur littérale distincte sous la même clé. `discriminatedUnion` vérifie seulement l'option désignée. Une clé absente donne `schema.missing`. Si la construction lève une `TypeError`, cherchez une liste vide, un doublon ou un champ sans littéral propre.
 
 ```ts
 import { discriminatedUnion, literal, number, object, parse, string } from '@yaltaan/schema';
@@ -279,7 +308,7 @@ La lecture vérifie d'abord la structure (nature de la valeur, taille maximale, 
 
 `abortEarly` arrête la lecture à la première issue signalée dans cet ordre. Dans chaque essai d’une union, les issues sont provisoires. Seuls le plafond d’issues et les autres limites de lecture s’y appliquent. Abaisser le plafond peut raccourcir un essai infructueux et laisser plus de travail au suivant. Standard Schema utilise les valeurs par défaut.
 
-Écrivez des rappels purs et synchrones dont le travail est borné. Les exceptions remontent. Une conversion peut renvoyer une valeur partagée et sa sortie peut être invalide en entrée. Placez `optional` ou `withDefault` à l'extérieur pour traiter une clé absente.
+Écrivez des rappels purs et synchrones dont le travail est borné. Les exceptions remontent. Une conversion dit son type : `(text): unknown => JSON.parse(text)`, puisque `any` est refusé. Une conversion peut renvoyer une valeur partagée et sa sortie peut être invalide en entrée. Placez `optional` ou `withDefault` à l'extérieur pour traiter une clé absente.
 
 ## Écrire une valeur décodée
 
@@ -334,6 +363,8 @@ result; // → { ok: false, error: [{ code: 'schema.refinement', path: ['alias']
 
 Construisez d'abord le schéma synchrone. Ajoutez `refineAsync` en dernier et utilisez `parseAsync`. TypeScript refuse ce schéma dans `parse` et dans les conteneurs synchrones. Une lecture locale en échec ne lance aucune requête. Chaque contrôle reçoit toute la sortie décodée. Un prédicat seul signale un refus à la racine. Une liste de 1 à 1 000 contrôles peut donner un chemin à chaque refus. Ce chemin sert uniquement à situer l'issue.
 
+Laissez TypeScript déduire le type d’une collection de schémas asynchrones. Chaque prédicat reçoit la sortie de son schéma, donc `Record<string, AsyncSchema>` ne peut pas contenir de schémas dont les prédicats exigent un type précis.
+
 Au plus `concurrency` contrôles restent en attente, un par défaut. Les issues suivent l'ordre de déclaration même si les réponses arrivent dans le désordre. Avec `abortEarly: true`, les contrôles se suivent un par un et la première issue arrête la lecture. Renvoyez `false` pour une donnée invalide. Dès qu'une exception ou un rejet est connu, aucun nouveau contrôle ne démarre. La lecture rejette avec le même motif quand vient le tour de ce contrôle. Un contrôle précédent peut retarder le rejet.
 
 La validation locale comprend les migrations et les valeurs par défaut. Les refus distants comptent pour `maxIssues` dans l'ordre de déclaration. Le premier dépassement ajoute une seule issue `schema.too_many_issues` à la racine et annule les contrôles en cours. Avec `maxIssues: 0`, le lecteur exécute les contrôles un par un et s'arrête au premier refus.
@@ -382,7 +413,7 @@ Laissez TypeScript déduire le schéma enfant. Le déclarer comme `Schema<{ x: s
 
 ## Valeurs par défaut et alternatives
 
-Placé à l'extérieur du schéma d'un champ, `withDefault` remplit la clé absente. Il remplace aussi un `undefined` explicite, même à la racine. Le schéma intérieur vérifie la valeur de remplacement. Une valeur par défaut invalide produit donc une issue à cet endroit. La clé de sortie est obligatoire. Pour accepter `null`, placez `nullable` à l'intérieur de `withDefault`.
+Placé à l'extérieur du schéma d'un champ, `withDefault` remplit la clé absente. Il remplace aussi un `undefined` explicite, même à la racine. Le schéma intérieur vérifie la valeur de remplacement. Une valeur par défaut invalide produit donc une issue à cet endroit. Elle est gardée par référence : ne la modifiez pas ensuite. La clé de sortie est obligatoire. Pour accepter `null`, placez `nullable` à l'intérieur de `withDefault`.
 
 ```ts
 import { intersect, number, object, parse, string, union, withDefault } from '@yaltaan/schema';

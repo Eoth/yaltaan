@@ -14,6 +14,15 @@ The package is not published yet: [try it from the repository](README.md#try-it-
 
 Start with `unknown` for a request body. `JSON.parse` checks the JSON syntax. Pass the decoded value to `parse` to check its fields. A TypeScript cast alone checks nothing at run time. See the [schema reference](../../reference/schema.md) and [issue codes](../../issue-codes/schema.md).
 
+## What it does not do
+
+- It checks a value already in memory. Limit bytes before parsing JSON. JavaScript lists all own keys before a key limit can reject them. Bound record names and option labels too, since repeated paths and parameters can make a short failure expensive to serialize.
+- It cannot interrupt a getter, a proxy trap, a regular expression or a synchronous callback. Use bounded patterns you control. On a text of some millions of characters, a pattern that repeats a choice can also end the read with the `RangeError` of the engine: bound the text. A deadline stops waiting for asynchronous checks. The operation must honor its signal to stop the work.
+- It does not isolate a value from later changes. Use stable data. Choosing a branch or version and validating its fields can each read the tag. A getter that deletes a neighbor during comparison can invalidate even a successful write if the inverse returns that same object.
+- A successful read does not guarantee room to write. An ordered union may try many inverses and check each candidate from the first branch. Prefer `discriminatedUnion` for recursive alternatives with distinct tags. A whole inverse can still run out of work on the final read or comparison.
+- It supplies no translated messages. Use `withMessages` on a synchronous schema or format the returned issues yourself. The separate Temporal adapter has its own stability level.
+- Do not mix schemas from different versions of the package. Use Standard Schema to exchange them.
+
 ## What you write
 
 Build a schema with functions, and read with `parse`: a `Result` of the output, or of every issue found.
@@ -40,7 +49,25 @@ errors[1]?.code; // → 'schema.missing'
 errors.slice(2).map(issue => issue.code); // → ['schema.too_small', 'schema.not_integer']
 ```
 
-Check `result.ok` before reading `result.value`. On failure, `result.error` holds the issues. `parse` never changes its input. A getter or proxy trap that throws stops the read with `schema.unreadable` at the failing access. Exceptions from your callbacks, including lazy factories, still propagate. A schema built with an invalid argument throws a `TypeError`. Passing a missing or asynchronous schema to `parse` or `encode` also throws a `TypeError`.
+Check `result.ok` before reading `result.value`. On failure, `result.error` holds the issues. `parse` never changes its input. A getter or proxy trap that throws stops the read with `schema.unreadable` at the failing access. Exceptions from a refinement, conversion or lazy factory propagate during a read. A throwing migration gives `schema.migration_failed`. Invalid bounds throw a `TypeError`. More than 1,000 asynchronous checks throw a `RangeError` at construction. Passing a missing or asynchronous schema to `parse` or `encode` also throws a `TypeError`.
+
+A minor release can add an issue code, a type name in `params.expected` or an optional parameter. It preserves existing names and meanings. Keep a `default` branch in a `switch` on a code or expected type so your formatter still works after an upgrade.
+
+```ts
+import { number, object, parse, type SchemaIssue } from '@yaltaan/schema';
+
+function message(issue: SchemaIssue): string {
+  switch (issue.code) {
+    case 'schema.missing':
+      return 'Required.';
+    default:
+      return 'Invalid value.';
+  }
+}
+
+const result = parse(object({ quantity: number(), price: number() }), { price: 'free' });
+!result.ok && result.error.map(message); // → ['Required.', 'Invalid value.']
+```
 
 ## Limits for one read
 
@@ -111,7 +138,7 @@ result.ok ? result.value.length : result.error.map(location); // → ['1.price s
 parse(cart, [{ name: 'Milk', price: 120 }]).ok; // → true
 ```
 
-An array over `maxLength` (default 1,000,000) fails before any element is read. If construction throws `TypeError`, check the bounds. For `pattern`, set `maxLength` and remove the `g` and `y` flags.
+An array over the field’s `maxLength` or the read’s `maxElements` (default 1,000,000) fails before any element is read. If construction throws `TypeError`, check the bounds. For `pattern`, set `maxLength` and remove the `g` and `y` flags.
 
 ## A checkbox, a choice
 
@@ -146,7 +173,7 @@ These are three states, and a field says which it takes:
 | `optional(nullable(string()))` | valid | valid | valid |
 | `nullable(optional(string()))` | `schema.missing` | valid | valid |
 
-For these wrappers the output keeps the state: a key that was absent stays absent, and an explicit `undefined` stays there. The types say the same under `exactOptionalPropertyTypes`. The type of an isolated optional schema includes `undefined` so widening the schema cannot hide possible absence. In an object declaration a known exact field keeps its inner type when present.
+For these wrappers the output keeps the state: a key that was absent stays absent, and an explicit `undefined` stays there. The types say the same under `exactOptionalPropertyTypes`. The type of an isolated optional schema includes `undefined` so widening the schema cannot hide possible absence. In an object declaration a known exact field keeps its inner type when present. The inner schema reads an explicit `undefined` and may accept it, replace it with a default or reject it.
 
 ```ts
 import { object, optional, parse, string, type OptionalOptions, type OptionalSchema } from '@yaltaan/schema';
@@ -165,6 +192,8 @@ const bad = parse(profile, { nick: null });
 ```
 
 ## Keys the schema does not declare
+
+These policies concern extra own enumerable string keys. Hidden keys and symbols still count toward the key limit when `reject` or `passthrough` lists the input.
 
 `strip`, the default, drops them: a field added by a newer server does not break a deployed client. Use `reject` on untrusted input: each one gets its own issue. `passthrough` keeps them unchecked and uncopied, but for the keys `__proto__`, `constructor` and `prototype` of that object: a value it keeps is not walked, so never merge it deeply without checking it.
 
@@ -195,7 +224,7 @@ import type {
 
 const fields = { city: string({ minLength: 1 }) } satisfies Entries;
 const policy = 'reject' satisfies UnknownKeys;
-const options: ObjectOptions<typeof policy> = { unknownKeys: policy };
+const options = { unknownKeys: policy } satisfies ObjectOptions;
 const address: ObjectSchema<typeof fields, typeof policy> = object(fields, options);
 
 const draft: ObjectInput<typeof fields> = { city: 'Lyon' };
@@ -210,7 +239,7 @@ if (read.ok) {
 
 ## Several forms of one object
 
-Give each option a distinct literal under the same key. `discriminatedUnion` checks just the option named by that key. A missing key gives `schema.missing`. If construction throws `TypeError`, look for a duplicate tag or a field that is not a literal.
+Give at least one option and declare a distinct own literal in each under the same key. `discriminatedUnion` checks just the option named by that key. A missing key gives `schema.missing`. If construction throws `TypeError`, check for an empty list, a duplicate tag or a field without its own literal.
 
 ```ts
 import { discriminatedUnion, literal, number, object, parse, string } from '@yaltaan/schema';
@@ -279,7 +308,7 @@ The reader checks the structure first (kind, upper size limit, tuple length or d
 
 `abortEarly` stops at the first reported issue in that order. Inside a union trial, issues are provisional. Only the issue cap and the other read limits apply there. Lowering the cap can shorten a failed trial and leave more work for the next one. Standard Schema uses the defaults.
 
-Use pure synchronous callbacks with bounded work. Exceptions propagate. A conversion can return a shared value and its output need not be valid input. Put `optional` or `withDefault` on the outside to handle a missing key.
+Use pure synchronous callbacks with bounded work. Exceptions propagate. A conversion states its type: `(text): unknown => JSON.parse(text)`, since `any` is refused. A conversion can return a shared value and its output need not be valid input. Put `optional` or `withDefault` on the outside to handle a missing key.
 
 ## Write a decoded value
 
@@ -334,6 +363,8 @@ result; // → { ok: false, error: [{ code: 'schema.refinement', path: ['alias']
 
 Build the synchronous schema first. Attach `refineAsync` last and use `parseAsync`. TypeScript refuses this schema in `parse` and in synchronous containers. A failed local read starts no requests. Each check sees the entire decoded output. A single predicate reports failure at the root. A list of 1 to 1,000 checks can give each failure a path. The path only locates the issue.
 
+Let TypeScript infer a collection of asynchronous schemas. A predicate needs its own schema’s output type, so `Record<string, AsyncSchema>` cannot hold schemas whose predicates require a specific type.
+
 At most `concurrency` checks are outstanding, one by default. Issues follow declaration order even when answers arrive out of order. `abortEarly: true` runs one at a time and stops on the first issue. Return `false` for invalid data. A throw or rejection stops new starts once known and rejects the read unchanged when its turn comes. An earlier check can delay it.
 
 Local validation includes migrations and defaults. Remote failures count towards `maxIssues` in declaration order. The first excess adds a single `schema.too_many_issues` at the root and cancels outstanding checks. With `maxIssues: 0` the reader runs checks serially and stops at the first failure.
@@ -382,7 +413,7 @@ Let TypeScript infer the child schema. Widening a child to `Schema<{ x: string }
 
 ## Defaults and alternatives
 
-As the outer field schema, `withDefault` fills a missing key. It also substitutes for an explicit `undefined`, even at the root. The inner schema checks the substitute, so an invalid default gives an issue at that path. The output key is required. To accept `null`, use `nullable` inside the default.
+As the outer field schema, `withDefault` fills a missing key. It also substitutes for an explicit `undefined`, even at the root. The inner schema checks the substitute, so an invalid default gives an issue at that path. It is kept by reference: do not change it afterwards. The output key is required. To accept `null`, use `nullable` inside the default.
 
 ```ts
 import { intersect, number, object, parse, string, union, withDefault } from '@yaltaan/schema';

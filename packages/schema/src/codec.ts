@@ -3,7 +3,7 @@ import type { Result } from '@yaltaan/core/result';
 
 import {
   checkCallback,
-  checkSchema,
+  checkedRun,
   enumerable,
   fail,
   isRecord,
@@ -32,7 +32,7 @@ type Wire<S extends Schema> = [InferInput<S>] extends [never] ? unknown : InferI
  * @complexity O(1) to build, plus the schema or callback cost on use
  * @throws TypeError for an invalid schema or inverse
  * @since 0.2
- * @experimental
+ * @stable
  */
 export function codec<S extends Schema>(
   schema: S,
@@ -41,7 +41,7 @@ export function codec<S extends Schema>(
   checkCallback(schema, encode);
   return {
     '~standard': schema['~standard'],
-    '~run'(input: unknown, reading: Reading) {
+    '~run': (input: unknown, reading: Reading) => {
       if (!reading[writing()]) return schema['~run'](input, reading);
       try {
         return encode(input as InferOutput<S>);
@@ -123,13 +123,13 @@ function agrees(a: unknown, b: unknown, reading: Reading, depth: number): boolea
 }
 
 // A trial has to survive earlier decoders too. Restore the enclosing walk even if a callback throws.
-function verify(schema: Schema, input: unknown, output: unknown, reading: Reading, final = false): void {
+function verify(run: Schema['~run'], input: unknown, output: unknown, reading: Reading, final = false): void {
   const { issues, path, depth } = reading;
   const start = issues.length;
   const at = path.length;
   reading[writing()] = undefined;
   try {
-    const decoded = schema['~run'](input, reading);
+    const decoded = run(input, reading);
     if (issues.length !== start) return;
     if (final) reading.remaining = reading.maxElements;
     if (!agrees(decoded, output, reading, at) && issues.length === start) fail(reading, 'schema.conflict');
@@ -150,17 +150,17 @@ function verify(schema: Schema, input: unknown, output: unknown, reading: Readin
  * @complexity O(n) (n = slots visited across all trials, reads and comparisons), plus callbacks and issue path copies
  * @throws TypeError for a missing or asynchronous schema
  * @since 0.2
- * @experimental
+ * @stable
  */
 export function encode<S extends Codec>(schema: S, value: unknown): Result<InferInput<S>, readonly SchemaIssue[]> {
-  checkSchema(schema);
+  const run = checkedRun(schema);
   const reading = startRead();
   reading[writing()] = verify;
   try {
-    const input = schema['~run'](value, reading);
+    const input = run(value, reading);
     if (!reading.issues.length) {
       reading.remaining = reading.maxElements;
-      verify(schema, input, value, reading, true);
+      verify(run, input, value, reading, true);
       if (!reading.issues.length) return { ok: true, value: input as InferInput<S> };
     }
   } catch {
