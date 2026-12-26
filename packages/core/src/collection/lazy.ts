@@ -142,6 +142,9 @@ export interface ZipLongestOptions<P extends readonly unknown[] = readonly []> {
   readonly padding?: Readonly<P> | undefined;
 }
 
+/** The padding of the options, that of each member of a union: the keys of a union are those its members share. */
+type PaddingOf<O> = O extends unknown ? ('padding' extends keyof O ? O['padding'] : undefined) : never;
+
 /** Refuses a text as well, whose characters are seldom meant. */
 function checkSource(name: string, value: unknown): void {
   if (Object(value) !== value || typeof (value as Source)[Symbol.iterator] !== 'function') {
@@ -268,11 +271,7 @@ export function zip<
 >(
   iterables: S,
   options: O,
-): Generator<
-  { -readonly [K in keyof S]: ElementOf<S[K]> | PaddingAt<'padding' extends keyof O ? O['padding'] : undefined, K> },
-  undefined,
-  undefined
->;
+): Generator<{ -readonly [K in keyof S]: ElementOf<S[K]> | PaddingAt<PaddingOf<O>, K> }, undefined, undefined>;
 export function zip(
   iterables: readonly Source[],
   options: ZipOptions | ZipLongestOptions<readonly unknown[]> = {},

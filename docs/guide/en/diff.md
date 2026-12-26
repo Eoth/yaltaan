@@ -41,6 +41,7 @@ flowchart LR
 - Nothing is changed in place. What no operation goes through keeps its reference: a component that compares references draws again only what changed.
 - `apply` is strict: `add` wants the place free, `remove` and `replace` want something there. A patch made for another value stops at the first contradiction.
 - `diff` compares two values of one type, and its patch says which: a `Patch<Contact>`, applied to a contact, gives a contact. `diff<unknown>(a, b)` compares any two, and `apply` then gives an `unknown`. On another contact than the one `diff` read, a type that is a union asks for care: a patch made for one of its cases may give another one a field of the first.
+- The type says no more than what `diff` sees. A copied array has its elements only: a match of `exec` that a patch goes through has no `index` any more. A symbol is not compared unless `symbols` asks for it, and stays as it was.
 
 ## What is compared, and how
 
@@ -109,7 +110,7 @@ invert(diff(draft, saved)); // → { ok: false, error: { code: 'diff.not_inverti
 
 Such a patch is larger, and shows what was there: send the plain one where the old values must not go.
 
-A patch written by hand is turned round as well, if its operations say as much. One thing `invert` cannot see: which field `keyOf` reads. Where an operation names a row by its key, `[{ key: 1 }, 'id']`, and changes that very field, the row has another key in the end, and the inverse looks for the old one: it finds no row, or another row that has taken this key, without an issue. In a patch that changes its key, name such a row by its index, everywhere. `diff` never writes such an operation.
+A patch written by hand is turned round as well, if its operations say as much. One thing `invert` cannot see: which field `keyOf` reads. Where an operation names a row by its key, `[{ key: 1 }, 'id']`, and changes that very field, the row has another key in the end, and the inverse looks for the old one: it finds no row, or another row that has taken this key, without an issue. Where another operation puts in, by its index, a second row with that key, the key names neither, and the inverse may be refused. In such a patch, name the row by its index, everywhere. `diff` never writes one.
 
 ## JSON Patch (RFC 6902)
 
@@ -139,7 +140,7 @@ read.ok ? apply(read.value, { ...stock, lines: [{ id: 7 }] }) : read; // → { o
 | `remove` of the whole document | Refused. |
 | A pointer of more than 64 parts | Refused, `path.too_deep`: no path of ours is longer. |
 
-The other way, a symbol in a path (`path.not_textual`) and a value that JSON does not hold, such as `undefined`, `NaN` or a date (`diff.not_json`), have no JSON Patch. Nor has an object with a `toJSON` method, whatever it gives: the server would receive something else than what `apply` puts here. What `invert` needs is left out.
+The other way, a symbol in a path (`path.not_textual`) and a value that JSON does not hold, such as `undefined`, `NaN` or a date (`diff.not_json`), have no JSON Patch. Nor has an object with a `toJSON` method, whatever it gives, brought by the patch or changed inside: the server has something else in its place. A field that holds `undefined` or a function is one the server does not have: replaced here, it is an `add` there. What `invert` needs is left out.
 
 ## What it costs
 

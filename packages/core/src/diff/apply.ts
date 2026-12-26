@@ -17,7 +17,8 @@ import { faultOf, type Operation, type Patch, type PatchIssue } from './patch.ts
  * copied, and everything else is shared, with `value` or with the patch. An operation that the value cannot take makes
  * the whole an issue, which says which one. The patch may come from outside: it is read, not trusted, and what comes
  * out is then `unknown`, for a schema to check. A patch that `diff` found between two `T` makes a `T` of the first one;
- * of another `T`, it may mix two cases of a union.
+ * of another `T`, it may mix two cases of a union. This is so of what `diff` sees: a copied array has its elements and
+ * no other field, such as the `index` of a match of `exec`, and a symbol that was not compared stays as it was.
  * @pure
  * @sharing structural
  * @complexity O(s + w) (s = operations and segments of their paths, w = fields and elements of the records and the

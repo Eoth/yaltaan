@@ -1811,7 +1811,7 @@ export declare function zip<S extends readonly Source[] | readonly []>(iterables
     -readonly [K in keyof S]: ElementOf<S[K]>;
 }, undefined, undefined>;
 export declare function zip<S extends readonly Source[] | readonly [], O extends ZipLongestOptions<readonly unknown[] | readonly []>>(iterables: S, options: O): Generator<{
-    -readonly [K in keyof S]: ElementOf<S[K]> | PaddingAt<'padding' extends keyof O ? O['padding'] : undefined, K>;
+    -readonly [K in keyof S]: ElementOf<S[K]> | PaddingAt<PaddingOf<O>, K>;
 }, undefined, undefined>;
 ```
 
@@ -2052,7 +2052,7 @@ export type PatchIssue = {
 
 A function.
 
-A copy of `value` changed by the operations of `patch`, in their order; the records and the arrays on their paths are copied, and everything else is shared, with `value` or with the patch. An operation that the value cannot take makes the whole an issue, which says which one. The patch may come from outside: it is read, not trusted, and what comes out is then `unknown`, for a schema to check. A patch that `diff` found between two `T` makes a `T` of the first one; of another `T`, it may mix two cases of a union.
+A copy of `value` changed by the operations of `patch`, in their order; the records and the arrays on their paths are copied, and everything else is shared, with `value` or with the patch. An operation that the value cannot take makes the whole an issue, which says which one. The patch may come from outside: it is read, not trusted, and what comes out is then `unknown`, for a schema to check. A patch that `diff` found between two `T` makes a `T` of the first one; of another `T`, it may mix two cases of a union. This is so of what `diff` sees: a copied array has its elements and no other field, such as the `index` of a match of `exec`, and a symbol that was not compared stays as it was.
 
 ```ts
 export declare function apply<T, V extends T = T>(patch: Patch<T>, value: V, options?: AccessOptions): Result<T, PatchIssue>;
@@ -2134,7 +2134,7 @@ A function.
 
 The patch that undoes `patch`: once `patch` has made `b` of `a`, it makes of `b` a value `equal` to `a`. The patch is one that `diff` gives if `reversible`, or whose operations hold as much; it may come from outside, and one that does not say what it takes out is an issue. Turned round twice, it is itself.
 
-It does not see what a key is made of: a patch that names an element by its key and changes, inside it, the field that `keyOf` reads is not undone, nor is it an issue if another element has this key by then. `diff` writes none.
+It does not see what a key is made of. A patch that names an element by its key may not be undone if it changes this key, or puts in, by an index, another element that has it: the inverse is then refused, or changes another element without an issue. `diff` writes none.
 
 ```ts
 export declare function invert<T>(patch: Patch<T>): Result<Patch<T>, InvertIssue>;
@@ -2160,7 +2160,7 @@ invert([{ op: 'add', path: ['a'], value: 1 }]) // an ok, [{ op: 'remove', path: 
 
 A function.
 
-Writes `patch` as a JSON Patch document (RFC 6902) for `value`, the one it is to be applied to: each element named by its key is then at the index where the operations before leave it. What the operations hold for `invert` is left out. A patch that cannot be applied to the value, that names a symbol, or that brings what JSON does not hold (`undefined`, `NaN`, a `Date`, a value inside itself, or one with a `toJSON` that gives another) is an issue.
+Writes `patch` as a JSON Patch document (RFC 6902) for `value`, the one it is to be applied to: each element named by its key is then at the index where the operations before leave it. What the operations hold for `invert` is left out. A patch that cannot be applied to the value, that names a symbol, that brings what JSON does not hold (`undefined`, `NaN`, a `Date`, a value inside itself, or one with a `toJSON` that gives another), or that changes a part of what JSON writes as something else is an issue. The document is right for the value as JSON writes it, too: a field that JSON leaves out, `undefined` or a function, is added where the patch replaces it, and one taken out writes nothing.
 
 ```ts
 export declare function toJsonPatch(patch: readonly Operation[], value: unknown, options?: AccessOptions): Result<readonly JsonPatchOperation[], JsonPatchIssue>;

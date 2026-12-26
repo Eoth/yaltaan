@@ -50,18 +50,13 @@ function remembered<I, K, V>(fn: (input: I) => V, cache: Kept<K, V>, key: (input
   checkFunction('cache.get', cache?.get);
   return (input) => {
     const name = key(input);
-    const kept = cache.get(name);
-    if (kept !== undefined) {
-      return kept;
+    let kept = cache.get(name);
+    // `undefined` may be what is kept, which `has` says. Read again between two looks: the clock of the cache, code of
+    // the caller, may have called this function for the same key, and an entry may expire at each of them.
+    if (kept === undefined && (!cache.has(name) || ((kept = cache.get(name)) === undefined && !cache.has(name)))) {
+      cache.set(name, (kept = fn(input)));
     }
-    // In this order: asked before `get`, `has` could tell of an entry that expires meanwhile. Read again: its clock,
-    // code of the caller, may have called this function for the same key.
-    if (cache.has(name)) {
-      return cache.get(name) as V;
-    }
-    const value = fn(input);
-    cache.set(name, value);
-    return value;
+    return kept as V;
   };
 }
 

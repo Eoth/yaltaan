@@ -850,6 +850,27 @@ test('rewire: a watched node lets go of its old dependencies, then reclaimed, an
   assert.deepEqual([node.get(), calls], [11, 1]);
 });
 
+test('rewire: a node that nothing watches leaves its new dependencies unobserved, and reclaimed', async () => {
+  setFlagsFromString('--expose-gc');
+  const collect = runInNewContext('gc') as () => void;
+  const graph = createGraph();
+  const source = graph.source(1);
+  const refs = ((): WeakRef<object>[] => {
+    const dependency = graph.derived([source], (value) => value * 2);
+    const node = graph.derived([source], (value) => value);
+    rewire(node, [dependency]);
+    assert.equal(node.get(), 2);
+    return [new WeakRef(dependency), new WeakRef(node)];
+  })();
+  await new Promise((resolve) => setImmediate(resolve));
+  collect();
+  assert.deepEqual(
+    refs.map((ref) => ref.deref()),
+    [undefined, undefined],
+  );
+  source.set(2);
+});
+
 test('rewire: a node given dependencies created after it keeps its values, its listeners by creation order', () => {
   const graph = createGraph();
   const early = graph.derived([], (...values: number[]) => values[0] ?? 0);

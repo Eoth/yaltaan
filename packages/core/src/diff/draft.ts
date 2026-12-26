@@ -45,6 +45,7 @@ export class Draft {
   readonly #root: Fields;
   readonly #keyOf: KeyOf;
   readonly #resolve: Resolve;
+  readonly #closed: ((value: unknown) => boolean) | undefined;
   /** The copies made here, by the object that stands in the value. */
   readonly #copies = new Map<unknown, Fields | List>();
   // The place found last: what holds it, its key there, and whether something is there.
@@ -52,10 +53,12 @@ export class Draft {
   key!: PropertyKey;
   held!: boolean;
 
-  constructor(value: unknown, resolve: Resolve, keyOf?: KeyOf) {
+  /** `closed` tells the records and the arrays that no path may enter. */
+  constructor(value: unknown, resolve: Resolve, keyOf?: KeyOf, closed?: (value: unknown) => boolean) {
     this.#root = new Fields({ value });
     this.#keyOf = keyOf;
     this.#resolve = resolve;
+    this.#closed = closed;
   }
 
   /** The value as it is now. */
@@ -73,6 +76,9 @@ export class Draft {
     const value = this.value();
     let copy = this.#copies.get(value);
     if (copy === undefined) {
+      if (this.#closed?.(value)) {
+        return undefined;
+      }
       if (isRecord(value)) {
         copy = new Fields(value);
       } else if (isPlainArray(value)) {

@@ -49,6 +49,10 @@ test('called back by any code they call, they keep one timer, lose no call, and 
       const seen = new Set<string>();
       /** The calls, by their number, and when each was made. */
       const calls: number[] = [];
+      /** The calls that may open a window: none was open, or it was being opened or let go of. */
+      const opened: boolean[] = [];
+      let between = 0;
+      let isLeft = false;
       /** The first call that nothing has let go: `cancel` and the abort let go of those before them. */
       let kept = 0;
       let ran = -1;
@@ -71,11 +75,14 @@ test('called back by any code they call, they keep one timer, lose no call, and 
       const does = (asked: Act): void => {
         if (asked === 'call') {
           calls.push(clock.now());
+          opened.push(own === 0 || between > 0 || isLeft);
+          isLeft = false;
           rated(calls.length - 1);
           return;
         }
         if (asked !== 'flush') {
           kept = calls.length;
+          isLeft = true;
         }
         // Asked for, or after a window that was ended: no longer held to the wait.
         quiet = Number.NEGATIVE_INFINITY;
@@ -104,6 +111,7 @@ test('called back by any code they call, they keep one timer, lose no call, and 
         assert.ok(!signal.aborted, 'a call runs once the signal is aborted');
         assert.equal(call, calls.length - 1, 'a call runs that is not the last one');
         assert.ok(call > ran, 'a call runs twice');
+        assert.ok(edges.trailing || opened[call], 'a call runs that opens no window, without `trailing`');
         ran = call;
         if (kind === 'throttle') {
           assert.ok(clock.now() >= quiet, 'two runs are too close');
@@ -121,6 +129,8 @@ test('called back by any code they call, they keep one timer, lose no call, and 
         signal,
         clock: {
           setTimeout: (end: () => void, wait: number): number => {
+            const opens = own === 0 || opened.at(-1) ? 1 : 0;
+            between += opens;
             happens('before set');
             const timer = clock.setTimeout(() => {
               own -= 1;
@@ -130,15 +140,18 @@ test('called back by any code they call, they keep one timer, lose no call, and 
             }, wait);
             own += 1;
             happens('after set');
+            between -= opens;
             return timer;
           },
           clearTimeout: (timer: unknown): void => {
+            between += 1;
             happens('before clear');
             const { waiting } = clock;
             clock.clearTimeout(timer);
             assert.equal(clock.waiting, waiting - 1, 'a timer that is over is cleared');
             own -= 1;
             happens('after clear');
+            between -= 1;
           },
         },
       });

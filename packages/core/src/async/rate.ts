@@ -76,6 +76,8 @@ function rated<A extends readonly unknown[]>(
   /** The timer of the window that is open: once it has run, or is cleared, its number may be another's. */
   let timer: readonly [unknown] | undefined;
   let waiting: A | undefined;
+  /** Whether what waits is to run: without `trailing`, a call in a window makes it longer and never does. */
+  let runs: boolean;
   // What is called here, the clock included, may call us back: all is as it is to be before it is.
   const replace = (next?: readonly [unknown]): void => {
     const over = timer;
@@ -113,7 +115,7 @@ function rated<A extends readonly unknown[]>(
   const flush = (): void => {
     check();
     const args = waiting;
-    if (args) {
+    if (runs && args) {
       if (!restarts) {
         start();
       }
@@ -128,6 +130,7 @@ function rated<A extends readonly unknown[]>(
   const call = (...args: A): void => {
     const opens = !timer;
     waiting = args;
+    runs = opens || trailing;
     check();
     if (waiting && (opens || restarts)) {
       start();

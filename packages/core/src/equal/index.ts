@@ -312,14 +312,19 @@ function typedArray(x: ArrayLike<unknown>, y: ArrayLike<unknown>, same: Same): b
 
 // Temporal objects are told by their tag, which every implementation sets on its prototypes: the library cannot name
 // a global that may be missing, nor import a polyfill. The prototypes are already known to be the same. A duration has
-// no `equals`: it is its units, which are accessors of its prototype, where all else is common to both.
+// no `equals`: it is its units, which are accessors of the prototype that has the tag, where the rest is common.
 function temporal(x: object, y: object, prototype: object): boolean {
   const tag = Reflect.get(prototype, Symbol.toStringTag, x) as unknown;
   if (typeof tag !== 'string' || !tag.startsWith('Temporal.')) {
     return false;
   }
   if (tag === 'Temporal.Duration') {
-    return Reflect.ownKeys(prototype).every((key) => Reflect.get(prototype, key, x) === Reflect.get(prototype, key, y));
+    // A class made from it inherits them.
+    let units = prototype;
+    while (!Object.hasOwn(units, Symbol.toStringTag)) {
+      units = Object.getPrototypeOf(units) as object;
+    }
+    return Reflect.ownKeys(units).every((key) => Reflect.get(units, key, x) === Reflect.get(units, key, y));
   }
   const { equals } = prototype as { readonly equals?: unknown };
   return typeof equals === 'function' && equals.call(x, y) === true;

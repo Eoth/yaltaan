@@ -195,9 +195,15 @@ test('zip types the place of what is missing by a padding that may not be there'
   const options: { readonly mode: 'longest'; readonly padding?: [string, string] } = { mode: 'longest' };
   const held = zip([[1], []] as [number[], number[]], options);
   assertType<Equal<typeof held, typeof given>>();
+  // Of options that may be of several kinds, each says its own.
+  const either: { mode: 'longest' } | { mode: 'longest'; padding: [string, string] } = some
+    ? { mode: 'longest' }
+    : { mode: 'longest', padding: ['x', 'y'] };
+  const one = zip([[1], []] as [number[], number[]], either as typeof either | typeof options);
+  assertType<Equal<typeof one, typeof given>>();
   const none = zip([[1], []] as [number[], number[]], { mode: 'longest', padding: undefined });
   assertType<Equal<typeof none, Generator<[number | undefined, number | undefined], undefined, undefined>>>();
-  assert.deepEqual([...given, ...held, ...none], Array(3).fill([1, undefined]));
+  assert.deepEqual([...given, ...held, ...one, ...none], Array(4).fill([1, undefined]));
 });
 
 test('a source is opened, asked and closed as for…of does it, whatever it answers', () => {

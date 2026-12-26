@@ -29,6 +29,9 @@ import type {
 } from './types.ts';
 // What a schema or a validator answered: its value, or its issues, their paths from the root of the form, and the raw
 // value it read, through which an index names an item.
+/** Who finds an issue: a rule, or a schema or a validator. */
+export type Finder = 'rule' | 'schema';
+
 interface Answer {
   readonly value?: unknown;
   readonly issues: readonly Issue[];
@@ -690,9 +693,9 @@ function find(path: Path, above: readonly Node[]): Node {
 
 // The node `segment` names below `target`, and what it holds of `value`, the raw value of `target` as a schema read
 // it: a child by its own key, an item by its index or its `{ key }` in that value.
-function step(target: Node, segment: unknown, value: unknown, exact?: boolean): [Node, unknown] | undefined {
+function step(target: Node, segment: unknown, value: unknown, by?: Finder): [Node, unknown] | undefined {
   if (target.items) {
-    return (target as List).named(segment, value, exact);
+    return (target as List).named(segment, value, by);
   }
   return typeof segment === 'string' && target.children && Object.hasOwn(target.children, segment)
     ? [target.children[segment]!, own(value, segment)]
@@ -725,19 +728,20 @@ function answerOf(
 
 // Each of `issues`, its path from the root, put on the deepest node its path names below `node`, read in `value`, the
 // value of `node` that named it: through a child's own key, and an item's index or `{ key }` in that value, replaced by
-// the item's own `{ key }`; added to `placed`, by node. `exact` when the issues were found in `value` itself.
+// the item's own `{ key }`; added to `placed`, by node. `by` who found them in `value` itself: a rule, which knows no
+// key of the form, or a schema or a validator, which may have been given one.
 export function locate(
   node: Node,
   issues: readonly Issue[],
   value: unknown,
   placed: Map<Node, Issue[]>,
-  exact?: boolean,
+  by?: Finder,
 ): void {
   for (let issue of issues) {
     let target = node;
     let read = value;
     for (let at = node.path.length; at < issue.path.length; at++) {
-      const next = step(target, issue.path[at], read, exact);
+      const next = step(target, issue.path[at], read, by);
       if (!next) {
         break;
       }
@@ -766,11 +770,11 @@ export const now = (node: Node): unknown => {
 };
 
 // The issues of `answers`, by the node each is placed on: the deepest node its path names below `node`.
-function placedOf(node: Node, answers: readonly ReadableNode<Answer>[]): ReadableNode<Map<Node, Issue[]>> {
+function placedOf(node: Node, answers: readonly ReadableNode<Answer>[], by: Finder): ReadableNode<Map<Node, Issue[]>> {
   return node.graph.derived(answers, (...list) => {
     const placed = new Map<Node, Issue[]>();
     for (const { issues, read } of list) {
-      locate(node, issues, read, placed, true);
+      locate(node, issues, read, placed, by);
     }
     return placed;
   });
@@ -916,7 +920,7 @@ function ask(node: Node, shared: Shared): void {
     node.own = node.answer = answerOf(shared, [node.judged], (value) =>
       value === ABSENT ? GONE : judge(schema, value, path),
     );
-    node.ownPlaced = node.placed = placedOf(node, [node.own]);
+    node.ownPlaced = node.placed = placedOf(node, [node.own], 'schema');
   }
   if (rules?.length) {
     // Each rule is a node that reads the values of its paths: what it says, and what it requires, are computed again
@@ -943,8 +947,8 @@ function ask(node: Node, shared: Shared): void {
         );
       }
     }
-    node.ruled = placedOf(node, said);
-    node.mandated = placedOf(node, needed);
+    node.ruled = placedOf(node, said, 'rule');
+    node.mandated = placedOf(node, needed, 'rule');
   }
   if (validate || parent?.checked) {
     node.checked = true;
@@ -1018,7 +1022,7 @@ function ask(node: Node, shared: Shared): void {
     node.answer = own
       ? graph.derived([own, verdict], (first, then) => (then === PENDING || then.issues.length ? then : first))
       : verdict;
-    node.placed = placedOf(node, [node.answer]);
+    node.placed = placedOf(node, [node.answer], 'schema');
   }
 }
 

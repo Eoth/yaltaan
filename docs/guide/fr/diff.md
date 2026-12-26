@@ -41,6 +41,7 @@ flowchart LR
 - Rien n'est modifié sur place. Ce qu'aucune opération ne traverse garde sa référence : un composant qui compare les références ne redessine que ce qui a changé.
 - `apply` est strict : `add` veut une place libre, `remove` et `replace` veulent quelque chose à cette place. Un patch fait pour une autre valeur s'arrête à la première contradiction.
 - `diff` compare deux valeurs d'un même type, et son patch dit lequel : un `Patch<Contact>`, appliqué à un contact, donne un contact. `diff<unknown>(a, b)` compare deux valeurs quelconques, et `apply` donne alors un `unknown`. Sur un autre contact que celui que `diff` a lu, un type qui est une union demande de l'attention : un patch fait pour l'un de ses cas peut donner à un autre un champ du premier.
+- Le type n'en dit pas plus que ce que `diff` voit. Un tableau copié n'a que ses éléments : le résultat d'un `exec` qu'un patch traverse n'a plus d'`index`. Un symbole n'est comparé que si `symbols` le demande, et reste tel qu'il était.
 
 ## Ce qui est comparé, et comment
 
@@ -109,7 +110,7 @@ invert(diff(draft, saved)); // → { ok: false, error: { code: 'diff.not_inverti
 
 Un tel patch est plus gros, et montre ce qu'il y avait : envoyez le patch simple là où les anciennes valeurs ne doivent pas aller.
 
-Un patch écrit à la main se retourne aussi, si ses opérations en disent autant. Une chose échappe à `invert` : le champ que lit `keyOf`. Quand une opération nomme une ligne par sa clé, `[{ key: 1 }, 'id']`, et change justement ce champ, la ligne a une autre clé à la fin, et l'inverse cherche l'ancienne : il ne trouve aucune ligne, ou une autre ligne qui a pris cette clé, sans issue. Dans un patch qui change sa clé, nommez une telle ligne par son index, partout. `diff` n'écrit jamais une telle opération.
+Un patch écrit à la main se retourne aussi, si ses opérations en disent autant. Une chose échappe à `invert` : le champ que lit `keyOf`. Quand une opération nomme une ligne par sa clé, `[{ key: 1 }, 'id']`, et change justement ce champ, la ligne a une autre clé à la fin, et l'inverse cherche l'ancienne : il ne trouve aucune ligne, ou une autre ligne qui a pris cette clé, sans issue. Quand une autre opération ajoute, par son index, une seconde ligne qui a cette clé, la clé ne nomme plus aucune des deux, et l'inverse peut être refusé. Dans un tel patch, nommez la ligne par son index, partout. `diff` n'en écrit jamais.
 
 ## JSON Patch (RFC 6902)
 
@@ -139,7 +140,7 @@ read.ok ? apply(read.value, { ...stock, lines: [{ id: 7 }] }) : read; // → { o
 | `remove` du document entier | Refusé. |
 | Un pointeur de plus de 64 parties | Refusé, `path.too_deep` : aucun de nos chemins n'est plus long. |
 
-Dans l'autre sens, un symbole dans un chemin (`path.not_textual`) et une valeur que JSON ne contient pas, comme `undefined`, `NaN` ou une date (`diff.not_json`), n'ont pas de JSON Patch. Un objet qui a une méthode `toJSON` non plus, quoi qu'elle donne : le serveur recevrait autre chose que ce qu'`apply` met ici. Ce dont `invert` a besoin est laissé de côté.
+Dans l'autre sens, un symbole dans un chemin (`path.not_textual`) et une valeur que JSON ne contient pas, comme `undefined`, `NaN` ou une date (`diff.not_json`), n'ont pas de JSON Patch. Un objet qui a une méthode `toJSON` non plus, quoi qu'elle donne, qu'il soit apporté par le patch ou changé à l'intérieur : le serveur a autre chose à sa place. Un champ qui contient `undefined` ou une fonction est un champ que le serveur n'a pas : remplacé ici, il devient là-bas un `add`. Ce dont `invert` a besoin est laissé de côté.
 
 ## Ce que ça coûte
 

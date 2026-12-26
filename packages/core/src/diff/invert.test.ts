@@ -166,6 +166,85 @@ test('what gives a row another key is not undone: the inverse finds the rows by 
   assert.deepEqual(applied(inverted(byIndex), result), rowsOf('a', 'b'));
 });
 
+test('law: no patch fails to be undone but one that changes a key it names, or puts in another row that has it', () => {
+  interface Row {
+    readonly id: number;
+    readonly n: number;
+  }
+  interface Step {
+    readonly kind: 'field' | 'key' | 'remove' | 'add' | 'replace' | 'move';
+    readonly at: number;
+    readonly to: number;
+    readonly id: number;
+    readonly byKey: boolean;
+  }
+  const drawnStep: fc.Arbitrary<Step> = fc.record({
+    kind: fc.constantFrom('field', 'key', 'remove', 'add', 'replace', 'move'),
+    at: fc.nat(),
+    to: fc.nat(),
+    id: fc.integer({ min: 1, max: 4 }),
+    byKey: fc.boolean(),
+  });
+  const list: readonly Row[] = [1, 2, 3].map((id) => ({ id, n: 0 }));
+  const operationOf = (current: readonly Row[], { kind, at, to, id, byKey }: Step): Operation => {
+    const index = at % current.length;
+    const old = current[index]!;
+    const row = { id: byKey && kind === 'replace' ? old.id : id, n: to };
+    const place = byKey ? { key: kind === 'add' ? id : old.id } : index;
+    switch (kind) {
+      case 'field':
+        return { op: 'replace', path: [place, 'n'], value: to, old: old.n };
+      case 'key':
+        return { op: 'replace', path: [place, 'id'], value: id, old: old.id };
+      case 'remove':
+        return { op: 'remove', path: [place], old, ...(byKey && { at: index }) };
+      case 'add':
+        return { op: 'add', path: [place], value: row, ...(byKey && { at: index }) };
+      case 'replace':
+        return { op: 'replace', path: [place], value: row, old };
+      default:
+        return { op: 'move', path: [place], to: to % current.length, ...(byKey && { from: index }) };
+    }
+  };
+  let [changed, putIn] = [0, 0];
+  const law = fc.property(fc.array(drawnStep, { minLength: 2, maxLength: 5 }), (steps) => {
+    const patch: Operation[] = [];
+    let current = list;
+    const [named, given, brought] = [new Set<unknown>(), new Set<unknown>(), new Set<unknown>()];
+    for (const step of steps) {
+      if (current.length === 0) {
+        break;
+      }
+      const operation = operationOf(current, step);
+      const { id } = current[step.at % current.length]!;
+      const result = apply([...patch, operation], list, BY_KEY);
+      // A step that asks for a key that names two rows, or none, is no part of the patch.
+      if (!result.ok) {
+        continue;
+      }
+      patch.push(operation);
+      current = result.value as readonly Row[];
+      if (typeof operation.path[0] === 'object') {
+        named.add(operation.path[0].key);
+      }
+      if (step.kind === 'key') {
+        given.add(id).add(step.id);
+      } else if (!step.byKey && (step.kind === 'add' || step.kind === 'replace')) {
+        brought.add(step.id);
+      }
+    }
+    const back = apply(inverted(patch), current, BY_KEY);
+    if (!back.ok || !isDeepStrictEqual(back.value, list)) {
+      const [isChanged, isPutIn] = [given, brought].map((keys) => [...keys].some((key) => named.has(key)));
+      assert.ok(isChanged || isPutIn, `not undone: ${JSON.stringify(patch)}`);
+      changed += isPutIn ? 0 : 1;
+      putIn += isChanged ? 0 : 1;
+    }
+  });
+  fc.assert(law, { numRuns: 5000, seed: 1 });
+  assert.ok(changed > 50 && putIn > 5, `${changed} by a key changed alone, ${putIn} by a row put in alone`);
+});
+
 test('a reversible patch says what it takes out, and from where', () => {
   const [one, two, three, four] = [{ id: 1 }, { id: 2, n: 1 }, { id: 3 }, { id: 4 }];
   const a = { list: [one, two, three], tags: ['x'], old: undefined };

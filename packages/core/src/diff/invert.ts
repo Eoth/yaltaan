@@ -21,8 +21,9 @@ export interface InvertIssue {
  * is one that `diff` gives if `reversible`, or whose operations hold as much; it may come from outside, and one that
  * does not say what it takes out is an issue. Turned round twice, it is itself.
  *
- * It does not see what a key is made of: a patch that names an element by its key and changes, inside it, the field
- * that `keyOf` reads is not undone, nor is it an issue if another element has this key by then. `diff` writes none.
+ * It does not see what a key is made of. A patch that names an element by its key may not be undone if it changes this
+ * key, or puts in, by an index, another element that has it: the inverse is then refused, or changes another element
+ * without an issue. `diff` writes none.
  * @pure
  * @sharing structural
  * @complexity O(n) (n = operations and segments of their paths)

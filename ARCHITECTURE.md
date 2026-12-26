@@ -332,8 +332,8 @@ Each domain is described by its scope, its decisions, what it does not do, and i
 
 - `apply(diff(a, b), a)` equals `b` (under the chosen equality).
 - `diff(a, a)` is empty.
-- `apply(invert(p), apply(p, a))` equals `a`, if `p` changes no key by which it names an element, and `invert(invert(p))` is `p`.
-- What `fromJsonPatch` reads and `apply` does is what RFC 6902 says; what `toJsonPatch` writes does, by RFC 6902, what `apply` does.
+- `apply(invert(p), apply(p, a))` equals `a`, if `p` neither changes a key by which it names an element nor puts in another element with this key, and `invert(invert(p))` is `p`.
+- What `fromJsonPatch` reads and `apply` does is what RFC 6902 says; what `toJsonPatch` writes does, by RFC 6902, on the value as JSON writes it, what `apply` does.
 - `apply` never mutates its input and keeps the references of the subtrees it does not touch.
 
 ### 7.6 `core/async`

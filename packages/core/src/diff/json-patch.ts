@@ -99,24 +99,31 @@ const byToken: Resolve = (list, token) => {
   return isIndex(index) ? index : undefined;
 };
 
-/** Whether a value is a text that JSON writes as it is, from `JSON.rawJSON`; no, where the platform makes none. */
-const isRawJson = (value: unknown): boolean | undefined =>
-  (JSON as { isRawJSON?: (value: unknown) => boolean }).isRawJSON?.(value);
+/**
+ * Whether JSON writes something else in the place of an object: it has a `toJSON`, of its own or not, or is a text from
+ * `JSON.rawJSON`, where the platform makes any.
+ */
+const isReplaced = (value: unknown): boolean =>
+  typeof (value as { readonly toJSON?: unknown } | null | undefined)?.toJSON === 'function' ||
+  (JSON as { isRawJSON?: (value: unknown) => boolean }).isRawJSON?.(value) === true;
 
 /**
  * What JSON writes of a record or an array, in turn; nothing where it holds what JSON does not, or where something else
- * is written in its place: it has a `toJSON`, of its own or not, or is a raw text.
+ * is written in its place.
  */
 function writtenOf(value: unknown): Iterator<unknown> | undefined {
   const list = isPlainArray(value);
   if (!list && !(isRecord(value) && keysOf(value, true).every((key) => typeof key === 'string'))) {
     return undefined;
   }
-  if (typeof (value as { readonly toJSON?: unknown }).toJSON === 'function' || isRawJson(value)) {
+  if (isReplaced(value)) {
     return undefined;
   }
   return Array.prototype.values.call(list ? value : Object.values(value));
 }
+
+/** Whether JSON leaves out a field that holds this. */
+const isOmitted = (value: unknown): boolean => ['undefined', 'function', 'symbol'].includes(typeof value);
 
 /** Whether what JSON writes of a value, it reads back `equal`. `known`: the objects met, and whether it is over. */
 function isJson(value: unknown, known: Map<unknown, boolean>): boolean {
@@ -146,8 +153,10 @@ function isJson(value: unknown, known: Map<unknown, boolean>): boolean {
 /**
  * Writes `patch` as a JSON Patch document (RFC 6902) for `value`, the one it is to be applied to: each element named by
  * its key is then at the index where the operations before leave it. What the operations hold for `invert` is left out.
- * A patch that cannot be applied to the value, that names a symbol, or that brings what JSON does not hold
- * (`undefined`, `NaN`, a `Date`, a value inside itself, or one with a `toJSON` that gives another) is an issue.
+ * A patch that cannot be applied to the value, that names a symbol, that brings what JSON does not hold (`undefined`,
+ * `NaN`, a `Date`, a value inside itself, or one with a `toJSON` that gives another), or that changes a part of what
+ * JSON writes as something else is an issue. The document is right for the value as JSON writes it, too: a field that
+ * JSON leaves out, `undefined` or a function, is added where the patch replaces it, and one taken out writes nothing.
  * @pure
  * @sharing structural
  * @complexity O(s × w) (s = operations, segments of their paths and what their values hold, w = fields and
@@ -168,7 +177,7 @@ export function toJsonPatch(
   if (!Array.isArray(patch)) {
     return malformed();
   }
-  const draft = new Draft(value, elementBy(keyOf), keyOf);
+  const draft = new Draft(value, elementBy(keyOf), keyOf, isReplaced);
   const known = new Map<unknown, boolean>();
   const written: JsonPatchOperation[] = [];
   for (let index = 0; index < patch.length; index += 1) {
@@ -179,7 +188,13 @@ export function toJsonPatch(
     }
     const { op, path } = operation;
     const keys: PropertyKey[] = [];
-    const issue = draft.run(operation, index, keys);
+    let issue: JsonPatchIssue | undefined = draft.find(path, index, op === 'add', keys);
+    if (issue?.code === 'path.not_traversable' && isReplaced(draft.value())) {
+      issue = { code: 'diff.not_json', path: [index, 'path'] };
+    }
+    // What JSON writes nothing of, in a record; `null`, in an array.
+    const omitted = draft.held && !Array.isArray(draft.holder.copy) && isOmitted(draft.value());
+    issue ??= draft.change(operation, index);
     if (issue !== undefined) {
       return err(issue);
     }
@@ -188,7 +203,9 @@ export function toJsonPatch(
       return err({ code: 'path.not_textual', path, params: { index: symbol, operation: index } });
     }
     if (op === 'remove') {
-      written.push({ op, path: pointerOf(keys) });
+      if (!omitted) {
+        written.push({ op, path: pointerOf(keys) });
+      }
     } else if (op === 'move') {
       written.push({ op, from: pointerOf(keys), path: pointerOf([...keys.slice(0, -1), operation.to]) });
     } else {
@@ -198,7 +215,7 @@ export function toJsonPatch(
       if (op === 'add' && isKeySegment(path[path.length - 1])) {
         keys[keys.length - 1] = operation.at!;
       }
-      written.push({ op, path: pointerOf(keys), value: operation.value });
+      written.push({ op: omitted ? 'add' : op, path: pointerOf(keys), value: operation.value });
     }
   }
   return ok(written);

@@ -355,14 +355,68 @@ test('law: a document that is sent gives what the patch gives, or an issue says 
       } else {
         refused += 1;
         assert.equal(written.error.code, 'diff.not_json');
-        const { value } = patch[written.error.path[0] as number] as { readonly value: unknown };
-        assert.ok([...objectsOf(value)].some((held) => typeof (held as { toJSON?: unknown }).toJSON === 'function'));
+        const [at, field] = written.error.path as [number, 'path' | 'value'];
+        const { value } = patch[at] as { readonly value: unknown };
+        assert.ok(
+          [...objectsOf(field === 'path' ? from : value)].some(
+            (held) => typeof (held as { toJSON?: unknown }).toJSON === 'function',
+          ),
+        );
       }
     }),
     { numRuns: 1000 },
   );
-  assertCovers('documents sent', 1000, sent, 0.58);
-  assertCovers('documents refused', 1000, refused, 0.4);
+  assertCovers('documents sent', 1000, sent, 0.49);
+  assertCovers('documents refused', 1000, refused, 0.47);
+});
+
+// The server has not the value but what JSON wrote of it: fields left out, others in the place of what has a `toJSON`.
+test('law: a document sent makes, of what a server has read of a value, what it would read of the other', () => {
+  const raw = (JSON as { rawJSON?: (text: string) => object }).rawJSON;
+  const text = { toJSON: () => 'written' };
+  const only: fc.Arbitrary<unknown>[] = [undefined, () => 1, Symbol('s'), new Date(0), text].map((it) =>
+    fc.constant(it),
+  );
+  if (raw !== undefined) {
+    only.push(fc.constantFrom('1', '2').map((digit) => raw(digit)));
+  }
+  const { root } = fc.letrec<{ value: unknown; root: Holder }>((tie) => ({
+    value: fc.oneof(
+      { maxDepth: 3 },
+      fc.constantFrom<unknown>(0, 1, 'a', null),
+      fc.oneof(...only),
+      fc.dictionary(names, tie('value'), { maxKeys: 3 }),
+      fc.array(tie('value'), { maxLength: 3 }),
+      fc.nat(1).map((cents) => ({ cents, toJSON: text.toJSON })),
+    ),
+    root: fc.oneof(
+      {
+        weight: 3,
+        arbitrary: fc.record({ a: tie('value'), b: tie('value') }, { requiredKeys: [], noNullPrototype: true }),
+      },
+      { weight: 1, arbitrary: fc.array(tie('value'), { maxLength: 3 }) },
+    ),
+  }));
+  let [added, refused, sent] = [0, 0, 0];
+  fc.assert(
+    fc.property(root, root, (from, to) => {
+      const patch = diff(from, to);
+      const written = toJsonPatch(patch, from);
+      if (written.ok) {
+        assert.deepEqual(rfc(copyOf(written.value) as Document, from), { value: copyOf(applied(patch, from)) });
+        sent += patch.length > 0 ? 1 : 0;
+        added +=
+          written.value.filter(({ op }) => op === 'add').length > patch.filter(({ op }) => op === 'add').length ? 1 : 0;
+      } else {
+        assert.equal(written.error.code, 'diff.not_json');
+        refused += written.error.path[1] === 'path' ? 1 : 0;
+      }
+    }),
+    { numRuns: 5000 },
+  );
+  assertCovers('documents sent', 5000, sent, 0.1);
+  assertCovers('fields added that the patch replaces', 5000, added, 0.005);
+  assertCovers('changes inside what is written as something else', 5000, refused, 0.005);
 });
 
 test('a `toJSON` that a record or an array only inherits is one too', () => {

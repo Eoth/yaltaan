@@ -288,6 +288,19 @@ test('Temporal objects compare by their equals, durations field by field', () =>
   );
 });
 
+test('the values of a class made from one of Temporal compare as those of Temporal do', () => {
+  class Delay extends Temporal.Duration {}
+  class Pause extends Delay {}
+  class Due extends Temporal.PlainDate {}
+  for (const Made of [Delay, Pause]) {
+    assert.equal(equal(new Made(1, 2), new Made(1, 2)), true);
+    assert.equal(equal(new Made(1, 2), new Made(1, 3)), false);
+    assert.equal(equal(new Made(1), new Temporal.Duration(1)), false);
+  }
+  assert.equal(equal(new Due(2026, 1, 1), new Due(2026, 1, 1)), true);
+  assert.equal(equal(new Due(2026, 1, 1), new Due(2026, 1, 2)), false);
+});
+
 test('two durations that differ by one unit differ, whichever unit it is', () => {
   const units = [
     'years',

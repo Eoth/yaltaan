@@ -177,7 +177,7 @@ export function createLru<K, V>(options: LruOptions<K, V>): Lru<K, V> {
   const drop = (entry: Entry<K, V>): void => {
     held.delete(entry.key);
     leave(entry);
-    if (entry.written !== undefined) {
+    if (entry.written) {
       leave(entry.written);
     }
     total -= entry.weight;

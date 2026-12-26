@@ -24,6 +24,7 @@ import {
   under,
   wire,
   writesOf,
+  type Finder,
   type Mode,
   type Reads,
   type Shared,
@@ -261,10 +262,11 @@ export class List extends Node {
   }
 
   // The item `segment` names in `value`, a raw value of this array, and its raw value there: by its index, or by its
-  // `{ key }`, the key that value holds at `identity`, or the key the form gave the item. A rule gives both, and its
-  // index is right in the value it read, `exact`; in another one, where the item there has this key, or where the key
-  // is none the form knows, without `identity`. A value that is no list the form composed names none.
-  named(segment: unknown, value: unknown, exact?: boolean): [Node, unknown] | undefined {
+  // `{ key }`, the key that value holds at `identity`, or the key the form gave the item, which a rule never sees. A
+  // rule gives both, and its index is right in the value it read, `by` it; in another one, where the item there has
+  // this key, or where the key is none the form knows, without `identity`. A value that is no list the form composed
+  // names none.
+  named(segment: unknown, value: unknown, by?: Finder): [Node, unknown] | undefined {
     const items = (isObject(value) && this.shared.rows.get(value)) || NONE;
     const { identity } = (this.spec as ArraySpec).options;
     const { index: given, key } = (isObject(segment) ? segment : { index: segment }) as {
@@ -275,7 +277,9 @@ export class List extends Node {
     if (
       isObject(segment) &&
       items.length &&
-      (identity ? !items[index] || !(exact || sameKey(keyAt((value as unknown[])[index], identity), key)) : index < 0)
+      (identity
+        ? !items[index] || !(by || sameKey(keyAt((value as unknown[])[index], identity), key))
+        : index < 0 && by !== 'rule')
     ) {
       // The index of each key in this value, its first item holding it, built once: an answer may name every item.
       let keys = (indexes ??= new WeakMap()).get(value as object);

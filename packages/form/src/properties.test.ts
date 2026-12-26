@@ -702,7 +702,7 @@ const covers = ({ declared, owner }: LawRule, target: readonly unknown[]): boole
 
 /**
  * `at`, a path in what a rule read, with an item named now and then by a `{ key }`: the key its value holds at `k0`,
- * when the rule declares it reads that field, or a number, which names an item by the form's key, another one or none;
+ * when the rule declares it reads that field, or a number, which names another one or none, the form's keys unknown;
  * and now and then by one of these beside its index, as @yaltaan/rules writes it, the key then right, wrong or absent.
  */
 function named(values: unknown, at: Path, rule: LawRule): Path {
@@ -1690,7 +1690,8 @@ class Naive {
   /**
    * The node a path a rule of `owner` gives names, from what the rule read, and the path from the root with each item
    * by its key: a child by its key, an item by its index or `{ key }` in the list the rule read, the key its value
-   * holds at `k0` as the rule read it, or without `identity`, the form's key; by its index when it has both.
+   * holds at `k0` as the rule read it, and none without `identity`, whose keys the form alone knows; by its index when
+   * it has both.
    */
   place(owner: Model, read: unknown, path: Path, rule: LawRule): [Model, unknown[]] {
     const relative: unknown[] = [...path];
@@ -1710,13 +1711,11 @@ class Naive {
             ? segment
             : isObject(segment) && 'index' in segment
               ? (segment['index'] as number)
-              : isObject(segment)
-                ? target.template.identity
-                  ? list.findIndex(
-                      (item, place) =>
-                        covers(rule, [...walked, place, 'k0']) && new Set([own(item, 'k0')]).has(segment['key']),
-                    )
-                  : items.findIndex((item) => new Set([item.key]).has(segment['key']))
+              : isObject(segment) && target.template.identity
+                ? list.findIndex(
+                    (item, place) =>
+                      covers(rule, [...walked, place, 'k0']) && new Set([own(item, 'k0')]).has(segment['key']),
+                  )
                 : -1;
         next = items[index];
         if (next) {

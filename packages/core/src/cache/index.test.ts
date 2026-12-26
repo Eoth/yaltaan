@@ -218,18 +218,20 @@ test('memo gives what it has found, whose time may pass while it is given', () =
 });
 
 test('memo gives what its function gave, when the clock of the cache calls it for the same key meanwhile', () => {
-  for (let nth = 1; nth < 8; nth += 1) {
+  // The time stands still, or the entry expires at the next look.
+  for (const [nth, step] of [1, 2, 3, 4, 5, 6, 7].flatMap((nth) => [0, 1].map((step) => [nth, step] as const))) {
     let [looks, runs] = [0, 0];
     const now = (): number => {
       looks += 1;
+      const time = looks * step;
       if (looks === nth) {
         assert.equal(seven('key'), 7);
       }
-      return 0;
+      return time;
     };
     const cache = createLru<string, number>({ max: 1, ttl: 1, clock: { performance: { now } } });
     const seven = memo((_: string): number => ((runs += 1), 7), { cache });
-    assert.equal(seven('key'), 7, `the look ${nth} at the clock`);
+    assert.equal(seven('key'), 7, `the look ${nth} at the clock, ${step} ms between two`);
     assert.ok(runs <= 2);
   }
 });

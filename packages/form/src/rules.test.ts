@@ -469,6 +469,25 @@ test('an issue of a rule goes to the element it read, whatever its key says to t
   }
 });
 
+test('a rule that names an element by a key alone, which no list of the form reads, puts its issue on the list', () => {
+  const named: Rule = {
+    targets: [['rows']],
+    reads: [['rows']],
+    check: () => [{ code: 'app.row', path: ['rows', { key: 2 }], params: {} }],
+  };
+  const shown = (options: { readonly identity?: string[] }) => {
+    const initial = [2, 1, 0].map((id) => ({ id }));
+    const form = createForm(
+      group({ rows: array(group({ id: field(0) }), { ...options, initial }) }, { rules: [named] }),
+    );
+    const { rows } = form.children;
+    return [rows, ...rows.items.get()].map((node) => node.issues.get().length);
+  };
+  // The form gave the third row the key 2, of which the rule knows nothing.
+  assert.deepEqual(shown({}), [1, 0, 0, 0]);
+  assert.deepEqual(shown({ identity: ['id'] }), [0, 1, 0, 0]);
+});
+
 test('the same issues as checkRules gives on the raw value, but for the paths of items', () => {
   const rules = [
     requiredIf({ reads: [['a']], when: (a) => a === 1 }, [['b']]),
