@@ -376,7 +376,8 @@ test('law: a document sent makes, of what a server has read of a value, what it 
   const text = { toJSON: () => 'written' };
   // JSON calls the `toJSON` of a function too, and leaves out the field where it gives nothing.
   const signal = Object.assign(() => 120, { toJSON: () => 120 });
-  const secret = { toJSON: (key: string) => (key === 'a' ? undefined : key) };
+  // No element says its place: a row that moves would then read as another one, and no document can say that.
+  const secret = { toJSON: (key: string) => (key === 'a' ? undefined : /^\d+$/.test(key) ? 'row' : key) };
   const only: fc.Arbitrary<unknown>[] = [undefined, () => 1, signal, Symbol('s'), new Date(0), text, secret].map((it) =>
     fc.constant(it),
   );

@@ -196,6 +196,8 @@ export async function bundleTests(root: string, files: readonly string[], out: s
     mainFields: ['module', 'main'],
     // A module is loaded for what it does as well, as Node loads it: a test file gives its package nothing to import.
     ignoreAnnotations: true,
+    // What React asks of the environment, which Deno does not let it read and a page does not have.
+    define: { 'process.env.NODE_ENV': '"development"' },
     logLevel: 'silent',
     plugins: [standIns(root, await packagesForNode(root, files))],
   });
