@@ -228,6 +228,7 @@ A function changes only what its `@mutates` tags name, and most name nothing. A 
 @yaltaan/schema     schemas and codecs (Standard Schema, interface version 1)
 @yaltaan/rules      declarative relational rules, pure, usable without a form
 @yaltaan/form       form state on reactive nodes; kept by the trial on two frameworks (ADR 0102)
+                   /draft
 @yaltaan/angular    Signal Forms bridge (plus Reactive Typed Forms interop)
 @yaltaan/react      useSyncExternalStore bridge and /input
 @yaltaan/vue        customRef bridge
@@ -445,7 +446,7 @@ aggregate(arrayPath, options)  when(discriminantPath, cases)  withContext(contex
 - Async validation: each run carries a generation token and an `AbortSignal`. A result whose token is no longer current is ignored. Removing a node aborts its validations. `pending` is derived: true while a run of the current generation is in progress.
 - Targeted revalidation through the dependency graph of `@yaltaan/rules`, never global by default.
 - Server errors: import of `Issue`s with their `Path` (`{ key }` segments included), cleared once the value of their node changes, without a `clearOn` policy ([ADR 0050](docs/adr/0050-what-the-server-answers.md)); categories (validation, business, authorization, transport) carried by the namespace of the code.
-- Drafts: a snapshot is the raw value plus the schema version; restoration goes through the schema's migrations.
+- Drafts: a snapshot is the raw value plus the schema version; restoration goes through the schema's migrations, and `parseDraft` of `/draft` checks the whole of it against the form before anything is written ([ADR 0115](docs/adr/0115-form-drafts.md)).
 - Multi-step forms: a step is a set of nodes, found by their paths; it holds when each of them parses. No dedicated engine ([ADR 0114](docs/adr/0114-form-steps.md)).
 - The first step exists: descriptions `field` and `group`, built by `createForm` on one graph, every value and state a node of it; `dirty` compares the raw value with the initial one, `pending` holds a node that a schema of its own, of an ancestor or of a descendant may still mark, a rejected answer is the issue `form.validation_failed`, and an issue goes to the deepest node its path names ([ADR 0043](docs/adr/0043-form-package.md)).
 - Arrays exist: `array` builds items that keep the key the form gives them for as long as they live, in their path as `{ key }`; with `identity`, writes and issues find an item by the business key its value holds; an issue's index in the value its schema read names the item and is replaced by its key; one write reads at most `maxItems` items; the states of an array that follow its items are rewired to them (`rewire` of the core's graph); `dirty` and `parsed` are built on their first read ([ADR 0044](docs/adr/0044-form-arrays.md)).

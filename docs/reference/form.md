@@ -1061,3 +1061,29 @@ export declare function submitWithSnapshot<S extends Spec>(form: Form<S>): Resul
 const form = createForm(field('Ada'));
 submitWithSnapshot(form) // { ok: true, value: 'Ada' }
 ```
+
+## `@yaltaan/form/draft`
+
+### `parseDraft`
+
+A function.
+
+Reads a stored draft without writing to the form. Use a versioned schema whose latest output holds the complete raw value, including omitted fields. Pass a success to `form.reset` unchanged. Use stable data and pure callbacks. After parsing, check the form's array limits and identities, up to 10,000 items in total. Every repeated key gets rules.unique at its numeric position and identity path under raw. A blank key or undefined root gets schema.refinement. Stop after 1,000 issues and an overflow notice. A throwing callback gives schema.unreadable.
+
+```ts
+export declare function parseDraft<Raw>(form: FormNode<Raw, unknown> & {
+    readonly graph: Graph;
+}, schema: Schema<unknown, {
+    readonly version: number;
+    readonly raw: NoInfer<Raw>;
+}>, input: unknown): Result<Raw, readonly Issue[]>;
+```
+
+| Contract | Value |
+|---|---|
+| `@pure` | yes |
+| `@sharing` | structural |
+| `@complexity` | O(n) (n = slots and identity segments visited), plus schema costs and copying issue paths. With `identity`, numeric keys chosen to collide in a `Map` can make key checks quadratic. |
+| `@throws` | TypeError unless `form` is a form root and `schema` is a synchronous schema from `@yaltaan/schema` |
+| `@since` | 0.3 |
+| `@experimental` | yes |

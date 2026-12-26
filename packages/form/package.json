@@ -20,6 +20,10 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./draft": {
+      "types": "./dist/draft.d.ts",
+      "default": "./dist/draft.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [

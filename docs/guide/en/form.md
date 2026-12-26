@@ -132,6 +132,93 @@ form.dirty.get(); // → false
 form.submitted.get(); // → false
 ```
 
+## Resume a saved draft
+
+Save the version and the raw inputs you want to keep. Restore the complete raw value. A draft can contain unfinished text such as `3.`. Give it a storage schema that accepts this text even if submission requires a number. Use `encode` with the current schema to write and `versioned` to check the stored version and each migration. Here the old list moves under `lines` and `text` becomes `amount`.
+
+Replace the draft only if `encode` succeeds and `parseDraft` accepts its output. Otherwise keep the previous draft and display the message returned by `save`. Here a ten-character amount exceeds the storage limit, while two rows with the same key pass encoding but fail on read.
+
+```ts
+import { array, createForm, field, group } from '@yaltaan/form';
+import { parseDraft } from '@yaltaan/form/draft';
+import { array as list, encode, literal, object, string, versioned } from '@yaltaan/schema';
+
+const form = createForm(group({ lines: array(group({ id: field(''), amount: field('') }), { identity: ['id'] }) }));
+const id = string({ minLength: 1, maxLength: 64 });
+const amount = string({ maxLength: 9 });
+const old = object({ version: literal(1), raw: list(object({ id, text: amount }), { maxLength: 20 }) });
+const current = object({
+  version: literal(2),
+  raw: object({ lines: list(object({ id, amount }), { maxLength: 20 }) }),
+});
+const drafts = versioned(
+  { 1: old, 2: current },
+  { 1: ({ raw }) => ({ version: 2, raw: { lines: raw.map(({ id, text }) => ({ id, amount: text })) } }) },
+);
+
+let stored: unknown = { version: 1, raw: [{ id: 'a', text: '3.' }] };
+const read = parseDraft(form, drafts, stored);
+if (read.ok) form.reset(read.value);
+form.raw.get(); // → { lines: [{ id: 'a', amount: '3.' }] }
+form.dirty.get(); // → false
+
+function save() {
+  const saved = encode(current, { version: 2, raw: form.raw.get() });
+  if (!read.ok || !saved.ok || !parseDraft(form, drafts, saved.value).ok) {
+    return 'Changes not saved. Previous draft kept.';
+  }
+  stored = saved.value;
+  return 'Draft saved.';
+}
+
+save(); // → 'Draft saved.'
+const previous = stored;
+const row = form.children.lines.insert(1, { id: 'b', amount: '' });
+row.children.id.set('a');
+save(); // → 'Changes not saved. Previous draft kept.'
+stored === previous; // → true
+const bad = parseDraft(form, drafts, { version: 2, raw: form.raw.get() });
+!bad.ok && bad.error.map((issue) => issue.path); // → [['raw', 'lines', 0, 'id'], ['raw', 'lines', 1, 'id']]
+
+row.children.id.set('b');
+row.children.amount.set('1234567890');
+save(); // → 'Changes not saved. Previous draft kept.'
+stored === previous; // → true
+stored; // → { version: 2, raw: { lines: [{ id: 'a', amount: '3.' }] } }
+```
+
+If you get `schema.unknown_version`, leave the draft intact since a newer application may have written it. For a damaged draft, warn the user and ask before discarding it. Store drafts separately for each user and clear them on sign-out, since the schema may strip an extra `user` property.
+
+Limit stored bytes before decoding and handle malformed JSON before calling `parseDraft`. Use stripping objects, bounded strings and lists and pure synchronous conversions to stable data. Choose a format that preserves every encoded value. JSON loses properties holding `undefined` and the sign of negative zero. For a Temporal date use a reversible field such as `temporalCodec('PlainDate', …)`.
+
+The reader keeps schema issues, including a failed migration at the draft. It then checks the migrated value against each list’s `maxLength` and the form’s remaining `maxItems`. The draft has its own limits of 10,000 rows across all lists and one million slots (group fields, rows and identity path segments per row). At depth 64, counting `raw` as the first level, the reader refuses to enter another group or list. So `reset` can accept 64 nested groups or, with `maxItems: 20_000` and sufficiently large lists, 10,001 rows that `parseDraft` refuses.
+
+A blank key or an undefined root gives `schema.refinement`. Every row sharing a key gets `rules.unique` at its key, including the first. These paths use the migrated indices. After 1,000 issues a final notice stops the read. An issue path can contain key names from the draft, so never log it verbatim.
+
+A read leaves current edits alone. Reset only with an unchanged success. The draft carries no generated row identities, touched flags, submission state, server errors or pending checks. Reset establishes a clean baseline and clears server errors. A check already running for an unchanged input can continue. A changed input invalidates the old answer.
+
+Hidden and disabled inputs are part of the raw value. To keep a password out of storage, select only the email before encoding and restore an empty password on read.
+
+```ts
+import { createForm, field, group } from '@yaltaan/form';
+import { parseDraft } from '@yaltaan/form/draft';
+import { encode, literal, object, string, transform } from '@yaltaan/schema';
+
+const login = createForm(group({ email: field(''), password: field('') }));
+login.set({ email: 'ada@example.org', password: 'secret' });
+const storage = object({ version: literal(1), raw: object({ email: string({ maxLength: 254 }) }) });
+const restore = transform(storage, ({ version, raw }) => ({ version, raw: { ...raw, password: '' } }));
+
+const { email } = login.raw.get();
+const saved = encode(storage, { version: 1, raw: { email } });
+saved.ok && saved.value; // → { version: 1, raw: { email: 'ada@example.org' } }
+if (saved.ok) {
+  const read = parseDraft(login, restore, saved.value);
+  if (read.ok) login.reset(read.value);
+}
+login.raw.get(); // → { email: 'ada@example.org', password: '' }
+```
+
 ## Recipe: check one step of a multi-step form
 
 Keep one form. The first step here covers two paths, `['company']` and `['address']`. The contact comes later. Select the nodes at those paths. Each node's `parsed` already accounts for issues on that branch, including its descendants. Reading `company.issues` alone would miss an error on `company.children.name`.

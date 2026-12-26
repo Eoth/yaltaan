@@ -132,6 +132,93 @@ form.dirty.get(); // → false
 form.submitted.get(); // → false
 ```
 
+## Reprendre un brouillon
+
+Enregistrez la version et les saisies à conserver. À la reprise, reconstituez la valeur brute entière. Une saisie peut être inachevée, comme `3.`. Donnez au brouillon un schéma de stockage qui accepte ce texte même si l’envoi exige un nombre. Écrivez avec `encode` et le schéma courant. À la lecture, `versioned` vérifie la version enregistrée puis chaque migration. Ici, la liste passe sous `lines` et `text` devient `amount`.
+
+Remplacez le brouillon seulement si `encode` réussit et si `parseDraft` accepte le résultat. Sinon, gardez le précédent et affichez le message renvoyé par `save`. Ici, un montant de dix caractères dépasse la limite du stockage, tandis que deux lignes de même clé passent l’encodage mais échouent à la relecture.
+
+```ts
+import { array, createForm, field, group } from '@yaltaan/form';
+import { parseDraft } from '@yaltaan/form/draft';
+import { array as list, encode, literal, object, string, versioned } from '@yaltaan/schema';
+
+const form = createForm(group({ lines: array(group({ id: field(''), amount: field('') }), { identity: ['id'] }) }));
+const id = string({ minLength: 1, maxLength: 64 });
+const amount = string({ maxLength: 9 });
+const old = object({ version: literal(1), raw: list(object({ id, text: amount }), { maxLength: 20 }) });
+const current = object({
+  version: literal(2),
+  raw: object({ lines: list(object({ id, amount }), { maxLength: 20 }) }),
+});
+const drafts = versioned(
+  { 1: old, 2: current },
+  { 1: ({ raw }) => ({ version: 2, raw: { lines: raw.map(({ id, text }) => ({ id, amount: text })) } }) },
+);
+
+let stored: unknown = { version: 1, raw: [{ id: 'a', text: '3.' }] };
+const read = parseDraft(form, drafts, stored);
+if (read.ok) form.reset(read.value);
+form.raw.get(); // → { lines: [{ id: 'a', amount: '3.' }] }
+form.dirty.get(); // → false
+
+function save() {
+  const saved = encode(current, { version: 2, raw: form.raw.get() });
+  if (!read.ok || !saved.ok || !parseDraft(form, drafts, saved.value).ok) {
+    return 'Changes not saved. Previous draft kept.';
+  }
+  stored = saved.value;
+  return 'Draft saved.';
+}
+
+save(); // → 'Draft saved.'
+const previous = stored;
+const row = form.children.lines.insert(1, { id: 'b', amount: '' });
+row.children.id.set('a');
+save(); // → 'Changes not saved. Previous draft kept.'
+stored === previous; // → true
+const bad = parseDraft(form, drafts, { version: 2, raw: form.raw.get() });
+!bad.ok && bad.error.map((issue) => issue.path); // → [['raw', 'lines', 0, 'id'], ['raw', 'lines', 1, 'id']]
+
+row.children.id.set('b');
+row.children.amount.set('1234567890');
+save(); // → 'Changes not saved. Previous draft kept.'
+stored === previous; // → true
+stored; // → { version: 2, raw: { lines: [{ id: 'a', amount: '3.' }] } }
+```
+
+En cas de `schema.unknown_version`, n’écrasez pas le brouillon, qui peut venir d’une application plus récente. Si le brouillon est abîmé, prévenez l’utilisateur et demandez son accord avant de le supprimer. Rangez les brouillons par utilisateur et effacez-les à la déconnexion, car le schéma peut écarter une propriété supplémentaire `user`.
+
+Limitez les octets avant le décodage et traitez un document JSON mal formé avant d’appeler `parseDraft`. Utilisez des objets qui écartent les clés inconnues, des chaînes et listes bornées et des conversions pures et synchrones qui produisent des données stables. Choisissez un format qui conserve chaque valeur encodée. JSON perd les propriétés qui valent `undefined` et le signe du zéro négatif. Pour une date Temporal, utilisez un champ réversible comme `temporalCodec('PlainDate', …)`.
+
+La lecture conserve les issues du schéma, dont l’échec d’une migration sur le brouillon. Elle vérifie ensuite la valeur migrée contre le `maxLength` de chaque liste et le solde de `maxItems` du formulaire. Le brouillon a ses propres limites de 10 000 lignes toutes listes confondues et d’un million d’emplacements (champs de groupe, lignes et segments du chemin d’identité de chaque ligne). Au niveau 64, en comptant `raw` comme premier niveau, la lecture refuse d’entrer dans un groupe ou une liste. Ainsi, `reset` peut accepter 64 groupes emboîtés ou, avec `maxItems: 20_000` et des listes assez grandes, 10 001 lignes que `parseDraft` refuse.
+
+Une clé vide ou une racine à `undefined` donne `schema.refinement`. Chaque ligne qui partage une clé reçoit `rules.unique` sur sa clé, première occurrence comprise. Ces chemins utilisent les indices après migration. Après 1 000 issues, un dernier avis arrête la lecture. Ne journalisez jamais tel quel le chemin d’une issue, qui peut contenir des noms de clés du brouillon.
+
+La lecture préserve les modifications en cours. Appelez `reset` seulement avec une valeur lue avec succès et restée intacte. Le brouillon ne garde ni les identifiants de ligne générés, ni les marques de visite, ni l’état de l’envoi, ni les erreurs serveur, ni les contrôles en cours. La remise à zéro fixe la nouvelle valeur initiale et efface les erreurs serveur. Un contrôle en cours peut continuer si sa saisie reste identique. Un changement de saisie invalide l’ancienne réponse.
+
+La valeur brute comprend les champs cachés ou désactivés. Pour écarter le mot de passe, ne retenez que le courriel avant l’encodage et remettez le mot de passe à vide à la lecture.
+
+```ts
+import { createForm, field, group } from '@yaltaan/form';
+import { parseDraft } from '@yaltaan/form/draft';
+import { encode, literal, object, string, transform } from '@yaltaan/schema';
+
+const login = createForm(group({ email: field(''), password: field('') }));
+login.set({ email: 'ada@example.org', password: 'secret' });
+const storage = object({ version: literal(1), raw: object({ email: string({ maxLength: 254 }) }) });
+const restore = transform(storage, ({ version, raw }) => ({ version, raw: { ...raw, password: '' } }));
+
+const { email } = login.raw.get();
+const saved = encode(storage, { version: 1, raw: { email } });
+saved.ok && saved.value; // → { version: 1, raw: { email: 'ada@example.org' } }
+if (saved.ok) {
+  const read = parseDraft(login, restore, saved.value);
+  if (read.ok) login.reset(read.value);
+}
+login.raw.get(); // → { email: 'ada@example.org', password: '' }
+```
+
 ## Recette : valider une seule étape
 
 Gardez le même formulaire d'une étape à l'autre. La première étape couvre ici deux chemins, `['company']` et `['address']`. Le contact vient ensuite. Sélectionnez les nœuds à ces chemins. Le `parsed` de chacun tient déjà compte des issues de sa branche, descendants compris. Lire seulement `company.issues` laisserait passer une erreur sur `company.children.name`.

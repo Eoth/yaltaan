@@ -29,7 +29,7 @@ Outillage de développement (empreinte installée, à ne laisser croître que pa
 
 Une version utilisable d'abord (décision du 2026-10-23, §3) : la 0.1.0 livre `@yaltaan/core`, les utilitaires que les équipes recodent, sur les contrats de §5 d'`ARCHITECTURE.md` ; la 0.2.0 ajoute schéma et règles, validés sur le formulaire pilote ; la 0.3.0 le formulaire et Angular. L'outillage qui reste attend d'être utile. Ces versions sont des jalons de travail : **rien n'est publié avant la v1** (décision du 2026-11-02, §3). Les contrats sont gelés depuis le pilote (T2.7 a, ADR 0052). Une itération peut prendre deux tickets S ou M d'un même domaine.
 
-**Avancement** : 140 étapes closes sur 151 ; prochaine : T0.35 ; premiers tickets que rien ne retient : T6.2, T7.4 e.
+**Avancement** : 142 étapes closes sur 151 ; prochaine : T0.35 ; premiers tickets que rien ne retient : T7.4 e.
 
 | # | Lot | Tickets, dans l'ordre | Avancement | Sortie |
 |---|---|---|---|---|
@@ -42,7 +42,7 @@ Une version utilisable d'abord (décision du 2026-10-23, §3) : la 0.1.0 livre `
 | 7 | 3 — Données (suite) | T3.13, T3.3 c, T3.10, T3.11, T3.12 a, b, T3.14, T3.15, T3.6 a, b, c, T3.7 a, b, c, T3.8, T3.9 | 15 / 16 clos ; prochain : T3.7 c | Modules `@experimental`. |
 | 8 | 4 — Temporal (suite) | T4.4, T4.8 | 2 / 2 clos, terminé | Codecs des types Temporal, après T5.2 ; second polyfill. |
 | 9 | 5 — Schéma et règles complets | T5.1 a, b, T5.2, T5.3, T5.4, T5.5, T5.6, T5.7, T5.8, T5.9 | 10 / 10 clos, terminé | Interopérabilité Standard Schema vérifiée avec au moins deux moteurs tiers. |
-| 10 | 6 — Formulaire complet (gardé, ADR 0102) | T6.4, T6.5 a, b, T6.1, T6.2, T6.3, T6.6, T6.7, T6.8, T6.9, T6.10, T6.11 | 10 / 12 clos ; prochain : T6.2 | Second projet pilote. |
+| 10 | 6 — Formulaire complet (gardé, ADR 0102) | T6.4, T6.5 a, b, T6.1, T6.2, T6.3, T6.6, T6.7, T6.8, T6.9, T6.10, T6.11 | 12 / 12 clos, terminé | Second projet pilote. |
 | 11 | 7 — Durcissement | T0.11, T0.12, T7.1, T7.2, T7.3, T7.6, T1.8, T7.4 a, b, c, d, e, f, g, h, i, j, k, T7.5, T0.23 | 13 / 20 clos ; prochain : T7.4 e | 1.0 = uniquement des modules `@stable`. |
 
 `core/async` et `core/cache` (`ARCHITECTURE.md` §7.6, §7.7) n'avaient pas de phase : ils entrent au lot 3 (T3.7, T3.8). La validation asynchrone du formulaire n'en a pas eu besoin (T2.4 c, ADR 0045 : un délai qui respecte le signal suffit à attendre) : T3.7 a reste au lot 3.
@@ -159,20 +159,6 @@ Une décision de produit (nom, licence, API publique, contrat transverse, exclus
 ### Lot 5 — Schéma et règles complets
 
 ### Lot 6 — Formulaire complet (si go)
-
-#### T6.2 — Brouillons
-- **Pourquoi** : reprendre un formulaire après une mise à jour du schéma.
-- **Faire** : instantané = valeur brute + version de schéma ; restauration par les migrations du schéma.
-- **Où** : `packages/form/`.
-- **Accepté si** : un brouillon v1 restauré sous un schéma v2 (test).
-- **Taille** M · **Prio** P1 · **Dépend de** T5.3, T6.1
-
-#### T6.11 — Un brouillon dont deux éléments ont la même clé se refuse, il ne lève pas
-- **Pourquoi** : `reset` d'une liste à identité lève une exception quand deux éléments portent la même clé ; un brouillon relu d'un stockage est une entrée non fiable, que la page de la note de frais contrôle elle-même avant d'ouvrir le formulaire (ADR 0118).
-- **Faire** : une lecture qui peut échouer avant la restauration, et qui rend une issue par doublon, à son chemin.
-- **Où** : `packages/form/`.
-- **Accepté si** : chaque doublon reçoit son chemin, le formulaire n'est pas modifié à moitié, et qui n'importe pas cette lecture n'en paie aucun octet.
-- **Taille** S · **Prio** P2 · **Dépend de** T6.2
 
 ### Lot 7 — Durcissement vers 1.0
 
@@ -357,3 +343,5 @@ Une ligne par ticket : `identifiant — commit — résultat mesuré — itérat
 | T6.10 | `feat(react): connect a native control to a field` | ADR 0119 accepté : `useInput`, importé à part de `@yaltaan/react/input`, rend les attributs qui relient une saisie, une case ou une liste à choix unique à un champ, avec les règles de `bindField` et aucun balisage imposé. Les deux pages React perdent 27 et 28 lignes. Une table d'événements commune, 25 débuts de saisie et leurs suites tirées, jugée par le DOM, Chromium, React et Angular : elle a trouvé cinq défauts, dont trois aussi dans `bindField` (remise à zéro oubliée, liste écrite deux fois, choix par `change` seul ignoré), corrigés des deux côtés. `useInput` pèse 869 / 798 octets, les trois fonctions du pont 1 333 sous 1 500. | 1 (M) |
 | T6.3 | `fix(form): read an answer once, within bounds, and say what a wrong argument should have been` | ADR 0114 accepté : aucune API. Une étape est un ensemble de nœuds trouvés par leurs chemins, elle passe quand chacun d'eux se lit. Recette dans les deux guides, jouée par le pilote sans code propre ; 300 étapes et réponses tirées, jugées par un filtre des issues sur le préfixe de leur chemin ; huit fautes plantées, toutes vues. | 0,5 (S) |
 | T6.7 | `fix(form): read an answer once, within bounds, and say what a wrong argument should have been` | ADR 0113 accepté : refusé sur mesure, un tableau compare toujours sa valeur brute. Tenir compte des champs laissés de côté demande un arbre de plus : 113 à 132 o, l'avance de la page Angular perdue sous Rollup, 665 o de mémoire de plus par ligne une fois lu. Le guide donne la ligne à écrire quand seuls les champs envoyés comptent. | 0,5 (S) |
+| T6.2 | `feat(form): check a saved draft against the form before it is restored` | ADR 0115 accepté : `parseDraft(form, schema, input)`, entrée `@yaltaan/form/draft`. Un brouillon v1 se reprend sous un schéma v2 par ses migrations, puis toute la valeur est confrontée au formulaire (types, longueurs, clés, 10 000 éléments) avant la moindre écriture. Loi : ce que `parseDraft` accepte, `reset` l'accepte. Qui ne l'importe pas n'en paie aucun octet ; 0,5 ko sinon. Le guide montre quoi faire d'un brouillon abîmé ou plus récent, et d'un mot de passe. 171 fautes plantées, 169 vues, 2 équivalentes. | 1 (M) |
+| T6.11 | `feat(form): check a saved draft against the form before it is restored` | ADR 0115 : chaque ligne qui partage une clé, la première comprise, reçoit `rules.unique` à son chemin dans la valeur migrée ; le formulaire n'est pas touché. | 0,3 (S) |
