@@ -113,6 +113,26 @@ export function listWorkspacePackages(root: string, manifest: unknown): Workspac
   return { packages, problems };
 }
 
+/** What GitHub keeps of the annotations of one step, and the longest text one of ours holds. */
+const KEPT = 10;
+const LONGEST = 1000;
+
+/**
+ * The workflow commands that annotate a job of GitHub Actions with `problems`, each on the first file it names, and its
+ * line; none elsewhere. The log of a job asks for a token, its annotations do not: anyone reads why a job is red.
+ */
+export function annotationsOf(problems: readonly string[], env: NodeJS.ProcessEnv = process.env): string[] {
+  if (env['GITHUB_ACTIONS'] !== 'true') {
+    return [];
+  }
+  return problems.slice(0, KEPT).map((problem) => {
+    const text = problem.slice(0, LONGEST);
+    const [, file, line] = /(?<![\w./-])([\w.][\w./-]*\/[\w.-]+\.[a-z]{2,4})\b(?::(\d+))?/.exec(text) ?? [];
+    const place = file === undefined ? '' : ` file=${file}${line === undefined ? '' : `,line=${line}`}`;
+    return `::error${place}::${text.replace(/[%\r\n]/g, (character) => encodeURIComponent(character))}`;
+  });
+}
+
 /** Prints the verdict of a check: `ok: <message>`, or every problem on stderr with a failing exit code. */
 export function report(problems: readonly string[], okMessage: string): void {
   if (problems.length === 0) {
@@ -121,6 +141,9 @@ export function report(problems: readonly string[], okMessage: string): void {
   }
   for (const problem of problems) {
     console.error(`error: ${problem}`);
+  }
+  for (const annotation of annotationsOf(problems)) {
+    console.error(annotation);
   }
   console.error(`${problems.length} problem(s) found.`);
   process.exitCode = 1;

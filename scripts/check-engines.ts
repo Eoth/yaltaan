@@ -53,7 +53,7 @@ import {
   type Count,
   type Results,
 } from './lib/engines/verdict.ts';
-import { describeError, repositoryRoot } from './lib/workspace.ts';
+import { annotationsOf, describeError, repositoryRoot } from './lib/workspace.ts';
 import { changedSince } from './mutate.ts';
 
 type Kind = { readonly command: Command } | { readonly browser: Browser };
@@ -236,7 +236,7 @@ try {
   }
 }
 if (problems.length > 0) {
-  console.error(problems.join('\n'));
+  console.error([...problems, ...annotationsOf(problems)].join('\n'));
   console.error(
     `error: ${problems.length} ${values.since === undefined ? 'differences between the engines' : 'faults'}`,
   );
