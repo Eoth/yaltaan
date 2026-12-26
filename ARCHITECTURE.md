@@ -123,7 +123,7 @@ This table is a living document: each new ECMAScript edition can remove function
 
 ## 5. Cross-cutting contracts: the backbone
 
-Delivered first, validated end to end by the vertical slice (a real form built through every layer, see ROADMAP.md), then frozen. Any later change goes through a decision record and a major version.
+Delivered first, validated end to end by the vertical slice (a real form built through every layer, see ROADMAP.md), then frozen as this section says them ([ADR 0052](docs/adr/0052-contracts-frozen-form-judged-later.md)). Any later change, a member added included, goes through a decision record and, from the first major version, a major version too. The stability tags (§10.5) say nothing of the freeze: a module is promoted on its own criteria.
 
 ### 5.1 `Result`
 
@@ -184,7 +184,7 @@ interface ReadableNode<T> {
 ```
 
 - This is exactly the contract of React's `useSyncExternalStore`, and it converts trivially to an Angular signal or a Vue `customRef`.
-- Internal implementation: a push-pull graph, lazy and glitch-free, with explicit batching, topological evaluation order and cycle detection at construction. Budget: at most 1 kB minified + brotli, below the reactive libraries measured ([ADR 0010](docs/adr/0010-import-size-budgets.md)).
+- Internal implementation: a push-pull graph, lazy and glitch-free, with explicit batching, a node computed after its dependencies and no cycle that can be built. Budget: at most 1 kB minified + brotli, below the reactive libraries measured ([ADR 0010](docs/adr/0010-import-size-budgets.md)).
 - No global scheduler: batching is carried by an instance or by an explicit call. A `createGraph()` instance holds the batches, and a derived node names its dependencies when it is built (`graph.derived([a, b], compute)`), so that a cycle of dependencies cannot be built and creation order is a topological order; a listener runs after the writes, once per pass, when what `get` gives differs from what it last saw ([ADR 0041](docs/adr/0041-reactive-node.md)). A computation reads the graph through its arguments only: a read, a subscription or a write of a node of its graph while it runs throws, and listeners that keep writing are stopped after 100 passes ([ADR 0042](docs/adr/0042-reactive-guards.md)). After a pass, whatever its computations and listeners did, a stack that runs out included, every watched node is current or holds its error, and no notification is lost ([ADR 0070](docs/adr/0070-what-a-pass-owes.md)). `rewire(node, deps)` gives a derived node new dependencies as a write does, for a list that changes at run time; a dependency that reaches the node is refused, so the graph stays acyclic, and listeners keep the creation order of their nodes, then no longer always topological ([ADR 0044](docs/adr/0044-form-arrays.md)).
 - Why not reuse the framework's signals: the core's semantics (timing, glitches, effects) would then depend on the framework, which contradicts the framework-agnostic principle.
 - Why not wait for TC39 Signals: the proposal is still at Stage 1, where it has stood since April 2024. The interface is designed to switch to it the day it is standardized.
@@ -207,12 +207,12 @@ Every public export carries normalized JSDoc tags, checked by the verification g
 
 An export that runs (a function, a constant that can be called, a class) carries the whole contract: `@pure` or one `@mutates` per mutated parameter, then sharing, complexity, thrown errors, the version that added it, and its stability level, `@experimental` or `@stable` (§10.5). An export that never runs (a constant, an interface, a type alias) carries `@since` and its stability level only. A member of the library carries the contract of a function, where `@mutates this` names the object it is called on; a function the caller supplies and the library calls (the `key` of a sort criterion) carries `@supplied` and a description of when it is called instead; a member inherits `@since` and the stability level of its export unless it states its own. The admitted tags and their values are defined once, in `scripts/lib/contract-tags.ts`, and the [reference documentation](docs/reference/README.md) is generated from the tags. The promise "every function documents its mutation" thus becomes checkable instead of a wish.
 
-By default, functions do not mutate. A mutating variant exists only if a benchmark shows a significant gain, and it is named explicitly (suffix `InPlace`).
+A function changes only what its `@mutates` tags name, and most name nothing. A variant that mutates what a function of the library leaves alone exists only if a benchmark shows a significant gain, and it is named explicitly (suffix `InPlace`).
 
 ### 5.7 API conventions
 
 - Data-first only. No dual data-first and data-last API: it doubles the surface of types, tests and documentation.
-- At most two positional arguments, then an options object. Never a positional boolean.
+- At most three positional arguments, then an options object. Never a positional boolean. A function the caller supplies takes what the library gives it.
 - Strict by default, coercion opt-in.
 - Naming: `parse*` returns a `Result`; `*OrThrow` throws; `is*` is a predicate; `create*` builds an instance with state (cache, limiter…).
 - No overload whose runtime behaviour changes with the type of an argument.
@@ -226,7 +226,7 @@ By default, functions do not mutate. A mutating variant exists only if a benchma
 @yaltaan/temporal   layer over Temporal (provided by the platform or by a polyfill the application installs)
 @yaltaan/schema     schemas and codecs (Standard Schema, interface version 1)
 @yaltaan/rules      declarative relational rules, pure, usable without a form
-@yaltaan/form       form state on reactive nodes; conditional on the go/no-go decision that closes the vertical slice
+@yaltaan/form       form state on reactive nodes; on trial until a second framework decides it (ADR 0053)
 @yaltaan/angular    Signal Forms bridge (plus Reactive Typed Forms interop)
 @yaltaan/react      useSyncExternalStore bridge
 @yaltaan/vue        later
@@ -453,7 +453,7 @@ aggregate(arrayPath, fn, check)  when(discriminantPath, cases)  withContext(ctx 
 - What is submitted is decided: `disabled`, `hidden` and `readonly` are conditions on raw values, inherited by every node below; a node disabled or hidden, or a group marked `optional` none of whose fields holds a value, is left out of what the form submits (its key holding `undefined`, an item dropped from its list), and asks nothing of its schema, validator and rules, nor do the nodes below it; every other check reads what the form submits, so that the form says what a server checking it says, and no issue is hidden; a read-only node is submitted and checked; none of the three shows `touched`, and `dirty` follows what is submitted ([ADR 0047](docs/adr/0047-what-the-form-submits.md)).
 - What a server answers a submission with is placed: `placeIssues(form, issues)`, a function of its own module, puts each issue on the deepest node its path names from the root in what the form submits, an item by its index among the items submitted or by the key its value holds, a node left out giving it to the nearest node submitted above it, in place of every issue a previous call put; it follows its node, holds `parsed` in error unless a warning, holds no validator back, and goes from the first time the node's issues are computed while what the node submits differs from what it submitted then, as Angular's `linkedSignal` clears submission errors, or at a reset of the node or of an ancestor ([ADR 0050](docs/adr/0050-what-the-server-answers.md)).
 
-**Condition for existing**: Angular Signal Forms is stable since Angular 22, and TanStack Form covers React. The added value of `@yaltaan/form` over these engines must be demonstrated by the vertical slice (see ROADMAP.md), then recorded by a decision record. If the answer is no, the product is `schema` + `rules` + bridges to the native engines, which remains a strong product and a much smaller one.
+**Condition for existing**: Angular Signal Forms is stable since Angular 22, and TanStack Form covers React. The pilot under Angular alone does not settle what `@yaltaan/form` adds over them: it is kept on trial, `@experimental`, until the same form written under React says whether one form for two frameworks takes fewer lines than the two native engines, at no more bytes (`node bench/pilot/cross-framework.ts`, [ADR 0053](docs/adr/0053-form-proven-on-a-second-framework.md)). If it does not, the form goes before the first major version, and the product is `schema` + `rules` + bridges to the native engines, which remains a strong product and a much smaller one.
 
 ### 7.12 Adapters
 

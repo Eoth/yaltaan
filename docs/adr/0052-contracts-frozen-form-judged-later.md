@@ -1,7 +1,7 @@
 # ADR 0052 — The cross-cutting contracts are frozen; the form is judged against the product it would leave
 
 - Date: 2026-12-17
-- Status: proposed
+- Status: accepted
 
 ## Context
 

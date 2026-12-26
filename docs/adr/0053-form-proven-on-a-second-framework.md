@@ -1,7 +1,7 @@
 # ADR 0053 — The form is kept on trial, and a second framework decides it before the rest of its lot
 
 - Date: 2026-12-22
-- Status: proposed
+- Status: accepted
 
 ## Context
 
