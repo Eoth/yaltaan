@@ -30,6 +30,8 @@ const CODE =
 const CONSTRUCTS: readonly (readonly [string, RegExp])[] = [
   ['HTML', /<[a-z!/?]/i],
   ['an HTML entity', /&#?[a-z0-9]+;/i],
+  // Its text shows only where the image does not.
+  ['an image', /!\[/],
   // All that follows the address, up to the end of the link. An address writes the parenthesis it holds `%28`, and has
   // no backslash: `\)` would not end it.
   ['the title of a link', /\]\((?![^\s()<\\]*\))/],
