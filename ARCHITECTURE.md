@@ -382,7 +382,7 @@ Each domain is described by its scope, its decisions, what it does not do, and i
 - Parsing of declared formats (`parsePlainDate('01/02/03', { format: 'dd/MM/yy', pivotYear: 1970 })` → `Result`). Without an explicit format, an ambiguous string produces the issue `temporal.ambiguous_format`, never a guess.
 - Boundary conversions `fromDate(date, { timeZone })` / `toDate(...)` that require an explicit time zone.
 - `startOf`/`endOf` (week with an explicit `firstDayOfWeek`, quarter…), business days with an injected holiday calendar (no data embedded).
-- `temporalCodec` in `@yaltaan/temporal/schema` builds reversible fields for all eight Temporal value classes from the schema functions the caller supplies (ADR 0106).
+- `temporalCodec` in `@yaltaan/temporal/schema` builds a codec for each of the eight Temporal value classes from the functions of `schema` the caller supplies (ADR 0106 and 0133).
 
 **Decisions**
 

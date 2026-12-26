@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as s from '@yaltaan/schema';
-import { assertType, declareAdversarial, type Equal, fc } from '@yaltaan/testing';
+import { assertType, type Callback, declareAdversarial, type Equal, fc } from '@yaltaan/testing';
 import { IMPLEMENTATIONS, testOnEach } from '@yaltaan/testing/temporal';
+import { Temporal as EveryCalendar } from 'temporal-polyfill/full/implementation';
 import { temporalCodec } from './schema.ts';
 
 const fields = [
@@ -29,6 +30,18 @@ function roundTrip<T>(schema: s.Codec<string, T>, value: T, wire: string, same: 
   assert.deepEqual(s.encode(schema, read.value), write);
 }
 
+/** The text of a zoned time that starts with its instant. */
+const utcOf = (z: Temporal.ZonedDateTime): string => `${z.toInstant().toJSON()}[${z.timeZoneId}][u-ca=${z.calendarId}]`;
+
+/** The time that a text tells, none when Temporal refuses it. */
+function tellsOf(T: typeof Temporal, text: string): Temporal.ZonedDateTime | undefined {
+  try {
+    return T.ZonedDateTime.from(text);
+  } catch {
+    return undefined;
+  }
+}
+
 testOnEach('the full range of instants and both clocks of an overlap keep their nanoseconds and zone', (T) => {
   const instant = temporalCodec('Instant', s);
   const zoned = temporalCodec('ZonedDateTime', s);
@@ -40,12 +53,11 @@ testOnEach('the full range of instants and both clocks of an overlap keep their 
       assert.deepEqual(s.decode(instant, text), { ok: false, error: [{ code: 'schema.refinement', path: [] }] });
     }
     const z = new T.ZonedDateTime(ns, zone, calendar);
-    roundTrip(
-      zoned,
-      z,
-      `${x.toJSON()}[${z.timeZoneId}][u-ca=${calendar}]`,
-      (y) => z.equals(y) && y.timeZoneId === z.timeZoneId,
-    );
+    // The clock of a zone can be past the range of Temporal, by hours, where the instant is within it.
+    const local = z.toString({ calendarName: 'always' });
+    const text = tellsOf(T, local) ? local : utcOf(z);
+    assert.ok(text === local || Math.abs(Number(ns)) > 8.6399e21);
+    roundTrip(zoned, z, text, (y) => z.equals(y) && y.timeZoneId === z.timeZoneId);
   }
   for (const n of [-limit, -1n, 0n, limit]) check(n, 'UTC', 'iso8601');
   for (const hour of ['00', '01'])
@@ -57,6 +69,82 @@ testOnEach('the full range of instants and both clocks of an overlap keep their 
       (ns, zone) => check(ns, zone, 'iso8601'),
     ),
   );
+});
+
+testOnEach('a time that its offset, rounded to a minute, would tell wrong is written from UTC', (T) => {
+  const zoned = temporalCodec('ZonedDateTime', s);
+  const written = { local: 0, utc: 0 };
+  // Four of the eighteen zones whose clock left an offset of seconds by less than its rounding, the last in 1952.
+  for (const zone of ['Africa/Ndjamena', 'America/Denver', 'Asia/Baghdad', 'Pacific/Niue', 'Europe/Paris']) {
+    let at: Temporal.ZonedDateTime | null = T.Instant.from('1800-01-01T00:00Z').toZonedDateTimeISO(zone);
+    while ((at = at.getTimeZoneTransition('next')) && at.year < 1980) {
+      for (const seconds of [-3600, -1800, -60, -20, -1, 0, 1, 20, 60, 1800, 3599]) {
+        const z = at.add({ seconds });
+        const local = z.toString({ calendarName: 'always' });
+        const told = tellsOf(T, local);
+        const isTold = told?.equals(z) === true;
+        written[isTold ? 'local' : 'utc'] += 1;
+        roundTrip(zoned, z, isTold ? local : utcOf(z), (y) => z.equals(y));
+        // One text a value: the one from UTC is refused where it is not needed, and the other one names another time.
+        const other = s.decode(zoned, isTold ? utcOf(z) : local);
+        assert.ok(isTold ? !other.ok : !other.ok || !z.equals(other.value));
+      }
+    }
+  }
+  assert.ok(Math.min(written.local, written.utc) > 0, JSON.stringify(written));
+});
+
+testOnEach('a zoned text that the rules of its zone no longer give is refused, and never told at another hour', (T) => {
+  const zoned = temporalCodec('ZonedDateTime', s);
+  // Winnipeg is at -06:00 on that day: the two other texts are what other rules of its clock would have written.
+  const texts = ['-06:00', '-05:00', '-07:00'].map(
+    (offset) => `2025-11-05T09:00:00${offset}[America/Winnipeg][u-ca=iso8601]`,
+  );
+  const answers = texts.map((text) => s.decode(zoned, text));
+  assert.deepEqual(
+    answers.map((answer) => (answer.ok ? answer.value.hour : answer.error[0]!.code)),
+    [9, 'schema.refinement', 'schema.refinement'],
+  );
+  // The text still has both: the hour on the clock, and the instant.
+  const kept = (offset: 'ignore' | 'use') => T.ZonedDateTime.from(texts[1]!, { offset }).toString();
+  assert.equal(kept('ignore'), '2025-11-05T09:00:00-06:00[America/Winnipeg]');
+  assert.equal(kept('use'), '2025-11-05T08:00:00-06:00[America/Winnipeg]');
+});
+
+test('every calendar that the platform names keeps its value in the five classes that carry one', () => {
+  const globals = globalThis as { Temporal?: typeof Temporal };
+  const held = globals.Temporal;
+  const native = IMPLEMENTATIONS.filter(([name]) => name === 'native').map(([, T]) => T);
+  for (const T of [EveryCalendar as typeof Temporal, ...native]) {
+    globals.Temporal = T;
+    const read: string[] = [];
+    for (const calendar of Intl.supportedValuesOf('calendar')) {
+      let day: Temporal.PlainDateTime;
+      try {
+        day = T.PlainDateTime.from('2024-02-29T23:59:59.000000001').withCalendar(calendar);
+      } catch {
+        // Named by Intl, and unknown to this Temporal.
+        continue;
+      }
+      read.push(calendar);
+      const [year, month, date] = [2024, 2, 29];
+      const check = <V>(codec: s.Codec<string, V>, value: V & { equals(other: V): boolean }) => {
+        const wire = s.encode(codec, value);
+        assert.ok(wire.ok && wire.value.endsWith(`[u-ca=${calendar}]`) === (calendar !== 'iso8601' || !plain(value)));
+        roundTrip(codec, value, wire.value, (other) => value.equals(other));
+      };
+      // These two leave out the calendar of the platform.
+      const plain = (value: unknown) => value instanceof T.PlainDate || value instanceof T.PlainDateTime;
+      check(temporalCodec('PlainDateTime', s), day);
+      check(temporalCodec('PlainDate', s), day.toPlainDate());
+      check(temporalCodec('ZonedDateTime', s), day.toZonedDateTime('Asia/Tokyo'));
+      check(temporalCodec('PlainYearMonth', s), new T.PlainYearMonth(year, month, calendar, date));
+      check(temporalCodec('PlainMonthDay', s), new T.PlainMonthDay(month, date, calendar, year));
+    }
+    assert.ok(read.length > 10 && read.includes('hebrew'), read.join());
+  }
+  if (held) globals.Temporal = held;
+  else delete globals.Temporal;
 });
 
 testOnEach('plain fields keep the calendar, signed year and subsecond digits of the native text', (T) => {
@@ -245,18 +333,14 @@ test('construction needs Temporal and a value class', () => {
     assert.throws(() => temporalCodec('Now', s), TypeError);
     // @ts-expect-error inherited names are not classes
     assert.throws(() => temporalCodec('constructor', s), TypeError);
-    let lookups = 0;
-    globals.Temporal = new Proxy(globals.Temporal, {
-      getOwnPropertyDescriptor(target, name) {
-        lookups++;
-        return Reflect.getOwnPropertyDescriptor(target, name);
-      },
-    });
-    for (const kind of [['PlainDate'], 'x'.repeat(15)]) {
-      // @ts-expect-error only bounded primitive names reach the class lookup
+    // A class of a later Temporal has no text here.
+    const later: object = Object.assign(Object.create(globals.Temporal) as object, { Interval: class {} });
+    globals.Temporal = later as typeof Temporal;
+    for (const kind of [['PlainDate'], 'x'.repeat(15), 'Interval', { toString: () => 'PlainDate' }, undefined]) {
+      // @ts-expect-error only the eight names are read
       assert.throws(() => temporalCodec(kind, s), TypeError);
-      assert.equal(lookups, 0);
     }
+    assert.ok(temporalCodec('PlainDate', s));
     delete globals.Temporal;
     assert.throws(() => temporalCodec('Instant', s), /temporal-polyfill/);
   } finally {
@@ -275,11 +359,44 @@ function checkInput(input: unknown): void {
   assert.ok(!s.encode(field, input).ok);
 }
 
+function checkBuilder(callback: Callback): void {
+  const globals = globalThis as { Temporal?: typeof Temporal };
+  globals.Temporal ??= IMPLEMENTATIONS[0]![1];
+  const failures: unknown[] = [];
+  const calling = <A extends unknown[], R>(build: (...args: A) => R): ((...args: A) => R) => {
+    return (...args) => {
+      try {
+        callback(args[0], 0, [...args]);
+      } catch (error) {
+        failures.push(error);
+        throw error;
+      }
+      return build(...args);
+    };
+  };
+  const { string, transform, refine, codec } = s;
+  let day;
+  try {
+    day = temporalCodec('PlainDate', {
+      string: calling(string),
+      transform: calling(transform),
+      refine: calling(refine),
+      codec: calling(codec),
+    } as unknown as typeof s);
+  } catch (error) {
+    // What a function supplied throws is thrown on as it is, and stops there.
+    assert.deepEqual(failures, [error]);
+    return;
+  }
+  assert.deepEqual(failures, []);
+  assert.ok(s.decode(day, '2024-02-29').ok);
+}
+
 declareAdversarial('@yaltaan/temporal/schema', 'temporalCodec', {
   boundary: checkInput,
   structures: checkInput,
   hostile: checkInput,
   unicode: checkInput,
-  callbacks: { na: 'the four schema constructors are fixed by the package' },
+  callbacks: checkBuilder,
   async: { na: 'the codec is synchronous' },
 });

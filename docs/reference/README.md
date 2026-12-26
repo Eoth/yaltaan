@@ -32,5 +32,5 @@ An export that runs (a function, a constant that can be called, a class) carries
 - [`@yaltaan/react`](react.md): 5 public export(s). Stable: [`@yaltaan/react`](react.md#yaltaanreact), [`@yaltaan/react/input`](react.md#yaltaanreactinput).
 - [`@yaltaan/rules`](rules.md): 30 public export(s). Stable: [`@yaltaan/rules`](rules.md#yaltaanrules).
 - [`@yaltaan/schema`](schema.md): 63 public export(s). Stable: [`@yaltaan/schema`](schema.md#yaltaanschema).
-- [`@yaltaan/temporal`](temporal.md): 33 public export(s). Stable: [`@yaltaan/temporal`](temporal.md#yaltaantemporal).
+- [`@yaltaan/temporal`](temporal.md): 33 public export(s). Stable: [`@yaltaan/temporal`](temporal.md#yaltaantemporal), [`@yaltaan/temporal/schema`](temporal.md#yaltaantemporalschema).
 - [`@yaltaan/vue`](vue.md): 1 public export(s). Stable: [`@yaltaan/vue`](vue.md#yaltaanvue).

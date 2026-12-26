@@ -1,7 +1,18 @@
 /// <reference lib="esnext.temporal" preserve="true" />
 import { temporal } from './shared.ts';
 
-type Kind = Exclude<keyof typeof Temporal, 'Now'>;
+// Named one by one: the types of an application may know a class that this version cannot write.
+const kinds = [
+  'Instant',
+  'ZonedDateTime',
+  'PlainDate',
+  'PlainTime',
+  'PlainDateTime',
+  'PlainYearMonth',
+  'PlainMonthDay',
+  'Duration',
+] as const;
+type Kind = (typeof kinds)[number];
 type Value = InstanceType<(typeof Temporal)[Kind]>;
 
 interface Builders<S, A, C> {
@@ -26,11 +37,12 @@ type Standard<S, V> = {
 };
 
 /**
- * A string field with the inverse and leaf markers of the supplied codec and the Temporal output selected by kind.
+ * What `temporalCodec` gives: the codec `C` of strings that the functions of `@yaltaan/schema` build, its output the
+ * Temporal value `V`.
  * @since 0.3
- * @experimental
+ * @stable
  */
-export type TemporalField<C, V extends Value> = {
+export type TemporalCodec<C, V extends Value> = {
   [K in keyof C]: K extends '~run'
     ? C[K] extends (...args: infer P) => unknown
       ? (...args: P) => V
@@ -72,9 +84,14 @@ function write(T: typeof Temporal, kind: Kind, value: unknown): string {
     }
     case 'ZonedDateTime': {
       const z = T.ZonedDateTime.prototype;
-      const zone = Reflect.get(z, 'timeZoneId', value);
-      const calendar = Reflect.get(z, 'calendarId', value);
-      return `${z.toInstant.call(value)}[${zone}][u-ca=${calendar}]`;
+      const text = z.toString.call(value, always);
+      try {
+        if (z.equals.call(T.ZonedDateTime.from(text), value as Temporal.ZonedDateTime)) return text;
+      } catch {
+        // No time of this zone has the offset written, or its clock is past the range of Temporal.
+      }
+      // An old offset has seconds, which the text rounds to a minute, enough to name another instant near a change.
+      return `${z.toInstant.call(value)}${text.slice(text.indexOf('['))}`;
     }
     case 'Instant':
     case 'PlainDate':
@@ -111,28 +128,25 @@ function read(T: typeof Temporal, kind: Kind, text: string): Value {
 }
 
 /**
- * A reversible Temporal field. Pass the string, transform, refine and codec functions of the schema package.
- * Reads only the exact strings it writes, up to 256 code units. Partial dates include the reference date, zoned
- * values use UTC with zone and calendar, and durations list their ten fields in constructor order (ADR 0106).
+ * A codec between a string and a Temporal value. Pass the `string`, `transform`, `refine` and `codec` of
+ * `@yaltaan/schema`. It reads only the exact strings that it writes, up to 256 code units: the text of Temporal, with
+ * the reference date of a partial date, the offset, zone and calendar of a zoned one, and the ten fields of a duration
+ * in constructor order (ADR 0106 and 0133). A zoned text that its zone no longer gives, its rules changed since, is
+ * refused as any other.
  * @pure
  * @sharing none
  * @complexity O(1) to build and to convert a bounded string, plus platform and schema costs
- * @throws TypeError for a missing Temporal or an unknown class, and whatever the supplied builders throw
+ * @throws TypeError without Temporal, or when `kind` is not the name of one of its eight value classes
+ * @throws what the functions supplied throw
  * @since 0.3
- * @experimental
+ * @stable
  */
 export function temporalCodec<K extends Kind, S, A, C>(
   kind: K,
   schema: Builders<S, A, C>,
-): TemporalField<C, InstanceType<(typeof Temporal)[K]>> {
+): TemporalCodec<C, InstanceType<(typeof Temporal)[K]>> {
   const T = temporal();
-  if (
-    typeof kind !== 'string' ||
-    kind.length > 'PlainYearMonth'.length ||
-    !Object.hasOwn(T, kind) ||
-    typeof T[kind] !== 'function'
-  )
-    throw new TypeError('unknown Temporal type');
+  if (!kinds.includes(kind)) throw new TypeError('unknown Temporal type');
   const parsed = schema.transform(schema.string({ maxLength: 256 }), (text) => {
     try {
       const value = read(T, kind, text as string);
@@ -143,7 +157,7 @@ export function temporalCodec<K extends Kind, S, A, C>(
     return undefined;
   });
   const checked = schema.refine(parsed, (value) => value !== undefined);
-  return schema.codec(checked, (value) => write(T, kind, value)) as TemporalField<
+  return schema.codec(checked, (value) => write(T, kind, value)) as TemporalCodec<
     C,
     InstanceType<(typeof Temporal)[K]>
   >;

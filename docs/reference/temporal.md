@@ -744,14 +744,14 @@ union(january, february) // one span, from January to the end of February
 
 ## `@yaltaan/temporal/schema`
 
-### `TemporalField`
+### `TemporalCodec`
 
 A type.
 
-A string field with the inverse and leaf markers of the supplied codec and the Temporal output selected by kind.
+What `temporalCodec` gives: the codec `C` of strings that the functions of `@yaltaan/schema` build, its output the Temporal value `V`.
 
 ```ts
-export type TemporalField<C, V extends Value> = {
+export type TemporalCodec<C, V extends Value> = {
     [K in keyof C]: K extends '~run' ? C[K] extends (...args: infer P) => unknown ? (...args: P) => V : never : K extends '~standard' ? Standard<C[K], V> : C[K];
 };
 ```
@@ -759,16 +759,16 @@ export type TemporalField<C, V extends Value> = {
 | Contract | Value |
 |---|---|
 | `@since` | 0.3 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `temporalCodec`
 
 A function.
 
-A reversible Temporal field. Pass the string, transform, refine and codec functions of the schema package. Reads only the exact strings it writes, up to 256 code units. Partial dates include the reference date, zoned values use UTC with zone and calendar, and durations list their ten fields in constructor order (ADR 0106).
+A codec between a string and a Temporal value. Pass the `string`, `transform`, `refine` and `codec` of `@yaltaan/schema`. It reads only the exact strings that it writes, up to 256 code units: the text of Temporal, with the reference date of a partial date, the offset, zone and calendar of a zoned one, and the ten fields of a duration in constructor order (ADR 0106 and 0133). A zoned text that its zone no longer gives, its rules changed since, is refused as any other.
 
 ```ts
-export declare function temporalCodec<K extends Kind, S, A, C>(kind: K, schema: Builders<S, A, C>): TemporalField<C, InstanceType<(typeof Temporal)[K]>>;
+export declare function temporalCodec<K extends Kind, S, A, C>(kind: K, schema: Builders<S, A, C>): TemporalCodec<C, InstanceType<(typeof Temporal)[K]>>;
 ```
 
 | Contract | Value |
@@ -776,6 +776,7 @@ export declare function temporalCodec<K extends Kind, S, A, C>(kind: K, schema: 
 | `@pure` | yes |
 | `@sharing` | none |
 | `@complexity` | O(1) to build and to convert a bounded string, plus platform and schema costs |
-| `@throws` | TypeError for a missing Temporal or an unknown class, and whatever the supplied builders throw |
+| `@throws` | TypeError without Temporal, or when `kind` is not the name of one of its eight value classes |
+| `@throws` | what the functions supplied throw |
 | `@since` | 0.3 |
-| `@experimental` | yes |
+| `@stable` | yes |

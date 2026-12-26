@@ -1,7 +1,7 @@
 # ADR 0106 — Keep the full Temporal value in a form
 
 - Date: 2026-12-26
-- Status: accepted
+- Status: accepted; the text of a `ZonedDateTime`, the list of classes and the name `TemporalField` are replaced by [ADR 0133](0133-promote-temporal-schema.md)
 
 ## Context
 

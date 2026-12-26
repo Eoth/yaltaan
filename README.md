@@ -4,7 +4,7 @@
 
 Yaltaan is a native-first TypeScript standard library for applications. Its value is not a long list of functions but one shared model — `Result`, `Issue`, `Path`, schemas that implement [Standard Schema](https://standardschema.dev), and reactive nodes — used the same way by every domain: an error from a schema, a date parser, a relational rule or a server has the same shape and the same `Path`, and one typed `Path` serves reading, writing, diffs, errors and form fields alike. It ships only what the platform lacks, has no third-party runtime dependency, and its contracts (mutation, complexity, errors, import cost) are written down, checked in CI and measured.
 
-**Status: pre-release. Every package has its first API, `@stable` as the [reference](docs/reference/README.md#packages) lists it, but for `@yaltaan/temporal/schema`, still `@experimental`; nothing is published yet.**
+**Status: pre-release. Every package has its first API, `@stable` as the [reference](docs/reference/README.md#packages) lists it; nothing is published yet.**
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/demo/registration-still.webp">
@@ -18,7 +18,7 @@ Dependencies flow one way and never back: `core ← temporal`, and `core ← sch
 | Package | Status | Purpose |
 |---|---|---|
 | [`@yaltaan/core`](packages/core/README.md) | stable, unpublished | The shared contracts (`Result`, `Issue`, `Path`, reactive nodes) and the data primitives the platform lacks: objects, collections, strings, numbers, deep equality, patches, async control and bounded caches. |
-| [`@yaltaan/temporal`](packages/temporal/README.md) | stable main entry, experimental `/schema`, unpublished | What Temporal does not provide: intervals, parsing of declared formats, `Date` conversions that require an explicit time zone, start and end of a unit, business days. Temporal itself comes from the platform or from a polyfill the application installs. |
+| [`@yaltaan/temporal`](packages/temporal/README.md) | stable, unpublished | What Temporal does not provide: intervals, parsing of declared formats, `Date` conversions that require an explicit time zone, start and end of a unit, business days. Temporal itself comes from the platform or from a polyfill the application installs. |
 | [`@yaltaan/schema`](packages/schema/README.md) | stable, unpublished | Schemas implementing Standard Schema v1, usable by any engine that reads it, with codecs that write back what they read. |
 | [`@yaltaan/rules`](packages/rules/README.md) | stable, unpublished | Declarative relational rules (required if, all or none, at least n of) that work in any form engine, with or without `@yaltaan/form`. |
 | [`@yaltaan/form`](packages/form/README.md) | stable, unpublished | A form model on reactive nodes: fields, groups and arrays that hold raw values, the parsed value, the issues and nearly every state derived from them, the rules of `@yaltaan/rules` checked again only once a value they read changes, and checks only the application can make, a server's answer for instance. Kept after the same supplier form, written for Angular and for React, took fewer lines and no more bytes than Angular Signal Forms and TanStack Form ([ADR 0102](docs/adr/0102-supplier-form-verdict.md)). |

@@ -42,15 +42,16 @@ An application that already has `@js-temporal/polyfill` can keep it: [what to se
 
 ## Saving a form
 
-Keep a Temporal value while editing and a string in storage. Install Temporal before building the field. Pass the four builders from your schema package so the main Temporal import stays independent.
+Keep a Temporal value while editing and a string in storage. Install Temporal before building the field. Pass the four functions of `@yaltaan/schema`, so that the main Temporal import stays independent of it.
 
 ```ts
 import 'temporal-polyfill/global';
 import { codec, decode, encode, object, refine, string, transform } from '@yaltaan/schema';
-import type { Codec } from '@yaltaan/schema';
-import { temporalCodec, type TemporalField } from '@yaltaan/temporal/schema';
+import type { Codec, Leaf } from '@yaltaan/schema';
+import { temporalCodec, type TemporalCodec } from '@yaltaan/temporal/schema';
 
-const day: TemporalField<Codec, Temporal.PlainDate> = temporalCodec('PlainDate', { string, transform, refine, codec });
+type Day = TemporalCodec<Codec<string, string> & Leaf<string, string>, Temporal.PlainDate>;
+const day: Day = temporalCodec('PlainDate', { string, transform, refine, codec });
 const booking = object({ arrival: day });
 const read = decode(booking, { arrival: '2024-02-29' });
 
@@ -62,9 +63,11 @@ if (read.ok) {
 decode(booking, { arrival: '2023-02-29' }).ok; // → false
 ```
 
-Use the class name as the first argument. For `PlainDate`, `PlainTime`, `PlainDateTime` and `Instant`, the string is the one Temporal writes as JSON. For `PlainYearMonth` and `PlainMonthDay`, it includes the full reference date and calendar. A `ZonedDateTime` keeps the UTC instant, zone and calendar, even when the clock shows the same time twice. A `Duration` keeps all ten numbers in constructor order, separated by commas. For example, the millisecond field can hold 1,000 without carrying a second.
+TypeScript infers the type of `day`; the one written here is for a declaration that must name it. Use the class name as the first argument. For `PlainDate`, `PlainTime`, `PlainDateTime` and `Instant`, the string is the one Temporal writes as JSON. For `PlainYearMonth` and `PlainMonthDay`, it includes the full reference date and calendar. A `ZonedDateTime` keeps the hour on its clock with the offset, the zone and the calendar, `2025-11-05T09:00:00-06:00[America/Winnipeg][u-ca=iso8601]`, even when the clock shows the same time twice. A `Duration` keeps all ten numbers in constructor order, separated by commas. For example, the millisecond field can hold 1,000 without carrying a second.
 
-Use the same Temporal implementation, calendars and zone data on both sides. A field accepts exactly the strings it writes, up to 256 UTF-16 code units. On a read, a wrong type gives `schema.invalid_type`, a longer string gives `schema.too_long`, and another spelling or an invalid value gives `schema.refinement` at the field. Writing a value of the wrong class gives `schema.unreadable`. To read a date someone typed, use a [declared format](#reading-a-date).
+Zones change their rules. A saved time that its zone no longer gives, because the offset is another one since, is refused as an invalid value is: the text has both the hour and the instant, and your application says which one to keep. `Temporal.ZonedDateTime.from(text, { offset: 'ignore' })` keeps the hour on the clock, `{ offset: 'use' }` the instant. [`examples/recipes/keep-appointment.ts`](../../../examples/recipes/keep-appointment.ts) does it for an appointment.
+
+Use the same Temporal implementation and the same calendars on both sides. The codec accepts exactly the strings it writes, up to 256 UTF-16 code units. On a read, a wrong type gives `schema.invalid_type`, a longer string gives `schema.too_long`, and another spelling or an invalid value gives `schema.refinement` at the field. Writing a value of the wrong class gives `schema.unreadable`. To read a date someone typed, use a [declared format](#reading-a-date).
 
 ## Intervals
 
@@ -273,5 +276,6 @@ Two dates typed in a form, each issue on its own field, a room that may already 
 - Time zones, daylight saving, calendars: Temporal does them.
 - Formatting: `Intl.DateTimeFormat` does it, and its output follows a locale, not a pattern.
 - Other time zones than the platform's data: a difference in time zone data is a difference in the answer.
+- Reading other texts than its own into a field: `temporalCodec` refuses `12:30`, `PT1H` or the JSON of a `Date`. It says that a text is not the one it writes, not why.
 
 Moving from dayjs, with what each one answers: [the comparison](../../comparisons/dayjs.md) and [what each costs](../../comparisons/dayjs-measures.md). Every function: [the reference](../../reference/temporal.md); every issue: [the codes](../../issue-codes/temporal.md).

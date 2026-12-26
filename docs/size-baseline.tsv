@@ -90,6 +90,8 @@ yaltaan/schema-login	esbuild	3616	1666	1491	de40be987d9e1488
 yaltaan/schema-login	rollup	3141	1483	1332	39d8b004f821ddf2
 yaltaan/schema-package	esbuild	27924	9433	8548	d5b804a7846f8c8d
 yaltaan/schema-package	rollup	28339	9491	8613	984bc4a94d1cb482
+yaltaan/temporal-codec	esbuild	1777	787	701	4d63ac12419ea21b
+yaltaan/temporal-codec	rollup	1795	792	686	2fbe27b9816c321c
 yaltaan/temporal-layer	esbuild	3615	1672	1518	fa29d5fa940481ed
 yaltaan/temporal-layer	rollup	3639	1676	1526	91604e25c8665da7
 yaltaan/temporal-package	esbuild	8183	3217	2966	87cfa1d8d8fa17cc

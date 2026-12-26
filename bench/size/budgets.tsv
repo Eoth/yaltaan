@@ -22,6 +22,7 @@ yaltaan/core-reactive	1020	references/preact-signals
 yaltaan/core-string	1500	references/es-toolkit-string
 yaltaan/schema-login	1500	references/valibot-login
 yaltaan/schema-package	8700	hypothesis
+yaltaan/temporal-codec	750	references/temporal-polyfill
 yaltaan/temporal-layer	1790	references/temporal-polyfill
 yaltaan/temporal-package	3000	references/temporal-polyfill
 # ADR 0128 keeps bounded issue reads, the fast merge of composed checks and full argument errors.
