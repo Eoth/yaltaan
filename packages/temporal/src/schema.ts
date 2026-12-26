@@ -79,7 +79,8 @@ function write(T: typeof Temporal, kind: Kind, value: unknown): string {
     case 'PlainDate':
     case 'PlainTime':
     case 'PlainDateTime':
-      return prototype.toJSON.call(value);
+      // The same text as toJSON, which leaves out the calendar of a PlainDateTime in Bun 1.5.0.
+      return prototype.toString.call(value);
   }
 }
 

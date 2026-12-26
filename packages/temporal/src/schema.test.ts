@@ -59,7 +59,7 @@ testOnEach('the full range of instants and both clocks of an overlap keep their 
   );
 });
 
-testOnEach('plain fields keep the calendar, signed year and subsecond digits of the native JSON text', (T) => {
+testOnEach('plain fields keep the calendar, signed year and subsecond digits of the native text', (T) => {
   const date = temporalCodec('PlainDate', s);
   const time = temporalCodec('PlainTime', s);
   const wall = temporalCodec('PlainDateTime', s);
@@ -71,9 +71,9 @@ testOnEach('plain fields keep the calendar, signed year and subsecond digits of 
         const dt = T.Instant.fromEpochNanoseconds(ns).toZonedDateTimeISO('UTC').toPlainDateTime().withCalendar(cal);
         const d = dt.toPlainDate();
         const t = dt.toPlainTime();
-        roundTrip(wall, dt, dt.toJSON(), (y) => dt.equals(y));
-        roundTrip(date, d, d.toJSON(), (y) => d.equals(y));
-        roundTrip(time, t, t.toJSON(), (y) => t.equals(y));
+        roundTrip(wall, dt, dt.toString(), (y) => dt.equals(y));
+        roundTrip(date, d, d.toString(), (y) => d.equals(y));
+        roundTrip(time, t, t.toString(), (y) => t.equals(y));
       },
     ),
   );
