@@ -12,7 +12,7 @@ A row is never deleted: a removed code keeps its row, with the version that remo
 | `path.not_textual` | `index` | The segment at `index` has no text form: a symbol, a `{ key }` segment, a number that is no index. | 0.1 | |
 | `path.forbidden_segment` | `index`, `segment` | The segment at `index` is `__proto__`, `constructor` or `prototype`, refused for a write. | 0.1 | |
 | `path.missing` | `index` | The value holds nothing at the segment at `index` of the path: a field absent, an index at or past the end or on a hole, no element with that key. | 0.1 | |
-| `path.not_traversable` | `index` | The value at the segment at `index` cannot be walked by it: a primitive, a `Map`, a class instance, a number on a record, a string on an array. | 0.1 | |
+| `path.not_traversable` | `index` | The value at the segment at `index` cannot be walked by it: a primitive, a `Map`, a class instance, a number on a record, a string on an array; or, in a patch, a `move` elsewhere than in an array. | 0.1 | |
 | `issue.external` | `message` | An issue read from another Standard Schema validator; `message` is its message, `cause` the foreign issue. | 0.1 | |
 | `collection.duplicate_key` | `first` | Two elements of a collection have the same key: the issue's path gives the position of the second, `first` that of the first. | 0.1 | |
 | `number.syntax` | `index` | The text of a number breaks the grammar at code unit `index`, the first one that no number has there; the length of a text that stops too soon. | 0.1 | |
@@ -20,5 +20,5 @@ A row is never deleted: a removed code keeps its row, with the version that remo
 | `number.out_of_range` | | The value is beyond the largest finite number, or not zero and nearer to zero than the smallest. | 0.1 | |
 | `number.inexact` | `digits` | The value has `digits` significant digits, more than the nearest number keeps. | 0.1 | |
 | `number.not_integer` | | An integer was required: the number has a fraction, or is `NaN` or infinite. | 0.1 | |
-| `diff.conflict` | `index`, `operation` | The value is not the one the operation `operation` of a patch expects at the segment at `index` of its path: the place an `add` takes is held. | 0.1 | |
+| `diff.conflict` | `index`, `operation` | The value is not the one the operation `operation` of a patch expects at the segment at `index` of its path: the place an `add` takes is held, several elements have the key, or the array is too short for the index asked. | 0.1 | |
 | `diff.malformed` | | A patch is no patch; the issue's path is the place in it of what is wrong. | 0.1 | |

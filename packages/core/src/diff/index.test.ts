@@ -7,6 +7,7 @@ import { isDeepStrictEqual } from 'node:util';
 import {
   assertCovers,
   assertType,
+  CallbackError,
   DEEP,
   declareAdversarial,
   fc,
@@ -170,7 +171,8 @@ test('law: each operation is needed, and none is under another one', () => {
       const patch = diff(a, b, STRICT);
       patch.forEach(({ path }, left) => {
         const others = patch.filter((_, index) => index !== left);
-        assert.ok(!equal(applied(others, a), b, STRICT));
+        const result = apply(others, a);
+        assert.ok(!result.ok || !equal(result.value, b, STRICT));
         assert.ok(!others.some((other) => startsWith(other.path, path)));
       });
     }),
@@ -188,7 +190,10 @@ test('law: what no operation goes through keeps its reference, and the operation
           assert.ok(Object.is(after.get(path.map(String).join('/')), held));
         }
       }
-      assert.ok(isDeepStrictEqual(applied(patch.toReversed(), a), result));
+      // In an array, an operation moves the elements after its own.
+      if (patch.every(({ path }) => path.every((segment) => typeof segment !== 'number'))) {
+        assert.ok(isDeepStrictEqual(applied(patch.toReversed(), a), result));
+      }
       assert.ok(patch.length > 0 || Object.is(result, a));
     }),
   );
@@ -220,14 +225,14 @@ function model(patch: Patch, value: unknown): { value: unknown } | { failed: num
     if (operation.op === 'remove') {
       delete parent[last];
     } else {
-      parent[last] = structuredClone(operation.value);
+      parent[last] = structuredClone((operation as { value: unknown }).value);
     }
   }
   return { value: root['value'] };
 }
 
 const draws = fc.record({
-  op: fc.constantFrom<Operation['op']>('add', 'remove', 'replace'),
+  op: fc.constantFrom('add', 'remove', 'replace'),
   value: json,
   place: fc.nat(),
   // What the path takes besides the place: a field to add to it, most often.
@@ -282,7 +287,7 @@ test('a patch names each field that changes, and takes whole what is no record',
   assert.deepEqual(diff(before, after), [
     { op: 'replace', path: ['role', 'admin'], value: false },
     { op: 'replace', path: ['role', 'since'], value: after.role.since },
-    { op: 'replace', path: ['tags'], value: ['b'] },
+    { op: 'replace', path: ['tags', 0], value: 'b' },
     { op: 'remove', path: ['note'] },
     { op: 'remove', path: ['old'] },
     { op: 'add', path: ['fresh'], value: 2 },
@@ -441,7 +446,7 @@ test('table: what each operation does at a place held, missing, or that cannot b
     ).map(([path, ...issue]): [Path, unknown, unknown, unknown] => [path as Path, issue, issue, issue]),
   ];
   for (const [path, add, remove, replace] of rows) {
-    assert.deepEqual(answer({ op: 'add', path, value: 9 }, value), add, `add ${String(path)}`);
+    assert.deepEqual(answer({ op: 'add', path, value: 9, at: 0 }, value), add, `add ${String(path)}`);
     assert.deepEqual(answer({ op: 'remove', path }, value), remove, `remove ${String(path)}`);
     assert.deepEqual(answer({ op: 'replace', path, value: 9 }, value), replace, `replace ${String(path)}`);
   }
@@ -519,7 +524,7 @@ test('types: a patch is data, and what is applied keeps the type of the value', 
   const result = apply(diff({ a: 1 }, { a: 2 }), { a: 1 });
   assertType<Equal<typeof result, Result<{ a: number }, PatchIssue>>>();
   assertType<Equal<ReturnType<typeof diff>, readonly Operation[]>>();
-  assertType<Equal<keyof DiffOptions, 'equality' | 'symbols'>>();
+  assertType<Equal<keyof DiffOptions, 'equality' | 'keyOf' | 'symbols'>>();
   // @ts-expect-error the patch comes first
   apply({ a: 1 }, []);
   // @ts-expect-error an operation that adds has a value
@@ -558,7 +563,19 @@ declareAdversarial(SUBPATH, 'diff', {
       assert.deepEqual(patch, [{ op: 'replace', path: [text], value: 2 }]);
     }
   },
-  callbacks: { na: 'diff takes no callback' },
+  callbacks: (keyOf) => {
+    const [a, b] = [[{ id: 1 }, { id: 2 }], [{ id: 2 }]];
+    let patch: Patch;
+    try {
+      patch = diff(a, b, { keyOf });
+    } catch (error) {
+      // Only what the callback throws comes out.
+      assert.ok(error instanceof CallbackError || typeof error === 'string', String(error));
+      return;
+    }
+    const result = apply(patch, a, { keyOf });
+    assert.ok(!result.ok || Array.isArray(result.value));
+  },
   async: { na: 'diff is synchronous' },
 });
 
@@ -587,6 +604,13 @@ declareAdversarial(SUBPATH, 'apply', {
     const result = apply([{ op: 'add', path: [text], value: 1 }], {});
     assert.equal(result.ok, !REFUSED.includes(text));
   },
-  callbacks: { na: 'apply takes no callback' },
+  callbacks: (keyOf) => {
+    try {
+      const result = apply([{ op: 'move', path: [{ key: true }], to: 0 }], [{ id: 1 }, { id: 2 }], { keyOf });
+      assert.ok(!result.ok || result.value.length === 2);
+    } catch (error) {
+      assert.ok(error instanceof CallbackError || typeof error === 'string', String(error));
+    }
+  },
   async: { na: 'apply is synchronous' },
 });

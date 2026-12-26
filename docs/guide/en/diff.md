@@ -37,18 +37,19 @@ flowchart LR
 
 ## What is compared, and how
 
-Two objects are compared field by field. Whatever else differs is replaced whole: an array, a date, a `Map`, a class instance, an object by an array. [`equal`](equal.md) says what differs, with the same options `equality` and `symbols`, so a patch is empty exactly when `equal` says the two values are.
+Two objects are compared field by field, two arrays element by element. Whatever else differs is replaced whole: a date, a `Map`, a class instance, an object by an array. [`equal`](equal.md) says what differs, with the same options `equality` and `symbols`, so a patch is empty exactly when `equal` says the two values are.
 
 | Case | What `diff` does |
 |---|---|
 | A field that holds `undefined`, against no field | They differ: `remove` or `add`. |
 | A value that contains itself | A `TypeError`, as `JSON.stringify` throws. |
 | An object with a field named `__proto__`, `constructor` or `prototype` | Replaced whole: no path writes to these names. |
+| An array with a hole | Replaced whole. |
 | Beyond 64 levels | Replaced whole, so that no path is longer than those `parsePath` reads. |
 
 ## A patch from outside
 
-A patch that a browser sends is input like any other. `apply` never trusts it: an operation that is none, a place that does not exist, a path through `__proto__` give an issue that names the operation and the segment, never an exception nor half of the changes.
+A patch that a browser sends is input like any other. `apply` never trusts it: an operation that is none, a place that does not exist, an index of a billion, a path through `__proto__` give an issue that names the operation and the segment, never an exception nor half of the changes.
 
 ```ts
 import { apply, type Patch } from '@yaltaan/core/diff';
@@ -63,6 +64,26 @@ refused.ok ? '' : refused.error.code; // → 'path.forbidden_segment'
 
 The patch may still ask for what the user has no right to change, and give a field another type. Check who may write each path, bound the number of the operations, and read the result with a [schema](schema.md) before you store it.
 
+## Lists: by index, or by key
+
+Without a key, elements are compared by index. The ones both lists end with, the same texts or numbers or the very same objects, are set aside first: one element put in the middle of a list that shares the others is one operation. A list in another order is a change at every index. With `keyOf`, rows are matched by their key: one that changes place is moved, one that changes inside is changed there, whatever its index has become.
+
+```ts
+import { apply, diff } from '@yaltaan/core/diff';
+
+const before = [{ id: 'a', qty: 1 }, { id: 'b', qty: 2 }, { id: 'c', qty: 3 }];
+const after = [{ id: 'c', qty: 3 }, { id: 'a', qty: 5 }, { id: 'd', qty: 1 }];
+const keyOf = (row: unknown) => (row as { id: string }).id;
+const patch = diff(before, after, { keyOf });
+patch; // → [{ op: 'replace', path: [{ key: 'a' }, 'qty'], value: 5 }, { op: 'remove', path: [{ key: 'b' }] }, { op: 'move', path: [{ key: 'c' }], to: 0 }, { op: 'add', path: [{ key: 'd' }], value: { id: 'd', qty: 1 }, at: 2 }]
+apply(patch, before, { keyOf }); // → { ok: true, value: after }
+```
+
+- `apply` needs the same `keyOf`, the one [`get` and `set`](access.md) take.
+- As few rows as possible are moved. The patch then applies to another copy of the list, whose rows have moved meanwhile.
+- A list where a row has no key, or two rows the same, is compared by index: `keyOf` is asked about every list of the value, and answers `undefined` for the elements that have no key.
+- The issue `diff.conflict` says that a key is there already, that two rows have it, or that the list is too short for the index asked.
+
 ## What it costs
 
-`diff` and `apply` together weigh about 2.5 kB minified and compressed with brotli, the deep equality included. `diff` reads each value once. `apply` copies each object on its way once, however many fields change.
+`diff` and `apply` together weigh about 4 kB minified and compressed with brotli, the deep equality included. `diff` reads each value once; with `keyOf` it adds a sort's worth of work. `apply` copies each object and list on its way once, however many fields change; an operation that puts an element into a list, takes one out or moves one shifts those after it, as `splice` does.

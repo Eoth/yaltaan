@@ -37,18 +37,19 @@ flowchart LR
 
 ## Ce qui est comparé, et comment
 
-Deux objets sont comparés champ par champ. Tout le reste, s'il diffère, est remplacé en entier : un tableau, une date, une `Map`, une instance de classe, un objet par un tableau. C'est [`equal`](equal.md) qui dit ce qui diffère, avec les mêmes options `equality` et `symbols` : un patch est donc vide exactement quand `equal` dit que les deux valeurs sont égales.
+Deux objets sont comparés champ par champ, deux tableaux élément par élément. Tout le reste, s'il diffère, est remplacé en entier : une date, une `Map`, une instance de classe, un objet par un tableau. C'est [`equal`](equal.md) qui dit ce qui diffère, avec les mêmes options `equality` et `symbols` : un patch est donc vide exactement quand `equal` dit que les deux valeurs sont égales.
 
 | Cas | Ce que fait `diff` |
 |---|---|
 | Un champ qui contient `undefined`, face à un champ absent | Ils diffèrent : `remove` ou `add`. |
 | Une valeur qui se contient elle-même | Une `TypeError`, comme `JSON.stringify`. |
 | Un objet qui a un champ `__proto__`, `constructor` ou `prototype` | Remplacé en entier : aucun chemin n'écrit à ces noms. |
+| Un tableau à trou | Remplacé en entier. |
 | Au-delà de 64 niveaux | Remplacé en entier, pour qu'aucun chemin ne soit plus long que ceux que lit `parsePath`. |
 
 ## Un patch venu de l'extérieur
 
-Un patch qu'un navigateur envoie est une entrée comme une autre. `apply` ne lui fait jamais confiance : une opération qui n'en est pas une, une place qui n'existe pas, un chemin qui passe par `__proto__` donnent une issue qui nomme l'opération et le segment, jamais une exception ni la moitié des changements.
+Un patch qu'un navigateur envoie est une entrée comme une autre. `apply` ne lui fait jamais confiance : une opération qui n'en est pas une, une place qui n'existe pas, un index d'un milliard, un chemin qui passe par `__proto__` donnent une issue qui nomme l'opération et le segment, jamais une exception ni la moitié des changements.
 
 ```ts
 import { apply, type Patch } from '@yaltaan/core/diff';
@@ -63,6 +64,26 @@ refused.ok ? '' : refused.error.code; // → 'path.forbidden_segment'
 
 Le patch peut quand même demander ce que l'utilisateur n'a pas le droit de changer, ou donner un autre type à un champ. Vérifiez qui peut écrire à chaque chemin, bornez le nombre d'opérations, et lisez le résultat avec un [schéma](schema.md) avant de le stocker.
 
+## Les listes : par index, ou par clé
+
+Sans clé, les éléments sont comparés par index. Ceux par lesquels les deux listes finissent, mêmes textes, mêmes nombres ou objets qui sont le même objet, sont d'abord mis de côté : un élément inséré au milieu d'une liste qui partage les autres est une seule opération. Une liste dans un autre ordre est un changement à chaque index. Avec `keyOf`, les lignes sont appariées par leur clé : celle qui change de place est déplacée, celle qui change à l'intérieur est changée là, quel que soit son nouvel index.
+
+```ts
+import { apply, diff } from '@yaltaan/core/diff';
+
+const before = [{ id: 'a', qty: 1 }, { id: 'b', qty: 2 }, { id: 'c', qty: 3 }];
+const after = [{ id: 'c', qty: 3 }, { id: 'a', qty: 5 }, { id: 'd', qty: 1 }];
+const keyOf = (row: unknown) => (row as { id: string }).id;
+const patch = diff(before, after, { keyOf });
+patch; // → [{ op: 'replace', path: [{ key: 'a' }, 'qty'], value: 5 }, { op: 'remove', path: [{ key: 'b' }] }, { op: 'move', path: [{ key: 'c' }], to: 0 }, { op: 'add', path: [{ key: 'd' }], value: { id: 'd', qty: 1 }, at: 2 }]
+apply(patch, before, { keyOf }); // → { ok: true, value: after }
+```
+
+- `apply` a besoin du même `keyOf`, celui que prennent [`get` et `set`](access.md).
+- Aussi peu de lignes que possible sont déplacées. Le patch s'applique alors à une autre copie de la liste, dont les lignes ont bougé entre-temps.
+- Une liste où une ligne n'a pas de clé, ou dont deux lignes ont la même, est comparée par index : `keyOf` est interrogée pour chaque liste de la valeur, et répond `undefined` pour les éléments sans clé.
+- L'issue `diff.conflict` dit qu'une clé est déjà là, que deux lignes l'ont, ou que la liste est trop courte pour l'index demandé.
+
 ## Ce que ça coûte
 
-`diff` et `apply` pèsent ensemble environ 2,5 ko minifiés et compressés en brotli, égalité profonde comprise. `diff` lit chaque valeur une fois. `apply` copie une seule fois chaque objet sur son passage, quel que soit le nombre de champs qui changent.
+`diff` et `apply` pèsent ensemble environ 4 ko minifiés et compressés en brotli, égalité profonde comprise. `diff` lit chaque valeur une fois ; avec `keyOf`, il y ajoute le travail d'un tri. `apply` copie une seule fois chaque objet et chaque liste sur son passage, quel que soit le nombre de champs qui changent ; une opération qui met un élément dans une liste, en enlève un ou en déplace un décale ceux qui suivent, comme `splice`.

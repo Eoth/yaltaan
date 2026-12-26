@@ -1,20 +1,23 @@
 // The format of a patch, ARCHITECTURE.md §7.5 and ADR 0074: a list of operations, each on the place that a `Path`
 // designates, read one after the other. It is plain data, JSON where its values are: it is stored, sent and read back,
 // so that what reads one never takes it at its word.
-import type { Path } from '../path/index.ts';
+import type { KeySegment, Path } from '../path/index.ts';
 
 /**
  * One change of a patch, at the place `path` designates once the operations before it are done.
- * - `add`: `value` takes a place that nothing holds, a field.
- * - `remove`: the place no longer is.
+ * - `add`: `value` takes a place that nothing holds: a new field, or an index of an array, the elements from there on
+ *   moving up by one. An element named by its key goes to the index `at`.
+ * - `remove`: the place no longer is; the elements after it move down by one.
  * - `replace`: `value` takes the place of what is there; an empty path is the whole value.
+ * - `move`: the element of an array goes to the index `to` of the same array, counted once it has left its own.
  * @since 0.1
  * @experimental
  */
 export type Operation =
-  | { readonly op: 'add'; readonly path: Path; readonly value: unknown }
+  | { readonly op: 'add'; readonly path: Path; readonly value: unknown; readonly at?: number }
   | { readonly op: 'remove'; readonly path: Path }
-  | { readonly op: 'replace'; readonly path: Path; readonly value: unknown };
+  | { readonly op: 'replace'; readonly path: Path; readonly value: unknown }
+  | { readonly op: 'move'; readonly path: Path; readonly to: number };
 
 /**
  * What changes a value into another: operations done in their order.
@@ -26,10 +29,12 @@ export type Patch = readonly Operation[];
 /**
  * Why a patch cannot be applied to a value. `operation` is the position of the operation that fails, `path` its path,
  * and `index` the segment where it stopped.
- * - `path.missing`: the value holds nothing there to enter, remove or replace; the whole value cannot be removed.
- * - `path.not_traversable`: what is there cannot be entered by that segment.
+ * - `path.missing`: the value holds nothing there to enter, remove, replace or move, or the index to add at is past
+ *   the end; the whole value cannot be removed.
+ * - `path.not_traversable`: what is there cannot be entered by that segment, or has no order to move something in.
  * - `path.forbidden_segment`: the segment is `__proto__`, `constructor` or `prototype`.
- * - `diff.conflict`: the place an `add` takes is held already.
+ * - `diff.conflict`: the value is not the one the operation expects: the place an `add` takes is held already, several
+ *   elements have the key, or the array is too short for the index asked.
  * - `diff.malformed`: the patch is no patch; `path` is then the place, in the patch, of what is wrong.
  * @since 0.1
  * @experimental
@@ -47,17 +52,28 @@ export type PatchIssue =
     }
   | { readonly code: 'diff.malformed'; readonly path: Path };
 
+export const isKeySegment = (segment: unknown): segment is KeySegment =>
+  typeof segment === 'object' && segment !== null;
+
+export const isIndex = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
+
 /** Where an operation read from outside is no operation: the field at fault, nothing named for the whole of it. */
 export function faultOf(operation: unknown): readonly string[] | undefined {
   if (typeof operation !== 'object' || operation === null) {
     return [];
   }
-  const { op, path } = operation as Readonly<Record<string, unknown>>;
-  if (op !== 'add' && op !== 'remove' && op !== 'replace') {
+  const { op, path, at, to } = operation as Readonly<Record<string, unknown>>;
+  if (op !== 'add' && op !== 'remove' && op !== 'replace' && op !== 'move') {
     return ['op'];
   }
   if (!Array.isArray(path)) {
     return ['path'];
   }
-  return op !== 'remove' && !('value' in operation) ? ['value'] : undefined;
+  if ((op === 'add' || op === 'replace') && !('value' in operation)) {
+    return ['value'];
+  }
+  if (op === 'add' && isKeySegment(path[path.length - 1]) && !isIndex(at)) {
+    return ['at'];
+  }
+  return op === 'move' && !isIndex(to) ? ['to'] : undefined;
 }

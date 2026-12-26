@@ -320,10 +320,10 @@ Each domain is described by its scope, its decisions, what it does not do, and i
 - Configurable deep `equal`: SameValueZero or `Object.is`; the supported special types are listed (`Map`, `Set`, `Date`, typed arrays, Temporal objects through their `equals`, and the native types whose content can be read at once, [ADR 0068](docs/adr/0068-native-objects-compared-by-what-they-hold.md)); cycles are detected.
 - `equal` compares only the fields a `pick` mask names, or all but those an `omit` mask names, with the masks of §7.1; its memory of compared pairs is kept per mask.
 - The patch format uses `Path` (no JSON Pointer internally). Conversion to and from RFC 6902 is provided at the boundary.
-- A patch is a list of `add`, `remove` and `replace`, done one after the other; `add` refuses a place that is held ([ADR 0074](docs/adr/0074-a-patch-of-path-operations.md)). Its paths have 64 segments at most.
+- A patch is a list of `add`, `remove`, `replace` and `move`, done one after the other; `add` refuses a place that is held ([ADR 0074](docs/adr/0074-a-patch-of-path-operations.md)). Its paths have 64 segments at most.
 - `diff` and `equal` say the same of the same values: what `equal` does not walk is replaced whole.
 - `apply` reads a patch as an input from outside: what it asks that the value cannot give is an issue.
-- Array diff by index or by key (a key function), producing `move` operations.
+- Array diff by index or by key (a key function), producing `move` operations, as few as can be, inside one array ([ADR 0075](docs/adr/0075-arrays-by-key-and-moves.md)).
 - Invertible patches are opt-in (`reversible: true` records the old values).
 - `diff` rejects cycles explicitly.
 

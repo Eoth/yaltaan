@@ -1,27 +1,39 @@
 // A patch done on a value. The patch may come from anywhere: each operation is read before it is done, and what it asks
 // that the value cannot give is an issue, never an exception, a prototype written or an array of the size it names.
+//
+// Support table:
+//   records (prototype Object.prototype or null)  walked by string and symbol segments, as `get` and `set` do
+//   arrays (prototype Array.prototype)             by number segments, and by `{ key }` ones where `keyOf` is given;
+//                                                  the holes of a copy stay holes
+//   anything else                                  not walked; replaced whole
+import type { AccessOptions } from '../object/index.ts';
 import { err, ok, type Result } from '../result/index.ts';
 import { Draft } from './draft.ts';
+import { checkKeyOf } from './list.ts';
 import { faultOf, type Operation, type Patch, type PatchIssue } from './patch.ts';
 
 /**
- * A copy of `value` changed by the operations of `patch`, in their order; the records on their paths are copied, and
- * everything else is shared, with `value` or with the patch. An operation that the value cannot take makes the whole an
- * issue, which says which one. The patch may come from outside: it is read, not trusted, whatever its type says, and
- * what comes out may have lost the shape of `T`: check it by a schema.
+ * A copy of `value` changed by the operations of `patch`, in their order; the records and the arrays on their paths are
+ * copied, and everything else is shared, with `value` or with the patch. An operation that the value cannot take makes
+ * the whole an issue, which says which one. The patch may come from outside: it is read, not trusted, whatever its type
+ * says, and what comes out may have lost the shape of `T`: check it by a schema.
  * @pure
  * @sharing structural
- * @complexity O(s + w) (s = operations and segments of their paths, w = fields of the records on these paths)
- * @throws what a getter or a Proxy trap throws, unchanged
+ * @complexity O(s + w) (s = operations and segments of their paths, w = fields and elements of the records and the
+ *   arrays on these paths), O(s × w) where the operations put in, take out or move elements of an array
+ * @throws TypeError when `keyOf` is not a function
+ * @throws what a getter, a Proxy trap or `keyOf` throws, unchanged; `keyOf` never gets `null` nor `undefined`
  * @since 0.1
  * @experimental
  * @example apply([{ op: 'replace', path: ['age'], value: 37 }], { age: 36 }) // { ok: true, value: { age: 37 } }
  */
-export function apply<T>(patch: Patch, value: T): Result<T, PatchIssue> {
+export function apply<T>(patch: Patch, value: T, options: AccessOptions = {}): Result<T, PatchIssue> {
+  const { keyOf } = options;
+  checkKeyOf(keyOf);
   if (!Array.isArray(patch)) {
     return err({ code: 'diff.malformed', path: [] });
   }
-  const draft = new Draft(value);
+  const draft = new Draft(value, keyOf);
   for (const [index, operation] of patch.entries() as Iterable<[number, Operation]>) {
     const fault = faultOf(operation);
     if (fault !== undefined) {
@@ -32,5 +44,5 @@ export function apply<T>(patch: Patch, value: T): Result<T, PatchIssue> {
       return err(issue);
     }
   }
-  return ok(draft.root['value'] as T);
+  return ok(draft.whole() as T);
 }

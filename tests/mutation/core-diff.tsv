@@ -1,0 +1,10 @@
+# The faults of scripts/mutate.ts in packages/core/src/diff/ that no test can catch, since the code gives the same
+# answers with them, each with its reason. A fault that a test catches, or that is gone from the code, is refused.
+# Taken as given: what is read twice gives the same value, and nothing is added to the prototypes of the platform.
+file	function	line	planted	reason
+packages/core/src/diff/list.ts		export const SEVERAL = -«2»;	3	a mark that `find` gives and its callers compare: any number that is neither an index nor `NONE`
+packages/core/src/diff/list.ts	List.find	if («this.#rows[row.at] !== row») {	true	speed only: a row that is still where it was is found there again by the search
+packages/core/src/diff/order.ts	staying	let [from, to] = [«0», ends.length];	1	each length is then one place further in `ends`, whose first place stays empty: nothing comes before the shortest, as here
+packages/core/src/diff/order.ts	staying	if (order[ends[middle]!]! «<» rank) {	<=	the numbers of a list are all different
+packages/core/src/diff/order.ts	moves	const counts = Array.from({ length: order.length + «2» }, (_, node) => node & -node);	3	one node more, past those that a sum reads
+packages/core/src/diff/order.ts	moves.add	for (let node = index + 1; node «<» counts.length; node += node & -node) {	<=	a node past the end is written, which no sum reads

@@ -1,9 +1,52 @@
 import { apply, diff, type Operation } from '@yaltaan/core/diff';
-import { names, nested, onRecord, record, shuffled, type Scales } from '../scale.ts';
+import { names, nested, onRecord, record, shuffled, type Scales, type SizedWork } from '../scale.ts';
+
+interface Row {
+  readonly id: number;
+  readonly value: number;
+}
+const BY_KEY = { keyOf: (row: unknown) => (row as Row).id };
+
+/** `count` rows of ids from 0 on, in the order of `ids`. */
+const rows = (ids: readonly number[], value = 0): Row[] => ids.map((id) => ({ id, value }));
+const upTo = (count: number): number[] => Array.from({ length: count }, (_, id) => id);
+/** The numbers up to `count` in no order. */
+function mixed(count: number): number[] {
+  const drawn = shuffled(count);
+  return upTo(count).sort((a, b) => drawn[a]! - drawn[b]!);
+}
+
+/** `count` operations on a list of `size` rows, all over it: a row that moves, one that comes, one that changes. */
+function operations(count: number, size: number): Operation[] {
+  const [places, targets] = [shuffled(count), shuffled(count + 1)];
+  return places.map((place, index): Operation => {
+    const [at, to] = [Math.floor(place * size), Math.floor(targets[index]! * size)];
+    return [
+      { op: 'move', path: ['rows', { key: at }], to },
+      { op: 'add', path: ['rows', at], value: { id: size + index, value: 0 } },
+      { op: 'replace', path: ['rows', { key: at }, 'value'], value: index },
+    ][index % 3] as Operation;
+  });
+}
+
+/** `size` rows in eight lists, themselves in a list. */
+const listed = (size: number) => upTo(8).map((id) => ({ id, rows: rows(upTo(size / 8)) }));
+/** 64 operations in these eight lists. */
+const inEach = (size: number): Operation[] =>
+  operations(64, size / 8).map((operation, index): Operation => ({
+    ...operation,
+    path: [{ key: index % 8 }, ...operation.path],
+  }));
 
 /** `count` operations that each change a field of a record of `size` ones, all over it. */
 const changes = (count: number, size: number): Operation[] =>
   shuffled(count).map((place, value) => ({ op: 'replace', path: [`key${Math.floor(place * size)}`], value }));
+
+/** Operations on a list shorter than they are many: a row is looked for no further than the list is long. */
+const manyOn = (size: number, call: (patch: Operation[], value: unknown) => () => unknown): SizedWork => ({
+  from: 512,
+  at: (s) => call(operations(s, size), { rows: rows(upTo(size)) }),
+});
 
 const scales: Scales = {
   specifier: '@yaltaan/core/diff',
@@ -12,9 +55,21 @@ const scales: Scales = {
       const [a, b] = [record(n, 1), record(n, 2)];
       return () => diff(a, b);
     }),
+    'diff: n of O(n): a list of records': (n) => {
+      const [a, b] = [rows(upTo(n)), rows(upTo(n), 1)];
+      return () => diff(a, b);
+    },
     'diff: n of O(n): a chain': (n) => {
       const [a, b] = [nested(n, 1), nested(n, 2)];
       return () => diff(a, b);
+    },
+    'diff: n of O(n log n)': (n) => {
+      const [a, b] = [rows(upTo(n)), rows(mixed(n), 1)];
+      return () => diff(a, b, BY_KEY);
+    },
+    'diff: n of O(n log n): from one end to the other': (n) => {
+      const [a, b] = [rows(upTo(n)), rows(upTo(n).reverse())];
+      return () => diff(a, b, BY_KEY);
     },
     'apply: s of O(s + w)': onRecord((s) => {
       const [value, patch] = [record(1100, 1), changes(s, 1100)];
@@ -33,6 +88,18 @@ const scales: Scales = {
       const [value, patch] = [record(n, 1), changes(n, n)];
       return () => apply(patch, value);
     }),
+    'apply: s of O(s × w)': manyOn(128, (patch, value) => () => apply(patch, value, BY_KEY)),
+    'apply: w of O(s × w)': (w) => {
+      const [value, patch] = [{ rows: rows(upTo(w)) }, operations(64, w)];
+      return () => apply(patch, value, BY_KEY);
+    },
+    'apply: w of O(s × w): lists in a list': {
+      from: 512,
+      at: (w) => {
+        const [value, patch] = [listed(w), inEach(w)];
+        return () => apply(patch, value, BY_KEY);
+      },
+    },
   },
 };
 

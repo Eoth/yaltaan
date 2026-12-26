@@ -1225,10 +1225,10 @@ export declare function zip<S extends readonly Source[] | readonly [], P extends
 
 A type.
 
-How `diff` compares, as `equal` does: its `equality` and its `symbols`.
+How `diff` compares: `equality` and `symbols` as `equal` does. With `keyOf`, the one that `apply`, `get` and `set` take, two arrays are compared by the keys of their elements, where all have one and no two the same: `null`, `undefined` and an element whose key is `undefined` have none. Any other array is compared by index.
 
 ```ts
-export interface DiffOptions extends EqualOptions {
+export interface DiffOptions extends EqualOptions, AccessOptions {
 }
 ```
 
@@ -1241,13 +1241,14 @@ export interface DiffOptions extends EqualOptions {
 
 A type.
 
-One change of a patch, at the place `path` designates once the operations before it are done. - `add`: `value` takes a place that nothing holds, a field. - `remove`: the place no longer is. - `replace`: `value` takes the place of what is there; an empty path is the whole value.
+One change of a patch, at the place `path` designates once the operations before it are done. - `add`: `value` takes a place that nothing holds: a new field, or an index of an array, the elements from there on moving up by one. An element named by its key goes to the index `at`. - `remove`: the place no longer is; the elements after it move down by one. - `replace`: `value` takes the place of what is there; an empty path is the whole value. - `move`: the element of an array goes to the index `to` of the same array, counted once it has left its own.
 
 ```ts
 export type Operation = {
     readonly op: 'add';
     readonly path: Path;
     readonly value: unknown;
+    readonly at?: number;
 } | {
     readonly op: 'remove';
     readonly path: Path;
@@ -1255,6 +1256,10 @@ export type Operation = {
     readonly op: 'replace';
     readonly path: Path;
     readonly value: unknown;
+} | {
+    readonly op: 'move';
+    readonly path: Path;
+    readonly to: number;
 };
 ```
 
@@ -1282,7 +1287,7 @@ export type Patch = readonly Operation[];
 
 A type.
 
-Why a patch cannot be applied to a value. `operation` is the position of the operation that fails, `path` its path, and `index` the segment where it stopped. - `path.missing`: the value holds nothing there to enter, remove or replace; the whole value cannot be removed. - `path.not_traversable`: what is there cannot be entered by that segment. - `path.forbidden_segment`: the segment is `__proto__`, `constructor` or `prototype`. - `diff.conflict`: the place an `add` takes is held already. - `diff.malformed`: the patch is no patch; `path` is then the place, in the patch, of what is wrong.
+Why a patch cannot be applied to a value. `operation` is the position of the operation that fails, `path` its path, and `index` the segment where it stopped. - `path.missing`: the value holds nothing there to enter, remove, replace or move, or the index to add at is past the end; the whole value cannot be removed. - `path.not_traversable`: what is there cannot be entered by that segment, or has no order to move something in. - `path.forbidden_segment`: the segment is `__proto__`, `constructor` or `prototype`. - `diff.conflict`: the value is not the one the operation expects: the place an `add` takes is held already, several elements have the key, or the array is too short for the index asked. - `diff.malformed`: the patch is no patch; `path` is then the place, in the patch, of what is wrong.
 
 ```ts
 export type PatchIssue = {
@@ -1315,18 +1320,19 @@ export type PatchIssue = {
 
 A function.
 
-A copy of `value` changed by the operations of `patch`, in their order; the records on their paths are copied, and everything else is shared, with `value` or with the patch. An operation that the value cannot take makes the whole an issue, which says which one. The patch may come from outside: it is read, not trusted, whatever its type says, and what comes out may have lost the shape of `T`: check it by a schema.
+A copy of `value` changed by the operations of `patch`, in their order; the records and the arrays on their paths are copied, and everything else is shared, with `value` or with the patch. An operation that the value cannot take makes the whole an issue, which says which one. The patch may come from outside: it is read, not trusted, whatever its type says, and what comes out may have lost the shape of `T`: check it by a schema.
 
 ```ts
-export declare function apply<T>(patch: Patch, value: T): Result<T, PatchIssue>;
+export declare function apply<T>(patch: Patch, value: T, options?: AccessOptions): Result<T, PatchIssue>;
 ```
 
 | Contract | Value |
 |---|---|
 | `@pure` | yes |
 | `@sharing` | structural |
-| `@complexity` | O(s + w) (s = operations and segments of their paths, w = fields of the records on these paths) |
-| `@throws` | what a getter or a Proxy trap throws, unchanged |
+| `@complexity` | O(s + w) (s = operations and segments of their paths, w = fields and elements of the records and the arrays on these paths), O(s × w) where the operations put in, take out or move elements of an array |
+| `@throws` | TypeError when `keyOf` is not a function |
+| `@throws` | what a getter, a Proxy trap or `keyOf` throws, unchanged; `keyOf` never gets `null` nor `undefined` |
 | `@since` | 0.1 |
 | `@experimental` | yes |
 
@@ -1340,7 +1346,7 @@ apply([{ op: 'replace', path: ['age'], value: 37 }], { age: 36 }) // { ok: true,
 
 A function.
 
-The patch that changes `a` into `b`: `apply(diff(a, b), a)` gives a value `equal` to `b`. Empty when they are equal. Records are compared field by field; anything else that differs is replaced whole, and what the patch holds of `b` it shares.
+The patch that changes `a` into `b`: `apply(diff(a, b), a)` gives a value `equal` to `b`. Empty when they are equal. Records are compared field by field, arrays by index, or by key with `keyOf`: the elements that change place are then moved, as few of them as can be. Anything else that differs is replaced whole, and what the patch holds of `b` it shares.
 
 ```ts
 export declare function diff(a: unknown, b: unknown, options?: DiffOptions): Patch;
@@ -1350,10 +1356,10 @@ export declare function diff(a: unknown, b: unknown, options?: DiffOptions): Pat
 |---|---|
 | `@pure` | yes |
 | `@sharing` | structural |
-| `@complexity` | O(n) (n = records and their fields, at each of their places) |
-| `@throws` | TypeError when a record of `a` is found inside itself |
-| `@throws` | TypeError when `equality` is neither 'SameValueZero' nor 'SameValue', or `symbols` is not a boolean |
-| `@throws` | what `equal` throws, a getter or a Proxy trap, unchanged |
+| `@complexity` | O(n) (n = records, arrays and what they hold, at each of their places), O(n log n) with `keyOf` |
+| `@throws` | TypeError when a record or an array of `a` is found inside itself |
+| `@throws` | TypeError when `equality` is neither 'SameValueZero' nor 'SameValue', `symbols` is not a boolean, or `keyOf` is not a function |
+| `@throws` | what `equal`, `keyOf`, a getter or a Proxy trap throws, unchanged |
 | `@since` | 0.1 |
 | `@experimental` | yes |
 

@@ -1,76 +1,187 @@
-// A value while a patch changes it. A record is copied the first time an operation enters it and changed in place from
-// then on, so that a patch costs what it reads and the records on its way, not their product. The value, and those the
-// patch holds, are never changed.
-import { blank, Copy, isRecord, keysOf } from '../object/mask.ts';
-import { checkWritablePath } from '../path/index.ts';
-import type { Operation, PatchIssue } from './patch.ts';
+// A value while a patch changes it. A record or an array is copied the first time an operation enters it and changed in
+// place from then on, so that a patch costs what it reads and what is on its way, not their product. The value, and
+// those the patch holds, are never changed.
+import { blank, Copy, isPlainArray, isRecord, keysOf } from '../object/mask.ts';
+import { checkWritablePath, type Path, type PathSegment } from '../path/index.ts';
+import { keyIn, List, SEVERAL, type KeyOf } from './list.ts';
+import { isIndex, isKeySegment, type Operation, type PatchIssue } from './patch.ts';
 
-type Fields = Record<PropertyKey, unknown>;
+/** The copy of a record that a patch changes. */
+class Fields {
+  readonly copy: Record<PropertyKey, unknown>;
+
+  constructor(record: Readonly<Record<PropertyKey, unknown>>) {
+    this.copy = blank(record);
+    for (const key of keysOf(record, true)) {
+      this.put(key, record[key]);
+    }
+  }
+
+  holds(key: PropertyKey): boolean {
+    return Object.prototype.propertyIsEnumerable.call(this.copy, key);
+  }
+
+  get(key: PropertyKey): unknown {
+    return this.copy[key];
+  }
+
+  put(key: PropertyKey, value: unknown): void {
+    Copy.put(this.copy, key, value);
+  }
+}
+
+/** The index that a segment designates in an array, `NONE` or `SEVERAL`; nothing for a segment that names none. */
+function elementIn(list: List, segment: PathSegment, keyOf: KeyOf): number | undefined {
+  if (isKeySegment(segment) && keyOf !== undefined) {
+    return list.find(segment.key);
+  }
+  return isIndex(segment) ? segment : undefined;
+}
 
 /** The value as the operations done so far leave it. */
 export class Draft {
   /** The value as a field, so that the whole is a place as any other. */
-  readonly root: Fields;
-  /** The copies made here, which nothing else holds. */
-  readonly #copies = new Set<object>();
+  readonly #root: Fields;
+  readonly #keyOf: KeyOf;
+  /** The copies made here, by the object that stands in the value. */
+  readonly #copies = new Map<unknown, Fields | List>();
+  // The place found last: what holds it, its key there, and whether something is there.
+  #holder!: Fields | List;
+  #key!: PropertyKey;
+  #held!: boolean;
 
-  constructor(value: unknown) {
-    this.root = { value };
+  constructor(value: unknown, keyOf: KeyOf) {
+    this.#root = new Fields({ value });
+    this.#keyOf = keyOf;
   }
 
-  /** The record at a place of `holder`, copied unless it is a copy already. */
-  #enter(holder: Fields, key: PropertyKey, record: Readonly<Fields>): Fields {
-    if (this.#copies.has(record)) {
-      return record as Fields;
+  /** The value as it is now. */
+  whole(): unknown {
+    return this.#root.get('value');
+  }
+
+  /** The record or the array at the place found last, copied unless it is a copy already. */
+  #enter(): Fields | List | undefined {
+    const value = this.#holder.get(this.#key as never);
+    let copy = this.#copies.get(value);
+    if (copy === undefined) {
+      if (isRecord(value)) {
+        copy = new Fields(value);
+      } else if (isPlainArray(value)) {
+        copy = new List(value, this.#keyOf);
+      } else {
+        return undefined;
+      }
+      this.#copies.set(copy.copy, copy);
+      this.#holder.put(this.#key as never, copy.copy);
     }
-    const copy = blank(record);
-    for (const field of keysOf(record, true)) {
-      Copy.put(copy, field, record[field]);
-    }
-    this.#copies.add(copy);
-    Copy.put(holder, key, copy);
     return copy;
   }
 
-  /** Does one operation; an issue when it cannot be, the draft being then of no use. */
-  run(change: Operation, operation: number): PatchIssue | undefined {
-    const { path } = change;
+  /** Finds the place of a path, where nothing may be if `free`; an issue when there is none. */
+  #find(path: Path, operation: number, free: boolean): PatchIssue | undefined {
     const writable = checkWritablePath(path);
     if (!writable.ok) {
       const { params } = writable.error as Extract<PatchIssue, { readonly code: 'path.forbidden_segment' }>;
       return { code: 'path.forbidden_segment', path, params: { ...params, operation } };
     }
-    const issue = (code: 'path.missing' | 'path.not_traversable' | 'diff.conflict', index: number): PatchIssue => ({
-      code,
-      path,
-      params: { index, operation },
-    });
-    const last = path.length - 1;
-    let holder = this.root;
-    let key: PropertyKey = 'value';
-    let held = true;
+    this.#holder = this.#root;
+    this.#key = 'value';
+    this.#held = true;
     for (const [index, segment] of path.entries()) {
-      const record = holder[key];
-      if (!isRecord(record) || (typeof segment !== 'string' && typeof segment !== 'symbol')) {
-        return issue('path.not_traversable', index);
+      const inner = this.#enter();
+      const key =
+        inner instanceof List
+          ? elementIn(inner, segment, this.#keyOf)
+          : typeof segment === 'string' || typeof segment === 'symbol'
+            ? segment
+            : undefined;
+      if (inner === undefined || key === undefined || key === SEVERAL) {
+        const code = key === SEVERAL ? 'diff.conflict' : 'path.not_traversable';
+        return { code, path, params: { index, operation } };
       }
-      holder = this.#enter(holder, key, record);
-      key = segment;
-      held = Object.prototype.propertyIsEnumerable.call(holder, key);
-      if (!held && (index < last || change.op !== 'add')) {
-        return issue('path.missing', index);
+      this.#holder = inner;
+      this.#key = key;
+      this.#held = inner.holds(key as never);
+      if (!this.#held && !(free && index === path.length - 1)) {
+        return { code: 'path.missing', path, params: { index, operation } };
       }
-    }
-    if (change.op === 'remove') {
-      if (last < 0) {
-        return issue('path.missing', 0);
-      }
-      delete holder[key];
-    } else if (change.op === 'add' && held) {
-      return issue('diff.conflict', Math.max(last, 0));
-    } else {
-      Copy.put(holder, key, change.value);
     }
     return undefined;
+  }
+
+  /** Does an operation at the place found last, the one of its path; an issue when it cannot be. */
+  #change(change: Operation, operation: number): PatchIssue | undefined {
+    const { path, op } = change;
+    const [holder, key, held] = [this.#holder, this.#key, this.#held];
+    const stop = (code: 'path.missing' | 'path.not_traversable' | 'diff.conflict'): PatchIssue => {
+      return { code, path, params: { index: Math.max(path.length - 1, 0), operation } };
+    };
+    if (holder instanceof List) {
+      return this.#arrange(holder, key as number, held, change, operation, stop);
+    }
+    if (op === 'move') {
+      return stop('path.not_traversable');
+    }
+    if (op === 'remove') {
+      if (holder === this.#root) {
+        return stop('path.missing');
+      }
+      delete holder.copy[key];
+      return undefined;
+    }
+    if (op === 'add' && held) {
+      return stop('diff.conflict');
+    }
+    holder.put(key, change.value);
+    return undefined;
+  }
+
+  /** The end of an operation in an array: `index` is the one its path designates, if any. */
+  #arrange(
+    list: List,
+    index: number,
+    held: boolean,
+    change: Operation,
+    operation: number,
+    stop: (code: 'path.missing' | 'diff.conflict') => PatchIssue,
+  ): PatchIssue | undefined {
+    const { op, path } = change;
+    const segment = path[path.length - 1];
+    if (op === 'remove') {
+      list.drop(index);
+      return undefined;
+    }
+    if (op === 'move') {
+      if (change.to >= list.copy.length) {
+        return stop('diff.conflict');
+      }
+      list.move(index, change.to);
+      return undefined;
+    }
+    const { value } = change;
+    const named = isKeySegment(segment);
+    // What a path names by a key has this key: whoever reads the path knows which element the patch brings.
+    if (named) {
+      const key = keyIn(value, this.#keyOf);
+      if (key === undefined || ![segment.key].includes(key)) {
+        return { code: 'diff.malformed', path: [operation, 'value'] };
+      }
+    }
+    if (op === 'replace') {
+      list.replace(index, value);
+      return undefined;
+    }
+    const at = named ? change.at! : index;
+    if (at > list.copy.length || (named && held)) {
+      return stop(named ? 'diff.conflict' : 'path.missing');
+    }
+    list.insert(at, value);
+    return undefined;
+  }
+
+  /** Does one operation; an issue when it cannot be, the draft being then of no use. */
+  run(change: Operation, operation: number): PatchIssue | undefined {
+    return this.#find(change.path, operation, change.op === 'add') ?? this.#change(change, operation);
   }
 }

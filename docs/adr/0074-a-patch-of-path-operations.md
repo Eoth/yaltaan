@@ -24,19 +24,19 @@ An application that saves what changed in a form, keeps a history or sends its e
 | json-diff-ts 5.1.2 | `diff`, `applyChangeset`, `revertChangeset` | 2,188 |
 | rfc6902 6.0.0 | `createPatch`, `applyPatch` | 3,150 |
 | fast-json-patch 3.2.0 | `compare`, `applyPatch` | 3,383 |
-| `@yaltaan/core/diff` | `diff`, `apply` | 2,485 |
+| `@yaltaan/core/diff` | `diff`, `apply` | 3,814 |
 
-Ours counts `equal`, 1,595 of these bytes, and compares records alone: `diff` and `equal` say the same of the same values, dates, maps and native objects included.
+Ours counts the keys and the moves of [ADR 0075](0075-arrays-by-key-and-moves.md), and `equal`, 1,595 of these bytes: `diff` and `equal` say the same of the same values, dates, maps and native objects included.
 
 ## Decision
 
-- **Operations**: `add`, `remove` and `replace` at a `path`. Each applies to what those before it have left. An empty path is the whole value. The patch is plain data: JSON where the values are.
+- **Operations**: `add`, `remove` and `replace` at a `path`; `move` comes with arrays ([ADR 0075](0075-arrays-by-key-and-moves.md)). Each applies to what those before it have left. An empty path is the whole value. The patch is plain data: JSON where the values are.
 - **`add` is strict**: a field that is there already is an issue, `diff.conflict`, as a missing one is for `remove` and `replace`, `path.missing`. A patch made for another value is refused at its first contradiction, and an operation has one that undoes it. RFC 6902 lets `add` replace: the conversion turns it into `replace`.
 - **`diff` returns the patch itself**, not a `Result`: every pair of values has one. A cycle in what it walks is a mistake of the caller: a `TypeError`, as `JSON.stringify` throws. What is taken whole is not searched for one.
-- **What is walked** is the records that `get` and `set` walk, of prototype `Object.prototype` or `null`. Anything else that `equal` finds different is replaced whole, by reference: an array, a class instance, a `Map`, a date, a function. A record with a field named `__proto__`, `constructor` or `prototype` is replaced whole as well, since no path writes there: the law holds for every value, and `apply` keeps refusing these names.
-- **Bounds of `diff`**: a path has 64 segments at most, as those `parsePath` reads; what is deeper is replaced whole. So is what is met again once 10,000 records have been met at more than one place. Without the first, a value 10,000 levels deep that changes at each of them gives paths of 50 million segments in all; without the second, thirty records that each hold the next one twice give a billion places.
-- **`apply(patch, value)` reads the patch and trusts nothing of it**: an operation that is none, a name that would reach a prototype, a place that is not there are issues that say which operation and which segment. No exception, no array of the size a patch names. The first issue ends it: nothing is half done, since the value never changes.
-- **A record is copied once**, when an operation first enters it, and changed in place from then on; the rest is shared. Wide records that change in each field cost their width, not its square.
+- **What is walked** is what `get` and `set` walk: records of prototype `Object.prototype` or `null`, and arrays. Anything else that `equal` finds different is replaced whole, by reference: a class instance, a `Map`, a date, a function. A record with a field named `__proto__`, `constructor` or `prototype` is replaced whole as well, since no path writes there: the law holds for every value, and `apply` keeps refusing these names.
+- **Bounds of `diff`**: a path has 64 segments at most, as those `parsePath` reads; what is deeper is replaced whole. So is what is met again once 10,000 records or arrays have been met at more than one place. Without the first, a value 10,000 levels deep that changes at each of them gives paths of 50 million segments in all; without the second, thirty records that each hold the next one twice give a billion places.
+- **`apply(patch, value)` reads the patch and trusts nothing of it**: an operation that is none, a name that would reach a prototype, a place that is not there, an index past the end are issues that say which operation and which segment. No exception, no array of the size a patch names. The first issue ends it: nothing is half done, since the value never changes.
+- **A record or an array is copied once**, when an operation first enters it, and changed in place from then on; the rest is shared. Wide records that change in each field cost their width, not its square.
 - **What comes out may not have the type of what went in**: `apply` returns `T` because a patch of `diff` keeps it; a patch from outside asks for a schema after it, and the contract says so.
 - **Budget**: 4,200 bytes for `diff` and `apply` together, `yaltaan/core-diff` in `bench/size/budgets.tsv`: 1.24 times fast-json-patch, the closest in what it does, under the one and a half times that `ARCHITECTURE.md` §9.1 allows.
 
