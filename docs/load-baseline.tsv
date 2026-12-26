@@ -10,6 +10,7 @@ references/es-toolkit-map-async	21.3	2.6
 references/es-toolkit-memoize	6.9	0.5
 references/es-toolkit-omit	8.3	0.7
 references/es-toolkit-rate	15.4	0.5
+references/es-toolkit-string	152.5	2.7
 references/es-toolkit-ten-primitives	31.8	0.7
 references/es-toolkit-to-path	19.4	0.7
 references/preact-signals	77.8	11.4
@@ -28,6 +29,7 @@ yaltaan/core-parse-path	19.1	0.8
 yaltaan/core-rate	16.3	0.5
 yaltaan/core-reactive	38.3	2.8
 yaltaan/core-result	7.7	0.5
+yaltaan/core-string	56.9	0.5
 yaltaan/core-ten-primitives	63.0	0.5
 yaltaan/form-array	381.1	617.0
 yaltaan/form-realistic	296.8	710.6
@@ -36,4 +38,3 @@ yaltaan/rules-five	58.4	87.3
 yaltaan/schema-login	45.6	63.6
 yaltaan/temporal-layer	52.9	2.1
 yaltaan/temporal-package	108.3	3.1
-whole/@yaltaan/core/string	55.9	0.6

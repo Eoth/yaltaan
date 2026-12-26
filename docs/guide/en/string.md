@@ -130,4 +130,13 @@ The text is searched as you ask for its characters, and none is kept: stop at th
 
 - Every function is linear in the length of the text, whatever it holds: no regular expression here can backtrack.
 - A lone surrogate is not a hidden character: `isWellFormed()` tests it, and `toWellFormed()` replaces it.
-- Not here yet: cutting at a word boundary, removing hidden characters, slugs in other scripts or with a language's own spelling (German `ä` as `ae`, `ʃ` as `sh`).
+- The spelling of a letter is part of the contract: only a major version changes the slug of a text. What is a grapheme, whitespace or an accent follows the Unicode version of the runtime.
+- A field that reads a name, refuses what it hides and gives its short form and its address is in [`examples/recipes/read-display-name.ts`](../../../examples/recipes/read-display-name.ts).
+
+## What it does not do
+
+- It cuts between two graphemes, not between two words: `Intl.Segmenter` with `granularity: 'word'` finds these.
+- It removes no hidden character: it names them, and you refuse or show them.
+- It writes no slug in another script, nor with a language's own spelling (German `ä` as `ae`, `ʃ` as `sh`).
+- It tells no lookalikes apart: a Cyrillic `а` in a Latin name is a letter, drawn like any other.
+- It measures no width: a grapheme may be drawn twice as wide as another, or not at all by a font that lacks it.

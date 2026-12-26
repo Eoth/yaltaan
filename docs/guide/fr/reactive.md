@@ -192,3 +192,13 @@ export function nodeRef<T>(node: ReadableNode<T>): Ref<T> {
 - `get` et `subscribe` sont des méthodes, le contrat de `useSyncExternalStore` de React : passez-lui `(listener) => node.subscribe(listener)` et `() => node.get()`, construites une fois par nœud.
 - Toutes les dépendances appartiennent au même graphe, et deux graphes n'attendent jamais les batchs l'un de l'autre : construisez sur un seul graphe ce qui doit changer ensemble.
 - `createGraph` pèse moins de 1 000 octets minifié et compressé par brotli, et `rewire` environ 250 de plus là où il est importé.
+- Une commande dont les lignes vont et viennent, avec son total et sa livraison offerte, qu'un écran suit sans framework, se trouve dans [`examples/recipes/live-order.ts`](../../../examples/recipes/live-order.ts).
+
+## Ce qu'il ne fait pas
+
+- Il ne devine aucune dépendance : un calcul reçoit ce qu'il nomme, et une valeur modifiée sur place passe inaperçue. Écrivez un nouvel objet ou un nouveau tableau.
+- Il n'attend rien : un calcul qui rend une promesse donne cette promesse. Écrivez la réponse dans une source quand elle arrive ; [`latest`](async.md) écarte celle qui arrive trop tard.
+- Il ne planifie rien : une écoute passe avant que `set`, ou le `batch` le plus englobant, ne rende la main. Redessiner une fois par image, ou après une pause, revient à l'écoute.
+- Il n'appelle pas une écoute au moment où elle s'abonne : lisez d'abord la valeur.
+- Il n'a rien à fermer : arrêtez les abonnements, lâchez les références, et le ramasse-miettes fait le reste.
+- Il ne garde aucune valeur passée : une annulation garde les siennes.

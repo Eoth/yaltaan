@@ -28,14 +28,14 @@
  * Why `findHidden` reports a character: it reorders the text around it (`bidi`), it is not drawn (`invisible`), or
  * it is a control character other than whitespace (`control`).
  * @since 0.1
- * @experimental
+ * @stable
  */
 export type HiddenKind = 'bidi' | 'invisible' | 'control';
 
 /**
  * A character `findHidden` reports.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export interface HiddenCharacter {
   /** Where it starts in the text, in code units. */
@@ -47,7 +47,7 @@ export interface HiddenCharacter {
 /**
  * The bounds of `truncate`, at least one, and the text that marks a cut: `'…'` by default.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export type TruncateOptions =
   | { readonly maxGraphemes: number; readonly maxLength?: number; readonly omission?: string }
@@ -101,15 +101,18 @@ function segments(text: string): Intl.Segments {
   return segmenter.segment(text);
 }
 
-// The end of each grapheme of `text`, in order. The segmenter reads the whole text it is given before its first
-// segment, so it gets windows that double in length: a window's last grapheme may go on past it, and is segmented
-// again from its start in the next one. A grapheme boundary is decided by the characters before it, and no rule that
-// looks back crosses one (UAX #29 never breaks inside an emoji sequence, a pair of regional indicators or a conjunct),
-// so a text segmented from a boundary has the boundaries of the whole text. The time is in the length walked.
-function* ends(text: string): Generator<number, void> {
+// Hands `past` the end of each grapheme of `text`, in order, until it answers true, and tells whether it did. The
+// segmenter reads the whole text it is given before its first segment, so it gets windows that double in length: a
+// window's last grapheme may go on past it, and is segmented again from its start in the next one. A grapheme boundary
+// is decided by the characters before it, and no rule that looks back crosses one (UAX #29 never breaks inside an emoji
+// sequence, a pair of regional indicators or a conjunct), so a text segmented from a boundary has the boundaries of the
+// whole text. The time is in the length walked.
+function isPast(text: string, past: (end: number) => boolean): boolean {
   let index = 0;
   for (let end = simpleEnd(text, 0); index < text.length && end !== -1; end = simpleEnd(text, index)) {
-    yield end;
+    if (past(end)) {
+      return true;
+    }
     index = end;
   }
   for (let size = 64; index < text.length; size *= 2) {
@@ -122,13 +125,17 @@ function* ends(text: string): Generator<number, void> {
     }
     const from = index;
     for (const { index: start, segment } of segments(text.slice(from, stop))) {
-      if (from + start + segment.length === stop && stop < text.length) {
+      const end = from + start + segment.length;
+      if (end === stop && stop < text.length) {
         break;
       }
-      index = from + start + segment.length;
-      yield index;
+      if (past(end)) {
+        return true;
+      }
+      index = end;
     }
   }
+  return false;
 }
 
 /**
@@ -139,7 +146,7 @@ function* ends(text: string): Generator<number, void> {
  * @complexity O(n) (n = length of the text)
  * @throws TypeError when `text` is not a string
  * @since 0.1
- * @experimental
+ * @stable
  * @example graphemeLength('noe\u0308l') // 4
  */
 export function graphemeLength(text: string): number {
@@ -182,7 +189,7 @@ function checkBound(name: string, value: number): void {
  * @throws RangeError when a bound is neither a non-negative integer nor Infinity, or the omission does not hold
  *   within the bounds
  * @since 0.1
- * @experimental
+ * @stable
  * @example truncate('Crème brûlée', { maxGraphemes: 8 }) // 'Crème b…'
  */
 export function truncate(text: string, options: TruncateOptions): string {
@@ -209,18 +216,16 @@ export function truncate(text: string, options: TruncateOptions): string {
   const half = isSecondHalf(omission, 0);
   let count = 0;
   let kept = 0;
-  for (const end of ends(text)) {
+  const cut = isPast(text, (end) => {
     count += 1;
-    if (count > maxGraphemes || end > maxLength) {
-      return text.slice(0, kept) + omission;
-    }
     // Never a lone first half before a second one: they would make a character, which may not join what follows.
     const joined = half && isFirstHalf(text, end - 1);
     if (count + omitted <= maxGraphemes && end + omission.length <= maxLength && !joined) {
       kept = end;
     }
-  }
-  return text;
+    return count > maxGraphemes || end > maxLength;
+  });
+  return cut ? text.slice(0, kept) + omission : text;
 }
 
 // Read at the first slug, never when the module loads.
@@ -245,7 +250,7 @@ function readSpellings(): ReadonlyMap<number, string> {
  * @complexity O(n) (n = length of the text)
  * @throws TypeError when `text` is not a string
  * @since 0.1
- * @experimental
+ * @stable
  * @example slugify('Crème brûlée : 2 œufs') // 'creme-brulee-2-oeufs'
  */
 export function slugify(text: string): string {
@@ -271,7 +276,7 @@ export function slugify(text: string): string {
  * @complexity O(n) (n = length of the text)
  * @throws TypeError when `text` is not a string
  * @since 0.1
- * @experimental
+ * @stable
  * @example normalizeWhitespace('  Jean \t\n Dupont ') // 'Jean Dupont'
  */
 export function normalizeWhitespace(text: string): string {
@@ -307,7 +312,7 @@ function* hiddenOf(text: string): Generator<HiddenCharacter, undefined, undefine
  *   piece, once and whole, a text that was made by joining others)
  * @throws TypeError when `text` is not a string
  * @since 0.1
- * @experimental
+ * @stable
  * @example [...findHidden('a\u202Eb')] // [{ index: 1, codePoint: 0x202e, kind: 'bidi' }]
  */
 export function findHidden(text: string): Generator<HiddenCharacter, undefined, undefined> {

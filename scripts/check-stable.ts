@@ -6,10 +6,11 @@
 //   rest on a type that may change in a minor version;
 // - no accepted record whose title promotes it, "Promote `@yaltaan/core/result` to stable";
 // - a page of the guide that imports none of it, or without the section that says what it does not do, in a language;
-// - no file of examples/, tests left out, that imports it: nothing but its own tests ever used it.
+// - no file of examples/, tests left out, that imports it: nothing but its own tests ever used it;
+// - no import scenario of bench/size/yaltaan/ that reads it, whose budget size-report.ts holds: its bytes are free.
 //
 // Not judged: whether the section says what matters, the review of the API a record holds, the need of a benchmark, and
-// a type that no subpath exports, whose own types are not followed.
+// a type that no subpath exports, whose own types are not followed, and a function that its import scenario leaves out.
 //
 // Runs after the build: the exports are read from the published declarations. Usage: node scripts/check-stable.ts
 import fs from 'node:fs';
@@ -22,6 +23,7 @@ import { GUIDE_DIR } from './check-doc-examples.ts';
 import { namesImported } from './check-exports-documented.ts';
 import type { PublicExport } from './lib/contract-tags.ts';
 import { repositoryRoot, report } from './lib/workspace.ts';
+import { OWN, SCENARIO_DIR } from './size-report.ts';
 
 /** The heading of the section that says what a module does not do, by language. */
 export const LIMITS: Readonly<Record<string, RegExp>> = {
@@ -59,6 +61,8 @@ export interface Evidence {
   readonly pages: ReadonlyMap<string, readonly string[]>;
   /** The files of examples/ that are not tests. */
   readonly examples: readonly string[];
+  /** The import scenarios of the library, each held to a budget. */
+  readonly scenarios: readonly string[];
 }
 
 export function judgeStable(surface: readonly SubpathSurface[], evidence: Evidence): string[] {
@@ -87,8 +91,12 @@ export function judgeStable(surface: readonly SubpathSurface[], evidence: Eviden
         problems.push(`${specifier}: no page of the guide (${language}) imports it and says what it does not do`);
       }
     }
-    if (!evidence.examples.some((text) => text.includes(`'${specifier}'`))) {
+    const reads = (text: string): boolean => text.includes(`'${specifier}'`);
+    if (!evidence.examples.some(reads)) {
       problems.push(`${specifier}: no example uses it`);
+    }
+    if (!evidence.scenarios.some(reads)) {
+      problems.push(`${specifier}: no import scenario holds it to a budget`);
     }
   }
   return problems;
@@ -112,10 +120,11 @@ if (import.meta.main) {
     records: textsIn(inRoot('docs/adr'), markdown),
     pages: new Map(languages),
     examples: textsIn(inRoot('examples'), (file) => file.endsWith('.ts') && !file.endsWith('.test.ts')),
+    scenarios: textsIn(inRoot(`${SCENARIO_DIR}/${OWN}`), (file) => file.endsWith('.js')),
   };
   const promoted = surface.filter(({ exports }) => exports.some(isStable));
   report(
     [...problems, ...judgeStable(surface, evidence)],
-    `${promoted.length} of ${surface.length} subpaths are @stable, each on its record, its limits and an example.`,
+    `${promoted.length} of ${surface.length} subpaths are @stable, with a record, limits, an example and a budget.`,
   );
 }

@@ -3770,7 +3770,7 @@ export interface Graph {
 | Contract | Value |
 |---|---|
 | `@since` | 0.3 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 #### `Graph.batch`
 
@@ -3860,7 +3860,7 @@ export interface NodeOptions<T> {
 | Contract | Value |
 |---|---|
 | `@since` | 0.3 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 #### `NodeOptions.equals`
 
@@ -3891,7 +3891,7 @@ export type NodeValues<D extends readonly ReadableNode<unknown>[]> = {
 | Contract | Value |
 |---|---|
 | `@since` | 0.3 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `ReadableNode`
 
@@ -3941,7 +3941,7 @@ export interface ReadableNode<T> {
 | Contract | Value |
 |---|---|
 | `@since` | 0.3 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 #### `ReadableNode.get`
 
@@ -4011,7 +4011,7 @@ export interface SourceNode<T> extends ReadableNode<T> {
 | Contract | Value |
 |---|---|
 | `@since` | 0.3 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 #### `SourceNode.set`
 
@@ -4051,7 +4051,7 @@ export declare function createGraph(): Graph;
 | `@complexity` | O(1) |
 | `@throws` | never |
 | `@since` | 0.3 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -4082,7 +4082,7 @@ export declare function rewire(node: ReadableNode<unknown>, deps: readonly Reada
 | `@throws` | RangeError when the call stack ends before the new dependencies are walked and the watched nodes that depend on `node` marked, nothing changed |
 | `@throws` | what a listener throws, or a `RangeError`, as `set` throws them, `node` rewired |
 | `@since` | 0.3 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -4267,7 +4267,7 @@ export interface HiddenCharacter {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `HiddenKind`
 
@@ -4282,7 +4282,7 @@ export type HiddenKind = 'bidi' | 'invisible' | 'control';
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `TruncateOptions`
 
@@ -4305,7 +4305,7 @@ export type TruncateOptions = {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `findHidden`
 
@@ -4324,7 +4324,7 @@ export declare function findHidden(text: string): Generator<HiddenCharacter, und
 | `@complexity` | O(n) (n = length of the text read, up to the last character asked for; the engine first puts in one piece, once and whole, a text that was made by joining others) |
 | `@throws` | TypeError when `text` is not a string |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -4349,7 +4349,7 @@ export declare function graphemeLength(text: string): number;
 | `@complexity` | O(n) (n = length of the text) |
 | `@throws` | TypeError when `text` is not a string |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -4374,7 +4374,7 @@ export declare function normalizeWhitespace(text: string): string;
 | `@complexity` | O(n) (n = length of the text) |
 | `@throws` | TypeError when `text` is not a string |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -4399,7 +4399,7 @@ export declare function slugify(text: string): string;
 | `@complexity` | O(n) (n = length of the text) |
 | `@throws` | TypeError when `text` is not a string |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -4425,7 +4425,7 @@ export declare function truncate(text: string, options: TruncateOptions): string
 | `@throws` | TypeError when `text` or `omission` is not a string, a bound is not a number, or no bound is given |
 | `@throws` | RangeError when a bound is neither a non-negative integer nor Infinity, or the omission does not hold within the bounds |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 

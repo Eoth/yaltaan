@@ -50,7 +50,7 @@
  * `get` as the snapshot), which converts as directly to an Angular signal or a Vue `customRef`. `get` and `subscribe`
  * are methods: pass `(listener) => node.subscribe(listener)` and `() => node.get()` where a function is expected.
  * @since 0.3
- * @experimental
+ * @stable
  */
 export interface ReadableNode<T> {
   /**
@@ -92,7 +92,7 @@ export interface ReadableNode<T> {
 /**
  * A node whose value is written by the caller.
  * @since 0.3
- * @experimental
+ * @stable
  */
 export interface SourceNode<T> extends ReadableNode<T> {
   /**
@@ -116,7 +116,7 @@ export interface SourceNode<T> extends ReadableNode<T> {
 /**
  * Options of a source or a derived node.
  * @since 0.3
- * @experimental
+ * @stable
  */
 export interface NodeOptions<T> {
   /**
@@ -131,7 +131,7 @@ export interface NodeOptions<T> {
 /**
  * The values of a list of nodes, in its order: what the compute of a derived node receives.
  * @since 0.3
- * @experimental
+ * @stable
  */
 export type NodeValues<D extends readonly ReadableNode<unknown>[]> = {
   -readonly [K in keyof D]: D[K] extends ReadableNode<infer V> ? V : never;
@@ -140,7 +140,7 @@ export type NodeValues<D extends readonly ReadableNode<unknown>[]> = {
 /**
  * Builds and batches the nodes of one graph. Nodes of different graphs never depend on each other.
  * @since 0.3
- * @experimental
+ * @stable
  */
 export interface Graph {
   /**
@@ -480,7 +480,7 @@ function flush(graph: ReactiveGraph, errors?: unknown[]): void {
  *   on `node` marked, nothing changed
  * @throws what a listener throws, or a `RangeError`, as `set` throws them, `node` rewired
  * @since 0.3
- * @experimental
+ * @stable
  * @example
  * const graph = createGraph();
  * const [a, b] = [graph.source(1), graph.source(2)];
@@ -559,7 +559,7 @@ export function rewire(node: ReadableNode<unknown>, deps: readonly ReadableNode<
  * @complexity O(1)
  * @throws never
  * @since 0.3
- * @experimental
+ * @stable
  * @example
  * const graph = createGraph();
  * const first = graph.source('Ada');

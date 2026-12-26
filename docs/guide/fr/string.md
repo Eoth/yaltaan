@@ -130,4 +130,13 @@ Le texte est parcouru à mesure que vous demandez ses caractères, et aucun n'es
 
 - Chaque fonction est linéaire en la longueur du texte, quoi qu'il contienne : aucune expression régulière ici ne peut revenir en arrière.
 - Un substitut isolé n'est pas un caractère caché : `isWellFormed()` le teste, et `toWellFormed()` le remplace.
-- Pas encore ici : couper à une frontière de mot, retirer les caractères cachés, des slugs dans d'autres écritures ou avec l'orthographe d'une langue (l'allemand `ä` en `ae`, `ʃ` en `sh`).
+- L'orthographe d'une lettre fait partie du contrat : seule une version majeure change le slug d'un texte. Ce qui est un graphème, une espace ou un accent suit la version d'Unicode de l'environnement d'exécution.
+- Un champ qui lit un nom, refuse ce qu'il cache et en donne la forme courte et l'adresse se trouve dans [`examples/recipes/read-display-name.ts`](../../../examples/recipes/read-display-name.ts).
+
+## Ce qu'il ne fait pas
+
+- Il coupe entre deux graphèmes, pas entre deux mots : `Intl.Segmenter` avec `granularity: 'word'` trouve ceux-ci.
+- Il ne retire aucun caractère caché : il les nomme, et vous les refusez ou les montrez.
+- Il n'écrit pas de slug dans une autre écriture, ni avec l'orthographe d'une langue (l'allemand `ä` en `ae`, `ʃ` en `sh`).
+- Il ne distingue pas les sosies : un `а` cyrillique dans un nom latin est une lettre, dessinée comme les autres.
+- Il ne mesure pas de largeur : un graphème peut être dessiné deux fois plus large qu'un autre, ou pas du tout par une police qui ne l'a pas.

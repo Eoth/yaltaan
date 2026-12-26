@@ -28,6 +28,7 @@ const evidence: Evidence = {
     ['fr', [page("Ce qu'il ne fait pas")]],
   ]),
   examples: [`import { ok } from '${RESULT}';`],
+  scenarios: [`export { ok } from '${RESULT}';`],
 };
 
 test('a declaration names its types, but not its type parameters, its values or its keys', () => {
@@ -36,9 +37,12 @@ test('a declaration names its types, but not its type parameters, its values or 
   assert.deepEqual([...typesNamed('export interface F extends G { Path: string }')], ['G']);
 });
 
-test('a module on its record, its limits and an example is accepted, and one with no stable export not asked', () => {
+test('a module with its record, limits, example and budget passes, and one with no stable export not judged', () => {
   assert.deepEqual(judgeStable(surface, evidence), []);
-  assert.deepEqual(judgeStable(surface.slice(0, 1), { records: [], pages: new Map(), examples: [] }), []);
+  assert.deepEqual(
+    judgeStable(surface.slice(0, 1), { records: [], pages: new Map(), examples: [], scenarios: [] }),
+    [],
+  );
 });
 
 test('each criterion that is missing is named', () => {
@@ -53,6 +57,9 @@ test('each criterion that is missing is named', () => {
   const pages = new Map([...evidence.pages, ['fr', [page('Bon à savoir')]] as const]);
   assert.deepEqual(judge({ pages }), [`${RESULT}: no page of the guide (fr) imports it and says what it does not do`]);
   assert.deepEqual(judge({ examples: [`import '${PATH}';`] }), [`${RESULT}: no example uses it`]);
+  assert.deepEqual(judge({ scenarios: [`export {} from '${PATH}';`] }), [
+    `${RESULT}: no import scenario holds it to a budget`,
+  ]);
   const half = entry('err', 'experimental', 'export declare function err(): void;');
   assert.deepEqual(judge({}, [...result.exports, half]), [
     `${RESULT}: \`err\` is not @stable, and others are: promote the module whole`,

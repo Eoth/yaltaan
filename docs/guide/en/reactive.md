@@ -192,3 +192,13 @@ export function nodeRef<T>(node: ReadableNode<T>): Ref<T> {
 - `get` and `subscribe` are methods, the contract of React's `useSyncExternalStore`: pass it `(listener) => node.subscribe(listener)` and `() => node.get()`, built once per node.
 - Every dependency belongs to the same graph, and two graphs never wait for each other's batches: build on one graph what must change together.
 - `createGraph` weighs under 1,000 bytes minified and compressed with brotli, and `rewire` about 250 more where it is imported.
+- An order whose lines come and go, its total and its free shipping, followed by a screen without a framework, is in [`examples/recipes/live-order.ts`](../../../examples/recipes/live-order.ts).
+
+## What it does not do
+
+- It guesses no dependency: a computation is given what it names, and a value changed in place goes unseen. Set a new object or a new array.
+- It waits for nothing: a computation that returns a promise gives that promise. Write the answer to a source once it is there; [`latest`](async.md) drops the one that comes too late.
+- It schedules nothing: a listener runs before `set`, or the outermost `batch`, returns. To redraw once a frame, or after a pause, that is for the listener to do.
+- It does not call a listener when it subscribes: read the value first.
+- It has nothing to close: stop the subscriptions, drop the references, and the garbage collector does the rest.
+- It keeps no past value: an undo keeps its own.

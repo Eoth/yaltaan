@@ -29,7 +29,7 @@ Outillage de développement (empreinte installée, à ne laisser croître que pa
 
 Une version utilisable d'abord (décision du 2026-10-23, §3) : la 0.1.0 livre `@yaltaan/core`, les utilitaires que les équipes recodent, sur les contrats de §5 d'`ARCHITECTURE.md` ; la 0.2.0 ajoute schéma et règles, validés sur le formulaire pilote ; la 0.3.0 le formulaire et Angular. L'outillage qui reste attend d'être utile. Ces versions sont des jalons de travail : **rien n'est publié avant la v1** (décision du 2026-11-02, §3). Les contrats sont gelés depuis le pilote (T2.7 a, ADR 0052). Une itération peut prendre deux tickets S ou M d'un même domaine.
 
-**Avancement** : 121 étapes closes sur 150 ; prochaine : T0.35 ; premiers tickets que rien ne retient : T5.1 a, T6.1, T6.6.
+**Avancement** : 122 étapes closes sur 151 ; prochaine : T0.35 ; premiers tickets que rien ne retient : T5.1 a, T6.1, T6.6.
 
 | # | Lot | Tickets, dans l'ordre | Avancement | Sortie |
 |---|---|---|---|---|
@@ -43,7 +43,7 @@ Une version utilisable d'abord (décision du 2026-10-23, §3) : la 0.1.0 livre `
 | 8 | 4 — Temporal (suite) | T4.4, T4.8 | 1 / 2 clos ; prochain : T4.4 | Codecs des types Temporal, après T5.2 ; second polyfill. |
 | 9 | 5 — Schéma et règles complets | T5.1 a, b, T5.2, T5.3, T5.4, T5.5, T5.6, T5.7, T5.8, T5.9 | 4 / 10 clos ; prochain : T5.1 a | Interopérabilité Standard Schema vérifiée avec au moins deux moteurs tiers. |
 | 10 | 6 — Formulaire complet (gardé, ADR 0102) | T6.4, T6.5 a, b, T6.1, T6.2, T6.3, T6.6, T6.7, T6.8, T6.9, T6.10, T6.11 | 3 / 12 clos ; prochain : T6.1 | Second projet pilote. |
-| 11 | 7 — Durcissement | T0.11, T0.12, T7.1, T7.2, T7.3, T7.6, T1.8, T7.4 a, b, c, d, e, f, g, h, i, j, T7.5, T0.23 | 8 / 19 clos ; prochain : T7.4 b | 1.0 = uniquement des modules `@stable`. |
+| 11 | 7 — Durcissement | T0.11, T0.12, T7.1, T7.2, T7.3, T7.6, T1.8, T7.4 a, b, c, d, e, f, g, h, i, j, k, T7.5, T0.23 | 9 / 20 clos ; prochain : T7.4 c | 1.0 = uniquement des modules `@stable`. |
 
 `core/async` et `core/cache` (`ARCHITECTURE.md` §7.6, §7.7) n'avaient pas de phase : ils entrent au lot 3 (T3.7, T3.8). La validation asynchrone du formulaire n'en a pas eu besoin (T2.4 c, ADR 0045 : un délai qui respecte le signal suffit à attendre) : T3.7 a reste au lot 3.
 
@@ -269,10 +269,10 @@ Une décision de produit (nom, licence, API publique, contrat transverse, exclus
 
 #### T7.4 — Promotion en `@stable`, module par module
 - **Pourquoi** : la rigueur maximale s'exige à la promotion, pas à la naissance (`ARCHITECTURE.md` §10.5).
-- **Faire** : un ADR de promotion par module (catalogue adversarial testé, propriétés, benchmark si chemin chaud, documentation complète, usage réel), tenu par `scripts/check-stable.ts` (ADR 0081), dans l'ordre des types que les uns nomment des autres : (b) `core/path`, où `Path<T>` dit quels chemins il pourra lister de plus dans une version mineure, puis `core/issue` ; (c) `core/object`, `collection`, `string`, `number` ; (d) `core/equal`, `diff` ; (e) `core/async`, `cache`, `reactive` ; (f) `temporal` ; (g) `schema`, une fois le lot 5 clos ; (h) `rules` ; (i) `form`, une fois le lot 6 clos ; (j) les ponts.
+- **Faire** : un ADR de promotion par module (catalogue adversarial testé, propriétés, benchmark si chemin chaud, documentation complète, usage réel), tenu par `scripts/check-stable.ts` (ADR 0081), dans l'ordre des types que les uns nomment des autres : (b) `core/string` et `reactive`, qui n'en nomment aucun ; (c) `core/path`, où `Path<T>` dit quels chemins il pourra lister de plus dans une version mineure, puis `core/issue` ; (d) `core/object`, `collection`, `number` ; (e) `core/equal`, `diff` ; (f) `core/async`, `cache` ; (g) `temporal` ; (h) `schema`, une fois le lot 5 clos ; (i) `rules` ; (j) `form`, une fois le lot 6 clos ; (k) les ponts.
 - **Où** : `docs/adr/`, `docs/guide/`.
 - **Accepté si** : chaque critère de §10.5 coché par preuve, `node scripts/check-stable.ts` vert.
-- **Taille** L → (a) S, (b) M, (c) M, (d) M, (e) M, (f) M, (g) M, (h) S, (i) M, (j) S · **Prio** P1
+- **Taille** L → (a) S, (b) M, (c) M, (d) M, (e) M, (f) M, (g) M, (h) M, (i) S, (j) M, (k) S · **Prio** P1
 
 #### T7.5 — Version 1.0
 - **Pourquoi** : 1.0 = uniquement des modules `@stable`.
@@ -429,3 +429,4 @@ Une ligne par ticket : `identifiant — commit — résultat mesuré — itérat
 | T3.15 | `fix(core): keep a call that waits when an abort event comes from no abort` | Un événement `abort` envoyé à la main sur un signal non annulé vidait l'appel en attente de `debounce` et `throttle` et finissait `mapConcurrent` comme si la source était épuisée ; tous relisent maintenant `aborted`. L'autre cas, un écouteur étranger qui arrête la propagation avant le nôtre, est écrit dans le contrat : `AbortSignal.any` l'évite, mais coûte 5 à 10 fois plus de temps par attente et garde 1 Ko par écouteur laissé sur un signal qui dure (mesuré sous Node 24 et 26). Octets : `core-rate` inchangé, `core-map-concurrent` +1 / −1. | 0,1 (S) |
 | T7.4 a | `feat(core): promote core/result to stable, on criteria the gate checks` | ADR 0081 accepté : les sept exports de `core/result` sont `@stable`. `scripts/check-stable.ts`, étape de la porte, tient chaque module promu : module entier, aucun type d'un sous-chemin encore à l'essai dans ses déclarations, ADR de promotion accepté, page du guide qui dit ce qu'il ne fait pas dans les deux langues, usage dans un exemple. `Issue` attend `Path`, dont la liste des chemins typés n'est pas figée. 12 fautes plantées dans le module, toutes vues. | 0,2 (S) |
 | T5.7 | `test(interop): place the errors of four schemas in three form engines, on every push` | ADR 0107 accepté : 100 commandes tirées, lues par quatre schémas (Yaltaan, Zod 4.6.7, Valibot 1.5.0, ArkType 3.0.11), avec et sans nos règles, dans trois moteurs (`@yaltaan/form`, Angular Signal Forms, TanStack Form) ; des prédicats JavaScript disent quels champs sont en erreur, aucun écart. Un essai qui attendait 30 ms réelles rougissait sous la charge : il en attend 400. Tâche à part de la CI, `CI passed` l'attend. | 0,3 (S) |
+| T7.4 b | `feat(core): promote core/string and core/reactive to stable, and cut a text without a generator` | ADR 0082 et 0083 acceptés : les huit exports de `core/string` et les sept de `core/reactive` sont `@stable` ; ni l'un ni l'autre ne nomme un type d'ailleurs. Deux critères de §10.5 que rien ne regardait : `core/string` n'avait pas de budget (1 500 o désormais, 1 309 / 1 340 pesés), et `check-stable.ts` en exige un de chaque module promu ; `truncate`, mesuré face à la plateforme, faisait 50 % d'instructions de plus qu'elle sur un texte chinois, à cause d'un générateur interne : 43 % de moins sans lui sur un titre, 44 % sur ce texte, 11 o de moins. Deux exemples réels, `read-display-name.ts` et `live-order.ts`. 562 fautes plantées dans les deux modules, aucune manquée. | 0,5 (M) |
