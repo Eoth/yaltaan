@@ -26,4 +26,7 @@ export const isBuiltin = (name: string): boolean => name.startsWith('node:');
 
 /** The packages installed are those of the root, whose manifests travel under this folder. */
 export const INSTALLED = '/yaltaan/node_modules';
-export const createRequire = (): object => ({ resolve: { paths: () => [INSTALLED] } });
+export function createRequire(): object {
+  const resolve = Object.assign((name: string) => needs(name), { paths: () => [INSTALLED] });
+  return Object.assign((name: string) => needs(name), { resolve });
+}

@@ -13,13 +13,14 @@ import { frenchSupplier, germanSupplier } from '../../pilot/scenarios.ts';
 import { libraryPage, reactBundles } from '../bundle.ts';
 import { possible } from '../judge.ts';
 
+after(stop);
+// Bundled first: what needs Node is told here on the other engines, before the harness, which no bundle carries.
+const bundles = await reactBundles(process.cwd(), libraryPage);
 // The DOM driver runs in the browser types of bench/pilot.
 const { reactHost, play, accept, comparePages, partialDate } = await import(
   new URL('../pages.mts', import.meta.url).href
 );
 const { pageEngine } = await import(new URL('../../../bench/pilot/pages.ts', import.meta.url).href);
-after(stop);
-const bundles = await reactBundles(process.cwd(), libraryPage);
 const left = await reactHost(bundles[0]);
 const right = await reactHost(bundles[1]);
 

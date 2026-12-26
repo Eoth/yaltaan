@@ -74,9 +74,19 @@ export function parseBaseline(text: string): ReadonlyMap<string, Load> {
 
 const PARTS = ['compile', 'run'] as const;
 
-/** Whether a count is past what may separate it from the recorded one; as is any beside no finite number. */
-const isMoved = (counted: number, recorded: number): boolean =>
-  !(Number.isFinite(recorded) && Math.abs(counted - recorded) <= recorded * SHARE + FLOOR);
+/** How much of what may separate a count from the recorded one it takes: all, and more, beside no finite number. */
+const partOf = (counted: number, recorded: number): number =>
+  Number.isFinite(recorded) ? Math.abs(counted - recorded) / (recorded * SHARE + FLOOR) : Number.POSITIVE_INFINITY;
+const isMoved = (counted: number, recorded: number): boolean => !(partOf(counted, recorded) <= 1);
+
+/** The count nearest to being refused, which another machine, or the next change, may well refuse. */
+export function nearestLoad(recorded: ReadonlyMap<string, Load>, counted: ReadonlyMap<string, Load>): string {
+  const parts = [...counted].flatMap(([name, load]) =>
+    PARTS.map((part) => ({ name, part, taken: partOf(load[part], recorded.get(name)?.[part] ?? Number.NaN) })),
+  );
+  const { name, part, taken } = parts.reduce((most, one) => (one.taken > most.taken ? one : most));
+  return `${name}, ${part}, at ${(100 * taken).toFixed(0)} % of what is allowed`;
+}
 
 /** What to record: each count that moved, and for any other the one recorded, so that no rise is taken in by steps. */
 export function recordOf(before: ReadonlyMap<string, Load>, loads: ReadonlyMap<string, Load>): Map<string, Load> {
@@ -211,10 +221,11 @@ async function main(update: boolean): Promise<void> {
     report([], [`${moved.length} recorded in ${BASELINE_FILE}`, ...moved].join('\n  '));
     return;
   }
+  const nearest = `the farthest: ${nearestLoad(parseBaseline(recorded), loads)}`;
   const how = `run node scripts/check-load.ts --update, and explain each change in the commit message`;
   report(
     moved.length === 0 ? [] : [`${BASELINE_FILE} differs from this count: ${how}`, ...moved],
-    `the load of ${bundles.size} scenarios is the recorded one, within a tenth`,
+    `the load of ${bundles.size} scenarios is the recorded one, within a tenth; ${nearest}`,
   );
   if (moved.length === 0) {
     fs.mkdirSync(path.dirname(memory), { recursive: true });

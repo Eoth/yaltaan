@@ -63,9 +63,11 @@ const entriesOf = (value: object): [PropertyKey, unknown][] =>
 const isFields = (value: unknown): value is Fields =>
   typeof value === 'object' && value !== null && Object.getPrototypeOf(value) === Object.prototype;
 
+/** One date alone: `isDeepStrictEqual` tells two invalid ones apart before Node 24, where `diff` never does. */
+const INVALID = new Date(Number.NaN);
 const leaves = fc.oneof(
   fc.constantFrom<unknown>(0, -0, 1, Number.NaN, '', 'a', null, undefined, true, 1n, SYMBOL, ...COINS, Math.max),
-  fc.constantFrom(0, 1, Number.NaN).map((time) => new Date(time)),
+  fc.constantFrom(0, 1, Number.NaN).map((time) => (Number.isNaN(time) ? INVALID : new Date(time))),
   fc.array(fc.constantFrom<unknown>(0, 1, { a: 1 }), { maxLength: 2 }),
   fc.constantFrom(1, 2).map((size) => new Map([['size', { size }]])),
   fc.constantFrom(1, 2).map((size) => new Set([size])),
@@ -314,6 +316,7 @@ test('a patch names each field that changes, and takes whole what is no record',
 
 test('zeros, NaN and symbol keys differ as `equal` is told', () => {
   assert.deepEqual(diff({ a: 0, b: Number.NaN }, { a: -0, b: Number.NaN }), []);
+  assert.deepEqual(diff({ a: INVALID }, { a: new Date(Number.NaN) }, STRICT), []);
   assert.deepEqual(diff({ a: 0 }, { a: -0 }, { equality: 'SameValue' }), [{ op: 'replace', path: ['a'], value: -0 }]);
   assert.deepEqual(diff({ [SYMBOL]: 1 }, { [SYMBOL]: 2 }), []);
   assert.deepEqual(diff({ [SYMBOL]: 1 }, { [SYMBOL]: 2 }, { symbols: true }), [

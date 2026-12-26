@@ -130,3 +130,18 @@ test('an engine is refused when a test fails, when one is missing, and when it d
   refuses('exit 1', /^deno: .*engine\.sh does not start: ended with 1/m);
   refuses(nodeThen('cat', 'TZ=UTC'), /America\/St_Johns.*the zone of the machine is not the one set/);
 });
+
+test('the test files changed since a commit play without an engine, though all of them may be for Node alone', () => {
+  // The empty tree, which Git knows without a commit: every file has changed since.
+  const since = (only: string): RunResult => {
+    const args = ['scripts/check-engines.ts', '--since', '4b825dc642cb6eb9a060e54bf8d69288fbee4904', '--only', only];
+    return spawnSync(process.execPath, args, { cwd: repositoryRoot, encoding: 'utf8' });
+  };
+  const plays = since('^packages/testing/src/coverage\\.test\\.ts$');
+  assert.equal(plays.status, 0, plays.stdout + plays.stderr);
+  assert.match(plays.stdout, /^1 test files, 3 tests asked/m);
+  assert.doesNotMatch(plays.stdout, /, UTC, /);
+  const alone = since('^examples/pilot-react/page\\.test\\.ts$');
+  assert.equal(alone.status, 0, alone.stdout + alone.stderr);
+  assert.match(alone.stdout, /^1 test files, 0 tests asked/m);
+});

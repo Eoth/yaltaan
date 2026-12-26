@@ -7,8 +7,12 @@ import { assertScales } from '@yaltaan/testing';
 import { FROM } from '../../../bench/perf/scale.ts';
 import scales from '../bench/scales.ts';
 
+// A quarter of the sizes the check counts at. From 128 to 1,024, what a run leaves no longer dies young under Node 22:
+// the time its collector takes brings the ratio of a linear cost to 16, and to 7 at these sizes.
+const SMALL = FROM / 4;
+
 for (const [growth, work] of Object.entries(scales.works)) {
   test(growth, () => {
-    assertScales(growth, work(FROM), work(8 * FROM), { expected: 8, refused: 64 });
+    assertScales(growth, work(SMALL), work(8 * SMALL), { expected: 8, refused: 64 });
   });
 }

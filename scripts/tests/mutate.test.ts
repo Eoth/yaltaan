@@ -137,7 +137,10 @@ test('nothing', () => {});
   });
 });
 
-test('a fault that leaves a test waiting is caught when nothing can wake it, not because it waits long', async () => {
+// The runner of Node 22 ends such a test itself, once nothing holds the process. The faults are judged on Node 24.
+const waits =
+  Number.parseInt(process.versions.node, 10) >= 24 ? {} : { skip: 'n/a: the runner of Node 22 never waits' };
+test('a fault that leaves a test waiting is caught when nothing can wake it, not a long wait', waits, async () => {
   const packages = [
     write('waits', {
       'index.ts': `export const later = (tell: () => void): void => {

@@ -5,12 +5,13 @@ import { interactions } from '../pilot/interactions.ts';
 import { nativePage, reactBundles } from './bundle.ts';
 import { possible } from './judge.ts';
 
+after(stop);
+// Bundled first: what needs Node is told here on the other engines, before the harness, which no bundle carries.
+const [esbuild, rollup] = await reactBundles(process.cwd(), nativePage);
 // The DOM harness is type checked with bench/pilot. The workspace's Node tests have no browser globals.
 const { reactHost, play, accept, comparePages, partialDate } = await import(
   new URL('./pages.mts', import.meta.url).href
 );
-after(stop);
-const [esbuild, rollup] = await reactBundles(process.cwd(), nativePage);
 const left = await reactHost(esbuild);
 const right = await reactHost(rollup);
 for (const item of interactions) test('interaction on React: ' + item.name, () => play(left, item));

@@ -8,6 +8,8 @@
 //   engine               node, node-22, node-26, deno, bun, chromium, firefox or webkit; all of them by default
 //   --fetch              fetch the engines this machine lacks, pinned and checked (scripts/lib/engines/pins.ts)
 //   --system-libraries   install what the browsers named need of Ubuntu; asks for root
+//   --since <commit>     no engine: the test files changed since, played as the engines are given them by this Node
+//                        alone, which shows the ones no engine could load; all of them when the stand-ins changed
 //   --only <expression>  the test files whose path matches this regular expression
 //   --keep <folder>      write the bundles there and leave them, to look at one or play it by hand
 //
@@ -52,6 +54,7 @@ import {
   type Results,
 } from './lib/engines/verdict.ts';
 import { describeError, repositoryRoot } from './lib/workspace.ts';
+import { changedSince } from './mutate.ts';
 
 type Kind = { readonly command: Command } | { readonly browser: Browser };
 
@@ -76,12 +79,14 @@ const { values, positionals } = parseArgs({
   options: {
     fetch: { type: 'boolean', default: false },
     'system-libraries': { type: 'boolean', default: false },
+    since: { type: 'string' },
     only: { type: 'string' },
     keep: { type: 'string' },
   },
 });
-const names = positionals.length === 0 ? Object.keys(ENGINES) : positionals;
-const strangers = names.filter((name) => !Object.hasOwn(ENGINES, name));
+const asked = positionals.length === 0 ? Object.keys(ENGINES) : positionals;
+const names = values.since === undefined ? asked : [];
+const strangers = asked.filter((name) => !Object.hasOwn(ENGINES, name));
 if (strangers.length > 0) {
   throw new Error(`no engine is named ${strangers.join(', ')}: ${Object.keys(ENGINES).join(', ')}`);
 }
@@ -189,15 +194,19 @@ const skipped: string[] = [];
 try {
   mkdirSync(bundles, { recursive: true });
   const only = new RegExp(values.only ?? '');
-  const files = testFiles(repositoryRoot).filter((file) => only.test(file));
-  if (files.length === 0) {
+  const changed = values.since === undefined ? undefined : changedSince(repositoryRoot, values.since);
+  const all = changed?.some((file) => /^scripts\/(check-engines|lib\/engines\/)/.test(file)) ?? true;
+  const files = testFiles(repositoryRoot).filter((file) => only.test(file) && (all || changed!.includes(file)));
+  if (files.length === 0 && all) {
     throw new Error('no test file is left to play');
   }
   await bundleTests(repositoryRoot, [...files, WITNESS], bundles);
   const node = await openCommand('node', process.execPath, bundles);
   const reference = unbundled(await playAll(node, files.map(bundled), SETTINGS[0]));
   tellReference(files, reference);
-  problems.push(...faults(reference).map((problem) => `node: ${problem}`));
+  // Of the files changed, all may be for Node alone: there is nothing to play then, which is no fault.
+  const alone = values.since !== undefined && [...reference.values()].every(({ stopped }) => stopped !== undefined);
+  problems.push(...(alone ? [] : faults(reference)).map((problem) => `node: ${problem}`));
   for (const name of names) {
     let engine: Engine | undefined;
     try {
@@ -228,11 +237,15 @@ try {
 }
 if (problems.length > 0) {
   console.error(problems.join('\n'));
-  console.error(`error: ${problems.length} differences between the engines`);
+  console.error(
+    `error: ${problems.length} ${values.since === undefined ? 'differences between the engines' : 'faults'}`,
+  );
   process.exitCode = 1;
 } else if (skipped.length > 0) {
   console.log(`skipped: ${skipped.join(', ')}; the others give what Node gives`);
   process.exitCode = 3;
+} else if (values.since !== undefined) {
+  console.log('ok: Node plays the test files changed as the engines are given them.');
 } else {
   console.log(`ok: ${names.join(', ')} give the same tests with the same outcomes as Node.`);
 }

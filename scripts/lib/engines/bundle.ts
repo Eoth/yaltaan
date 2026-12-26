@@ -50,6 +50,8 @@ const carrying = (name: string, text: string): string =>
 
 const isThirdParty = (file: string): boolean => /[\\/]node_modules[\\/]/.test(file);
 const packageOf = (specifier: string): string => /^(?:@[^/]+\/)?[^/]+/.exec(specifier)![0];
+const isOfNode = (each: { readonly path: string; readonly external?: boolean }): boolean =>
+  each.external === true && isBuiltin(each.path);
 
 /** The third-party packages `files` import that import a module of Node themselves, as Node would load them. */
 async function packagesForNode(root: string, files: readonly string[]): Promise<ReadonlySet<string>> {
@@ -59,15 +61,20 @@ async function packagesForNode(root: string, files: readonly string[]): Promise<
   const imports = Object.values(named.metafile.inputs).flatMap((input) => input.imports);
   const found = new Set(imports.filter(({ external }) => external).map((each) => each.path));
   const bare = [...found].filter((name) => !isBuiltin(name) && !name.startsWith('@yaltaan/'));
-  const forNode = new Set<string>();
   const loaded = await build({ ...common, logLevel: 'silent', entryPoints: bare, outdir, platform: 'node' });
-  for (const [file, input] of Object.entries(loaded.metafile.inputs)) {
-    if (input.imports.some((each) => each.external === true && isBuiltin(each.path))) {
-      forNode.add(packageOf(file.split('node_modules/').at(-1)!));
+  const { inputs } = loaded.metafile;
+  // A package that brings such a package in, as the one TypeScript 6.0 is wrapped in, is for Node as well.
+  const forNode = new Set(Object.keys(inputs).filter((file) => inputs[file]!.imports.some(isOfNode)));
+  for (let before = -1; before < forNode.size;) {
+    before = forNode.size;
+    for (const [file, { imports }] of Object.entries(inputs)) {
+      if (imports.some((each) => forNode.has(each.path))) {
+        forNode.add(file);
+      }
     }
   }
-  // A package that brings such a package in is for Node as well: only those the tests name can be replaced.
-  return new Set(bare.map(packageOf).filter((name) => forNode.has(name)));
+  const packages = new Set([...forNode].map((file) => packageOf(file.split('node_modules/').at(-1)!)));
+  return new Set(bare.map(packageOf).filter((name) => packages.has(name)));
 }
 
 /** The published module that `file`, a source of a package, is built to, if it is. */

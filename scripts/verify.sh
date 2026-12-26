@@ -198,6 +198,22 @@ else
   skip "no origin/main to tell what changed"
 fi
 
+step "tests as the engines load them"
+# The test files changed since what is pushed, bundled as the other engines are given them and played by this Node: a
+# test that no engine could load shows here. What each engine gives of them, jobs of CI tell.
+if [ -n "$pushed" ]; then
+  engines_log=$(mktemp)
+  if node --disable-warning=ExperimentalWarning scripts/check-engines.ts --since "$pushed" > "$engines_log" 2>&1; then
+    tail -n 1 "$engines_log"
+  else
+    cat "$engines_log"
+    failed
+  fi
+  rm -f "$engines_log"
+else
+  skip "no origin/main to tell what changed"
+fi
+
 step "issue codes"
 # After the build: the check reads the codes the published declarations hold, and every committed version of each
 # registry under docs/issue-codes/.

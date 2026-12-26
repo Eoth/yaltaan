@@ -154,11 +154,12 @@ function watch(object: object, name: PropertyKey): { readonly watched: Watched; 
   return { watched, restore };
 }
 
-/** What a test is given: tests inside it, methods watched until it ends, and a word for a report nobody reads here. */
+/** What a test is given: tests inside it, hooks for its end, methods watched until then, a word nobody reads here. */
 class Context {
   readonly #path: string;
   readonly #inside: Promise<void>[] = [];
   readonly #restore: (() => void)[] = [];
+  readonly #after: (() => unknown)[] = [];
   #last: Promise<void> = Promise.resolve();
   failures = 0;
 
@@ -176,6 +177,11 @@ class Context {
 
   diagnostic(_message: string): void {}
 
+  /** A hook at the end of this test, those inside it included. */
+  after(run: () => unknown): void {
+    this.#after.push(run);
+  }
+
   test(...args: unknown[]): Promise<void> {
     const inner = read(args);
     this.#last = this.#last.then(async () => {
@@ -189,6 +195,9 @@ class Context {
     // A test may start others while the last ones run.
     for (let index = 0; index < this.#inside.length; index += 1) {
       await this.#inside[index];
+    }
+    for (const run of this.#after) {
+      await run();
     }
     this.#restore.reverse().forEach((restore) => restore());
   }

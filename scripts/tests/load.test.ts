@@ -10,6 +10,7 @@ import {
   countLoads,
   formatBaseline,
   movedLoads,
+  nearestLoad,
   parseBaseline,
   publishedSubpaths,
   recordOf,
@@ -50,6 +51,8 @@ test('a count over a tenth and two units away is refused, up or down, and so is 
   assert.deepEqual(at(25.1, 0), []);
   assert.deepEqual(at(35.1, 2.6), ['yaltaan/a: compile 30.0 -> 35.1', 'yaltaan/a: run 0.5 -> 2.6']);
   assert.deepEqual(at(24.9, 0.5), ['yaltaan/a: compile 30.0 -> 24.9']);
+  const near = new Map([...recorded, ['yaltaan/a', { compile: 34, run: 0.5 }]]);
+  assert.equal(nearestLoad(recorded, near), 'yaltaan/a, compile, at 80 % of what is allowed');
   assert.deepEqual(at(Number.NaN, 0.5), ['yaltaan/a: compile 30.0 -> NaN']);
   assert.deepEqual(movedLoads(recorded, new Map([[UNIT, { compile: 1000, run: 200 }]])), [
     'yaltaan/a: recorded, and no longer a scenario',
