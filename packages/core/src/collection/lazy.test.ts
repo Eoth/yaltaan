@@ -143,13 +143,22 @@ test('zip in strict mode throws where a source ends before another, whichever it
   }
 });
 
+test('chunks, windows and zip are typed as the helpers of the language, which can take their place', () => {
+  // What the platform gives of an array is typed as its helpers are.
+  const native = [[1, 2]].values();
+  const groups: ReturnType<typeof chunks<number>> = native;
+  const runs: ReturnType<typeof windows<number>> = native;
+  assert.equal(groups, runs);
+  assert.deepEqual([...groups], [[1, 2]]);
+});
+
 test('zip types each position by its source, and what may be missing', () => {
   const pairs = zip([['a'], new Set([1])]);
-  assertType<Equal<typeof pairs, Generator<[string, number], undefined, undefined>>>();
+  assertType<Equal<typeof pairs, IteratorObject<[string, number], undefined>>>();
   const longest = zip([['a'], [1], [true]], { mode: 'longest', padding: ['', null] });
-  assertType<Equal<typeof longest, Generator<[string, number | null, boolean | undefined], undefined, undefined>>>();
+  assertType<Equal<typeof longest, IteratorObject<[string, number | null, boolean | undefined], undefined>>>();
   const many = zip([[1], [2]] as number[][]);
-  assertType<Equal<typeof many, Generator<number[], undefined, undefined>>>();
+  assertType<Equal<typeof many, IteratorObject<number[], undefined>>>();
   assert.deepEqual(
     [...pairs, ...longest, ...many],
     [
@@ -164,16 +173,16 @@ test('zip types a row of sources, or a padding, of unknown length by all that ma
   const lists: number[][] = [[1], []];
   const texts: string[] = ['x'];
   const bare = zip(lists, { mode: 'longest' });
-  assertType<Equal<typeof bare, Generator<(number | undefined)[], undefined, undefined>>>();
+  assertType<Equal<typeof bare, IteratorObject<(number | undefined)[], undefined>>>();
   const filled = zip(lists, { mode: 'longest', padding: ['a', true] });
-  assertType<Equal<typeof filled, Generator<(number | string | boolean | undefined)[], undefined, undefined>>>();
+  assertType<Equal<typeof filled, IteratorObject<(number | string | boolean | undefined)[], undefined>>>();
   const pair = zip([[], [true]] as [number[], boolean[]], { mode: 'longest', padding: texts });
   assertType<
-    Equal<typeof pair, Generator<[number | string | undefined, boolean | string | undefined], undefined, undefined>>
+    Equal<typeof pair, IteratorObject<[number | string | undefined, boolean | string | undefined], undefined>>
   >();
   const rest = zip([[true], [1], []] as [boolean[], ...number[][]], { mode: 'longest', padding: ['a', 1n] });
   type Rest = [boolean | string, ...(number | string | bigint | undefined)[]];
-  assertType<Equal<typeof rest, Generator<Rest, undefined, undefined>>>();
+  assertType<Equal<typeof rest, IteratorObject<Rest, undefined>>>();
   assert.deepEqual(
     [...bare, ...filled, ...pair, ...rest],
     [
@@ -190,7 +199,7 @@ test('zip types the place of what is missing by a padding that may not be there'
   const maybe = some ? undefined : (['x', 'y'] as [string, string]);
   const given = zip([[1], []] as [number[], number[]], { mode: 'longest', padding: maybe });
   assertType<
-    Equal<typeof given, Generator<[number | string | undefined, number | string | undefined], undefined, undefined>>
+    Equal<typeof given, IteratorObject<[number | string | undefined, number | string | undefined], undefined>>
   >();
   const options: { readonly mode: 'longest'; readonly padding?: [string, string] } = { mode: 'longest' };
   const held = zip([[1], []] as [number[], number[]], options);
@@ -202,7 +211,7 @@ test('zip types the place of what is missing by a padding that may not be there'
   const one = zip([[1], []] as [number[], number[]], either as typeof either | typeof options);
   assertType<Equal<typeof one, typeof given>>();
   const none = zip([[1], []] as [number[], number[]], { mode: 'longest', padding: undefined });
-  assertType<Equal<typeof none, Generator<[number | undefined, number | undefined], undefined, undefined>>>();
+  assertType<Equal<typeof none, IteratorObject<[number | undefined, number | undefined], undefined>>>();
   assert.deepEqual([...given, ...held, ...one, ...none], Array(4).fill([1, undefined]));
 });
 
@@ -258,7 +267,7 @@ test('a source is opened at the first step, read as far as asked, and closed whe
   assert.deepEqual(log, []);
   assert.deepEqual(groups.next(), { done: false, value: [1, 2] });
   assert.deepEqual(log.splice(0), ['a opens', 'a 0', 'a 1']);
-  groups.return(undefined);
+  groups.return!(undefined);
   assert.deepEqual(log.splice(0), ['a closes']);
 
   for (const _ of windows(told('a', [1, 2, 3], log), 2)) {

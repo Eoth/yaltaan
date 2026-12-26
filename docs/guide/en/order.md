@@ -67,5 +67,6 @@ Pages are numbered from 0, under the names of Angular Material's paginator: its 
 ## Good to know
 
 - A key is a number, a bigint, a boolean or a string; anything else is a `TypeError`. Sort dates by `date.getTime()`.
+- `compare` receives keys whose type the compiler does not check against yours: `new Intl.Collator('fr').compare` on numbers sorts their text, `10` before `9`. Give one that suits the key beside it.
 - A comparator that is not consistent (one that says `a < b`, `b < c` and `c < a`) gives an unspecified order, never an endless loop nor an exception of ours.
 - Every function takes any iterable and reads it once; an array's holes read as `undefined`, which `topK`, like `toSorted`, puts last without calling `compare`.

@@ -1,6 +1,6 @@
 // What the functions of the module share: one caller that waits, and the first event that ends its wait.
 import { checkDelay, type DelayOptions } from './clock.ts';
-import { checkSignal, type CallOptions, type Signal } from './signal.ts';
+import { checkSignal, hear, type CallOptions, type Signal } from './signal.ts';
 
 /**
  * What a task is given.
@@ -47,7 +47,7 @@ export function wait<T>(options: CallOptions = {}, begin: (caller: Wait) => void
     const end = (failed?: boolean, value?: unknown, reason?: unknown): void => {
       if (open) {
         open = false;
-        signal?.removeEventListener('abort', goesOn);
+        letGo?.();
         if (signal?.aborted) {
           failed = true;
           value = reason = signal.reason;
@@ -62,7 +62,7 @@ export function wait<T>(options: CallOptions = {}, begin: (caller: Wait) => void
       }
       return open;
     };
-    signal?.addEventListener('abort', goesOn);
+    const letGo = signal && hear(signal, goesOn);
     try {
       if (goesOn()) {
         begin({

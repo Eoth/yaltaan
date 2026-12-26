@@ -110,7 +110,7 @@ export interface SourceNode<T> extends ReadableNode<T> {
    *   node, or when the call stack ends in a pass, the value written, after the errors of listeners (all in an
    *   `AggregateError`); the notifications left wait for the next write that changes a value, or batch
    */
-  set(value: T): void;
+  readonly set: (value: T) => void;
 }
 
 /**
@@ -206,6 +206,17 @@ const STALE = 0;
 // What a node without dependencies or observers walks, allocated once.
 const NONE: readonly never[] = [];
 
+/** A copy of `deps`, made before they are looked at: the caller may change the list, or give one read two ways. */
+function nodesOf(graph: Graph, deps: readonly ReadableNode<unknown>[]): GraphNode<unknown>[] {
+  const nodes = [...deps] as GraphNode<unknown>[];
+  for (const dep of nodes) {
+    if (!(dep instanceof GraphNode) || dep.graph !== graph) {
+      throw new TypeError('a dependency is not a node of this graph');
+    }
+  }
+  return nodes;
+}
+
 class ReactiveGraph implements Graph {
   epoch = 1;
   depth = 0;
@@ -223,12 +234,7 @@ class ReactiveGraph implements Graph {
     compute: (...values: NodeValues<D>) => T,
     options?: NodeOptions<NoInfer<T>>,
   ): ReadableNode<T> {
-    for (const dep of deps) {
-      if (!(dep instanceof GraphNode) || dep.graph !== this) {
-        throw new TypeError('a dependency is not a node of this graph');
-      }
-    }
-    return new GraphNode<T>(this, undefined, options, [...deps] as GraphNode<unknown>[], compute as Compute);
+    return new GraphNode<T>(this, undefined, options, nodesOf(this, deps), compute as Compute);
   }
 
   batch<R>(run: () => R): R {
@@ -497,7 +503,7 @@ export function rewire(node: ReadableNode<unknown>, deps: readonly ReadableNode<
   if (graph.computing) {
     throw new TypeError('a computation reads or writes a node of this graph');
   }
-  const next = [...deps] as GraphNode<unknown>[];
+  const next = nodesOf(graph, deps);
   // The old dependencies cannot reach the node, the graph being acyclic: the walk stops there.
   const seen = new Set(target.deps);
   const walk = (at: GraphNode<unknown>): void => {
@@ -509,12 +515,7 @@ export function rewire(node: ReadableNode<unknown>, deps: readonly ReadableNode<
       at.deps?.forEach(walk);
     }
   };
-  for (const dep of next) {
-    if (!(dep instanceof GraphNode) || dep.graph !== graph) {
-      throw new TypeError('a dependency is not a node of this graph');
-    }
-    walk(dep);
-  }
+  next.forEach(walk);
   const held = watched(target);
   const kept = new Set(next);
   if (held) {

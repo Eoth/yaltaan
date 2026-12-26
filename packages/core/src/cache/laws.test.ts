@@ -507,7 +507,7 @@ async function follow(times: Times, goes: readonly Go[]): Promise<ReadonlySet<st
     }
     for (const [group, { signal }] of controllers.entries()) {
       const callers = groupOf.filter((own, id) => own === group && model.outcomes[id] === 'pending');
-      assert.equal(listeners(signal), callers.length, `the listeners of group ${group}`);
+      assert.equal(listeners(signal), Math.min(1, callers.length), `the listeners of group ${group}`);
     }
   }
   return model.met;

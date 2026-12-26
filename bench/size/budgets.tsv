@@ -3,8 +3,8 @@
 # basis names a reference scenario, or "hypothesis" until one is measured. For "pilot", compare the linked forms
 # without input directives and check each import separately (bench/pilot/report.ts, ADR 0109).
 scenario	brotli	basis
-yaltaan/core-async	1250	references/es-toolkit-async
-yaltaan/core-cache	1815	references/es-toolkit-memoize
+yaltaan/core-async	1350	references/es-toolkit-async
+yaltaan/core-cache	1900	references/es-toolkit-memoize
 yaltaan/core-collection	1560	references/es-toolkit-collection
 yaltaan/core-diff	4200	hypothesis
 yaltaan/core-equal	1750	references/es-toolkit-is-equal
@@ -18,7 +18,7 @@ yaltaan/core-parse-path	750	references/es-toolkit-to-path
 yaltaan/core-rate	525	references/es-toolkit-rate
 yaltaan/core-result	150	pilot
 yaltaan/core-ten-primitives	1440	references/es-toolkit-ten-primitives
-yaltaan/core-reactive	1000	references/preact-signals
+yaltaan/core-reactive	1020	references/preact-signals
 yaltaan/core-string	1500	references/es-toolkit-string
 yaltaan/schema-login	1500	references/valibot-login
 yaltaan/temporal-layer	1790	references/temporal-polyfill

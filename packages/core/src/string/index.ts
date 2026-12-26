@@ -194,14 +194,12 @@ function checkBound(name: string, value: number): void {
  */
 export function truncate(text: string, options: TruncateOptions): string {
   checkText('text', text);
-  const {
-    maxGraphemes = Number.POSITIVE_INFINITY,
-    maxLength = Number.POSITIVE_INFINITY,
-    omission = '\u2026',
-  } = options;
-  if (options.maxGraphemes === undefined && options.maxLength === undefined) {
+  const { maxGraphemes: graphemes, maxLength: units, omission = '\u2026' } = options;
+  if (graphemes === undefined && units === undefined) {
     throw new TypeError('truncate needs maxGraphemes, maxLength or both');
   }
+  const maxGraphemes = graphemes === undefined ? Number.POSITIVE_INFINITY : graphemes;
+  const maxLength = units === undefined ? Number.POSITIVE_INFINITY : units;
   checkBound('maxGraphemes', maxGraphemes);
   checkBound('maxLength', maxLength);
   checkText('omission', omission);
@@ -255,7 +253,8 @@ function readSpellings(): ReadonlyMap<number, string> {
  */
 export function slugify(text: string): string {
   checkText('text', text);
-  const marks = /\p{M}+/gu;
+  // One at a time: a run of four million would end the call stack of the engine.
+  const marks = /\p{M}/gu;
   // The marks go twice: those written before `normalize`, which sorts a run of them in the square of its length, 8 s
   // for 100,000; those of the letters it decomposes after it.
   return text
@@ -315,7 +314,7 @@ function* hiddenOf(text: string): Generator<HiddenCharacter, undefined, undefine
  * @stable
  * @example [...findHidden('a\u202Eb')] // [{ index: 1, codePoint: 0x202e, kind: 'bidi' }]
  */
-export function findHidden(text: string): Generator<HiddenCharacter, undefined, undefined> {
+export function findHidden(text: string): IteratorObject<HiddenCharacter, undefined> {
   checkText('text', text);
   return hiddenOf(text);
 }

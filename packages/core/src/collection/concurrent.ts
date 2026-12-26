@@ -380,7 +380,7 @@ export function mapConcurrent<T, U>(
   items: Iterable<T> | AsyncIterable<T>,
   mapper: (item: T, context: MapContext) => U,
   options: MapConcurrentOptions,
-): AsyncGenerator<Awaited<U>, undefined, undefined> {
+): AsyncIteratorObject<Awaited<U>, undefined> {
   const { concurrency, signal } = options;
   checkFunction('mapper', mapper);
   checkCount('concurrency', concurrency, 1);
@@ -394,5 +394,5 @@ export function mapConcurrent<T, U>(
     throw new TypeError('items: not iterable');
   }
   const calls = new Calls(() => open.call(items), later !== undefined, mapper as Mapper, concurrency, signal);
-  return resultsOf(calls, signal) as AsyncGenerator<Awaited<U>, undefined, undefined>;
+  return resultsOf(calls, signal) as AsyncIteratorObject<Awaited<U>, undefined>;
 }

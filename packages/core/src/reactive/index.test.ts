@@ -619,6 +619,16 @@ test('a dependency must be a node of the same graph; the list is copied', () => 
   deps[0] = b;
   assert.equal(first.get(), 1);
   assert.equal(one.derived([], () => 'constant').get(), 'constant');
+  // Read once, so that what is looked at is what is held, whatever the list says the next time.
+  let reads = 0;
+  class Told extends Array<ReadableNode<number>> {
+    override *[Symbol.iterator](): ArrayIterator<ReadableNode<number>> {
+      reads += 1;
+      yield reads === 1 ? a : foreign;
+    }
+  }
+  const told: ReadableNode<number>[] = new Told();
+  assert.deepEqual([one.derived(told, (value) => value).get(), reads], [1, 1]);
 });
 
 test('an object that only looks like a node of the graph is refused, as a dependency and as the node to rewire', () => {
@@ -1074,6 +1084,9 @@ test('types: values inferred from the dependencies, set only on a source', () =>
     both.set({ n: 2, s: 'Bob' });
     // @ts-expect-error A source takes values of its type only.
     count.set('two');
+    // @ts-expect-error Nor does it pass for a source of more values, which would be put in it.
+    const wider: SourceNode<number | string> = count;
+    void wider;
     // @ts-expect-error A dependency is a node.
     graph.derived([1], (value) => value);
   };

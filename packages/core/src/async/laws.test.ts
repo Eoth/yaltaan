@@ -527,7 +527,7 @@ async function follow(steps: readonly (readonly Op[])[], build: (task: Task) => 
     }
     for (const [group, { signal }] of controllers.entries()) {
       const waiting = groupOf.filter((own, id) => own === group && model.outcomes[id] === 'pending');
-      assert.equal(listeners(signal), waiting.length, `the listeners of group ${group}`);
+      assert.equal(listeners(signal), Math.min(1, waiting.length), `the listeners of group ${group}`);
     }
   }
 }

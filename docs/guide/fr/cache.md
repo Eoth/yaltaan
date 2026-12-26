@@ -155,6 +155,7 @@ cache.get('a'); // → undefined
 - Un cache créé par `createLru` retire les entrées expirées au prochain accès, quelle que soit la clé. Il garde au plus `max` entrées, même entre deux appels.
 - `performance.now()` ne recule jamais, et peut s'arrêter pendant la veille d'un ordinateur. Une horloge de remplacement ne doit jamais reculer ni rappeler la fonction mémorisée pendant sa lecture du cache. Une horloge murale le peut lors d'une remise à l'heure.
 - Les clés sont comparées comme dans une `Map` : `NaN` est retrouvé, `1` et `'1'` sont deux clés.
+- Ce que `key`, `weigh` ou l'horloge lève arrive à l'appelant, et le cache reste comme il était. Avec `memoAsync`, l'appel est rejeté : une réponse qu'on ne peut pas peser n'est pas donnée.
 - Tout le monde reçoit le même objet : qui le modifie le modifie pour les autres.
 - Avec un délai `staleWhileRevalidate` positif, donnez un `ttl` explicite. Zéro demande alors un rafraîchissement dès la lecture suivante. Tant qu'un échec est gardé, une ancienne réponse encore utilisable reste prioritaire et aucun rafraîchissement ne démarre.
 

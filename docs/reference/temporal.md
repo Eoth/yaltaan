@@ -173,61 +173,62 @@ export interface Span<T extends IntervalBound> {
 
 A type.
 
-An expected failure of this package. An issue never holds the text it refused: - `temporal.inverted_interval`: the start of an interval comes after its end; - `temporal.too_large`: more intervals, holidays or days than `maximum`, or a number of days that is not an integer; - `temporal.ambiguous_format`: no format says how to read this text, or `yy` has no `pivotYear`; - `temporal.invalid_format`: the format cannot be read: an unknown letter, a token used twice, a missing field, `SSS` without `ss`, or a `pivotYear` that is not an integer from 0 to 9900; - `temporal.format_mismatch`: the text does not follow the format from the code unit `at`; - `temporal.too_long`: the text has more than `maximum` code units; - `temporal.invalid_date`: no such date or time, or an invalid `Date`; - `temporal.invalid_time_zone`, `temporal.invalid_calendar`: Temporal does not know this name; - `temporal.nonexistent_time`: this wall clock does not exist in this zone: the clock jumps over it; - `temporal.ambiguous_time`: this wall clock exists twice in this zone: the clock goes back over it; - `temporal.out_of_range`: the result would fall outside the range of Temporal; - `temporal.no_business_day`: every day of the week is in the weekend.
+An expected failure of this package. An issue never holds the text it refused: - `temporal.inverted_interval`: the start of an interval comes after its end; - `temporal.too_large`: more intervals, holidays or days than `maximum`; - `temporal.ambiguous_format`: no format says how to read this text, or `yy` has no `pivotYear`; - `temporal.invalid_format`: the format cannot be read: an unknown letter, a token used twice, a missing field, `SSS` without `ss`, or a `pivotYear` that is not an integer from 0 to 9900; - `temporal.format_mismatch`: the text does not follow the format from the code unit `index`; - `temporal.too_long`: the text has `length` code units, more than `maximum`; - `temporal.invalid_date`: no such date or time, or an invalid `Date`; - `temporal.invalid_time_zone`, `temporal.invalid_calendar`: Temporal does not know this name; - `temporal.nonexistent_time`: this wall clock does not exist in this zone: the clock jumps over it; - `temporal.ambiguous_time`: this wall clock exists twice in this zone: the clock goes back over it; - `temporal.out_of_range`: the result would fall outside the range of Temporal; - `temporal.no_business_day`: every day of the week is in the weekend.
 
 ```ts
 export type TemporalIssue = {
     readonly code: 'temporal.inverted_interval';
-    readonly path: Path;
+    readonly path: readonly [];
     readonly params: {
         readonly start: string;
         readonly end: string;
     };
 } | {
     readonly code: 'temporal.too_large';
-    readonly path: Path;
+    readonly path: readonly [];
     readonly params: {
         readonly maximum: number;
     };
 } | {
     readonly code: 'temporal.ambiguous_format';
-    readonly path: Path;
+    readonly path: readonly [];
 } | {
     readonly code: 'temporal.invalid_format';
-    readonly path: Path;
+    readonly path: readonly [];
 } | {
     readonly code: 'temporal.format_mismatch';
-    readonly path: Path;
+    readonly path: readonly [];
     readonly params: {
-        readonly at: number;
+        readonly index: number;
     };
 } | {
     readonly code: 'temporal.too_long';
-    readonly path: Path;
+    readonly path: readonly [];
     readonly params: {
+        readonly length: number;
         readonly maximum: number;
     };
 } | {
     readonly code: 'temporal.invalid_date';
-    readonly path: Path;
+    readonly path: readonly [];
 } | {
     readonly code: 'temporal.invalid_time_zone';
-    readonly path: Path;
+    readonly path: readonly [];
 } | {
     readonly code: 'temporal.invalid_calendar';
-    readonly path: Path;
+    readonly path: readonly [];
 } | {
     readonly code: 'temporal.nonexistent_time';
-    readonly path: Path;
+    readonly path: readonly [];
 } | {
     readonly code: 'temporal.ambiguous_time';
-    readonly path: Path;
+    readonly path: readonly [];
 } | {
     readonly code: 'temporal.out_of_range';
-    readonly path: Path;
+    readonly path: readonly [];
 } | {
     readonly code: 'temporal.no_business_day';
-    readonly path: Path;
+    readonly path: readonly [];
 };
 ```
 
@@ -257,7 +258,7 @@ export interface WeekOptions {
 
 A function.
 
-This date moved by `days` business days, forwards or backwards; 0 days does not move a day off to a working day. More than 1,000,000 days, or a number of days that is not an integer, or more than 100,000 holidays: `temporal.too_large`.
+This date moved by `days` business days, forwards or backwards; 0 days does not move a day off to a working day. More than 1,000,000 days, or more than 100,000 holidays: `temporal.too_large`.
 
 ```ts
 export declare function addBusinessDays(date: Temporal.PlainDate, options: BusinessCalendar & {
@@ -270,7 +271,8 @@ export declare function addBusinessDays(date: Temporal.PlainDate, options: Busin
 | `@pure` | yes |
 | `@sharing` | none |
 | `@complexity` | O(d + h) (d = days, h = holidays) |
-| `@throws` | TypeError when a date is not a `PlainDate`, or `weekend` is not a list of days from 1 to 7 |
+| `@throws` | TypeError when a date is not a `PlainDate`, or `weekend` is not a list |
+| `@throws` | RangeError when `weekend` does not hold days from 1 to 7, or `days` is not an integer |
 | `@since` | 0.3 |
 | `@stable` | yes |
 
@@ -295,7 +297,8 @@ export declare function businessDaysBetween(start: Temporal.PlainDate, end: Temp
 | `@pure` | yes |
 | `@sharing` | none |
 | `@complexity` | O(d + h) (d = days apart, h = holidays) |
-| `@throws` | TypeError when a date is not a `PlainDate`, or `weekend` is not a list of days from 1 to 7 |
+| `@throws` | TypeError when a date is not a `PlainDate`, or `weekend` is not a list |
+| `@throws` | RangeError when `weekend` does not hold days from 1 to 7 |
 | `@since` | 0.3 |
 | `@stable` | yes |
 
@@ -352,7 +355,7 @@ A function.
 The last moment of this unit, of the same kind as this value: the last day for a date, one nanosecond before the next start for a time, and the later one where a clock goes back over it. An interval is half-open, and the next start is the end to give it: `endOf` is for showing.
 
 ```ts
-export declare function endOf<T extends DatedValue>(value: T, unit: 'week', options: WeekOptions): T;
+export declare function endOf<T extends DatedValue>(value: T, unit: CalendarUnit, options: WeekOptions): T;
 export declare function endOf<T extends DatedValue>(value: T, unit: Exclude<CalendarUnit, 'week'>): T;
 ```
 
@@ -361,7 +364,7 @@ export declare function endOf<T extends DatedValue>(value: T, unit: Exclude<Cale
 | `@pure` | yes |
 | `@sharing` | none |
 | `@complexity` | O(1) |
-| `@throws` | RangeError at the limits of Temporal, for a `firstDayOfWeek` out of 1 to 7, or a quarter outside the ISO and Gregorian calendars |
+| `@throws` | RangeError at the limits of Temporal, for an unknown unit, a week whose `firstDayOfWeek` is out of 1 to 7, or a quarter outside the ISO and Gregorian calendars |
 | `@throws` | TypeError for a value of another kind |
 | `@since` | 0.3 |
 | `@stable` | yes |
@@ -493,8 +496,8 @@ export declare function isBusinessDay(date: Temporal.PlainDate, calendar: Busine
 | `@pure` | yes |
 | `@sharing` | none |
 | `@complexity` | O(h) (h = holidays) |
-| `@throws` | RangeError for a date at the very limits of Temporal |
-| `@throws` | TypeError when a date is not a `PlainDate`, or `weekend` is not a list of days from 1 to 7 |
+| `@throws` | RangeError when `weekend` does not hold days from 1 to 7, or for a date at the very limits of Temporal |
+| `@throws` | TypeError when a date is not a `PlainDate`, or `weekend` is not a list |
 | `@since` | 0.3 |
 | `@stable` | yes |
 
@@ -662,10 +665,10 @@ parseZonedDateTime(text, { timeZone: 'America/New_York' }) // err: temporal.none
 
 A function.
 
-The start of this unit, of the same kind as this value. In a zone, the start of a day comes from the zone: 01:00 where the clock jumps over midnight.
+The start of this unit, of the same kind as this value: a class that extends one of Temporal gives that one. In a zone, the start of a day comes from the zone: 01:00 where the clock jumps over midnight.
 
 ```ts
-export declare function startOf<T extends DatedValue>(value: T, unit: 'week', options: WeekOptions): T;
+export declare function startOf<T extends DatedValue>(value: T, unit: CalendarUnit, options: WeekOptions): T;
 export declare function startOf<T extends DatedValue>(value: T, unit: Exclude<CalendarUnit, 'week'>): T;
 ```
 
@@ -674,7 +677,7 @@ export declare function startOf<T extends DatedValue>(value: T, unit: Exclude<Ca
 | `@pure` | yes |
 | `@sharing` | none |
 | `@complexity` | O(1) |
-| `@throws` | RangeError at the limits of Temporal, for a `firstDayOfWeek` out of 1 to 7, or a quarter outside the ISO and Gregorian calendars |
+| `@throws` | RangeError at the limits of Temporal, for an unknown unit, a week whose `firstDayOfWeek` is out of 1 to 7, or a quarter outside the ISO and Gregorian calendars |
 | `@throws` | TypeError for a value of another kind |
 | `@since` | 0.3 |
 | `@stable` | yes |

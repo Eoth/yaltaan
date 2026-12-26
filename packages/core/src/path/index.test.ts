@@ -248,11 +248,13 @@ test('types: an issue narrows by its code, and the segments are typed', () => {
   if (!result.ok) {
     const issue = result.error;
     if (issue.code === 'path.syntax') {
+      assertType<Equal<typeof issue.path, readonly []>>();
       assertType<Equal<typeof issue.params, { readonly index: number }>>();
       // @ts-expect-error a syntax issue carries no maximum
       void issue.params.maximum;
     }
-    assertType<Equal<typeof issue.path, Path>>();
+    // A text refused whole has no place in it; a segment refused has one.
+    assertType<Equal<typeof issue.path, Path | readonly []>>();
   }
   assertType<Equal<PathSegment, string | number | symbol | { readonly key: unknown }>>();
   // @ts-expect-error a path is read-only

@@ -155,6 +155,7 @@ cache.get('a'); // → undefined
 - A `createLru` cache removes expired entries on its next access, whatever the key. It holds at most `max` entries even between calls.
 - `performance.now()` never goes back, and may stand still while a computer sleeps. A replacement clock must never go backwards or call the memoized function while it reads the cache. A wall clock can jump when adjusted.
 - Keys are compared as a `Map` does: `NaN` is found, `1` and `'1'` are two keys.
+- What `key`, `weigh` or the clock throws reaches the caller, and the cache stays as it was. With `memoAsync` the call rejects: an answer that cannot be weighed is not given.
 - Everyone gets the same object: whoever changes it changes it for the others.
 - Give an explicit `ttl` with a positive `staleWhileRevalidate`. A TTL of zero then refreshes on the next read. While a failure is kept, a usable stale answer still wins and no refresh starts.
 

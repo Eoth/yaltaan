@@ -606,7 +606,7 @@ A cache of the entries used last. Keys are compared as a `Map` compares them. An
 
 ```ts
 export interface Lru<K, V> {
-    /** How many entries there are, `max` at most. */
+    /** How many entries there are, `max` at most. Throws what the clock throws, when entries expire, as each method. */
     readonly size: number;
     /** What the entries weigh together, `maxWeight` at most; 0 without `weigh`. */
     readonly weight: number;
@@ -616,7 +616,7 @@ export interface Lru<K, V> {
      * @mutates this
      * @sharing identity-preserving
      * @complexity O(1 + e) (e = entries expired since the last call)
-     * @throws never
+     * @throws what the clock throws, when entries expire; the cache is then as it was
      */
     get(key: K): V | undefined;
     /**
@@ -624,7 +624,7 @@ export interface Lru<K, V> {
      * @mutates this
      * @sharing identity-preserving
      * @complexity O(1 + e) (e = entries expired since the last call)
-     * @throws never
+     * @throws what the clock throws, when entries expire; the cache is then as it was
      */
     peek(key: K): V | undefined;
     /**
@@ -632,7 +632,7 @@ export interface Lru<K, V> {
      * @mutates this
      * @sharing none
      * @complexity O(1 + e) (e = entries expired since the last call)
-     * @throws never
+     * @throws what the clock throws, when entries expire; the cache is then as it was
      */
     has(key: K): boolean;
     /**
@@ -643,15 +643,15 @@ export interface Lru<K, V> {
      * @sharing structural
      * @complexity O(1 + e) (e = entries expired since the last call, or evicted)
      * @throws RangeError when `weigh` gives something else than a whole number from 0; the cache is then as it was
-     * @throws what `weigh` throws, unchanged; the cache is then as it was
+     * @throws what `weigh` or the clock throws, unchanged; the cache is then as it was
      */
-    set(key: K, value: V): boolean;
+    readonly set: (key: K, value: V) => boolean;
     /**
      * Removes the entry of `key`; gives whether there was one.
      * @mutates this
      * @sharing none
      * @complexity O(1 + e) (e = entries expired since the last call)
-     * @throws never
+     * @throws what the clock throws, when entries expire; the cache is then as it was
      */
     delete(key: K): boolean;
     /**
@@ -668,7 +668,7 @@ export interface Lru<K, V> {
      * @mutates this
      * @sharing structural
      * @complexity O(n + e) (n = entries, e = those expired since the last call)
-     * @throws never
+     * @throws what the clock throws, when entries expire; the cache is then as it was
      */
     [Symbol.iterator](): IteratorObject<[K, V], undefined>;
 }
@@ -711,7 +711,7 @@ delete(key: K): boolean;
 | `@mutates` | this |
 | `@sharing` | none |
 | `@complexity` | O(1 + e) (e = entries expired since the last call) |
-| `@throws` | never |
+| `@throws` | what the clock throws, when entries expire; the cache is then as it was |
 
 #### `Lru.get`
 
@@ -728,7 +728,7 @@ get(key: K): V | undefined;
 | `@mutates` | this |
 | `@sharing` | identity-preserving |
 | `@complexity` | O(1 + e) (e = entries expired since the last call) |
-| `@throws` | never |
+| `@throws` | what the clock throws, when entries expire; the cache is then as it was |
 
 #### `Lru.has`
 
@@ -745,7 +745,7 @@ has(key: K): boolean;
 | `@mutates` | this |
 | `@sharing` | none |
 | `@complexity` | O(1 + e) (e = entries expired since the last call) |
-| `@throws` | never |
+| `@throws` | what the clock throws, when entries expire; the cache is then as it was |
 
 #### `Lru.peek`
 
@@ -762,7 +762,7 @@ peek(key: K): V | undefined;
 | `@mutates` | this |
 | `@sharing` | identity-preserving |
 | `@complexity` | O(1 + e) (e = entries expired since the last call) |
-| `@throws` | never |
+| `@throws` | what the clock throws, when entries expire; the cache is then as it was |
 
 #### `Lru.set`
 
@@ -771,7 +771,7 @@ A member.
 Puts `value` under `key`, in the place of the one before: a use, from which its time counts. The entries used least recently leave, as few as make room for it. Gives whether it is kept: an entry heavier than `maxWeight` is not, and the one it replaces is gone all the same.
 
 ```ts
-set(key: K, value: V): boolean;
+readonly set: (key: K, value: V) => boolean;
 ```
 
 | Contract | Value |
@@ -780,7 +780,7 @@ set(key: K, value: V): boolean;
 | `@sharing` | structural |
 | `@complexity` | O(1 + e) (e = entries expired since the last call, or evicted) |
 | `@throws` | RangeError when `weigh` gives something else than a whole number from 0; the cache is then as it was |
-| `@throws` | what `weigh` throws, unchanged; the cache is then as it was |
+| `@throws` | what `weigh` or the clock throws, unchanged; the cache is then as it was |
 
 #### `Lru[Symbol.iterator]`
 
@@ -797,7 +797,7 @@ The entries as they are now, the next one to be evicted first, whatever becomes 
 | `@mutates` | this |
 | `@sharing` | structural |
 | `@complexity` | O(n + e) (n = entries, e = those expired since the last call) |
-| `@throws` | never |
+| `@throws` | what the clock throws, when entries expire; the cache is then as it was |
 
 ### `LruOptions`
 
@@ -892,7 +892,7 @@ Where a function keeps its answers.
 ```ts
 export interface MemoOptions<K, V> {
     /** An `Lru` for this function alone, which its owner reads and invalidates. */
-    readonly cache: Pick<Lru<K, V>, 'get' | 'has'> & Taking<K, V, boolean>;
+    readonly cache: Pick<Lru<K, V>, 'get' | 'has' | 'set'>;
 }
 ```
 
@@ -909,7 +909,11 @@ A function that remembers what its task answered.
 
 ```ts
 export interface MemoizedAsync<I, K, V> {
-    /** Gives the answer kept for `input`, or waits for the task; rejects as it does, or with the reason of `signal`. */
+    /**
+     * Gives the answer kept for `input`, or waits for the task; rejects as it does, with the reason of `signal`, or with
+     * what `key`, `weigh` or the clock throws, and a weight that is no whole number from 0 is a `RangeError`: an answer
+     * that cannot be weighed is not given.
+     */
     (input: I, options?: CallOptions): Promise<V>;
     /**
      * Forgets what is kept under `key`, and does not keep the answer of a task that runs: the next call runs another one.
@@ -1118,7 +1122,7 @@ A function.
 
 ```ts
 export declare function memoWeak<I extends object, V>(fn: (input: I) => V, options?: {
-    readonly cache?: (WeakMap<NoInfer<I>, V> & Taking<NoInfer<I>, V, unknown>) | undefined;
+    readonly cache?: (WeakMap<NoInfer<I>, V> & Taking<NoInfer<I>, V>) | undefined;
 }): (input: I) => V;
 ```
 
@@ -1440,7 +1444,7 @@ A function.
 The elements by groups of `size`, in order; the last group holds what is left. Lazy: the elements are read as the groups are asked for, and the source is closed when the iteration stops early.
 
 ```ts
-export declare function chunks<T>(items: Iterable<T>, size: number): Generator<T[], undefined, undefined>;
+export declare function chunks<T>(items: Iterable<T>, size: number): IteratorObject<T[], undefined>;
 ```
 
 | Contract | Value |
@@ -1571,7 +1575,7 @@ A function.
 What `mapper` answers for each element, in the order of the elements, with at most `concurrency` calls at a time. Lazy: the source is read and calls start while a result is asked for, and nothing before the first one is. An iteration that stops before the end, by its reader, a failure or `signal`, aborts the signal of the calls that run and closes the source. `signal` is what stops a wait: a reader that asks to stop while a result is awaited gets that result first, as from every asynchronous generator.
 
 ```ts
-export declare function mapConcurrent<T, U>(items: Iterable<T> | AsyncIterable<T>, mapper: (item: T, context: MapContext) => U, options: MapConcurrentOptions): AsyncGenerator<Awaited<U>, undefined, undefined>;
+export declare function mapConcurrent<T, U>(items: Iterable<T> | AsyncIterable<T>, mapper: (item: T, context: MapContext) => U, options: MapConcurrentOptions): AsyncIteratorObject<Awaited<U>, undefined>;
 ```
 
 | Contract | Value |
@@ -1784,7 +1788,7 @@ A function.
 Each run of `size` neighbours, in order, the next starting one element further. Lazy, as `chunks` is.
 
 ```ts
-export declare function windows<T>(items: Iterable<T>, size: number, options?: WindowsOptions): Generator<T[], undefined, undefined>;
+export declare function windows<T>(items: Iterable<T>, size: number, options?: WindowsOptions): IteratorObject<T[], undefined>;
 ```
 
 | Contract | Value |
@@ -1811,12 +1815,12 @@ A function.
 The first elements of each source together, then the second ones, and so on: an array for each position, in the order of the sources. Lazy: the sources are read side by side, and those left open are closed when one ends or the iteration stops.
 
 ```ts
-export declare function zip<S extends readonly Source[] | readonly []>(iterables: S, options?: ZipOptions): Generator<{
+export declare function zip<S extends readonly Source[] | readonly []>(iterables: S, options?: ZipOptions): IteratorObject<{
     -readonly [K in keyof S]: ElementOf<S[K]>;
-}, undefined, undefined>;
-export declare function zip<S extends readonly Source[] | readonly [], O extends ZipLongestOptions<readonly unknown[] | readonly []>>(iterables: S, options: O): Generator<{
+}, undefined>;
+export declare function zip<S extends readonly Source[] | readonly [], O extends ZipLongestOptions<readonly unknown[] | readonly []>>(iterables: S, options: O): IteratorObject<{
     -readonly [K in keyof S]: ElementOf<S[K]> | PaddingAt<PaddingOf<O>, K>;
-}, undefined, undefined>;
+}, undefined>;
 ```
 
 | Contract | Value |
@@ -3460,7 +3464,7 @@ update({ count: 1 }, ['count'], (n) => n + 1) // { ok: true, value: { count: 2 }
 
 A type.
 
-What `get` finds at this path of `T`, a step that holds nothing being its error and not a value; `unknown` for a path `T` does not type. Of a path that may lead to several places, a union of paths or of segments, what each holds.
+What `get` finds at this path of `T`, a step that holds nothing being its error and not a value: `never` for a field that `T` does not have; `unknown` under `unknown` or `any`, and for a path whose length its type does not say. Of a path that may lead to several places, a union of paths or of segments, what each holds.
 
 ```ts
 export type FoundAt<T, P extends Path> = Walk<T, P>[0];
@@ -3532,20 +3536,20 @@ Why a path could not be read, written as text, or used for a write. `path` is th
 ```ts
 export type PathIssue = {
     readonly code: 'path.syntax';
-    readonly path: Path;
+    readonly path: readonly [];
     readonly params: {
         readonly index: number;
     };
 } | {
     readonly code: 'path.too_long';
-    readonly path: Path;
+    readonly path: readonly [];
     readonly params: {
         readonly length: number;
         readonly maximum: number;
     };
 } | {
     readonly code: 'path.too_deep';
-    readonly path: Path;
+    readonly path: readonly [];
     readonly params: {
         readonly maximum: number;
     };
@@ -3589,7 +3593,7 @@ export type PathSegment = string | number | symbol | KeySegment;
 
 A type.
 
-The value at this path of `T`: `undefined` is added where a step may hold nothing (an optional or nullable field, a key of an index signature, an array element, a field only some members of a union have); `unknown` for a path `T` does not type.
+The value at this path of `T`: `undefined` is added where a step may hold nothing (an optional or nullable field, a key of an index signature, an array element, a field only some members of a union have), and is all there is for a field that `T` does not have; `unknown` under `unknown` or `any`, and for a path whose length its type does not say.
 
 ```ts
 export type PathValue<T, P extends Path> = P extends readonly [infer Segment, ...infer Rest extends Path] ? PathValue<ValueIn<T, Segment>, Rest> : P extends readonly [] ? T : unknown;
@@ -3604,7 +3608,7 @@ export type PathValue<T, P extends Path> = P extends readonly [infer Segment, ..
 
 A type.
 
-What a write may leave at this path of `T`, whichever value `T` is and wherever the path leads: what every place it may lead to takes, the root for a path that may be empty. `never` where no value suits them all, and by an index that may lengthen a tuple: one known as `number` only, or the length of the tuple where another member of a union has an element there, if the tuple has no rest; any if it has elements after its rest. `unknown` for a path `T` does not type.
+What a write may leave at this path of `T`, whichever value `T` is and wherever the path leads: what every place it may lead to takes, the root for a path that may be empty. `never` where no value suits them all, and by an index that may lengthen a tuple: one known as `number` only, or the length of the tuple where another member of a union has an element there, if the tuple has no rest; any if it has elements after its rest. `never` as well for a field that `T` does not have; `unknown` under `unknown` or `any`, and for a path whose length its type does not say.
 
 ```ts
 export type TakenAt<T, P extends Path> = Takers<T, P> extends never ? never : Takers<T, P> extends (value: infer Value) => void ? Value : never;
@@ -3993,7 +3997,7 @@ export interface SourceNode<T> extends ReadableNode<T> {
      *   node, or when the call stack ends in a pass, the value written, after the errors of listeners (all in an
      *   `AggregateError`); the notifications left wait for the next write that changes a value, or batch
      */
-    set(value: T): void;
+    readonly set: (value: T) => void;
 }
 ```
 
@@ -4009,7 +4013,7 @@ A member.
 Replaces the value, unless `equals` finds it the same. Outside a batch, notifies the listeners of every node whose value changed before returning; inside one, at its end.
 
 ```ts
-set(value: T): void;
+readonly set: (value: T) => void;
 ```
 
 | Contract | Value |
@@ -4303,7 +4307,7 @@ A function.
 Gives one at a time, in order, the characters of `text` a reader cannot see or that reorder what is seen: the bidirectional controls of Trojan Source attacks (`bidi`, Unicode Bidi_Control), the other default-ignorable characters (`invisible`: zero-width characters, joiners, soft hyphen, variation selectors, tags, U+FEFF…), and control characters other than whitespace (`control`). Lazy: the text is searched as the characters are asked for, and none is kept; an array of them all, `[...findHidden(text)]`, takes some 56 bytes for each. An emoji sequence holds a zero-width joiner and a variation selector, a Persian word a zero-width non-joiner: the caller filters on `codePoint` what it accepts. Not reported: a character drawn blank that is not default-ignorable (U+2800, U+FFF9–U+FFFB), whitespace, line separators included (`normalizeWhitespace`), and lone surrogates (`isWellFormed`).
 
 ```ts
-export declare function findHidden(text: string): Generator<HiddenCharacter, undefined, undefined>;
+export declare function findHidden(text: string): IteratorObject<HiddenCharacter, undefined>;
 ```
 
 | Contract | Value |

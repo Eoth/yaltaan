@@ -60,7 +60,7 @@ function* chunksOf<T>(items: Iterable<T>, size: number): Generator<T[], undefine
  * @stable
  * @example [...chunks([1, 2, 3, 4, 5], 2)] // [[1, 2], [3, 4], [5]]
  */
-export function chunks<T>(items: Iterable<T>, size: number): Generator<T[], undefined, undefined> {
+export function chunks<T>(items: Iterable<T>, size: number): IteratorObject<T[], undefined> {
   checkIterable(items);
   checkSize(size);
   return chunksOf(items, size);
@@ -108,7 +108,7 @@ export function windows<T>(
   items: Iterable<T>,
   size: number,
   options: WindowsOptions = {},
-): Generator<T[], undefined, undefined> {
+): IteratorObject<T[], undefined> {
   checkIterable(items);
   checkSize(size);
   const { undersized = 'only-full' } = options;
@@ -264,18 +264,18 @@ function* rowsOf(
 export function zip<S extends readonly Source[] | readonly []>(
   iterables: S,
   options?: ZipOptions,
-): Generator<{ -readonly [K in keyof S]: ElementOf<S[K]> }, undefined, undefined>;
+): IteratorObject<{ -readonly [K in keyof S]: ElementOf<S[K]> }, undefined>;
 export function zip<
   S extends readonly Source[] | readonly [],
   O extends ZipLongestOptions<readonly unknown[] | readonly []>,
 >(
   iterables: S,
   options: O,
-): Generator<{ -readonly [K in keyof S]: ElementOf<S[K]> | PaddingAt<PaddingOf<O>, K> }, undefined, undefined>;
+): IteratorObject<{ -readonly [K in keyof S]: ElementOf<S[K]> | PaddingAt<PaddingOf<O>, K> }, undefined>;
 export function zip(
   iterables: readonly Source[],
   options: ZipOptions | ZipLongestOptions<readonly unknown[]> = {},
-): Generator<unknown[], undefined, undefined> {
+): IteratorObject<unknown[], undefined> {
   checkSource('iterables', iterables);
   const { mode = 'shortest' } = options;
   if (mode !== 'shortest' && mode !== 'strict' && mode !== 'longest') {

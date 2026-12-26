@@ -124,23 +124,23 @@ function readFields(
   if (fields['S'] !== undefined && fields['s'] === undefined) {
     return failure('temporal.invalid_format');
   }
+  if (pivotYear !== undefined && (!Number.isInteger(pivotYear) || pivotYear < 0 || pivotYear > 9900)) {
+    return failure('temporal.invalid_format');
+  }
   if (short) {
     if (pivotYear === undefined) {
       return failure('temporal.ambiguous_format');
-    }
-    if (!Number.isInteger(pivotYear) || pivotYear < 0 || pivotYear > 9900) {
-      return failure('temporal.invalid_format');
     }
     const year = pivotYear - (pivotYear % 100) + (fields['y'] as number);
     fields['y'] = year < pivotYear ? year + 100 : year;
   }
   if (tooLong) {
-    return failure('temporal.too_long', { maximum: MAX_LENGTH });
+    return failure('temporal.too_long', { length: (text as string).length, maximum: MAX_LENGTH });
   }
   if (mismatch !== undefined || at !== (text as string).length) {
     return declared === undefined
       ? failure('temporal.ambiguous_format')
-      : failure('temporal.format_mismatch', { at: mismatch ?? at });
+      : failure('temporal.format_mismatch', { index: mismatch ?? at });
   }
   return ok(fields);
 }

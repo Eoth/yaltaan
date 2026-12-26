@@ -60,7 +60,7 @@ export type LruOptions<K, V> = Weighing<K, V> & {
  * @stable
  */
 export interface Lru<K, V> {
-  /** How many entries there are, `max` at most. */
+  /** How many entries there are, `max` at most. Throws what the clock throws, when entries expire, as each method. */
   readonly size: number;
   /** What the entries weigh together, `maxWeight` at most; 0 without `weigh`. */
   readonly weight: number;
@@ -70,7 +70,7 @@ export interface Lru<K, V> {
    * @mutates this
    * @sharing identity-preserving
    * @complexity O(1 + e) (e = entries expired since the last call)
-   * @throws never
+   * @throws what the clock throws, when entries expire; the cache is then as it was
    */
   get(key: K): V | undefined;
   /**
@@ -78,7 +78,7 @@ export interface Lru<K, V> {
    * @mutates this
    * @sharing identity-preserving
    * @complexity O(1 + e) (e = entries expired since the last call)
-   * @throws never
+   * @throws what the clock throws, when entries expire; the cache is then as it was
    */
   peek(key: K): V | undefined;
   /**
@@ -86,7 +86,7 @@ export interface Lru<K, V> {
    * @mutates this
    * @sharing none
    * @complexity O(1 + e) (e = entries expired since the last call)
-   * @throws never
+   * @throws what the clock throws, when entries expire; the cache is then as it was
    */
   has(key: K): boolean;
   /**
@@ -97,15 +97,15 @@ export interface Lru<K, V> {
    * @sharing structural
    * @complexity O(1 + e) (e = entries expired since the last call, or evicted)
    * @throws RangeError when `weigh` gives something else than a whole number from 0; the cache is then as it was
-   * @throws what `weigh` throws, unchanged; the cache is then as it was
+   * @throws what `weigh` or the clock throws, unchanged; the cache is then as it was
    */
-  set(key: K, value: V): boolean;
+  readonly set: (key: K, value: V) => boolean;
   /**
    * Removes the entry of `key`; gives whether there was one.
    * @mutates this
    * @sharing none
    * @complexity O(1 + e) (e = entries expired since the last call)
-   * @throws never
+   * @throws what the clock throws, when entries expire; the cache is then as it was
    */
   delete(key: K): boolean;
   /**
@@ -122,7 +122,7 @@ export interface Lru<K, V> {
    * @mutates this
    * @sharing structural
    * @complexity O(n + e) (n = entries, e = those expired since the last call)
-   * @throws never
+   * @throws what the clock throws, when entries expire; the cache is then as it was
    */
   [Symbol.iterator](): IteratorObject<[K, V], undefined>;
 }

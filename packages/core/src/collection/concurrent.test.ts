@@ -101,10 +101,10 @@ test('any source is read: synchronous or not; the answers are values or promises
     yield 2;
   }
   const results = mapConcurrent(later(), async (item) => String(item), { concurrency: 2 });
-  assertType<Equal<typeof results, AsyncGenerator<string, undefined, undefined>>>();
+  assertType<Equal<typeof results, AsyncIteratorObject<string, undefined>>>();
   assert.deepEqual(await all(results), ['1', '2']);
   const plain = mapConcurrent(new Set([1, 2]), (item, { index }) => item * 10 + index, { concurrency: 1 });
-  assertType<Equal<typeof plain, AsyncGenerator<number, undefined, undefined>>>();
+  assertType<Equal<typeof plain, AsyncIteratorObject<number, undefined>>>();
   assert.deepEqual(await all(plain), [10, 21]);
   assert.deepEqual(await all(mapConcurrent([], () => 1, { concurrency: 1 })), []);
 });
@@ -151,7 +151,7 @@ test('a source whose Symbol.asyncIterator is null is synchronous, one without re
   };
   const results = mapConcurrent(source as unknown as Iterable<number>, (item) => item, { concurrency: 1 });
   assert.deepEqual(await results.next(), { done: false, value: undefined });
-  assert.deepEqual(await results.return(undefined), { done: true, value: undefined });
+  assert.deepEqual(await results.return!(undefined), { done: true, value: undefined });
 });
 
 test('an iterator that gives no object is named, where the engine would name what it has read of it', async () => {
@@ -192,7 +192,7 @@ test('nothing is read nor called before a result is asked for, then as far as co
   started[1]!.resolve('B');
   assert.deepEqual(await second, { done: false, value: 'B' });
   assert.deepEqual(await results.next(), { done: false, value: 'C' });
-  await results.return(undefined);
+  await results.return!(undefined);
 });
 
 test('a source that answers later holds back neither a result that is there nor the end', async () => {
@@ -332,7 +332,7 @@ test('a reader that stops closes the source and aborts the calls that have not a
   const signal = second!.signal;
   started[0]!.resolve('A');
   await first;
-  await results.return(undefined);
+  await results.return!(undefined);
   assert.deepEqual([signal.aborted, (signal.reason as Error).name], [true, 'AbortError']);
   assert.deepEqual([third!.signal.aborted, third!.signal === third!.signal], [true, true], 'read after the end');
   assert.equal(started[0]!.context.signal.aborted, false, 'it has answered');
@@ -357,7 +357,7 @@ test('the source is waited for as it closes, whether the reader stops or a call 
     const closing = deferred<unknown>();
     const results = mapConcurrent(closes(closing.promise), (item) => item, options);
     await results.next();
-    const end = results.return(undefined);
+    const end = results.return!(undefined);
     assert.equal(await waits(end), true);
     const error = new Error('close');
     closing.reject(error);
@@ -376,7 +376,7 @@ test('a synchronous source is not waited for as it closes, whatever it answers',
   const items = { [Symbol.iterator]: () => ({ next: () => ({ value: 1 }), return: () => new Promise(() => {}) }) };
   const results = mapConcurrent(items as unknown as Iterable<number>, (item) => item, { concurrency: 1 });
   await results.next();
-  assert.equal(await waits(results.return(undefined)), false);
+  assert.equal(await waits(results.return!(undefined)), false);
 });
 
 test('a source that owes an element is not waited for, and what it gives later reaches no call', async () => {
@@ -387,7 +387,7 @@ test('a source that owes an element is not waited for, and what it gives later r
   const seen: number[] = [];
   const results = mapConcurrent(closes(closing.promise, next), (item) => seen.push(item), { concurrency: 2 });
   await results.next();
-  assert.deepEqual(await results.return(undefined), { done: true, value: undefined });
+  assert.deepEqual(await results.return!(undefined), { done: true, value: undefined });
   owed.resolve({ done: false, value: 2 });
   closing.reject(new Error('nobody waits for it'));
   await turn();
@@ -408,7 +408,7 @@ test('once signal is aborted, the source is closed and not waited for', async ()
     if (stop === 'next') {
       await assert.rejects(results.next(), (reason) => reason === 'left');
     } else {
-      assert.deepEqual(await results.return(undefined), { done: true, value: undefined });
+      assert.deepEqual(await results.return!(undefined), { done: true, value: undefined });
     }
   }
   closing.reject(new Error('nobody waits for it'));

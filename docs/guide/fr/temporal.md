@@ -135,7 +135,7 @@ parsePlainDate('31/12/2024', { format: 'dd/MM/yyyy' }).ok; // → true
 const invalid = parsePlainDate('31/02/2024', { format: 'dd/MM/yyyy' });
 !invalid.ok && invalid.error; // → { code: 'temporal.invalid_date', path: [] }
 const short = parsePlainDate('1/2/24', { format: 'dd/MM/yyyy' });
-!short.ok && short.error; // → { code: 'temporal.format_mismatch', path: [], params: { at: 1 } }
+!short.ok && short.error; // → { code: 'temporal.format_mismatch', path: [], params: { index: 1 } }
 parsePlainDate('01/02/03'); // → { ok: false, error: { code: 'temporal.ambiguous_format', path: [] } }
 ```
 
@@ -172,7 +172,7 @@ read.ok && read.value.year; // → 2069
 
 Utilisez les chiffres ASCII. Chaque champ apparaît au plus une fois. Séparez `M`, `d` et `H` du chiffre ou du symbole suivant. `SSS` exige `ss`. Une date demande une année, un mois et un jour. Une heure demande les heures et les minutes. La fenêtre de 100 ans commence à `pivotYear` (entier de 0 à 9900).
 
-Pour `temporal.invalid_format`, corrigez d'abord le format. Pour `temporal.format_mismatch`, regardez la saisie à partir de `params.at`, un indice à partir de zéro. Les deux chaînes sont limitées à 64 unités de code UTF-16. Un texte plus long donne `temporal.too_long`.
+Pour `temporal.invalid_format`, corrigez d'abord le format. Pour `temporal.format_mismatch`, regardez la saisie à partir de `params.index`, un indice à partir de zéro. Les deux chaînes sont limitées à 64 unités de code UTF-16. Un texte plus long donne `temporal.too_long`.
 
 ## Une heure dans un fuseau
 
@@ -218,7 +218,7 @@ date.ok && date.value.toISOString(); // → '2024-03-10T00:00:00.000Z'
 
 ## Les unités
 
-`startOf` et `endOf` conservent le type de valeur. Pour une semaine, indiquez son premier jour. Dans un fuseau, la journée commence à son premier instant valide. À La Havane, le 10 mars 2024, il était alors 01:00.
+`startOf` et `endOf` conservent le type de valeur. Pour une semaine, indiquez son premier jour. Quand l'unité n'est connue que comme `CalendarUnit`, donnez aussi `firstDayOfWeek` : les autres unités ne le lisent pas. Dans un fuseau, la journée commence à son premier instant valide. À La Havane, le 10 mars 2024, il était alors 01:00.
 
 ```ts
 import 'temporal-polyfill/global';
@@ -245,7 +245,7 @@ Pour la fin exclue d'un intervalle, prenez le début suivant. `endOf` donne la d
 
 Fournissez `weekend` et `holidays`. `businessDaysBetween` inclut le début, exclut la fin et change le signe du compte en sens inverse. `addBusinessDays` commence à compter le lendemain ou la veille. Zéro laisse la date intacte.
 
-Les deux opérations refusent plus d'un million de jours ou 100 000 jours fériés. Pour `temporal.no_business_day`, laissez au moins un jour de la semaine ouvert. `isBusinessDay` teste une date et renvoie simplement `false` pour un jour fermé.
+Les deux opérations refusent plus d'un million de jours ou 100 000 jours fériés. `days` est un nombre entier : toute autre valeur est une `RangeError`. Pour `temporal.no_business_day`, laissez au moins un jour de la semaine ouvert. `isBusinessDay` teste une date et renvoie simplement `false` pour un jour fermé.
 
 ```ts
 import 'temporal-polyfill/global';

@@ -40,7 +40,11 @@ export type MemoAsyncOptions<K, V> = Weighing<K, V> & {
  * @stable
  */
 export interface MemoizedAsync<I, K, V> {
-  /** Gives the answer kept for `input`, or waits for the task; rejects as it does, or with the reason of `signal`. */
+  /**
+   * Gives the answer kept for `input`, or waits for the task; rejects as it does, with the reason of `signal`, or with
+   * what `key`, `weigh` or the clock throws, and a weight that is no whole number from 0 is a `RangeError`: an answer
+   * that cannot be weighed is not given.
+   */
   (input: I, options?: CallOptions): Promise<V>;
   /**
    * Forgets what is kept under `key`, and does not keep the answer of a task that runs: the next call runs another one.

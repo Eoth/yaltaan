@@ -73,6 +73,26 @@ test('truncate keeps whole graphemes within both bounds, the omission included',
   assert.equal(truncate('abc', { maxGraphemes: Number.POSITIVE_INFINITY }), 'abc');
 });
 
+test('truncate reads each bound once: what it checks is what it keeps to', () => {
+  const read: string[] = [];
+  const options = new Proxy<TruncateOptions>(
+    { maxGraphemes: 3, maxLength: 9 },
+    {
+      get: (target, key) => {
+        read.push(String(key));
+        return Reflect.get(target, key) as unknown;
+      },
+    },
+  );
+  assert.equal(truncate('abcdef', options), 'ab\u2026');
+  assert.deepEqual(read, ['maxGraphemes', 'maxLength', 'omission']);
+});
+
+test('slugify takes a run of marks longer than the call stack', () => {
+  // Matched as one run, 4,250,000 marks end the stack of V8.
+  assert.equal(slugify(`a${'\u0301'.repeat(5_000_000)}b`), 'ab');
+});
+
 test('a refusal starts with the name of the argument it refuses', () => {
   const notText = 1 as unknown as string;
   const refusals: readonly (readonly [name: string, call: () => unknown])[] = [
@@ -144,7 +164,7 @@ test('findHidden searches the text no further than the characters asked for', (t
     assert.deepEqual(found.next().value, { index: asked - 1, codePoint: 0x200b, kind: 'invisible' });
     assert.equal(searches(), asked);
   }
-  assert.deepEqual(found.return(undefined), { value: undefined, done: true });
+  assert.deepEqual(found.return!(undefined), { value: undefined, done: true });
   assert.deepEqual([...found], []);
   assert.equal(searches(), 3);
 });

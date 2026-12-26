@@ -14,6 +14,7 @@ import {
   startOf,
   toDate,
   type BusinessCalendar,
+  type CalendarUnit,
   type TemporalIssue,
 } from './index.ts';
 
@@ -156,7 +157,10 @@ testOnEach('the kinds: what is neither a date nor a date and time is refused, ne
   const monday = T.PlainDate.from('2024-01-08');
   for (const weekend of [undefined, null, ['6', '7'], [0], [8], [6.5], [1, 2, 3, 4, 5, 6, 7, 7], { length: 0 }, 'x']) {
     const bad = { weekend: weekend as number[], holidays: [] };
-    const refused = { name: 'TypeError', message: 'weekend holds days from 1 to 7' };
+    // A number out of its range is a `RangeError`, as `firstDayOfWeek`: never the issue of a limit of Temporal.
+    const refused = Array.isArray(weekend)
+      ? { name: 'RangeError', message: 'weekend holds days from 1 to 7' }
+      : { name: 'TypeError', message: 'weekend is not a list' };
     assert.throws(() => isBusinessDay(monday, bad), refused);
     assert.throws(() => addBusinessDays(monday, { ...bad, days: 1 }), refused);
     assert.throws(() => businessDaysBetween(monday, monday, bad), refused);
@@ -287,6 +291,33 @@ testOnEach('a week starts on the day it is told, whatever the date', (T) => {
   assert.throws(() => startOf(date, 'hour' as 'day'), RangeError);
   assert.throws(() => startOf(date, 'week' as 'day'), RangeError);
 });
+
+testOnEach(
+  'a unit known by its type only is taken with the day a week starts on, which the others do not read',
+  (T) => {
+    const date = T.PlainDate.from('2024-05-15');
+    const units: readonly CalendarUnit[] = ['day', 'week', 'month', 'quarter', 'year'];
+    const spans = units.map((unit) => {
+      const week = { firstDayOfWeek: 7 };
+      return `${startOf(date, unit, week).toString()} ${endOf(date, unit, week).toString()}`;
+    });
+    assert.deepEqual(spans, [
+      '2024-05-15 2024-05-15',
+      '2024-05-12 2024-05-18',
+      '2024-05-01 2024-05-31',
+      '2024-04-01 2024-06-30',
+      '2024-01-01 2024-12-31',
+    ]);
+    // Compiled, never run.
+    const refused = (unit: CalendarUnit): void => {
+      // @ts-expect-error: a unit that may be a week says what it starts on
+      startOf(date, unit);
+      // @ts-expect-error: a unit that may be a week says what it starts on
+      endOf(date, unit);
+    };
+    void refused;
+  },
+);
 
 testOnEach('a quarter starts in January, April, July or October, in a calendar of 12 months only', (T) => {
   for (let month = 1; month <= 12; month += 1) {
@@ -476,8 +507,12 @@ testOnEach('limits of business days: a huge number, a week without a working day
     ok: false,
     error: { code: 'temporal.too_large', path: [], params: { maximum } },
   });
-  for (const days of [1_000_001, -1_000_001, Number.MAX_SAFE_INTEGER, Number.POSITIVE_INFINITY, Number.NaN, 1.5]) {
+  for (const days of [1_000_001, -1_000_001, 1_000_001.5, Number.MAX_SAFE_INTEGER, Number.POSITIVE_INFINITY]) {
     assert.deepEqual(addBusinessDays(date, { ...plain, days }), tooLarge(1_000_000));
+  }
+  for (const days of [1.5, Number.NaN, '1' as unknown as number, undefined as unknown as number]) {
+    const refused = { name: 'RangeError', message: `days: ${String(days)}` };
+    assert.throws(() => addBusinessDays(date, { ...plain, days }), refused);
   }
   assert.ok(addBusinessDays(date, { ...plain, days: 1_000_000 }).ok);
   assert.ok(addBusinessDays(date, { ...plain, days: -1_000_000 }).ok);

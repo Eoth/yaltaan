@@ -33,7 +33,7 @@ formatPath([]); // → { ok: true, value: '' }
 | A whole number in brackets | the number | `[0]`, `[42]` |
 | Any other key, as a JSON string in brackets | the string | `["unit price"]`, `["a.b"]`, `["3"]`, `["prénom"]` |
 
-Each path has exactly one text form, so `formatPath` then `parsePath` always give back the same segments. Accents are written in quotes because which letters count as a name changes between JavaScript engines; quoting keeps the same text everywhere.
+Each path has exactly one text form, so `parsePath` gives back the segments that `formatPath` wrote, within its limits: 4,096 code units and 64 segments, unless you give others. Accents are written in quotes because which letters count as a name changes between JavaScript engines; quoting keeps the same text everywhere.
 
 ## Untrusted text is refused with a reason
 

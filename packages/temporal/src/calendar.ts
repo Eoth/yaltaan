@@ -157,19 +157,19 @@ function dateOf(value: DatedValue): Temporal.PlainDate {
 }
 
 /**
- * The start of this unit, of the same kind as this value. In a zone, the start of a day comes from the zone: 01:00
- * where the clock jumps over midnight.
+ * The start of this unit, of the same kind as this value: a class that extends one of Temporal gives that one. In a
+ * zone, the start of a day comes from the zone: 01:00 where the clock jumps over midnight.
  * @pure
  * @sharing none
  * @complexity O(1)
- * @throws RangeError at the limits of Temporal, for a `firstDayOfWeek` out of 1 to 7, or a quarter outside the ISO and
- * Gregorian calendars
+ * @throws RangeError at the limits of Temporal, for an unknown unit, a week whose `firstDayOfWeek` is out of 1 to 7, or
+ * a quarter outside the ISO and Gregorian calendars
  * @throws TypeError for a value of another kind
  * @since 0.3
  * @stable
  * @example startOf(date, 'quarter') // the first of January, April, July or October
  */
-export function startOf<T extends DatedValue>(value: T, unit: 'week', options: WeekOptions): T;
+export function startOf<T extends DatedValue>(value: T, unit: CalendarUnit, options: WeekOptions): T;
 export function startOf<T extends DatedValue>(value: T, unit: Exclude<CalendarUnit, 'week'>): T;
 export function startOf(value: DatedValue, unit: CalendarUnit, options?: WeekOptions): DatedValue {
   const first = firstDay(dateOf(value), unit, options);
@@ -186,14 +186,14 @@ export function startOf(value: DatedValue, unit: CalendarUnit, options?: WeekOpt
  * @pure
  * @sharing none
  * @complexity O(1)
- * @throws RangeError at the limits of Temporal, for a `firstDayOfWeek` out of 1 to 7, or a quarter outside the ISO and
- * Gregorian calendars
+ * @throws RangeError at the limits of Temporal, for an unknown unit, a week whose `firstDayOfWeek` is out of 1 to 7, or
+ * a quarter outside the ISO and Gregorian calendars
  * @throws TypeError for a value of another kind
  * @since 0.3
  * @stable
  * @example endOf(date, 'month') // the last day of its month
  */
-export function endOf<T extends DatedValue>(value: T, unit: 'week', options: WeekOptions): T;
+export function endOf<T extends DatedValue>(value: T, unit: CalendarUnit, options: WeekOptions): T;
 export function endOf<T extends DatedValue>(value: T, unit: Exclude<CalendarUnit, 'week'>): T;
 export function endOf(value: DatedValue, unit: CalendarUnit, options?: WeekOptions): DatedValue {
   const next = firstDay(dateOf(value), unit, options).add(STEPS[unit]);
@@ -228,15 +228,25 @@ function dayNumber(date: Temporal.PlainDate): number {
 }
 
 function checkWeekend(weekend: readonly number[]): void {
-  if (!Array.isArray(weekend) || weekend.length > 7 || !weekend.every(isWeekday)) {
-    throw new TypeError('weekend holds days from 1 to 7');
+  if (!Array.isArray(weekend)) {
+    throw new TypeError('weekend is not a list');
+  }
+  if (weekend.length > 7 || !weekend.every(isWeekday)) {
+    throw new RangeError('weekend holds days from 1 to 7');
   }
 }
 
 /** From 1, Monday, to 7, Sunday: 1 January 1970, day 0, was a Thursday. */
 const weekdayOf = (day: number): number => (((day % 7) + 10) % 7) + 1;
 
-function openDays(calendar: BusinessCalendar): Result<(day: number) => boolean, TemporalIssue> {
+/**
+ * What `run` gives of the test of a day of this calendar. The calendar is looked at first: the `RangeError` of a caller
+ * stays one, where that of Temporal, which only its limits throw, becomes an issue.
+ */
+function overDays<T>(
+  calendar: BusinessCalendar,
+  run: (isOpen: (day: number) => boolean) => Result<T, TemporalIssue>,
+): Result<T, TemporalIssue> {
   const { weekend, holidays } = calendar;
   checkWeekend(weekend);
   if (holidays.length > MAX_HOLIDAYS) {
@@ -246,8 +256,11 @@ function openDays(calendar: BusinessCalendar): Result<(day: number) => boolean, 
   if (closed.size === 7) {
     return failure('temporal.no_business_day');
   }
-  const off = new Set(holidays.map(dayNumber));
-  return ok((day) => !closed.has(weekdayOf(day)) && !off.has(day));
+  const result = refusing('temporal.out_of_range', () => {
+    const off = new Set(holidays.map(dayNumber));
+    return run((day) => !closed.has(weekdayOf(day)) && !off.has(day));
+  });
+  return result.ok ? result.value : result;
 }
 
 /**
@@ -255,8 +268,8 @@ function openDays(calendar: BusinessCalendar): Result<(day: number) => boolean, 
  * @pure
  * @sharing none
  * @complexity O(h) (h = holidays)
- * @throws RangeError for a date at the very limits of Temporal
- * @throws TypeError when a date is not a `PlainDate`, or `weekend` is not a list of days from 1 to 7
+ * @throws RangeError when `weekend` does not hold days from 1 to 7, or for a date at the very limits of Temporal
+ * @throws TypeError when a date is not a `PlainDate`, or `weekend` is not a list
  * @since 0.3
  * @stable
  * @example isBusinessDay(sunday, { weekend: [6, 7], holidays: [] }) // false
@@ -267,19 +280,14 @@ export function isBusinessDay(date: Temporal.PlainDate, calendar: BusinessCalend
   return !calendar.weekend.includes(weekdayOf(day)) && !calendar.holidays.some((holiday) => dayNumber(holiday) === day);
 }
 
-function guarded<T>(run: () => Result<T, TemporalIssue>): Result<T, TemporalIssue> {
-  const result = refusing('temporal.out_of_range', run);
-  return result.ok ? result.value : result;
-}
-
 /**
  * This date moved by `days` business days, forwards or backwards; 0 days does not move a day off to a working day.
- * More than 1,000,000 days, or a number of days that is not an integer, or more than 100,000 holidays:
- * `temporal.too_large`.
+ * More than 1,000,000 days, or more than 100,000 holidays: `temporal.too_large`.
  * @pure
  * @sharing none
  * @complexity O(d + h) (d = days, h = holidays)
- * @throws TypeError when a date is not a `PlainDate`, or `weekend` is not a list of days from 1 to 7
+ * @throws TypeError when a date is not a `PlainDate`, or `weekend` is not a list
+ * @throws RangeError when `weekend` does not hold days from 1 to 7, or `days` is not an integer
  * @since 0.3
  * @stable
  * @example addBusinessDays(friday, { days: 1, weekend: [6, 7], holidays: [] }) // ok: the Monday after
@@ -289,20 +297,19 @@ export function addBusinessDays(
   options: BusinessCalendar & { readonly days: number },
 ): Result<Temporal.PlainDate, TemporalIssue> {
   const { days } = options;
-  if (!Number.isInteger(days) || Math.abs(days) > MAX_DAYS) {
+  if (Math.abs(days) > MAX_DAYS) {
     return failure('temporal.too_large', { maximum: MAX_DAYS });
   }
-  return guarded(() => {
-    const open = openDays(options);
-    if (!open.ok) {
-      return open;
-    }
+  if (!Number.isInteger(days)) {
+    throw new RangeError(`days: ${String(days)}`);
+  }
+  return overDays(options, (isOpen) => {
     const start = dayNumber(date);
     const step = Math.sign(days);
     let day = start;
     for (let left = Math.abs(days); left > 0;) {
       day += step;
-      if (open.value(day)) {
+      if (isOpen(day)) {
         left -= 1;
       }
     }
@@ -316,7 +323,8 @@ export function addBusinessDays(
  * @pure
  * @sharing none
  * @complexity O(d + h) (d = days apart, h = holidays)
- * @throws TypeError when a date is not a `PlainDate`, or `weekend` is not a list of days from 1 to 7
+ * @throws TypeError when a date is not a `PlainDate`, or `weekend` is not a list
+ * @throws RangeError when `weekend` does not hold days from 1 to 7
  * @since 0.3
  * @stable
  * @example businessDaysBetween(monday, nextMonday, { weekend: [6, 7], holidays: [] }) // ok: 5
@@ -326,11 +334,7 @@ export function businessDaysBetween(
   end: Temporal.PlainDate,
   calendar: BusinessCalendar,
 ): Result<number, TemporalIssue> {
-  return guarded(() => {
-    const open = openDays(calendar);
-    if (!open.ok) {
-      return open;
-    }
+  return overDays(calendar, (isOpen) => {
     const from = dayNumber(start);
     const to = dayNumber(end);
     if (Math.abs(to - from) > MAX_DAYS) {
@@ -339,7 +343,7 @@ export function businessDaysBetween(
     const step = Math.sign(to - from);
     let count = 0;
     for (let day = Math.min(from, to); day < Math.max(from, to); day += 1) {
-      if (open.value(day)) {
+      if (isOpen(day)) {
         count += step;
       }
     }

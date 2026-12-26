@@ -135,7 +135,7 @@ parsePlainDate('31/12/2024', { format: 'dd/MM/yyyy' }).ok; // → true
 const invalid = parsePlainDate('31/02/2024', { format: 'dd/MM/yyyy' });
 !invalid.ok && invalid.error; // → { code: 'temporal.invalid_date', path: [] }
 const short = parsePlainDate('1/2/24', { format: 'dd/MM/yyyy' });
-!short.ok && short.error; // → { code: 'temporal.format_mismatch', path: [], params: { at: 1 } }
+!short.ok && short.error; // → { code: 'temporal.format_mismatch', path: [], params: { index: 1 } }
 parsePlainDate('01/02/03'); // → { ok: false, error: { code: 'temporal.ambiguous_format', path: [] } }
 ```
 
@@ -172,7 +172,7 @@ read.ok && read.value.year; // → 2069
 
 Use ASCII digits. Each field appears once at most. Separate `M`, `d` and `H` from the next digit or token. `SSS` requires `ss`. A date needs a year, month and day. A time needs hours and minutes. The 100-year window starts at `pivotYear` (an integer from 0 to 9900).
 
-For `temporal.invalid_format`, fix the format first. For `temporal.format_mismatch`, look at the input from `params.at`, a zero-based offset. Both strings are limited to 64 UTF-16 code units. A longer input gives `temporal.too_long`.
+For `temporal.invalid_format`, fix the format first. For `temporal.format_mismatch`, look at the input from `params.index`, a zero-based offset. Both strings are limited to 64 UTF-16 code units. A longer input gives `temporal.too_long`.
 
 ## A wall clock in a zone
 
@@ -239,13 +239,13 @@ const havana = Temporal.ZonedDateTime.from('2024-03-10T12:00:00[America/Havana]'
 startOf(havana, 'day').hour; // → 1
 ```
 
-Use the next start as the exclusive end of an interval. `endOf` gives the last date for a `PlainDate` and the last nanosecond for a date with time. For a week, use 1 for Monday through 7 for Sunday. Quarters require the ISO or Gregorian calendar.
+Use the next start as the exclusive end of an interval. `endOf` gives the last date for a `PlainDate` and the last nanosecond for a date with time. For a week, use 1 for Monday through 7 for Sunday. When the unit is only known as a `CalendarUnit`, give `firstDayOfWeek` too: the other units do not read it. Quarters require the ISO or Gregorian calendar.
 
 ## Business days
 
 Supply both `weekend` and `holidays`. `businessDaysBetween` includes the start, excludes the end and negates the count for the reverse trip. `addBusinessDays` starts counting on the next or previous day. Zero leaves the date unchanged.
 
-Both operations refuse more than a million days or 100,000 holidays. For `temporal.no_business_day`, leave at least one weekday open. `isBusinessDay` tests one date and simply returns `false` for a closed day.
+Both operations refuse more than a million days or 100,000 holidays. `days` is a whole number: anything else is a `RangeError`. For `temporal.no_business_day`, leave at least one weekday open. `isBusinessDay` tests one date and simply returns `false` for a closed day.
 
 ```ts
 import 'temporal-polyfill/global';

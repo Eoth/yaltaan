@@ -33,14 +33,14 @@ export interface Keyed<I, K> {
  */
 export interface MemoOptions<K, V> {
   /** An `Lru` for this function alone, which its owner reads and invalidates. */
-  readonly cache: Pick<Lru<K, V>, 'get' | 'has'> & Taking<K, V, boolean>;
+  readonly cache: Pick<Lru<K, V>, 'get' | 'has' | 'set'>;
 }
 
 /** Not a method, whose parameters a compiler compares both ways: a cache that does not take all of `V` is refused. */
-interface Taking<K, V, R> {
-  readonly set: (key: K, value: V) => R;
+interface Taking<K, V> {
+  readonly set: (key: K, value: V) => unknown;
 }
-type Kept<K, V> = Pick<Lru<K, V>, 'get' | 'has'> & Taking<K, V, unknown>;
+type Kept<K, V> = Pick<Lru<K, V>, 'get' | 'has'> & Taking<K, V>;
 
 export const itself = <T>(input: T): T => input;
 
@@ -100,7 +100,7 @@ export function memo<I, V>(
  */
 export function memoWeak<I extends object, V>(
   fn: (input: I) => V,
-  options: { readonly cache?: (WeakMap<NoInfer<I>, V> & Taking<NoInfer<I>, V, unknown>) | undefined } = {},
+  options: { readonly cache?: (WeakMap<NoInfer<I>, V> & Taking<NoInfer<I>, V>) | undefined } = {},
 ): (input: I) => V {
   const { cache = new WeakMap<I, V>() } = options;
   return remembered(fn, cache, itself);

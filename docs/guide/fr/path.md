@@ -33,7 +33,7 @@ formatPath([]); // → { ok: true, value: '' }
 | Un nombre entier entre crochets | le nombre | `[0]`, `[42]` |
 | Toute autre clé, en chaîne JSON entre crochets | la chaîne | `["unit price"]`, `["a.b"]`, `["3"]`, `["prénom"]` |
 
-Chaque chemin a exactement une forme texte : `formatPath` puis `parsePath` rendent toujours les mêmes segments. Les accents s'écrivent entre guillemets, parce que les lettres admises dans un nom changent d'un moteur JavaScript à l'autre ; les guillemets gardent le même texte partout.
+Chaque chemin a exactement une forme texte : `parsePath` rend les segments que `formatPath` a écrits, dans ses limites : 4 096 unités de code et 64 segments, sauf si vous en donnez d'autres. Les accents s'écrivent entre guillemets, parce que les lettres admises dans un nom changent d'un moteur JavaScript à l'autre ; les guillemets gardent le même texte partout.
 
 ## Un texte non fiable est refusé, avec la raison
 

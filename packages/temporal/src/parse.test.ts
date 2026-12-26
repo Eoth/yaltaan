@@ -213,6 +213,11 @@ testOnEach('a two-digit year needs its pivot, and falls in the hundred years fro
   );
   for (const pivotYear of [-1, 9901, 1970.5, Number.NaN, Number.POSITIVE_INFINITY]) {
     assert.equal(errorCode(parsePlainDate('01/02/03', { format: 'dd/MM/yy', pivotYear })), 'temporal.invalid_format');
+    // Refused by a format that does not read it as well: the mistake shows at the first call, not at the first `yy`.
+    assert.equal(
+      errorCode(parsePlainDate('01/02/2003', { format: 'dd/MM/yyyy', pivotYear })),
+      'temporal.invalid_format',
+    );
   }
   const read = parsePlainDate('01/02/2003', { format: 'dd/MM/yyyy', pivotYear: 1970 });
   assert.ok(read.ok);
@@ -224,15 +229,15 @@ testOnEach('a mismatch says where, and the issue holds no part of the text', (T)
   const format = 'dd/MM/yyyy';
   assert.deepEqual(parsePlainDate('1/02/2024', { format }), {
     ok: false,
-    error: { code: 'temporal.format_mismatch', path: [], params: { at: 1 } },
+    error: { code: 'temporal.format_mismatch', path: [], params: { index: 1 } },
   });
   assert.deepEqual(parsePlainDate('01-02-2024', { format }), {
     ok: false,
-    error: { code: 'temporal.format_mismatch', path: [], params: { at: 2 } },
+    error: { code: 'temporal.format_mismatch', path: [], params: { index: 2 } },
   });
   assert.deepEqual(parsePlainDate('01/02/2024x', { format }), {
     ok: false,
-    error: { code: 'temporal.format_mismatch', path: [], params: { at: 10 } },
+    error: { code: 'temporal.format_mismatch', path: [], params: { index: 10 } },
   });
   fc.assert(
     fc.property(fc.string({ maxLength: 64 }), (text) => {
@@ -248,7 +253,7 @@ testOnEach('limits: text and format over 64 code units, a text that is no string
   assert.ok(T.PlainDate !== undefined);
   assert.deepEqual(parsePlainDate('1'.repeat(65), { format: 'yyyy-MM-dd' }), {
     ok: false,
-    error: { code: 'temporal.too_long', path: [], params: { maximum: 64 } },
+    error: { code: 'temporal.too_long', path: [], params: { length: 65, maximum: 64 } },
   });
   assert.equal(errorCode(parsePlainDate('1'.repeat(10_000_000))), 'temporal.too_long');
   for (const text of [
@@ -373,7 +378,7 @@ testOnEach('64 code units are read and 65 are not, for a text and for a format',
 testOnEach('a mismatch at the first code unit says 0, as a text that is no string does', (T) => {
   assert.ok(T.PlainDate !== undefined);
   const format = 'dd/MM/yyyy';
-  const at0 = { ok: false, error: { code: 'temporal.format_mismatch', path: [], params: { at: 0 } } };
+  const at0 = { ok: false, error: { code: 'temporal.format_mismatch', path: [], params: { index: 0 } } };
   assert.deepEqual(parsePlainDate('x1/02/2024', { format }), at0);
   assert.deepEqual(parsePlainDate(5 as unknown as string, { format }), at0);
 });

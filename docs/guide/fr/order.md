@@ -67,5 +67,6 @@ Les pages se numérotent à partir de 0, sous les noms du paginateur d'Angular M
 ## Bon à savoir
 
 - Une clé est un nombre, un `bigint`, un booléen ou une chaîne ; tout le reste est une `TypeError`. Trier des dates par `date.getTime()`.
+- `compare` reçoit des clés dont le compilateur ne vérifie pas le type : `new Intl.Collator('fr').compare` sur des nombres trie leur texte, `10` avant `9`. Donnez-en un qui convient à la clé d'à côté.
 - Un comparateur incohérent (qui dit `a < b`, `b < c` et `c < a`) donne un ordre non spécifié, jamais une boucle sans fin ni une exception de notre part.
 - Chaque fonction prend n'importe quel itérable et le lit une fois ; les trous d'un tableau se lisent `undefined`, que `topK`, comme `toSorted`, place en dernier sans appeler `compare`.

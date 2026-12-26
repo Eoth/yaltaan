@@ -81,8 +81,8 @@ type IndexOf<Key> = Key extends `${infer Index extends number}` ? Index : never;
 
 /**
  * The value at this path of `T`: `undefined` is added where a step may hold nothing (an optional or nullable field, a
- * key of an index signature, an array element, a field only some members of a union have); `unknown` for a path `T`
- * does not type.
+ * key of an index signature, an array element, a field only some members of a union have), and is all there is for a
+ * field that `T` does not have; `unknown` under `unknown` or `any`, and for a path whose length its type does not say.
  * @since 0.3
  * @stable
  */
@@ -190,8 +190,9 @@ interface CanonicalNumber extends KeySegment {
 }
 
 /**
- * What `get` finds at this path of `T`, a step that holds nothing being its error and not a value; `unknown` for a path
- * `T` does not type. Of a path that may lead to several places, a union of paths or of segments, what each holds.
+ * What `get` finds at this path of `T`, a step that holds nothing being its error and not a value: `never` for a field
+ * that `T` does not have; `unknown` under `unknown` or `any`, and for a path whose length its type does not say. Of a
+ * path that may lead to several places, a union of paths or of segments, what each holds.
  * @since 0.3
  * @stable
  */
@@ -201,8 +202,8 @@ export type FoundAt<T, P extends Path> = Walk<T, P>[0];
  * What a write may leave at this path of `T`, whichever value `T` is and wherever the path leads: what every place it
  * may lead to takes, the root for a path that may be empty. `never` where no value suits them all, and by an index that
  * may lengthen a tuple: one known as `number` only, or the length of the tuple where another member of a union has an
- * element there, if the tuple has no rest; any if it has elements after its rest. `unknown` for a path `T` does not
- * type.
+ * element there, if the tuple has no rest; any if it has elements after its rest. `never` as well for a field that
+ * `T` does not have; `unknown` under `unknown` or `any`, and for a path whose length its type does not say.
  * @since 0.3
  * @stable
  */
@@ -234,13 +235,13 @@ type TakersBeyond<Entry, Rest> = Entry extends { or: (value: infer Held) => void
  * @stable
  */
 export type PathIssue =
-  | { readonly code: 'path.syntax'; readonly path: Path; readonly params: { readonly index: number } }
+  | { readonly code: 'path.syntax'; readonly path: readonly []; readonly params: { readonly index: number } }
   | {
       readonly code: 'path.too_long';
-      readonly path: Path;
+      readonly path: readonly [];
       readonly params: { readonly length: number; readonly maximum: number };
     }
-  | { readonly code: 'path.too_deep'; readonly path: Path; readonly params: { readonly maximum: number } }
+  | { readonly code: 'path.too_deep'; readonly path: readonly []; readonly params: { readonly maximum: number } }
   | { readonly code: 'path.not_textual'; readonly path: Path; readonly params: { readonly index: number } }
   | {
       readonly code: 'path.forbidden_segment';

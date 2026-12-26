@@ -85,6 +85,31 @@ test('withTimeout rejects as AbortSignal.timeout does, and tells its task the sa
   assert.equal(started[0]!.signal.reason, error);
 });
 
+test('calls that share a signal have one listener, and none misses the abort when a clock throws', async () => {
+  // Called here: what a listener throws goes to the platform, and would end the test.
+  const heard: ((this: unknown) => void)[] = [];
+  const signal = {
+    aborted: false,
+    reason: 'why',
+    throwIfAborted: () => {},
+    addEventListener: (_: string, listener: () => void) => heard.includes(listener) || heard.push(listener),
+    removeEventListener: (_: string, listener: () => void) => heard.splice(heard.indexOf(listener), 1),
+  };
+  const clearTimeout = (): void => {
+    throw new Error('clock');
+  };
+  const options = { signal: signal as unknown as AbortSignal, clock: { setTimeout: () => 0, clearTimeout } };
+  const calls = [1, 2, 3].map((ms) => delay(ms, options));
+  assert.equal(heard.length, 1);
+  signal.aborted = true;
+  assert.throws(() => heard[0]!.call(signal), /clock/);
+  assert.equal(heard.length, 0);
+  assert.deepEqual(
+    await Promise.allSettled(calls),
+    calls.map(() => ({ status: 'rejected', reason: 'why' })),
+  );
+});
+
 test('an abort another listener hides ends the wait at its next event, or at once by AbortSignal.any', async () => {
   const controller = new AbortController();
   controller.signal.addEventListener('abort', (event) => event.stopImmediatePropagation());

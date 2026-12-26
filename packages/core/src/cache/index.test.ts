@@ -155,6 +155,35 @@ test('a weight that is none, or a weigh that throws, changes nothing', () => {
   assert.deepEqual([wide.weight, wide.size], [large, 3]);
 });
 
+test('what the clock throws goes through every method that reads it, and changes nothing', () => {
+  const thrown = new Error('clock');
+  let broken = false;
+  const now = (): number => {
+    if (broken) {
+      throw thrown;
+    }
+    return 0;
+  };
+  const cache = createLru<string, number>({ max: 2, ttl: 10, clock: { performance: { now } } });
+  cache.set('a', 1);
+  broken = true;
+  const calls: readonly (() => unknown)[] = [
+    () => cache.get('a'),
+    () => cache.peek('a'),
+    () => cache.has('a'),
+    () => cache.set('b', 2),
+    () => cache.delete('a'),
+    () => cache.size,
+    () => cache.weight,
+    () => cache[Symbol.iterator](),
+  ];
+  for (const call of calls) {
+    assert.throws(call, thrown);
+  }
+  broken = false;
+  assert.deepEqual([...cache], [['a', 1]]);
+});
+
 test('weigh is given the value and the key, once for each set', () => {
   const given: unknown[] = [];
   const cache = createLru({
@@ -596,6 +625,9 @@ test('the types: a key is asked for when the input is none, a limit on the weigh
     // Those that hold more.
     memo((id: string) => id, { cache: createLru<string | number, string | null>({ max: 9 }) });
     memoWeak((user: { id: string }) => user.id, { cache: new WeakMap<object, string | null>() });
+    // @ts-expect-error -- a cache is no cache of more values, which would be put in it
+    const wider: Lru<string, number | string> = createLru<string, number>({ max: 1 });
+    void wider;
     // @ts-expect-error -- the maximum is asked for
     createLru({});
     // @ts-expect-error -- a limit without what weighs
