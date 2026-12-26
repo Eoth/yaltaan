@@ -293,7 +293,7 @@ test('an earlier listener cannot keep a pending check or its timer alive', async
   }
 });
 
-test('only an AbortSignal can supply an abort reason', async () => {
+test('only an AbortSignal can supply an abort reason', async (t) => {
   const schema = s.refineAsync(s.string(), accepted);
   for (const signal of [
     { aborted: true, reason: 'x' },
@@ -307,6 +307,9 @@ test('only an AbortSignal can supply an abort reason', async () => {
   ]) {
     await assert.rejects(s.parseAsync(schema, 'x', { signal: signal as never }), TypeError);
   }
+  // Node 24.22 refuses a lookalike in `any` itself, Node 22 takes it.
+  t.mock.method(AbortSignal, 'any', () => new AbortController().signal);
+  await assert.rejects(s.parseAsync(schema, 'x', { signal: { aborted: false } as never }), TypeError);
 });
 
 // An unexpired deadline cannot change which event wins. Its timer records when the answer was accepted.

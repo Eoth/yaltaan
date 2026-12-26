@@ -99,6 +99,8 @@ function read(args: readonly unknown[]): Registered {
   return { name, options, run };
 }
 
+type Instead = (this: unknown, ...args: never[]) => unknown;
+
 interface Watched {
   (...args: never[]): unknown;
   readonly mock: {
@@ -108,11 +110,15 @@ interface Watched {
   };
 }
 
-/** Watches the method `object[name]`, or its getter, which goes on doing what it did; `restore` puts it back. */
+/**
+ * Watches the method `object[name]`, or its getter, which goes on doing what it did, or does what `instead` does;
+ * `restore` puts it back.
+ */
 function watch(
   object: object,
   name: PropertyKey,
   part: 'value' | 'get' = 'value',
+  instead?: Instead,
 ): { readonly watched: Watched; readonly restore: () => void } {
   let holder: object | null = object;
   while (holder !== null && !Object.hasOwn(holder, name)) {
@@ -123,6 +129,9 @@ function watch(
   const original = found?.[part] as unknown;
   if (found === undefined || typeof original !== 'function') {
     throw new TypeError(`${String(name)} is not a ${part === 'get' ? 'getter' : 'method'}`);
+  }
+  if (instead !== undefined && typeof instead !== 'function') {
+    throw new TypeError('the options of a mock have no stand-in');
   }
   const calls: { this: unknown; arguments: readonly unknown[]; result: unknown }[] = [];
   const mock = {
@@ -140,7 +149,7 @@ function watch(
       calls.push(entry);
     }
   };
-  const watched = new Proxy(original, {
+  const watched = new Proxy(instead ?? (original as Instead), {
     apply: (target, receiver, args: unknown[]) =>
       kept(receiver, args, () => Reflect.apply(target, receiver, args) as unknown),
     construct: (target, args: unknown[], newTarget) =>
@@ -173,12 +182,14 @@ class Context {
   }
 
   readonly mock = {
-    method: (object: object, name: PropertyKey): Watched => this.#watch(object, name, 'value'),
-    getter: (object: object, name: PropertyKey): Watched => this.#watch(object, name, 'get'),
+    method: (object: object, name: PropertyKey, instead?: Instead): Watched =>
+      this.#watch(object, name, 'value', instead),
+    getter: (object: object, name: PropertyKey, instead?: Instead): Watched =>
+      this.#watch(object, name, 'get', instead),
   };
 
-  #watch(object: object, name: PropertyKey, part: 'value' | 'get'): Watched {
-    const { watched, restore } = watch(object, name, part);
+  #watch(object: object, name: PropertyKey, part: 'value' | 'get', instead: Instead | undefined): Watched {
+    const { watched, restore } = watch(object, name, part, instead);
     this.#restore.push(restore);
     return watched;
   }
@@ -369,8 +380,10 @@ const timers = ((): object => {
 
 export const mock = {
   timers,
-  method: (object: object, name: PropertyKey): Watched => watch(object, name).watched,
-  getter: (object: object, name: PropertyKey): Watched => watch(object, name, 'get').watched,
+  method: (object: object, name: PropertyKey, instead?: Instead): Watched =>
+    watch(object, name, 'value', instead).watched,
+  getter: (object: object, name: PropertyKey, instead?: Instead): Watched =>
+    watch(object, name, 'get', instead).watched,
 };
 
 type Told = { readonly reason?: unknown; readonly error?: unknown; preventDefault?(): void };

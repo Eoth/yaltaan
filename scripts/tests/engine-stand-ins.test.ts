@@ -304,3 +304,17 @@ test('a watched getter goes on, and tells its readings as Node does', () => {
     assert.throws(() => mocks.getter(Line.prototype, 'held' as never));
   }
 });
+
+test('a method watched with another in its place gives what the other gives, as in Node', () => {
+  for (const mocks of [mock, standInMock] as const) {
+    const row = { held: 2, times: (by: number): number => by };
+    const watched = mocks.method(row, 'times', function (this: unknown, by: number) {
+      return (this as typeof row).held * by;
+    }) as unknown as ReturnType<typeof standInMock.method>;
+    assert.equal(row.times(5), 10);
+    assert.deepEqual(
+      watched.mock.calls.map((call) => [call.this, call.arguments, call.result]),
+      [[row, [5], 10]],
+    );
+  }
+});
