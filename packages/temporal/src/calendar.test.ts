@@ -94,7 +94,7 @@ testOnEach('a start and an end hold the value on every zone, at its own changes 
 
 test(
   'the second polyfill loses the midnights that a law above leaves out, and no other of their week',
-  { skip: !SECOND_POLYFILL },
+  { skip: !SECOND_POLYFILL && 'asked of @js-temporal/polyfill alone' },
   () => {
     const [[, T]] = IMPLEMENTATIONS as readonly [readonly [string, typeof Temporal]];
     (globalThis as { Temporal?: typeof Temporal }).Temporal = T;

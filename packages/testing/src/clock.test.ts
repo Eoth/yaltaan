@@ -69,6 +69,7 @@ test('a TestClock runs the timers that the mocked ones of Node run, at the same 
 
 test('a TestClock put in the place of the platform tells its time to performance.now, then gives it back', async () => {
   const { now } = globalThis.performance;
+  const own = Object.getOwnPropertyDescriptor(globalThis.performance, 'now');
   const clock = new TestClock();
   clock.tick(5);
   const failed = clock.asGlobal(() => {
@@ -77,7 +78,7 @@ test('a TestClock put in the place of the platform tells its time to performance
   });
   await assert.rejects(failed, { message: 'failed' });
   assert.equal(globalThis.performance.now, now);
-  assert.ok(!Object.hasOwn(globalThis.performance, 'now'));
+  assert.deepEqual(Object.getOwnPropertyDescriptor(globalThis.performance, 'now'), own);
 });
 
 test('advance lets what settles be told between two timers, tick does not', async () => {

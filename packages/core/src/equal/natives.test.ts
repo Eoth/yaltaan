@@ -2,7 +2,7 @@
 // or by identity, with the reason; one that is missing turns the first test red. A type compared by content is judged
 // on what was drawn to build two objects of it (`NATIVE_DATA` in @yaltaan/testing), so on nothing `equal` reads.
 // Blind spot: a Temporal object given the prototype of another Temporal type, which the `equals` of the platform
-// converts on one side and refuses on the other.
+// converts on one side and refuses on the other, as it does what carries all the answers of a Temporal object.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { isDeepStrictEqual } from 'node:util';
@@ -220,11 +220,22 @@ function givesPromise(prototype: object): boolean {
   });
 }
 
-/** The names that an object of this prototype answers to. */
+const WELL_KNOWN = new Set(
+  Object.values(Object.getOwnPropertyDescriptors(Symbol)).map(({ value }) => value as unknown),
+);
+
+/**
+ * The names that an object of this prototype answers to, but for the symbols of an engine that writes the type in
+ * JavaScript, Deno's `Headers` for one: its own methods read them.
+ */
 function namesFrom(prototype: object | null): ReadonlySet<PropertyKey> {
+  const own = (each: PropertyKey): boolean => typeof each !== 'symbol' || WELL_KNOWN.has(each);
   return prototype === null
     ? new Set()
-    : new Set([...Reflect.ownKeys(prototype), ...namesFrom(Object.getPrototypeOf(prototype) as object | null)]);
+    : new Set([
+        ...Reflect.ownKeys(prototype).filter(own),
+        ...namesFrom(Object.getPrototypeOf(prototype) as object | null),
+      ]);
 }
 
 /**
@@ -291,6 +302,11 @@ test('a native object is read by the methods of its type, never by what it carri
       Object.defineProperty(posing, each, { value: typeof given === 'function' ? given.bind(real) : given });
     }
     const answers = [outcome(() => equal(posing, real)), outcome(() => equal(real, posing))];
+    if (name.startsWith('Temporal.')) {
+      // The `equals` of the platform refuses what it is called on, and converts what it is given (ADR 0068).
+      assert.ok(answers.includes('TypeError'), name);
+      return false;
+    }
     assert.equal(answers[0], answers[1], name);
     return answers[0] !== 'TypeError' && answers[0] !== false;
   });

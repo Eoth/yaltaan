@@ -75,7 +75,7 @@ On 2026-12-25, Node 22.23.5, 24.21.0 and 26.12.1:
 - Every import of `equal` pays some 300 bytes, the form package included.
 - **It throws where it answered `false`** for an object made from the prototype of one of these types without being one, a Proxy around a `URL` included, as it did for `Map`, `Set` and `Date`. Made from that of an array or of a typed array, it differs instead; from that of an error of the language, it is an error. A `Map` or a `Set` is read by its own methods, so an object that carries them all is taken for one.
 - It throws for a `DataView` of which the platform refuses to tell anything.
-- A Temporal object given the prototype of another Temporal type may be equal in one order and refused in the other: the `equals` of the platform converts what it is given, not what it is called on.
+- A Temporal object given the prototype of another Temporal type, or an object made from that of a Temporal type which carries all its answers, may be equal in one order and refused in the other: the `equals` of the platform converts what it is given, not what it is called on. To ask it in both orders would double the time of each true pair.
 - A comparison of two `SharedArrayBuffer` that another thread is writing to says what was read, no more.
 
 ## To undo it
