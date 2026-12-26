@@ -32,6 +32,7 @@ import {
   readonly,
   required,
   validate,
+  validateTree,
   type FieldState,
   type FieldTree,
 } from '@angular/forms/signals';
@@ -759,6 +760,61 @@ test('rules on each item of a list, and on a group below the root, compare the p
     ),
     { numRuns: RUNS },
   );
+});
+
+// Whatever the targets name, and however: an item by its index, by the text of it or by `anyElement`, a child of an
+// object by an index, two targets on one field, a field the model does not hold.
+test('each error is shown once, on the field its path reaches, whatever target of the rule names that field', () => {
+  const key = fc.constantFrom<PropertyKey>('a', 'b', '0', 0, 1);
+  const { value } = fc.letrec<{ value: unknown }>((tie) => ({
+    value: fc.oneof(
+      { maxDepth: 3 },
+      fc.constant(1),
+      fc.dictionary(fc.constantFrom('a', 'b', '0', '1'), tie('value'), { maxKeys: 3 }),
+      fc.array(tie('value'), { maxLength: 2 }),
+    ),
+  }));
+  const target = fc.array(fc.oneof(key, fc.constant(anyElement)), { maxLength: 3 });
+  const places = fc.array(fc.tuple(target, fc.infiniteStream(fc.nat(1))), { minLength: 1, maxLength: 5 });
+  fc.assert(
+    fc.property(fc.record({ a: value, b: value }), places, fc.boolean(), (values, named, below) => {
+      // Each `anyElement` as an index, and one error in three a step below its target.
+      const paths = named.map(([path, index], at) => [
+        ...path.map((segment) => (segment === anyElement ? index.next().value! : (segment as PropertyKey))),
+        ...(below && at % 3 === 0 ? ['a'] : []),
+      ]);
+      const rule: Rule = {
+        reads: [[]],
+        targets: named.map(([path]) => path),
+        check: () => paths.map((path, at) => ({ code: `app.${at}`, path })),
+      };
+      const injector = createEnvironmentInjector([], environment);
+      const bridge = form(signal<unknown>(values), (at) => validateRules(at, [rule]), { injector });
+      const shown = new Map<string, string[]>();
+      for (const [tree, label] of labels(bridge as unknown as Tree, values)) {
+        shown.set(label, kinds((tree as Tree)()).toSorted());
+      }
+      const expected = new Map([...shown.keys()].map((label) => [label, [] as string[]]));
+      paths.forEach((path, at) => expected.get(landing(values, path))!.push(`app.${at}`));
+      injector.destroy();
+      assert.deepEqual(shown, expected);
+    }),
+    { numRuns: RUNS },
+  );
+});
+
+test("an error of a rule takes its place among the field's own, in the order the schema function adds them", () => {
+  const pair = form(
+    signal({ from: 'x', to: '' }),
+    (at) => {
+      validateTree(at, ({ fieldTree }) => ({ kind: 'app.tree', fieldTree: fieldTree.to }));
+      validate(at.to, () => ({ kind: 'app.first' }));
+      validateRules(at, [allOrNone([['from'], ['to']])]);
+      validate(at.to, () => ({ kind: 'app.last' }));
+    },
+    { injector: environment },
+  );
+  assert.deepEqual(kinds(pair.to()), ['app.first', 'rules.all_or_none', 'app.last', 'app.tree']);
 });
 
 test('without an index, or when resolveKey finds none, an error stops at the list; what is no index is refused', () => {

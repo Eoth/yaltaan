@@ -18,9 +18,9 @@ import {
   validateTree,
   type PathKind,
   type ReadonlyFieldTree,
-  type RootFieldContext,
   type SchemaPath,
   type SchemaPathRules,
+  validate,
   type ValidationError,
 } from '@angular/forms/signals';
 import type { Issue, IssueFormatter } from '@yaltaan/core/issue';
@@ -268,35 +268,41 @@ function keysOf(path: Path, values: unknown, resolveKey: Resolve | undefined): P
   return keys;
 }
 
-// Marks as required, where `when` holds, the fields `target` names under `path`: an index or `anyElement` stands for
-// every item of the list, each item comparing its own path.
-function mark(path: AnyPath, target: Path, from: number, when: (context: RootFieldContext<unknown>) => boolean): void {
+// A path's keys, every index or element of a list as one: how the keys of a field are matched with a target.
+const shapeOf = (keys: readonly unknown[]): string =>
+  JSON.stringify(keys.map((key) => (typeof key === 'string' ? key : 0)));
+
+// Applies `apply` to the fields `target` names under `path`, an index or `anyElement` standing for every item.
+function onTarget(path: AnyPath, target: Path, from: number, apply: (path: AnyPath) => void): void {
   for (let index = from; index < target.length; index += 1) {
     const segment = target[index];
     if (typeof segment !== 'string') {
-      applyEach(path as SchemaPath<readonly unknown[]>, (item) => mark(item, target, index + 1, when));
+      applyEach(path as SchemaPath<readonly unknown[]>, (item) => onTarget(item, target, index + 1, apply));
       return;
     }
     path = (path as unknown as Readonly<Record<string, AnyPath>>)[segment]!;
   }
-  metadata(path, REQUIRED, when);
+  apply(path);
 }
 
 /**
  * The rules, in the schema function of Signal Forms' `form`, on the value at `path`: their issues but warnings, each an
- * error of kind its code, placed on the field its path names or the deepest one that exists on the way, as tree errors
- * at `path`; the fields that `required` of a rule names marked as required, which adds no error of Angular's (the
- * rule's issue says what is missing), where a target of the rule names them, `anyElement` or an index standing for
- * each item: Angular marks only a field named when the schema is defined, so that a field a rule requires under a
- * target, not at one, is not marked. A rule reads, and is checked again for, only the values its `reads` declare, each
- * down to its first index or `anyElement`, the list then read whole; a field built or removed on the way of one of its
- * issues places it again, without checking. It reads what Angular holds, hidden and disabled fields included, whose
- * errors Angular does not show. Up to 1,000 errors per rule, then `rules.too_many_issues`, as `checkRules` gives.
+ * error of kind its code, placed on the field its path names, by a validator of that field when a target of the rule
+ * names it, otherwise as a tree error at `path` on the deepest field that exists on the way; the fields that `required`
+ * of a rule names marked as required, which adds no error of Angular's (the rule's issue says what is missing), where a
+ * target of the rule names them, `anyElement` or an index standing for each item: Angular marks only a field named when
+ * the schema is defined, so that a field a rule requires under a target, not at one, is not marked. A rule reads, and
+ * is checked again for, only the values its `reads` declare, each down to its first index or `anyElement`, the list
+ * then read whole; a field built or removed on the way of one of its issues places it again, without checking. It reads
+ * what Angular holds, hidden and disabled fields included, whose errors Angular does not show. Up to 1,000 errors per
+ * rule, then `rules.too_many_issues`, as `checkRules` gives. Angular lists the errors of a field's validators in the
+ * order the schema function adds them, then the tree errors.
  * @mutates path
  * @sharing none
  * @complexity O(r × d) to define (r = rules, d = paths they declare); a check costs that of the rule, O(d) reads and
  *   O(k) (k = segments of its issues and required paths), a call of `resolveKey` for each that is a `{ key }`, with
- *   a copy of the path before it; Angular then filters the tree errors of `path` for each field below it
+ *   a copy of the path before it; then a lookup per field a target names, and for each field below `path` a filter
+ *   of the issues left as tree errors
  * @throws TypeError when `rules` is not an array of rules
  * @throws Error when called outside a schema function of Signal Forms
  * @throws what a rule, `format` or `resolveKey` throws, unchanged, when Angular computes the errors or the required
@@ -314,7 +320,7 @@ export function validateRules<TValue, TPathKind extends PathKind = PathKind.Root
     throw new TypeError('not an array of rules');
   }
   const { format = (issue: Issue) => issue.code, resolveKey } = options;
-  const gathered: Key<readonly Error[]>[] = [];
+  const gathered: Key<readonly [Map<string, Map<unknown, ValidationError[]>>, readonly Error[]]>[] = [];
   for (const rule of rules) {
     const read = reader(pointsOf(rule.reads));
     const alone = [rule];
@@ -327,18 +333,47 @@ export function validateRules<TValue, TPathKind extends PathKind = PathKind.Root
         .filter((issue) => issue.severity !== 'warning')
         .map((issue) => ({ kind: issue.code, message: format(issue), keys: keysOf(issue.path, values, resolveKey) }));
     });
-    const errorsOf = createMetadataKey<readonly Error[]>();
+    // The targets of the rule by their shape, each with the errors placed on its fields, by field: a field a target
+    // names reads its own in a table built once per check, so that a check costs Angular one lookup per field, not a
+    // filter of every error. A target that names an item by a string such as "0" has none: Angular applies no logic
+    // of a key to an item, and its errors stay tree errors.
+    const targets = new Map<string, Path>();
+    for (const target of rule.targets) {
+      if (!target.some((key: unknown) => typeof key === 'string' && String(+key) === key)) {
+        targets.set(shapeOf(target), target);
+      }
+    }
+    const errorsOf = createMetadataKey<readonly [Map<string, Map<unknown, ValidationError[]>>, readonly Error[]]>();
     gathered.push(errorsOf);
-    metadata(path, errorsOf, ({ fieldTree, state }) =>
-      (state.metadata(issuesOf)?.() ?? []).map(({ kind, message, keys }) => {
+    metadata(path, errorsOf, ({ fieldTree, state }) => {
+      const table = new Map([...targets.keys()].map((shape) => [shape, new Map<unknown, ValidationError[]>()]));
+      const rest: Error[] = [];
+      for (const { kind, message, keys } of state.metadata(issuesOf)?.() ?? []) {
         const [field, taken] = walk(fieldTree as unknown as Tree, keys);
+        const fields = table.get(shapeOf(keys));
         // No logic need stand below the field it stops at: its value, read, places the issue again once it changes.
         if (taken < keys.length) {
           field().value();
+        } else if (fields) {
+          let list = fields.get(field);
+          if (!list) {
+            fields.set(field, (list = []));
+          }
+          list.push({ kind, message });
+          continue;
         }
-        return { kind, message, fieldTree: field as unknown as ReadonlyFieldTree<unknown> };
-      }),
-    );
+        rest.push({ kind, message, fieldTree: field as unknown as ReadonlyFieldTree<unknown> });
+      }
+      return [table, rest];
+    });
+    for (const [shape, target] of targets) {
+      onTarget(path as unknown as AnyPath, target, 0, (at) =>
+        validate(
+          at,
+          ({ fieldTree, stateOf }) => stateOf(path).metadata(errorsOf)?.()?.[0].get(shape)?.get(fieldTree) ?? [],
+        ),
+      );
+    }
     const { required } = rule;
     if (required !== undefined) {
       const named = createMetadataKey<ReadonlySet<string>>();
@@ -354,13 +389,15 @@ export function validateRules<TValue, TPathKind extends PathKind = PathKind.Root
         return found;
       });
       for (const target of rule.targets) {
-        mark(path as unknown as AnyPath, target, 0, ({ pathKeys, stateOf }) => {
-          const keys = pathKeys();
-          const own = JSON.stringify(keys.slice(keys.length - target.length));
-          return stateOf(path).metadata(named)?.()?.has(own) ?? false;
-        });
+        onTarget(path as unknown as AnyPath, target, 0, (at) =>
+          metadata(at, REQUIRED, ({ pathKeys, stateOf }) => {
+            const keys = pathKeys();
+            const own = JSON.stringify(keys.slice(keys.length - target.length));
+            return stateOf(path).metadata(named)?.()?.has(own) ?? false;
+          }),
+        );
       }
     }
   }
-  validateTree(path, ({ state }) => gathered.flatMap((errorsOf) => state.metadata(errorsOf)?.() ?? []));
+  validateTree(path, ({ state }) => gathered.flatMap((errorsOf) => state.metadata(errorsOf)?.()?.[1] ?? []));
 }

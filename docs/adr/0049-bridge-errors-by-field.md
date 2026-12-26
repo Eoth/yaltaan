@@ -1,7 +1,7 @@
 # ADR 0049 — The bridge places each error of a rule by a validator of its field
 
 - Date: 2026-11-18
-- Status: proposed
+- Status: accepted (2026-12-26)
 
 ## Context
 
@@ -36,15 +36,16 @@ A second reader, given the question and the code, refused a first version, repro
 
 Option 2. Each rule keeps its check in one computation; a second computation sorts its issues once, by the field each reaches, into a map for the issues whose path reaches a field whole and matches a target (indexes counted as one key, as the targets' `anyElement` and indexes are), and a list for the others, which stay tree errors at the rule's path; a field-level validator stands on every field a target names, the targets of a rule taken once by their shape, and reads its field in the map. The `REQUIRED` metadata goes through the same walk of the targets as before.
 
-The budget of `yaltaan/angular-adapter` becomes 1,700 B, still a hypothesis, until T2.6 measures the pilot against Signal Forms alone and recalibrates every budget: the measure under Rollup rounded up to the hundred, not plus a twentieth as ADR 0047 set those of the form, since slack there would let the next regression of the bridge pass unseen (the reader's objection).
+The budget of `yaltaan/angular-adapter` becomes 1,700 B, for 1,682 measured under Rollup: the measure rounded up to the hundred, not plus a twentieth as ADR 0047 set those of the form, since slack there would let the next regression of the bridge pass unseen (the reader's objection). The six budgets of the pilot are then 22,150 B together, still under the 24,199 of [ADR 0051](0051-budgets-calibrated-on-the-pilot.md).
 
 ## Consequences
 
 - A keystroke in a long list costs the bridge a lookup per field: 47.2 ms at 4,000 rows with one in ten in error, against 115.8 before and 931.5 for validators written by hand.
 - Errors on a target's field are field-level errors of Signal Forms; those that reach no field whole, or no target (`rules.too_many_issues`), stay tree errors on the deepest field on their way, as before, and still cost every field below a filter.
-- The order of a field's errors changes: Angular lists a field's own validators before the tree errors that name it, so that the error of a rule now comes before that of a validator the application wrote on the same field (`validateRules(p, [allOrNone(...)]); required(p.b)`: `required, rules.all_or_none` before, `rules.all_or_none, required` after); an application that shows only `errors()[0]` shows another message. Within the rules, an issue that stays a tree error comes after those of the table.
+- The order of a field's errors changes: Angular lists the errors of a field's own validators, in the order the schema function adds them, then the tree errors that name it. The error of a rule takes its place among the first, where it came last: `validateRules(p, [allOrNone(...)]); required(p.b)` gave `required, rules.all_or_none`, and gives `rules.all_or_none, required`; written the other way round, the order is as before. An application that shows only `errors()[0]` may show another message, and chooses which by the order it writes them in. Within the rules, an issue that stays a tree error comes after those of the table.
 - 193 B more under Rollup; `checkRules` and the rest of the bridge unchanged.
-- The gate does not see a return to tree errors: every test of the bridge passes on both options, which show the same errors. The bench judges it, by hand; a test of its growth, like those of [ADR 0057](0057-count-growth-in-the-interpreter.md), would.
+- The gate sees a return to tree errors: a test writes one element of a list at fault and reads the errors of all, at two sizes eight times apart, and refuses a cost that grows as the square. It keeps the other elements of the list, as an application must: Angular 22.3 holds in memory the fields of every element that a write replaces, so that 50 writes of 1,024 new elements take 3.3 GB, with no validator at all.
+- Drawn values, targets and paths, an item named by its index, its text or `anyElement` among them, show each error once, on the field its path reaches.
 
 ## Review condition
 

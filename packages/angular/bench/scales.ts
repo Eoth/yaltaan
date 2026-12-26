@@ -6,7 +6,7 @@ import { form } from '@angular/forms/signals';
 import { BrowserTestingModule, platformBrowserTesting } from '@angular/platform-browser/testing';
 import { signalsOf, validateRules } from '@yaltaan/angular';
 import { createForm, field, group, type Spec } from '@yaltaan/form';
-import { allOrNone, unique, type Rule } from '@yaltaan/rules';
+import { allOrNone, type Rule } from '@yaltaan/rules';
 import { names, record, type Scales } from '../../../bench/perf/scale.ts';
 
 // Angular's packages are partially compiled: Node loads them with the JIT compiler above.
@@ -48,16 +48,19 @@ const scales = {
         return tree().valid();
       };
     },
-    // Every element of a list at fault, each named by its key.
+    // Every element of a list at fault, on a target of its own, one of them written, then the errors of each read, as a
+    // view of the list reads them. The others keep their identity, as Angular asks: it holds the fields of the elements
+    // that a write replaces.
     'validateRules: k of O(k)': (k) => {
-      const lists = [0, 1].map((turn) => names(k).map((id) => ({ id, reference: `reference${turn}` })));
-      const model = signal({ rows: lists[0]! });
-      const rule = unique(['rows'], ['reference'], { identity: ['id'] });
+      const paths = names(k).map((_, index) => ['rows', index, 'price']);
+      const issues = paths.map((at) => ({ code: 'shop.price', path: at, params: {} }));
+      const rule: Rule = { reads: [['rows']], targets: paths, check: () => issues };
+      const model = signal({ rows: names(k).map(() => ({ price: 0 })) });
       const [injector, turn] = [createEnvironmentInjector([], environment), { at: 0 }];
       const tree = form(model, (at) => validateRules(at, [rule]), { injector });
       return () => {
-        model.set({ rows: lists[(turn.at += 1) % 2]! });
-        return tree().valid();
+        model.update(({ rows }) => ({ rows: rows.with(0, { price: (turn.at += 1) }) }));
+        return paths.reduce((sum, _, at) => sum + tree.rows[at]!.price().errors().length, 0);
       };
     },
   },

@@ -177,7 +177,8 @@ Si Angular signale `NG0203`, déplacez l'appel dans l'initialisation d'un champ 
 - **Un avertissement n'est pas une erreur.** Signal Forms n'a pas d'avertissement : une issue de sévérité `warning` est laissée de côté. Lisez-la par `checkRules`.
 - **Les champs cachés et désactivés sont lus** par les règles, tels qu'Angular les tient ; Angular ne montre pas leurs erreurs.
 - **Seuls les champs qu'une règle vise sont marqués comme requis.** Un champ exigé sous une cible est refusé quand même, sans la marque.
-- **Les longues listes.** Angular filtre les erreurs de tout le formulaire pour chaque champ qui les montre : des centaines d'éléments en faute à la fois coûtent plus que leur contrôle.
+- **Les longues listes.** Chaque erreur est posée sur son champ : une frappe coûte à proportion des lignes de la liste, quelles que soient leurs erreurs. Gardez les éléments qu'un changement ne touche pas, `{ ...row, qty }` à la place d'un seul : Angular garde en mémoire les champs de chaque élément qu'une écriture remplace.
+- **Quelle erreur vient en premier.** Angular liste les erreurs d'un champ dans l'ordre où la fonction de schéma ajoute ses validateurs, ceux de `validateRules` compris, puis les erreurs qu'une règle pose sur un parent. Si vous ne montrez que la première, appelez `required` avant `validateRules`.
 - **Un schéma, dans un formulaire que vous détruisez vous-même** : lisez [comment le passer](schema.md#dans-un-moteur-de-formulaire) sans garder le formulaire en mémoire.
 
 ## Limites

@@ -82,7 +82,7 @@ A second reader, given the question and the code, accepted with corrections, eac
 ## Consequences
 
 - No budget of the library's modules says `hypothesis`; the React bridge does until T6.4, and a new scenario may start with one until its reference is measured.
-- A module of the form, the rules or a bridge that outgrows its budget still stops its change, and the record that raises it measures the pilot again. ADR 0049, if accepted, raises the Angular bridge to 1 700 B: its added bytes are in `validateRules`, which the pilot does not call, so that the pilot is no measure of that raise; the rule still holds on it (22 050 B together, under 24 199 B).
+- A module of the form, the rules or a bridge that outgrows its budget still stops its change, and the record that raises it measures the pilot again. ADR 0049 raised the Angular bridge to 1 700 B: its added bytes are in `validateRules`, which the pilot does not call, so that the pilot is no measure of that raise; the rule still holds on it (22 050 B together, under 24 199 B).
 - The gate bundles the form of the library, Signal Forms at its least and the six scenarios (about 3 s, in the tests).
 - The figures above are those T2.7 decides the form package on.
 

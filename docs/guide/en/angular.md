@@ -177,7 +177,8 @@ If Angular reports `NG0203`, move the call into a field initializer or construct
 - **Warnings are not errors.** Signal Forms has no warning: an issue of severity `warning` is left out. Read it with `checkRules`.
 - **Hidden and disabled fields are read** by the rules, as Angular holds them; Angular does not show their errors.
 - **Only fields a rule targets are marked as required.** A field required below a target is refused all the same, without the mark.
-- **Long lists.** Angular filters the errors of the whole form for each field that shows them: hundreds of elements at fault at once cost more than their check.
+- **Long lists.** Each error stands on its field, so that a keystroke costs what the list has of rows, whatever their errors. Keep the elements that a change does not touch, `{ ...row, qty }` in the place of one: Angular holds in memory the fields of each element that a write replaces.
+- **Which error comes first.** Angular lists the errors of a field in the order the schema function adds its validators, those of `validateRules` among them, then the errors that a rule places on a parent. If you show only the first, call `required` before `validateRules`.
 - **A schema, in a form you destroy yourself**: read [how to pass it](schema.md#in-a-form-engine) without keeping the form in memory.
 
 ## Limits
