@@ -81,6 +81,8 @@ toStandardIssue(gone, { format: (issue) => issue.code }); // → { message: 'sch
 
 Les issues de zod, valibot, arktype ou de tout validateur Standard Schema deviennent des issues Yaltaan de code `issue.external` : leur message est gardé dans `params.message`, l'issue d'origine dans `cause`.
 
+Passez l'issue entière à `fromStandardIssue` avant d'utiliser son chemin. TypeScript accepte un segment de Standard Schema comme `{ key: 'name' }` à la place d'un `KeySegment` de Yaltaan. Dans Standard Schema, il désigne la propriété `'name'`. Dans un chemin de Yaltaan, le même objet identifie un élément de liste. La conversion extrait le nom de propriété pour que l'erreur arrive sur le bon champ.
+
 ```ts
 import { fromStandardIssue } from '@yaltaan/core/issue';
 

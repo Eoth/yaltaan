@@ -24,6 +24,13 @@ export interface Tag {
   readonly text: string;
 }
 
+/** One overload. Named parameters serve the tags, positions count what the caller can pass, rest tuples included. */
+export interface PublicSignature {
+  readonly names: readonly string[];
+  readonly positions: number;
+  readonly booleans: readonly string[];
+}
+
 /** A public export as the rules see it: plain data, never a compiler object. */
 export interface PublicExport {
   /** The name under which the subpath exports it; `default` for a default export. */
@@ -34,8 +41,7 @@ export interface PublicExport {
   /** Whether it exists at run time, i.e. the module namespace loaded by the runtime holds it. */
   readonly value: boolean;
   readonly tags: readonly Tag[];
-  /** Parameter names of every call or construct signature, in order of first appearance. */
-  readonly parameters: readonly string[];
+  readonly signatures: readonly PublicSignature[];
   /** The JSDoc text before the tags, with its line breaks. */
   readonly documentation: string;
   /** The source text of each declaration, JSDoc left out, line endings normalized to `\n`. */
@@ -52,8 +58,7 @@ export interface PublicMember {
   /** What follows the export's name to reach it: `.subscribe`, `.prototype.add`, `[Symbol.iterator]`. */
   readonly name: string;
   readonly tags: readonly Tag[];
-  /** Parameter names of every call signature, in order of first appearance; `this` is never among them. */
-  readonly parameters: readonly string[];
+  readonly signatures: readonly PublicSignature[];
   readonly documentation: string;
   readonly declarations: readonly string[];
 }
@@ -268,7 +273,7 @@ export function judgeExport(entry: PublicExport): string[] {
   if (entry.kind === 'other') {
     return [`is a ${entry.kindDetail}, which no contract tag covers: export functions, classes, constants and types`];
   }
-  return judgeTags(entry.kind, entry.tags, entry.parameters);
+  return judgeContract(entry.kind, entry.tags, entry.signatures);
 }
 
 /** Judges the callable members of one export; each problem reads after the export's name (`.subscribe lacks …`). */
@@ -276,7 +281,7 @@ export function judgeMembers(entry: PublicExport): string[] {
   const problems: string[] = [];
   for (const member of entry.members) {
     const kind = memberKind(member);
-    const found = judgeTags(kind, member.tags, member.parameters);
+    const found = judgeContract(kind, member.tags, member.signatures);
     if (kind === 'supplied' && member.documentation === '') {
       found.push('has no description: a supplied member says when it is called and what it must do');
     }
@@ -285,7 +290,8 @@ export function judgeMembers(entry: PublicExport): string[] {
   return problems;
 }
 
-function judgeTags(kind: Carrier, tags: readonly Tag[], parameters: readonly string[]): string[] {
+function judgeContract(kind: Carrier, tags: readonly Tag[], signatures: readonly PublicSignature[]): string[] {
+  const parameters = [...new Set(signatures.flatMap((signature) => signature.names))];
   const member = kind === 'member' || kind === 'supplied';
   const problems: string[] = [];
   const counts = new Map<string, number>();
@@ -333,6 +339,18 @@ function judgeTags(kind: Carrier, tags: readonly Tag[], parameters: readonly str
     }
   }
   problems.push(...judgeRepeats(tags));
+  // ADR 0052 binds each overload separately. A supplied function takes whatever the library passes it.
+  if (kind !== 'supplied') {
+    for (const [index, { positions, booleans }] of signatures.entries()) {
+      const overload = signatures.length > 1 ? ` in overload ${index + 1}` : '';
+      if (positions > 3) {
+        problems.push(`takes more than three positional arguments${overload}`);
+      }
+      for (const name of booleans) {
+        problems.push(`takes a positional boolean (${name})${overload}`);
+      }
+    }
+  }
   return problems;
 }
 

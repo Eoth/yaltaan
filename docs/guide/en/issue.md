@@ -81,6 +81,8 @@ toStandardIssue(gone, { format: (issue) => issue.code }); // → { message: 'sch
 
 The issues of zod, valibot, arktype or any Standard Schema validator become Yaltaan issues with the code `issue.external`: their message is kept in `params.message`, the original issue in `cause`.
 
+Pass the whole issue to `fromStandardIssue` before using its path. TypeScript accepts a Standard Schema segment such as `{ key: 'name' }` as a Yaltaan `KeySegment`. In Standard Schema it names the property `'name'`. In a Yaltaan path the same object identifies a list item. The conversion unwraps the property name so the error reaches the right field.
+
 ```ts
 import { fromStandardIssue } from '@yaltaan/core/issue';
 

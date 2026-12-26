@@ -29,7 +29,7 @@ Outillage de développement (empreinte installée, à ne laisser croître que pa
 
 Une version utilisable d'abord (décision du 2026-10-23, §3) : la 0.1.0 livre `@yaltaan/core`, les utilitaires que les équipes recodent, sur les contrats de §5 d'`ARCHITECTURE.md` ; la 0.2.0 ajoute schéma et règles, validés sur le formulaire pilote ; la 0.3.0 le formulaire et Angular. L'outillage qui reste attend d'être utile. Ces versions sont des jalons de travail : **rien n'est publié avant la v1** (décision du 2026-11-02, §3). Les contrats sont gelés depuis le pilote (T2.7 a, ADR 0052). Une itération peut prendre deux tickets S ou M d'un même domaine.
 
-**Avancement** : 112 étapes closes sur 138 ; prochaine : T2.16 ; premiers tickets que rien ne retient : T2.16, T0.36, T5.1 a.
+**Avancement** : 113 étapes closes sur 138 ; prochaine : T0.35 ; premiers tickets que rien ne retient : T0.36, T5.1 a, T5.6.
 
 | # | Lot | Tickets, dans l'ordre | Avancement | Sortie |
 |---|---|---|---|---|
@@ -37,7 +37,7 @@ Une version utilisable d'abord (décision du 2026-10-23, §3) : la 0.1.0 livre `
 | 2 | 0.1.0 — `@yaltaan/core` utilisable | T1.1, T1.3, T1.2, T1.5, T3.1 a, b, T0.17, T3.2, T0.20 a, T3.3 a, b, T3.5, T3.4, T0.16, T0.10 | 15 / 15 clos, terminé | `Result`, `Issue`, `Path`, `equal`, objets et accès par chemin, collections, nombres, chaînes ; workflow de publication répété à chaque poussée, archive vérifiée, rien de publié. |
 | 3 | Temporal devant (décision du 2026-11-03, §3) | T4.5, T0.20 b, T4.6, T4.1, T4.2, T4.3, T4.7 | 7 / 7 clos, terminé | Juge test262 et comparateur dayjs d'abord, puis `@yaltaan/temporal` et un kit d'archives pour les bêta-testeurs, rien de publié. |
 | 4 | 0.2.0 — Schéma et règles sur le pilote | T2.1 a, b, T2.8, T2.2, T2.9, T2.3, T1.4 | 7 / 7 clos, terminé | Schéma Standard Schema minimal et règles relationnelles, scénarios du pilote verts sans `form`. |
-| 5 | 0.3.0 — Formulaire et Angular | T0.14, T1.6 a, T1.6 b, T2.4 a, b, c, d, e, T2.5, T2.12, T2.10, T2.11 a, b, T2.13, T2.11 c, T2.14 a, b, T2.6, T2.7 a, T2.16, T2.15, T2.17 a, b, T2.18, T2.19, T2.7 b | 25 / 26 clos ; prochain : T2.16 | Pilote de bout en bout dans Angular, mesures, **ADR go/no-go de `form`**, gel des contrats. |
+| 5 | 0.3.0 — Formulaire et Angular | T0.14, T1.6 a, T1.6 b, T2.4 a, b, c, d, e, T2.5, T2.12, T2.10, T2.11 a, b, T2.13, T2.11 c, T2.14 a, b, T2.6, T2.7 a, T2.16, T2.15, T2.17 a, b, T2.18, T2.19, T2.7 b | 26 / 26 clos, terminé | Pilote de bout en bout dans Angular, mesures, **ADR go/no-go de `form`**, gel des contrats. |
 | 6 | Outillage reporté | T1.7, T0.18 a, b, T0.19, T0.21, T0.22, T0.24, T0.25, T0.26 a, b, T0.27, T0.28, T0.29, T0.30, T0.31, T0.32, T0.33, T0.34, T0.35, T0.36, T0.8, T0.9, T0.13, T0.15, T0.37, T0.38, T0.39, T0.40 | 26 / 28 clos ; prochain : T0.35 | Selon le besoin réel des versions précédentes. |
 | 7 | 3 — Données (suite) | T3.13, T3.3 c, T3.10, T3.11, T3.12 a, b, T3.14, T3.6 a, b, c, T3.7 a, b, c, T3.8, T3.9 | 14 / 15 clos ; prochain : T3.7 c | Modules `@experimental`. |
 | 8 | 4 — Temporal (suite) | T4.4, T4.8 | 1 / 2 clos ; prochain : T4.4 | Codecs des types Temporal, après T5.2 ; second polyfill. |
@@ -151,13 +151,6 @@ Une décision de produit (nom, licence, API publique, contrat transverse, exclus
 ### Lot 1 — Colonne vertébrale
 
 ### Lot 2 — Tranche verticale
-
-#### T2.16 — La porte tient le gel des contrats
-- **Pourquoi** : un gel qu'aucun test ne vérifie n'est pas tenu (ADR 0052) : rien ne distingue aujourd'hui un changement de `Issue` ou de `Path` d'un autre changement, ni une fonction publique qui prend un argument positionnel de trop.
-- **Faire** : un test de types, sous TypeScript 7 et 6, que chaque déclaration gelée (`Result`, `Ok`, `Err`, `Issue`, `IssueSeverity`, `IssueFormatter`, `ExternalIssue`, `StandardIssue`, `StandardPathSegment`, `PathSegment`, `KeySegment`, `StandardSchema`, `StandardProps`, `StandardTypes`, `StandardResult`, `StandardOptions`, `ReadableNode`) a exactement sa forme gelée, que `Path` sans argument de type est exactement `readonly PathSegment[]` et que tout `Path<T, Depth>` lui est assignable ; un test qui lit les déclarations publiées des fonctions et membres appelables publics (ceux de `docs/reference/`) et refuse plus de trois paramètres positionnels avant les options, ou un `boolean` positionnel ; dans le guide des issues (anglais et français), pourquoi un chemin lu d'un autre validateur passe par `fromStandardIssue` (un `{ key }` de Standard Schema a la forme d'un `KeySegment`).
-- **Où** : `scripts/`, `scripts/tests/`, `packages/core/src/`, `docs/guide/`.
-- **Accepté si** : un membre ajouté à `Issue`, un quatrième argument positionnel à une fonction publique, et `Path` changé en autre chose que `readonly PathSegment[]` rougissent chacun la porte ; leur retrait la remet au vert.
-- **Taille** S · **Prio** P0 · **Dépend de** T2.7 a
 
 ### Lot 3 — Données
 
@@ -448,3 +441,4 @@ Une ligne par ticket : `identifiant — commit — résultat mesuré — itérat
 | T2.7 a | `docs(adr): freeze the contracts as the code holds them, and keep the form on trial` | ADR 0052 accepté : `Result`, `Issue`, `Path`, Standard Schema, `ReadableNode`, les tags de contrat et les conventions gelés ; `ARCHITECTURE.md` §5 dit ce que fait le code (aucun cycle ne se construit, une fonction ne modifie que ce que nomment ses `@mutates`, trois arguments positionnels au plus), le README avec elle. La porte tient le gel par T2.16. | 0,1 (S) |
 | T2.7 b | `docs(adr): freeze the contracts as the code holds them, and keep the form on trial` | ADR 0053 accepté : `@yaltaan/form` gardé à l'essai, `@experimental`, jusqu'à ce que le pilote sous React le juge par `node bench/pilot/cross-framework.ts` sur quatre critères ; T6.4 et T6.5 a passent devant le reste du lot 6, et le formulaire part avant la v1 si la commande échoue. | 0,1 (S) |
 | T2.10 | `feat(angular): place the errors of rules by a validator of their field` | ADR 0049 accepté : chaque erreur d'une règle est posée par un validateur du champ que nomme sa cible, qui lit une table faite une fois par contrôle ; à 4 000 lignes dont une sur dix en erreur, une frappe passe de 115,8 à 47,2 ms (validateurs écrits à la main : 931 ms). Un test de croissance refuse le retour aux erreurs d'arbre et la table par cible, une loi tire valeurs, cibles et chemins et retrouve chaque erreur une fois, sur son champ. 1 494 → 1 682 octets brotli sous Rollup, budget 1 700. Angular 22.3 garde en mémoire les champs des éléments remplacés : le guide dit de garder les autres. | 0,3 (S) |
+| T2.16 | `test: enforce the frozen contracts and public argument conventions` | ADR 0052 : 18 déclarations gelées sous TypeScript 7 et 6, 262 ruptures détectées et 39 variantes compatibles admises par chacun. 159 signatures contrôlées. Guide des issues dans les deux langues. Octets inchangés. | 0,5 (S) |

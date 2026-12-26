@@ -26,7 +26,7 @@ function callable(tags: readonly Tag[], parameters: readonly string[] = ['source
     kindDetail: 'function',
     value: true,
     tags,
-    parameters,
+    signatures: [{ names: parameters, positions: parameters.length, booleans: [] }],
     documentation: '',
     declarations: [],
     members: [],
@@ -191,7 +191,13 @@ test('a class carries the whole contract, naming its constructor parameters', ()
 });
 
 function withMember(tags: readonly Tag[], documentation = 'Called once.'): PublicExport {
-  const member: PublicMember = { name: '.run', tags, parameters: ['input'], documentation, declarations: [] };
+  const member: PublicMember = {
+    name: '.run',
+    tags,
+    signatures: [{ names: ['input'], positions: 1, booleans: [] }],
+    documentation,
+    declarations: [],
+  };
   return { ...typeExport([]), members: [member] };
 }
 

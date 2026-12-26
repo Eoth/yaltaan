@@ -5,12 +5,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { SyntaxKind } from 'typescript/unstable/ast';
+import { isNamedTupleMember, isParameterDeclaration, isTupleTypeNode, SyntaxKind } from 'typescript/unstable/ast';
 import type { Node } from 'typescript/unstable/ast';
-import { API, SignatureKind, SymbolFlags } from 'typescript/unstable/sync';
-import type { Checker, NodeHandle, Project, Symbol as CompilerSymbol, Type } from 'typescript/unstable/sync';
+import { API, SignatureKind, SymbolFlags, TypeFlags } from 'typescript/unstable/sync';
+import type { Checker, NodeHandle, Project, Signature, Symbol as CompilerSymbol, Type } from 'typescript/unstable/sync';
 
-import type { ExportKind, PublicExport, PublicMember } from './contract-tags.ts';
+import type { ExportKind, PublicExport, PublicMember, PublicSignature } from './contract-tags.ts';
 import { describeError } from './workspace.ts';
 
 /** The exports of each file read, in code-unit order of their names, or the problem that kept the file unread. */
@@ -116,7 +116,7 @@ function readExport(project: Project, symbol: CompilerSymbol, exported: Readonly
     kindDetail: detail,
     value: (target.flags & SymbolFlags.Value) !== 0,
     tags: tagsOf(checker, target),
-    parameters: parameterNames([...calls, ...constructs]),
+    signatures: [...calls, ...constructs].map((call) => readSignature(project, call)),
     documentation: normalize(checker.getDocumentationCommentOfSymbol(target)).trim(),
     declarations: target.declarations.flatMap((handle) => {
       const node = handle.resolve(project);
@@ -136,14 +136,81 @@ function tagsOf(checker: Checker, symbol: CompilerSymbol): PublicExport['tags'] 
   return checker.getJsDocTagsOfSymbol(symbol).map((tag) => ({ name: tag.name, text: (tag.text ?? '').trim() }));
 }
 
-function parameterNames(signatures: readonly { getParameters(): readonly CompilerSymbol[] }[]): string[] {
-  const parameters = new Set<string>();
-  for (const signature of signatures) {
-    for (const parameter of signature.getParameters()) {
-      parameters.add(parameter.name);
+// A rest tuple's length is a literal, or a union of lengths for optional positions. An open rest has length number.
+function restLength(checker: Checker, parameter: CompilerSymbol): number {
+  const rest = checker.getTypeOfSymbol(parameter);
+  const length = rest && checker.getPropertyOfType(rest, 'length');
+  const type = length && checker.getTypeOfSymbol(length);
+  if (!type) {
+    return Infinity;
+  }
+  const lengths = type.isUnionType() ? type.getTypes() : [type];
+  let max = 0;
+  for (const part of lengths) {
+    if (!part.isNumberLiteralType()) return Infinity;
+    max = Math.max(max, part.value);
+  }
+  return max;
+}
+
+// The checker resolves aliases, leaves out the receiver and expands a tuple rest at its call positions.
+function readSignature(project: Project, signature: Signature): PublicSignature {
+  const { checker } = project;
+  const parameters = signature.getParameters();
+  const names = parameters.map((parameter) => parameter.name);
+  const last = parameters.at(-1);
+  const count = signature.hasRestParameter && last ? names.length - 1 + restLength(checker, last) : names.length;
+  const booleans: string[] = [];
+  let positions = count;
+  // A rest can have an arbitrary length. A fifth position already fails even with options.
+  for (let index = 0; index < Math.min(count, 4); index++) {
+    const type = checker.getParameterType(signature, index);
+    if (!type) {
+      throw new Error(`unreadable parameter at position ${index + 1}`);
+    }
+    // A type parameter ranging over several kinds of data (a schema literal, for instance) is not a flag.
+    const parts = type.isUnionType() ? type.getTypes() : [type];
+    if (
+      parts.some((part) => {
+        const bound = part.isTypeParameter() ? checker.getBaseConstraintOfType(part) : undefined;
+        const value = bound ? (checker.getNonNullableType(bound) ?? bound) : part;
+        return (value.flags & TypeFlags.BooleanLike) !== 0;
+      })
+    ) {
+      booleans.push(names[index] ?? last!.name);
+    }
+    if (index === count - 1 && last && optionsObject(project, last, type)) {
+      positions--;
     }
   }
-  return [...parameters];
+  return { names, positions, booleans };
+}
+
+// An object alone could be a fourth piece of data. Look for an options name or a destructuring pattern as well.
+function optionsObject(project: Project, parameter: CompilerSymbol, type: Type): boolean {
+  const { checker } = project;
+  const value = checker.getNonNullableType(type) ?? type;
+  const declared = value.getAliasSymbol() ?? value.getSymbol();
+  const node = parameter.declarations[0]?.resolve(project);
+  let name = parameter.name;
+  if (node && isParameterDeclaration(node)) {
+    if (node.dotDotDotToken && node.type && isTupleTypeNode(node.type)) {
+      const last = node.type.elements.at(-1);
+      name = last && isNamedTupleMember(last) ? last.name.getText() : '';
+    } else if (node.name.kind === SyntaxKind.ObjectBindingPattern) {
+      name = 'options';
+    }
+  }
+  if (name !== 'options' && name !== 'opts' && declared?.name.endsWith('Options') !== true) {
+    return false;
+  }
+  const bound = checker.getBaseConstraintOfType(value) ?? value;
+  return (bound.isUnionType() ? bound.getTypes() : [bound]).every(
+    (part) =>
+      (part.isObjectType() || part.isIntersectionType() || (part.flags & TypeFlags.NonPrimitive) !== 0) &&
+      !checker.isArrayLikeType(part) &&
+      checker.getSignaturesOfType(part, SignatureKind.Call).length === 0,
+  );
 }
 
 // The members of an export that a caller can call: methods, and properties whose type is a function (`undefined`
@@ -196,7 +263,7 @@ function readMembers(project: Project, owner: CompilerSymbol, exported: Readonly
         members.push({
           name,
           tags: tagsOf(checker, property),
-          parameters: parameterNames(calls),
+          signatures: calls.map((call) => readSignature(project, call)),
           documentation: normalize(checker.getDocumentationCommentOfSymbol(property)).trim(),
           declarations: nodes.map((node) => normalize(node.getText())),
         });

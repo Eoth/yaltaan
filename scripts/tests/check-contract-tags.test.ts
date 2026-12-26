@@ -6,6 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 
+import { fc } from '@yaltaan/testing';
+
 import { checkContractTags } from '../check-contract-tags.ts';
 import { withRepo } from './run-script.ts';
 
@@ -746,4 +748,105 @@ test('members of the standard library are left out', async () => {
   assert.deepEqual(verdict.problems, []);
   const names = verdict.surface.flatMap((subpath) => subpath.exports).find((entry) => entry.name === 'Names');
   assert.deepEqual(names?.members, []);
+});
+
+test('each public signature takes at most three positions then options, and no positional boolean', async () => {
+  const root = await editedCopy((copy) => {
+    const change = (file: string, from: string, to: string): void => {
+      const target = path.join(copy, PACKAGE, 'dist', file + '.d.ts');
+      const source = fs.readFileSync(target, 'utf8');
+      assert.ok(source.includes(from), source);
+      fs.writeFileSync(target, source.replace(from, to));
+    };
+    const three = 'a: number, b: string, c: () => boolean';
+    change('omit', 'log: string[]', 'log: string[], fourth?: number');
+    change('index', 'swap()', 'swap(this: Pair, flag?: boolean)');
+    change('index', 'order?: (a: number, b: number)', 'order?: (a: number, b: boolean, c: number, d: number)');
+    change('box', 'grow(by: number)', 'grow<T extends boolean>(by: T)');
+    change('box', 'unit()', `unit(${three}, options: number)`);
+    change('box', 'scale: number', 'scale: true');
+    change('box', '(x: number)', '(...args: [number, number, number, string])');
+    change('extra', 'readonly add: (a: number, b: number)', 'readonly add?: (a: number, b: Flag | string)');
+    change('extra', 'half(value: number)', `half(${three}, options?: { strict: boolean })`);
+    fs.appendFileSync(
+      path.join(copy, PACKAGE, 'dist/extra.d.ts'),
+      lines(
+        'type Flag = boolean;',
+        'declare function hidden(a: boolean, b: number, c: number, d: number): void;',
+        'export declare function half<T extends string | boolean>(value: T): number;',
+        'export declare function half(...args: [number, string, number]): number;',
+        'export declare function half(...args: number[]): number;',
+        'export declare function half(...args: [number, number, number, options?: { strict: boolean }]): number;',
+        `export declare function half(${three}, { strict }: { strict: boolean }): number;`,
+        `export declare function half(${three}, options: () => void): number;`,
+        `export declare function half(${three}, other: { count: number }): number;`,
+        `export declare function half(${three}, options: object): number;`,
+        'export declare function half(...args: number[] & { length: 1e12 }): number;',
+        'export {};',
+      ),
+    );
+  });
+  const result = await checkContractTags(root, { update: true });
+  assert.deepEqual(result.problems, [
+    'packages/demo/dist/index.d.ts: Box takes a positional boolean (scale)',
+    'packages/demo/dist/index.d.ts: Box.prototype.grow takes a positional boolean (by)',
+    'packages/demo/dist/index.d.ts: Box.unit takes more than three positional arguments',
+    'packages/demo/dist/index.d.ts: Pair.swap takes a positional boolean (flag)',
+    'packages/demo/dist/index.d.ts: omit takes more than three positional arguments in overload 2',
+    'packages/demo/dist/index.d.ts: twice takes more than three positional arguments',
+    'packages/demo/dist/extra.d.ts: half takes more than three positional arguments in overload 4',
+    'packages/demo/dist/extra.d.ts: half takes more than three positional arguments in overload 7',
+    'packages/demo/dist/extra.d.ts: half takes more than three positional arguments in overload 8',
+    'packages/demo/dist/extra.d.ts: half takes more than three positional arguments in overload 10',
+    'packages/demo/dist/extra.d.ts: ops.add takes a positional boolean (b)',
+  ]);
+  assert.equal(result.written, false);
+});
+
+test('only positions of the library count, whatever the receiver, options, or nested callbacks', async () => {
+  const ordinary = fc.constantFrom('number', 'boolean[]', '{ flag: boolean }', '(flag: boolean) => boolean');
+  const flags = new Set(['boolean', 'true', 'false', 'Flag', 'Flag | string', 'boolean | undefined']);
+  const flag = fc.constantFrom(...flags);
+  const signature = fc.record({
+    types: fc.array(fc.oneof(ordinary, flag), { maxLength: 5 }),
+    receiver: fc.boolean(),
+    supplied: fc.boolean(),
+    options: fc.constantFrom('', 'options: Settings', 'options?: { flag?: boolean }', 'opts?: ReadOptions'),
+  });
+  await fc.assert(
+    fc.asyncProperty(fc.array(signature, { minLength: 20, maxLength: 60 }), async (cases) => {
+      const expected: string[] = [];
+      const methods = cases.map(({ types, receiver, supplied, options }, i) => {
+        const name = 'run' + i;
+        const args = types.map((type, j) => `arg${j}: ${type}`);
+        if (receiver) args.unshift('this: Methods');
+        if (options) args.push(options);
+        if (!supplied && (types.length > 3 || types.some((type) => flags.has(type)))) expected.push(name);
+        const tags = supplied ? '@supplied' : '@pure\n * @sharing none\n * @complexity O(1)\n * @throws never';
+        return `/** Calls the method.\n * ${tags}\n */\n${name}(${args.join(', ')}): void;`;
+      });
+      const root = await editedCopy((copy) => {
+        fs.appendFileSync(
+          path.join(copy, PACKAGE, 'dist/extra.d.ts'),
+          lines(
+            'type Flag = boolean;',
+            'type Settings = { flag: boolean };',
+            'type ReadOptions = Settings;',
+            '/** @since 0.1\n * @stable */',
+            'export interface Methods {',
+            ...methods,
+            '}',
+            'export {};',
+          ),
+        );
+      });
+      const { problems } = await checkContractTags(root, { update: true });
+      const names = problems.map((problem) => {
+        assert.match(problem, /Methods\.run\d+ takes /);
+        return problem.split('Methods.')[1]!.split(' ')[0]!;
+      });
+      assert.deepEqual([...new Set(names)].sort(), expected.sort());
+    }),
+    { numRuns: 3, seed: 52, endOnFailure: true },
+  );
 });

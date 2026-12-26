@@ -215,7 +215,7 @@ test('each promise asks for a work, and each work for a promise', () => {
   const one = {
     kindDetail: '',
     value: true,
-    parameters: [],
+    signatures: [],
     documentation: '',
     declarations: [],
   };
@@ -229,7 +229,7 @@ test('each promise asks for a work, and each work for a promise', () => {
           name: 'Graph',
           kind: 'type',
           tags: [],
-          members: [{ name: '.derived', tags: tags('O(d × r)'), parameters: [], documentation: '', declarations: [] }],
+          members: [{ name: '.derived', tags: tags('O(d × r)'), signatures: [], documentation: '', declarations: [] }],
         },
       ],
     },

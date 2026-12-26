@@ -27,7 +27,7 @@ function exported(name: string, kind: ExportKind = 'callable', stability = 'expe
     kindDetail: '',
     value: kind !== 'type',
     tags: [{ name: stability, text: '' }],
-    parameters: [],
+    signatures: [],
     documentation: '',
     declarations: [],
     members: [],
