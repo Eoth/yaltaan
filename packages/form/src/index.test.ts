@@ -192,7 +192,7 @@ test('reset gives back the initial values, or makes new ones; only the root clea
 test('set reads every value first: a group given anything else than an object writes nothing', () => {
   const form = createForm(group({ a: field(1), inner: group({ b: field(2) }) }));
   for (const bad of [null, undefined, 3, 'text', { a: 9, inner: null }, { a: 9 }]) {
-    assert.throws(() => form.set(bad as never), { name: 'TypeError', message: 'a group is set to an object' });
+    assert.throws(() => form.set(bad as never), { name: 'TypeError', message: 'group: not an object' });
     assert.deepEqual(form.raw.get(), { a: 1, inner: { b: 2 } });
   }
   form.set({ inner: { b: 3 } } as never);
@@ -285,7 +285,7 @@ test('a condition reads whole groups too, and is refused when a path names no no
         createForm(
           group({ address: group({ city: field('') }), x: field(0, { disabled: { reads, when: () => true } }) }),
         ),
-      { name: 'TypeError', message: 'a condition reads a path that names no node of this form' },
+      { name: 'TypeError', message: 'reads: no node of this form' },
     );
   }
   assert.throws(
@@ -702,7 +702,7 @@ test('a description is refused when it is not one, and builds a new form each ti
   for (const spec of [null, undefined, {}, { kind: 'list' }]) {
     assert.throws(() => createForm(spec as never), {
       name: 'TypeError',
-      message: 'spec is a spec of field, group or array',
+      message: 'spec: not a spec',
     });
   }
   const spec = group({ a: field(1), b: field(1) });

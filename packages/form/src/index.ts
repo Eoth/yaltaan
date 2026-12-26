@@ -47,7 +47,8 @@
 //     or one run, gave: settled, it counts only while that read is the node's last one, and the node is in the form, so
 //     that the answer for a value since replaced, or for a removed item, is never delivered;
 //   - the issues of a server, put by `placeIssues` (place.ts) once it answered a submission: each on the node its path
-//     names from the root in what the form submits, as a schema's issue is placed, after every other issue of its
+//     names in the saved submission when requested (ADR 0111), otherwise in the current one. Only a node still in the
+//     form with the same submitted value receives the issue. It comes after every other issue of its
 //     node; its node's issues read it through a node that gives it while what the node submits is the value it
 //     submitted then, and nothing from the first time it is not, so that it follows an item that moves and goes at
 //     the first change a read sees; a reset of the node or of an ancestor, or the next call, drops it;
@@ -91,4 +92,4 @@ export type {
   Validation,
 } from './types.ts';
 export { array } from './array.ts';
-export { placeIssues } from './place.ts';
+export { placeIssues, submitWithSnapshot } from './place.ts';

@@ -28,7 +28,7 @@ An export that runs (a function, a constant that can be called, a class) carries
 
 - [`@yaltaan/angular`](angular.md): 6 public export(s).
 - [`@yaltaan/core`](core.md): 160 public export(s). Stable: [`@yaltaan/core/issue`](core.md#yaltaancoreissue), [`@yaltaan/core/path`](core.md#yaltaancorepath), [`@yaltaan/core/reactive`](core.md#yaltaancorereactive), [`@yaltaan/core/result`](core.md#yaltaancoreresult), [`@yaltaan/core/string`](core.md#yaltaancorestring).
-- [`@yaltaan/form`](form.md): 31 public export(s).
+- [`@yaltaan/form`](form.md): 32 public export(s).
 - [`@yaltaan/react`](react.md): 2 public export(s).
 - [`@yaltaan/rules`](rules.md): 30 public export(s).
 - [`@yaltaan/schema`](schema.md): 36 public export(s).

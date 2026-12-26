@@ -7,11 +7,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import type { Issue } from '@yaltaan/core/issue';
-import { assertScales, declareAdversarial, HostileError } from '@yaltaan/testing';
+import { assertScales, declareAdversarial, fc, HostileError } from '@yaltaan/testing';
 import { requiredIf } from '@yaltaan/rules';
 import { object, string } from '@yaltaan/schema';
 
-import { array, createForm, field, group, placeIssues, type FormNode } from './index.ts';
+import { array, createForm, field, group, placeIssues, submitWithSnapshot, type FormNode } from './index.ts';
 
 const codes = (node: FormNode<unknown, unknown>): string[] => node.issues.get().map((issue) => issue.code);
 
@@ -203,6 +203,304 @@ test('the read value keeps the result submit() returned until something changes:
   assert.equal(form.parsed.get(), sent, 'nothing changed: the answer may be placed');
   form.children.contacts.items.get()[0]!.children.email.set('ada@example.com');
   assert.notEqual(form.parsed.get(), sent, 'the user edited while the server answered');
+});
+
+// ECMAScript property access includes inherited getters. The five Issue members are the entire input.
+for (const source of ['server', 'validator', 'rule', 'schema'] as const) {
+  function receive(issues: Issue[]) {
+    const rules = [{ reads: [[]], targets: [[]], check: () => issues }];
+    const schema = {
+      '~standard': { version: 1, vendor: 'yaltaan', validate: () => ({ value: ['A'] }) },
+      '~run': (_: unknown, reading: { issues: Issue[] }) => reading.issues.push(...issues),
+    } as const;
+    const options =
+      source === 'schema'
+        ? { schema }
+        : source === 'rule'
+          ? { rules }
+          : source === 'validator'
+            ? { validate: () => issues }
+            : {};
+    const form = createForm(array(field(''), { initial: ['A'], ...options }));
+    if (source === 'server') placeIssues(form, issues);
+    return form;
+  }
+
+  test(`${source} reads each issue member once, including inherited warnings and paths`, () => {
+    class Warning {
+      code = 'note';
+      path = [];
+      get severity() {
+        return 'warning' as const;
+      }
+    }
+    assert.ok(receive([new Warning()]).submit().ok);
+    fc.assert(
+      fc.property(fc.boolean(), fc.boolean(), (row, warning) => {
+        const path = row ? [0] : [];
+        const cause = {};
+        const data = { code: 'note', path, params: { row }, severity: warning ? 'warning' : 'error', cause } as const;
+        const reads: string[] = [];
+        class Answer {
+          get path() {
+            return path;
+          }
+        }
+        const issue = new Proxy(Object.assign(new Answer(), { code: 'note' }), {
+          get(_, key) {
+            reads.push(String(key));
+            return Reflect.get(data, key);
+          },
+        });
+        const form = receive([issue]);
+        const target = row ? form.items.get()[0]! : form;
+        assert.equal(form.submit().ok, warning);
+        assert.deepEqual(target.issues.get(), [{ ...data, path: target.path }]);
+        assert.equal(target.issues.get()[0]!.cause, cause);
+        assert.deepEqual(reads.sort(), Object.keys(data).sort());
+      }),
+    );
+  });
+
+  test(`${source} ignores every extra property even on a repeated issue`, () => {
+    let reads = 0;
+    const issue = taken([]);
+    for (let i = 0; i < 1_000; i++) {
+      Object.defineProperty(issue, i, { enumerable: true, get: () => reads++ });
+    }
+    const shown = receive(Array<Issue>(100).fill(issue)).issues.get();
+    assert.equal(reads, 0);
+    assert.equal(shown.length, 100);
+    assert.ok(shown.every((each) => Object.keys(each).length === 2));
+  });
+}
+
+for (const source of ['rule', 'validator'] as const) {
+  test(`${source} bounds both the list and the total length of its paths before copying`, () => {
+    for (const issues of [new Array<Issue>(1_000_001), [taken([0]), taken(new Array<number>(1_000_000))]]) {
+      const rules = [{ reads: [[]], targets: [[]], check: () => issues }];
+      const form = createForm(field('', source === 'rule' ? { rules } : { validate: () => issues }));
+      assert.throws(() => form.submit(), RangeError);
+    }
+  });
+}
+
+test('an oversized asynchronous answer reports the limit as its cause and leaves pending', async () => {
+  const form = createForm(field('', { validate: async () => new Array<Issue>(1_000_001) }));
+  assert.ok(form.pending.get());
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(form.pending.get(), false);
+  const [issue] = form.issues.get();
+  assert.equal(issue?.code, 'form.validation_failed');
+  assert.ok(issue.cause instanceof RangeError);
+});
+
+test('submit accepts the arguments passed to an event handler or a promise callback', async () => {
+  const form = createForm(field('raw'));
+  const onClick: (event: MouseEvent) => void = form.submit;
+  assert.equal(onClick, form.submit);
+  assert.deepEqual(await Promise.resolve(1).then(form.submit), { ok: true, value: 'raw' });
+});
+
+// Judge each issue against the submitted list and the surviving row objects, independently of form paths.
+test('a late answer marks exactly the surviving unchanged nodes by submitted rank and key', () => {
+  const values = fc.constantFrom(undefined, null, NaN, 0, -0, 1, 'a', 'b');
+  fc.assert(
+    fc.property(
+      fc.array(fc.tuple(values, values, fc.boolean(), fc.boolean(), fc.boolean()), { minLength: 2, maxLength: 12 }),
+      fc.boolean(),
+      fc.boolean(),
+      (steps, keyed, edit) => {
+        const form = createForm(
+          array(
+            group(
+              { id: field(0), value: field<unknown>(undefined), skip: field(false) },
+              { hidden: { reads: [[{ key: undefined }, 'skip']], when: (skip) => skip === true } },
+            ),
+            {
+              ...(keyed ? { identity: ['id'] } : {}),
+              initial: steps.map(([value, , skip], id) => ({ id, value, skip })),
+            },
+          ),
+        );
+        const original = form.items.get();
+        const sent = original.filter((_, i) => !steps[i]![2]);
+        assert.equal(submitWithSnapshot(form).ok, true);
+        const issues: Issue[] = [taken([])];
+        const groups = new Set<object>();
+        const expected = new Map<object, Issue[]>();
+        for (const [rank, row] of sent.entries()) {
+          const id = original.indexOf(row);
+          const [before, after, , hide, remove] = steps[id]!;
+          const key = keyed ? id : row.key;
+          for (const segment of [rank, { key }]) {
+            issues.push(taken([segment]), taken([segment, 'value', 'tail']));
+          }
+          if (!edit || (!remove && !hide && Object.is(before, after))) {
+            if (!edit || id % 2 === 0) groups.add(row);
+            expected.set(row, [taken([{ key: row.key }, 'value', 'tail']), taken([{ key: row.key }, 'value', 'tail'])]);
+          }
+        }
+        if (edit)
+          original.forEach((row, id) => {
+            const [, value, , skip, remove] = steps[id]!;
+            if (remove) {
+              form.remove(row);
+              form.insert(0, { id, value, skip });
+            } else {
+              row.set({ id: id % 2 === 0 ? id : id + steps.length, value, skip });
+              form.move(row, 0);
+            }
+          });
+        placeIssues(form, issues);
+        for (const row of new Set([...original, ...form.items.get()])) {
+          assert.deepEqual(row.children.value.issues.get(), expected.get(row) ?? []);
+          assert.deepEqual(row.issues.get(), groups.has(row) ? [taken(row.path), taken(row.path)] : []);
+        }
+        assert.deepEqual(form.issues.get(), edit ? [] : [taken([])]);
+        assert.equal(form.parsed.get().ok, edit && expected.size === 0);
+      },
+    ),
+    { numRuns: 300 },
+  );
+});
+
+test('a submitted key and rank name the same nested row after edits, even when its old key is reused', () => {
+  const form = createForm(
+    array(array(group({ id: field(''), email: field('') }), { identity: ['id'] }), {
+      initial: [[{ id: 'a', email: 'x' }], []],
+    }),
+  );
+  const [list] = form.items.get();
+  const [row] = list!.items.get();
+  submitWithSnapshot(form);
+  row!.children.id.set('b');
+  list!.insert(0, { id: 'a', email: 'x' });
+  form.move(list!, 1);
+  const both = { key: 'a', index: 0 };
+  placeIssues(form, [taken([0, both, 'email']), taken([0, { key: 'a' }, 'email']), taken([0, 0, 'id']), taken([0])]);
+  assert.deepEqual(codes(row!.children.email), ['app.taken', 'app.taken']);
+  assert.deepEqual(codes(row!.children.id), []);
+  assert.deepEqual(codes(list!), []);
+  form.remove(list!);
+  placeIssues(form, [taken([0, 0, 'email'])]);
+  assert.deepEqual(codes(row!.children.email), []);
+  assert.equal(form.parsed.get().ok, true);
+});
+
+test('omission is judged at submission, including a field submitted as undefined', () => {
+  const form = createForm(
+    group({
+      hide: field(false),
+      note: field(undefined, { hidden: { reads: [['hide']], when: (hide) => hide === true } }),
+      absent: group({ name: field('') }, { optional: true }),
+    }),
+  );
+  submitWithSnapshot(form);
+  placeIssues(form, [taken(['note']), taken(['absent', 'name'])]);
+  assert.deepEqual(codes(form.children.note), ['app.taken']);
+  assert.deepEqual(form.issues.get(), [taken(['absent', 'name'])]);
+  form.children.hide.set(true);
+  form.children.absent.children.name.set('present');
+  placeIssues(form, [taken(['note']), taken(['absent', 'name'])]);
+  form.children.hide.set(false);
+  assert.equal(form.parsed.get().ok, true);
+});
+
+test('a later key getter can change visibility without changing the node named at submission', () => {
+  const form = supplier();
+  const { contacts, hideSecond } = form.children;
+  const [, second] = contacts.items.get();
+  submitWithSnapshot(form);
+  hideSecond.set(true);
+  const reveal = {
+    get key() {
+      hideSecond.set(false);
+      return 'c1';
+    },
+  };
+  placeIssues(form, [taken(['contacts', 1, 'email']), taken(['contacts', reveal])]);
+  assert.deepEqual(codes(second!.children.email), ['app.taken']);
+});
+
+test('a key getter submitting again cannot change which inputs this reply is compared with', () => {
+  const form = supplier();
+  const { contacts } = form.children;
+  const [first] = contacts.items.get();
+  submitWithSnapshot(form);
+  first!.children.email.set('new');
+  const resubmit = {
+    get key() {
+      assert.ok(form.submit().ok);
+      return 'c1';
+    },
+  };
+  placeIssues(form, [taken(['contacts', resubmit, 'email'])]);
+  assert.deepEqual(codes(first!.children.email), []);
+  placeIssues(form, [taken(['contacts', 0, 'email'])]);
+  assert.deepEqual(codes(first!.children.email), ['app.taken']);
+});
+
+test('snapshot compares schema inputs at placement, even before a first read, and only success replaces it', () => {
+  const schema = { '~standard': { version: 1, vendor: 'test', validate: () => ({ value: 'same' }) } } as const;
+  const form = createForm(group({ value: field('old', { schema }), name: field('a') }));
+  submitWithSnapshot(form);
+  form.children.value.set('new');
+  placeIssues(form, [taken(['name'])]);
+  assert.equal(submitWithSnapshot(form).ok, false);
+  placeIssues(form, [taken(['value'])]);
+  assert.equal(form.parsed.get().ok, true);
+  placeIssues(form, [taken(['value'])]);
+  form.children.value.set('old');
+  assert.equal(form.parsed.get().ok, true);
+  form.children.value.set('new');
+  submitWithSnapshot(form);
+  placeIssues(form, [taken(['value'])]);
+  assert.deepEqual(codes(form.children.value), ['app.taken']);
+  form.reset();
+  placeIssues(form, [taken(['value'])]);
+  assert.deepEqual(codes(form.children.value), ['app.taken']);
+  placeIssues(form, []);
+  submitWithSnapshot(form);
+  form.submit();
+  form.children.value.set('third');
+  placeIssues(form, [taken(['value'])]);
+  assert.deepEqual(codes(form.children.value), ['app.taken']);
+});
+
+test('the reply is bounded before routing, including shared paths and arrays with their own map', () => {
+  const form = supplier();
+  submitWithSnapshot(form);
+  const reply = [taken(['name'])];
+  Object.defineProperty(reply, 'map', { value: () => [] });
+  placeIssues(form, reply);
+  assert.deepEqual(codes(form.children.name), ['app.taken']);
+  for (const length of [-1, NaN, 0.5]) {
+    const path = new Proxy([], { get: (_, key) => (key === 'length' ? length : undefined) });
+    assert.throws(() => placeIssues(form, [taken(path)]), RangeError);
+  }
+  const long = taken(Array<string>(1_000).fill('unknown'));
+  assert.throws(() => placeIssues(form, Array<Issue>(1_001).fill(long)), RangeError);
+  assert.deepEqual(codes(form.children.name), ['app.taken']);
+  placeIssues(form, Array<Issue>(1_000).fill(long));
+  assert.equal(form.issues.get().length, 1_000);
+});
+
+test('a snapshot is taken after submit listeners, including edits and moves', () => {
+  const form = supplier();
+  const { name, contacts } = form.children;
+  const [first, second] = contacts.items.get();
+  form.submitted.subscribe(() => {
+    name.set('edited');
+    contacts.move(first!, 1);
+  });
+  const result = submitWithSnapshot(form);
+  assert.ok(result.ok);
+  assert.equal(result.value.name, 'edited');
+  assert.equal(result.value.contacts[0]?.key, 'c2');
+  contacts.move(first!, 0);
+  placeIssues(form, [taken(['contacts', 0, 'email'])]);
+  assert.deepEqual(codes(second!.children.email), ['app.taken']);
 });
 
 test('a warning is shown and holds nothing back', () => {
@@ -569,4 +867,67 @@ declareAdversarial('@yaltaan/form', 'placeIssues', {
   },
   callbacks: { na: 'placeIssues calls nothing the caller gives: the conditions it reads run in the form' },
   async: { na: 'placeIssues is synchronous and takes no signal' },
+});
+
+test('a pending attempt saves nothing, a successful retry saves input positions before transformation', async () => {
+  const form = createForm(
+    array(field(''), {
+      initial: ['A', 'B'],
+      schema: {
+        '~standard': {
+          version: 1,
+          vendor: 'test',
+          validate: (input) => ({ value: (input as string[]).toReversed() }),
+        },
+      },
+      validate: async () => [],
+    }),
+  );
+  assert.equal(submitWithSnapshot(form).ok, false);
+  await new Promise<void>((resolve) => {
+    const stop = form.pending.subscribe(() => {
+      if (!form.pending.get()) {
+        stop();
+        resolve();
+      }
+    });
+  });
+  assert.deepEqual(submitWithSnapshot(form), { ok: true, value: ['B', 'A'] });
+  const [a, b] = form.items.get();
+  form.remove(a!);
+  placeIssues(form, [
+    { code: 'bad.A', path: [0] },
+    { code: 'bad.B', path: [1] },
+  ]);
+  assert.deepEqual(codes(b!), ['bad.B']);
+});
+
+test('a snapshot requires a root and preserves the output type', () => {
+  const form = createForm(group({ value: field('raw') }));
+  const result = submitWithSnapshot(form);
+  if (result.ok) {
+    const value: string = result.value.value;
+    assert.equal(value, 'raw');
+  }
+  // @ts-expect-error a child cannot submit
+  assert.throws(() => submitWithSnapshot(form.children.value), TypeError);
+  assert.throws(() => submitWithSnapshot({ ...form }), TypeError);
+});
+
+function remembered(value: unknown): void {
+  const form = createForm(field(value));
+  const result = submitWithSnapshot(form);
+  assert.ok(result.ok && Object.is(result.value, value));
+  form.set({});
+  placeIssues(form, [taken([])]);
+  assert.deepEqual(codes(form), []);
+}
+
+declareAdversarial('@yaltaan/form', 'submitWithSnapshot', {
+  boundary: remembered,
+  structures: remembered,
+  hostile: remembered,
+  unicode: remembered,
+  callbacks: { na: 'submission calls the checks of createForm, with no additional callback' },
+  async: { na: 'snapshot capture is synchronous and takes no signal' },
 });

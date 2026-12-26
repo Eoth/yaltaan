@@ -299,7 +299,7 @@ A promise that rejects, a server that cannot be reached for instance, places `fo
 
 An issue of another engine has the code `issue.external`, with its message in `params.message`; a schema of `@yaltaan/schema` keeps its own codes and data, for your formatter.
 
-If `submit().ok` is false with no errors, read `pending`. Wait for the current checks to finish and read `parsed` again. If a check fails to run, give the user a way to retry. Keep the underlying exception out of the message.
+If `submit().ok` is false with no errors, read `pending`. Wait for the current checks to finish. If you need a snapshot, call `submitWithSnapshot(form)` again and send only its successful result. Reading `parsed` alone saves nothing. If a check fails to run, give the user a way to retry. Keep the underlying exception out of the message.
 
 ```ts
 import { createForm, field, type FormIssue } from '@yaltaan/form';
@@ -405,15 +405,16 @@ siren.issues.get().map((issue) => issue.code); // → ['app.siren_registered']
 Each run has its own `signal`, aborted when the run stops counting before it answered: when the node is read after its value changed, when a schema or a rule places an issue on it, or when the node leaves the form, an item removed from its list; pass it to `fetch` so that the request stops. A schema that has yet to answer, after a change elsewhere, neither starts nor stops a run: typing in another field asks the server nothing again. Whatever the validator does with its signal, an answer counts only while its run is the node's last and the node is in the form. A promise that rejects places `form.validation_failed` on the node, the reason as `cause`.
 
 - **Wait before asking.** Each new value aborts the run before it, so a validator that first awaits a delay honouring its signal asks the server only once the user stops typing; the node is `pending` during the delay.
-- **A form you discard.** Combine the signal with yours, `AbortSignal.any([signal, destroyed])`, to stop what is in flight when the component goes away.
+- **When the page closes.** Give the page its own `AbortController`. In each validator, combine `signal` and `page.signal` with `AbortSignal.any([signal, page.signal])`. After the last wait, call `throwIfAborted()` on that combined signal immediately before sending the request. Pass it to `fetch` too. This covers both a pending delay and a request already sent. See [Angular](angular.md#stop-checks-on-page-close) and [React](react.md#stop-checks-on-page-close).
+- **Discard the form with the page.** Aborting stops cooperative work. A timer can still fire and a rejected promise still produces `form.validation_failed`. This recipe leaves the inputs intact and does not cancel schemas or submissions. For a form shared by several views, tie the controller to the lifetime of the form.
 - **Inside a validator**, read only its arguments: a computation of the form calls it, so reading a node of the form there throws a `TypeError`. What listens to its signal runs later, out of any computation, and may read the form.
 
 ## What the server answers a submission with
 
-Some checks happen only once the server receives the submission: an email another supplier holds, a SIREN registered in the meantime. `placeIssues(form, issues)` puts what the server answers on the nodes their paths name from the root, read in what the form submits when it is called, which is what the server read unless the user changed it since: a child by its key, an item by the key its value holds at `identity`, or by its index among the items submitted. Each issue then follows its node, an item moved taking it along. It holds `parsed` in error, so that the form is not sent again unchanged, and it goes for good once the value of its node changes, at a `reset` of the node or of an ancestor, or at the next call.
+If users can edit the form during a request, call `submitWithSnapshot(form)`. Success records the included inputs and their row order **before schema transformations**. If the server refers to the output, translate its paths back to the inputs. For example, reversing `['A', 'B']` makes output index 0 refer to input index 1. When the reply arrives, `placeIssues(form, issues)` reads each path in that submission. An index still names the same row after a move. A removed row or a field whose value still differs gets no issue. Other fields in the row can still receive theirs.
 
 ```ts
-import { array, createForm, field, group, placeIssues } from '@yaltaan/form';
+import { array, createForm, field, group, placeIssues, submitWithSnapshot } from '@yaltaan/form';
 
 const form = createForm(
   group({
@@ -426,11 +427,15 @@ const form = createForm(
     }),
   }),
 );
-form.submit().ok; // → true
-// The server answers: the email of the second contact belongs to another supplier.
-placeIssues(form, [{ code: 'app.email_taken', path: ['contacts', { key: 'c2' }, 'email'] }]);
-const [, second] = form.children.contacts.items.get();
+submitWithSnapshot(form).ok; // → true
+const [first, second] = form.children.contacts.items.get();
+first!.children.email.set('new@example.org');
 form.children.contacts.move(second!, 0);
+placeIssues(form, [
+  { code: 'app.email_taken', path: ['contacts', 0, 'email'] },
+  { code: 'app.email_taken', path: ['contacts', 1, 'email'] },
+]);
+first!.children.email.issues.get(); // → []
 second!.children.email.issues.get().map((issue) => issue.path); // → [['contacts', { key: 1 }, 'email']]
 form.submit().ok; // → false
 second!.children.email.set('grace@example.com');
@@ -438,12 +443,38 @@ second!.children.email.issues.get(); // → []
 form.submit().ok; // → true
 ```
 
+If validation is pending, wait and submit again. Only the successful call saves a snapshot. Here the removed row’s error never reaches its neighbour.
+
+```ts
+import { array, createForm, field, placeIssues, submitWithSnapshot } from '@yaltaan/form';
+
+const rows = createForm(array(field(''), { initial: ['A', 'B'], validate: async () => [] }));
+submitWithSnapshot(rows).ok; // → false
+await new Promise<void>((resolve) => {
+  const stop = rows.pending.subscribe(() => {
+    if (!rows.pending.get()) {
+      stop();
+      resolve();
+    }
+  });
+});
+const sent = submitWithSnapshot(rows);
+sent.ok && sent.value; // → ['A', 'B']
+rows.remove(rows.items.get()[0]!);
+placeIssues(rows, [{ code: 'app.bad_a', path: [0] }]);
+rows.items.get()[0]!.issues.get(); // → []
+```
+
+The form reads only `code`, `path`, `params`, `severity` and `cause` from each issue, once per occurrence. Getters on the prototype count. Put additional data in `params`. This also applies to validators, rules and native schemas. Each local answer may contain up to 1,000,000 issues and 1,000,000 path segments in total. Reading a larger answer throws a `RangeError`. For an asynchronous check the form reports it as `form.validation_failed` with that error in `cause`.
+
 - **Paths** start at the root: `{ key }` names an item by its business key with `identity`, or by the key the form gave it (`item.key`) without; a number names an item among those the array submits. Of the `{ key, index }` that a rule run by the server gives, the key counts first with `identity`, since the user may have moved the rows meanwhile, and the index alone without. A path that names no node puts its issue on the deepest node it names, the rest of the path kept, so that nothing the server says is lost.
 - **When an issue goes**: the first time the issues of its node are read or watched after what the node submits changed (`Object.is`; a node hidden or disabled, or under one, submits nothing). A value typed, then set back within one batch or before anything read the issues, keeps it, as Angular's `linkedSignal` does. `placeIssues(form, [])` drops them all.
 - **A warning** (`severity: 'warning'`) is shown and holds nothing back. An answer that is not about the values, a server that could not be reached, is shown beside the form or placed as a warning, so that the user can send again.
-- **An answer to values since changed**: if the user edited the form while the server answered, an index may name another row, and a value typed since takes the issue. `form.parsed.get()` gives the same result as long as nothing changed: place the answer only while it is still the one `submit()` returned; otherwise show it beside the form, or send again.
+- **One submission at a time.** A failed validation keeps the snapshot. The next successful `submitWithSnapshot(form)` replaces it. A successful `form.submit()` clears it. A root `reset` clears it too. Without a snapshot, `placeIssues` reads the current form. Ignore replies to older or abandoned requests.
+- **Values compared.** Paths describe schema inputs. Replace field objects instead of modifying them in place. Comparison uses `Object.is` at receipt. A field restored in the meantime can receive its issue. A recomputed group may be a new object.
+- **Limits.** Above `maxItems` issues (10,000 by default) or 1,000,000 path segments in total, `placeIssues` throws a `RangeError` and keeps the previous issues.
 - **Order and validators**: these issues come after those of schemas, validators and rules on their node, and hold no validator back nor abort one.
-- **A node the user cannot change**: an issue that names a node hidden or disabled lands on the nearest node submitted above it, path kept, so that the user sees it; one on a read-only node stays until a reset or the next call, since the user cannot change its value.
+- **Omitted nodes.** A path into a node omitted from the submission puts the issue on the nearest submitted ancestor, keeping the path. Making a submitted node hidden or disabled before the reply drops its issue. Each call replaces the previous answer. Resetting a node removes issues placed on it and its descendants.
 - Import `placeIssues` only where you handle server responses. Bundlers can then omit it elsewhere.
 
 ## Recipe: show an error accessibly

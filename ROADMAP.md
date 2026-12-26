@@ -29,7 +29,7 @@ Outillage de développement (empreinte installée, à ne laisser croître que pa
 
 Une version utilisable d'abord (décision du 2026-10-23, §3) : la 0.1.0 livre `@yaltaan/core`, les utilitaires que les équipes recodent, sur les contrats de §5 d'`ARCHITECTURE.md` ; la 0.2.0 ajoute schéma et règles, validés sur le formulaire pilote ; la 0.3.0 le formulaire et Angular. L'outillage qui reste attend d'être utile. Ces versions sont des jalons de travail : **rien n'est publié avant la v1** (décision du 2026-11-02, §3). Les contrats sont gelés depuis le pilote (T2.7 a, ADR 0052). Une itération peut prendre deux tickets S ou M d'un même domaine.
 
-**Avancement** : 125 étapes closes sur 151 ; prochaine : T0.35 ; premiers tickets que rien ne retient : T5.1 a, T6.1, T6.7.
+**Avancement** : 126 étapes closes sur 151 ; prochaine : T0.35 ; premiers tickets que rien ne retient : T5.1 a, T6.3, T6.7.
 
 | # | Lot | Tickets, dans l'ordre | Avancement | Sortie |
 |---|---|---|---|---|
@@ -42,7 +42,7 @@ Une version utilisable d'abord (décision du 2026-10-23, §3) : la 0.1.0 livre `
 | 7 | 3 — Données (suite) | T3.13, T3.3 c, T3.10, T3.11, T3.12 a, b, T3.14, T3.15, T3.6 a, b, c, T3.7 a, b, c, T3.8, T3.9 | 15 / 16 clos ; prochain : T3.7 c | Modules `@experimental`. |
 | 8 | 4 — Temporal (suite) | T4.4, T4.8 | 1 / 2 clos ; prochain : T4.4 | Codecs des types Temporal, après T5.2 ; second polyfill. |
 | 9 | 5 — Schéma et règles complets | T5.1 a, b, T5.2, T5.3, T5.4, T5.5, T5.6, T5.7, T5.8, T5.9 | 4 / 10 clos ; prochain : T5.1 a | Interopérabilité Standard Schema vérifiée avec au moins deux moteurs tiers. |
-| 10 | 6 — Formulaire complet (gardé, ADR 0102) | T6.4, T6.5 a, b, T6.1, T6.2, T6.3, T6.6, T6.7, T6.8, T6.9, T6.10, T6.11 | 4 / 12 clos ; prochain : T6.1 | Second projet pilote. |
+| 10 | 6 — Formulaire complet (gardé, ADR 0102) | T6.4, T6.5 a, b, T6.1, T6.2, T6.3, T6.6, T6.7, T6.8, T6.9, T6.10, T6.11 | 5 / 12 clos ; prochain : T6.2 | Second projet pilote. |
 | 11 | 7 — Durcissement | T0.11, T0.12, T7.1, T7.2, T7.3, T7.6, T1.8, T7.4 a, b, c, d, e, f, g, h, i, j, k, T7.5, T0.23 | 11 / 20 clos ; prochain : T7.4 d | 1.0 = uniquement des modules `@stable`. |
 
 `core/async` et `core/cache` (`ARCHITECTURE.md` §7.6, §7.7) n'avaient pas de phase : ils entrent au lot 3 (T3.7, T3.8). La validation asynchrone du formulaire n'en a pas eu besoin (T2.4 c, ADR 0045 : un délai qui respecte le signal suffit à attendre) : T3.7 a reste au lot 3.
@@ -201,13 +201,6 @@ Une décision de produit (nom, licence, API publique, contrat transverse, exclus
 - **Taille** S · **Prio** P1 · **Dépend de** T5.1
 
 ### Lot 6 — Formulaire complet (si go)
-
-#### T6.1 — Erreurs serveur : lues contre ce que le formulaire a envoyé
-- **Pourquoi** : `placeIssues` (T2.13, ADR 0050) lit les chemins d'une réponse dans ce que le formulaire envoie au moment de l'appel : si l'utilisateur a modifié le formulaire pendant que le serveur répondait, un rang nomme une autre ligne et une valeur tapée depuis reçoit l'issue, qui bloque l'envoi (relecture de l'ADR 0050 : un e-mail retapé pendant la requête marqué à la place de l'ancien, la ligne suivante marquée après un retrait) ; seule une recette l'évite aujourd'hui (ne poser la réponse que si `parsed` est encore le résultat que `submit()` a rendu).
-- **Faire** : garder à l'envoi ce que le formulaire envoie (un instantané pris par `submit()`), y lire les chemins d'une réponse et la valeur de chaque nœud nommé, et retirer d'emblée une issue dont le nœud a changé depuis ; mesurer ce que l'instantané coûte à un formulaire qui ne pose jamais de réponse ; ou un ADR qui garde la recette.
-- **Où** : `packages/form/`.
-- **Accepté si** : une loi : une réponse posée après des modifications ne marque que les nœuds inchangés depuis l'envoi, un élément nommé par son rang dans la liste envoyée ; budgets tenus, ou ADR.
-- **Taille** S · **Prio** P1 · **Dépend de** T2.7 b (go)
 
 #### T6.2 — Brouillons
 - **Pourquoi** : reprendre un formulaire après une mise à jour du schéma.
@@ -426,3 +419,4 @@ Une ligne par ticket : `identifiant — commit — résultat mesuré — itérat
 | T6.6 | `feat(vue): give a reactive node as a ref that lets go with its scope` | ADR 0117 : `@yaltaan/vue`, un export, `nodeRef`, sur Vue 3.5.44 et suivants. Une `customRef` qui lit le nœud sans le recopier, écrit dans une source, ne suit que les notifications du graphe, se désabonne avec sa portée et ne s'abonne jamais sur le serveur. Une relecture a trouvé sept défauts : un nœud enveloppé par `reactive` faisait suivre à Vue les écritures internes du graphe, et le type d'un `get` à plusieurs signatures mentait, tous deux corrigés ; trois limites sont écrites dans la page du guide. 245 / 246 o sur 400, croissance linéaire comptée, composant et hydratation joués sous jsdom. Le juge des exemples exécute désormais aussi ceux de Vue. | 1 (M) |
 | T7.4 c | `feat(core): promote core/path and core/issue to stable, the table of typed paths as their contract` | ADR 0084 et 0085 acceptés : les douze exports de `core/path` et les neuf de `core/issue` sont `@stable`. La question restée ouverte est tranchée dans le sens du gel (ADR 0052) : la table de l'ADR 0065 est le contrat dans les deux sens, `Path<T>` ne listera pas plus de chemins dans une version mineure ; un écart entre les types et les fonctions est un défaut, corrigé par un correctif. `parsePath` mesuré : 7 à 15 % d'instructions de plus qu'es-toolkit, qui ne borne ni ne refuse rien. La liste des modules stables est désormais écrite par la référence, une fois, et les pages y renvoient. | 0,3 (M) |
 | T7.4 g | `feat(temporal): promote the package to stable, its list of codes closed` | ADR 0086 accepté : les 31 exports de l'entrée principale de `@yaltaan/temporal` sont `@stable`. Question tranchée : `TemporalIssue` est une liste fermée, un code de plus est une version majeure, pour qu'un `switch` complet le reste. Le juge des fautes plantées, qui ne lisait que `core`, lit aussi `temporal` et `rules` : 35 fautes sur 798 passaient, dont trois tests qui ne voyaient rien (deux listes comparées par un texte toujours égal, une intersection vide rendue à l'envers, un refus de calendrier jamais exercé) ; 754 fautes, aucune manquée. Deux règles qui n'étaient pas dites le sont : la borne gardée quand deux fuseaux nomment le même instant, et un intervalle vide qui n'en cache plus un faux. Exemple réel : la réservation d'une chambre. 2 945 / 2 962 o sur 3 000. | 1 (M) |
+| T6.1 | `feat(form): read a late answer against what was sent, and every issue within bounds` | ADR 0111 accepté : `submitWithSnapshot(form)`, importé à part, retient ce qui est parti ; `placeIssues` y lit la réponse du serveur. Un rang désigne la ligne envoyée, où qu'elle soit maintenant ; un champ changé ou retiré depuis ne reçoit rien. Juge : un modèle fondé sur les lignes d'origine, 300 programmes tirés. Une relecture a trouvé six défauts, dont une issue piégée qui faisait tourner 100 000 accesseurs : seuls les cinq membres déclarés sont lus, une fois, et au plus un million d'issues et de segments. L'envoi ordinaire fait 10 % d'instructions de moins sur 100 lignes ; formulaire réaliste 7 992 / 8 030 o (+9 / −3), avec une liste 9 898 / 9 946 o (−101 / −126). | 1 (S) |

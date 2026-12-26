@@ -181,7 +181,9 @@ export interface NodeSpecOptions<Output, Raw = unknown> {
    * asks again. A promise that rejects places
    * `form.validation_failed` on the node, the reason as `cause`, and so does an answer that is not a list of issues, or
    * that throws when read, that answer or the error as `cause`; what it throws at once is thrown by every state that
-   * depends on it. Called from a computation of the graph: must not read or write the form's graph.
+   * depends on it. A list from a validator or rule can have up to 1,000,000 issues and 1,000,000 path segments in
+   * total. Reading a larger list throws a RangeError. Called from a computation of the graph, a validator must
+   * neither read nor write the form's graph.
    * @supplied
    */
   validate?(raw: Raw, validation: Validation): readonly Issue[] | PromiseLike<readonly Issue[]>;
@@ -507,11 +509,12 @@ export type Form<S extends Spec> = NodeOf<S> & {
   readonly graph: Graph;
   /**
    * Marks every field as touched and the form as submitted, in one batch, then returns what `parsed` of its root
-   * gives: while a schema has not answered, an error with the issues known so far, until `pending` turns false.
+   * gives. While a check is pending, the result is an error with the issues known so far.
+   * Success discards the previous snapshot, as does a root reset. Use `submitWithSnapshot` to take another.
    * @mutates this
    * @sharing structural
    * @complexity O(n) (n = nodes), plus what reading `parsed` computes and the notifications of the graph
-   * @throws what `parsed` of the root throws
+   * @throws what reading `parsed` of the root throws
    * @throws what the graph's `set` throws: the errors of listeners, or a `TypeError` when called by a computation of
    *   the form's graph
    */

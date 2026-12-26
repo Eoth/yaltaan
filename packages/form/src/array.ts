@@ -12,15 +12,17 @@ import {
   check,
   checkOptions,
   doubtsOf,
-  initialOf,
+  INITIAL,
   isBlank,
   isObject,
   isSpec,
+  limit,
   NONE,
   Node,
   own,
   plan,
   resolve,
+  states,
   under,
   wire,
   writesOf,
@@ -49,7 +51,7 @@ const KEY_LENGTH = 16_000;
 // A key as two keys are compared, by SameValueZero on their first `KEY_LENGTH` code units.
 const bounded = (key: unknown): unknown => (typeof key === 'string' ? key.slice(0, KEY_LENGTH) : key);
 
-const sameKey = (a: unknown, b: unknown): boolean => new Set([bounded(a)]).has(bounded(b));
+const sameKey = (a: unknown, b: unknown): boolean => bounded(a) === bounded(b) || (Number.isNaN(a) && Number.isNaN(b));
 
 // The index of each key in a raw value of an array as a schema or a rule read it, as `named` builds it: made by the
 // first `named` that needs it, so that loading the module runs nothing.
@@ -86,12 +88,15 @@ export function array<const E extends Spec, Output = OutputOf<E>[]>(
   element: E,
   options: ArrayOptions<RawOf<NoInfer<E>>, Output> = {},
 ): ArraySpec<E, NoInfer<Output>> {
-  check(isSpec(element), 'element is a spec of field, group or array');
+  check(isSpec(element), 'element: not a spec');
   checkOptions(options, 'array');
   const { initial, identity, maxLength } = options as { readonly [K in keyof ArrayOptions<unknown>]?: unknown };
-  check(initial === undefined || Array.isArray(initial), 'initial is a list of items');
-  check(identity === undefined || Array.isArray(identity), 'identity is a path');
-  check(maxLength === undefined || (Number.isInteger(maxLength) && (maxLength as number) >= 0), 'maxLength is whole');
+  check(initial === undefined || Array.isArray(initial), 'initial: not a list');
+  check(identity === undefined || Array.isArray(identity), 'identity: not a path');
+  check(
+    maxLength === undefined || (Number.isInteger(maxLength) && (maxLength as number) >= 0),
+    'maxLength: not a whole number',
+  );
   return { kind: 'array', element, options, type: List } as ArraySpec<E, NoInfer<Output>>;
 }
 
@@ -155,7 +160,7 @@ export class List extends Node {
     Object.assign(this, {
       items: list,
       start: graph.source(value),
-      raw: graph.derived([list, ...items.map((inner) => inner.raw)], (named, ...values) => {
+      raw: graph.derived([list, ...states(items, 'raw')], (named, ...values) => {
         rows.set(values, named);
         return values;
       }),
@@ -165,7 +170,7 @@ export class List extends Node {
   // What it submits: what its items submit, those left out dropped, each named in `rows`; `ABSENT` when it is left out.
   ship(): void {
     this.sent = this.graph.derived(
-      [this.off, this.items, ...this.items.get().map((inner) => inner.sent)],
+      [this.off, this.items, ...states(this.items.get(), 'sent')],
       (off, items, ...values) => (off ? ABSENT : listed(this, items as readonly Node[], values)),
     );
   }
@@ -199,12 +204,9 @@ export class List extends Node {
   insert(index: number, raw?: unknown): Node {
     const items = this.items!.get();
     const { element, options } = this.spec as ArraySpec;
-    checkIndex(index, items.length);
-    if (items.length >= (options.maxLength ?? MAX_LENGTH)) {
-      throw new RangeError('an array holds no more items than its maxLength');
-    }
-    const writes = writesOf(this.shared);
-    const value = raw === undefined ? initialOf(element, writes) : plan(element, undefined, raw, 'set', writes);
+    limit(index, items.length, 'index');
+    limit(items.length + 1, options.maxLength ?? MAX_LENGTH, 'maxLength');
+    const value = plan(element, undefined, raw === undefined ? INITIAL : raw, 'set', writesOf(this.shared));
     const { identity } = options;
     if (identity) {
       const key = keyAt(value, identity);
@@ -215,7 +217,7 @@ export class List extends Node {
     }
     return this.graph.batch(() => {
       const node = item(this, value);
-      wire(node, this.shared);
+      wire(node);
       relist(this, items.toSpliced(index, 0, node));
       return node;
     });
@@ -232,7 +234,7 @@ export class List extends Node {
 
   move(node: Node, index: number): boolean {
     const items = this.items!.get();
-    checkIndex(index, items.length - 1);
+    limit(index, items.length - 1, 'index');
     const from = items.indexOf(node);
     if (from >= 0 && from !== index) {
       this.graph.batch(() => relist(this, items.toSpliced(from, 1).toSpliced(index, 0, node)));
@@ -248,7 +250,7 @@ export class List extends Node {
         return entry;
       }
       const built = item(this, entry.value);
-      wire(built, this.shared);
+      wire(built);
       return built;
     });
     const current = this.items.get();
@@ -309,35 +311,35 @@ export class List extends Node {
     const { identity, maxLength = MAX_LENGTH } = options;
     if (restore) {
       const values = node!.late.first!.map((item) => plan(element, item, undefined, mode, writes));
-      writes.arrays.push([node!, [...node!.late.first!], values, mode]);
+      writes.arrays.push([node!, [...node!.late.first!], values]);
       return values;
     }
-    check(Array.isArray(raw), 'an array is set to an array');
+    check(Array.isArray(raw), 'array: not a list');
     const { length } = raw;
-    if (length > maxLength) {
-      throw new RangeError('an array holds no more items than its maxLength');
-    }
-    if ((writes.left -= length) < 0) {
-      throw new RangeError("a write reads no more items than its form's maxItems");
-    }
+    limit(length, maxLength, 'maxLength');
+    limit(length, writes.left, 'maxItems');
+    writes.left -= length;
     const current = node?.items!.get() ?? NONE;
-    const kept = new Map(identity ? current.map((item) => [bounded(keyOf(item, identity)), item]) : NONE);
-    const seen = new Set<unknown>();
+    const kept = identity && new Map<unknown, Node | null>();
+    if (kept) {
+      for (const item of current) kept.set(bounded(keyOf(item, identity)), item);
+    }
     const values: unknown[] = [];
     const items = Array.from({ length }, (_, index) => {
       const value = own(raw, index);
       let found = current[index];
-      if (identity) {
+      if (kept) {
         const key = bounded(keyAt(value, identity));
-        check(!isBlank(key) && !seen.has(key), "an item's key is blank or taken");
-        seen.add(key);
-        found = kept.get(key);
+        const item = kept.get(key);
+        check(!isBlank(key) && item !== null, "an item's key is blank or taken");
+        kept.set(key, null);
+        found = item;
       }
       values.push(plan(element, found, value, mode, writes));
       return found ?? { value: values[index] };
     });
     if (node) {
-      writes.arrays.push([node, items, values, mode]);
+      writes.arrays.push([node, items, values]);
     }
     return values;
   }
@@ -370,12 +372,6 @@ function same(spec: Spec, initial: unknown, raw: unknown): boolean {
   return a.length === b.length && a.every((item, index) => same(spec.element, item, b[index]));
 }
 
-function checkIndex(index: number, last: number): void {
-  if (!Number.isInteger(index) || index < 0 || index > last) {
-    throw new RangeError(`an index is a whole number from 0 to ${last}`);
-  }
-}
-
 // An item of `array` built from `value`, a raw value as the form holds it, with the next key of the form.
 function item(array: Node, value: unknown): Node {
   const key = array.shared.keys++;
@@ -394,20 +390,17 @@ function relist(array: Node, items: readonly Node[]): void {
   const { answer } = array;
   const before = array.items!.get();
   array.items!.set(items);
-  rewire(array.raw, [array.items!, ...items.map((item) => item.raw)]);
-  rewire(
-    array.touched,
-    items.map((item) => item.touched),
-  );
+  rewire(array.raw, [array.items!, ...states(items, 'raw')]);
+  rewire(array.touched, states(items, 'touched'));
   if (array.sent !== array.raw) {
-    rewire(array.sent, [array.off, array.items!, ...items.map((item) => item.sent)]);
+    rewire(array.sent, [array.off, array.items!, ...states(items, 'sent')]);
   }
-  rewire(array.below, [...(answer ? [answer] : []), ...items.map((item) => item.below)]);
+  rewire(array.below, [...(answer ? [answer] : []), ...states(items, 'below')]);
   if (array.late.all) {
-    rewire(array.late.all, [array.issues, ...items.map((item) => item.all)]);
+    rewire(array.late.all, [array.issues, ...states(items, 'all')]);
   }
   if (!array.own) {
-    rewire(array.output, [array.gone, ...items.map((item) => item.output)]);
+    rewire(array.output, [array.gone, ...states(items, 'output')]);
   }
   if (array.doubt) {
     rewire(array.doubt, doubtsOf(array));

@@ -8,6 +8,7 @@ import {
   field,
   group,
   placeIssues,
+  submitWithSnapshot,
   type ArrayNode,
   type Form,
   type FormNode,
@@ -298,6 +299,14 @@ const scales: Scales = {
     'ArrayNode.remove: m, r of O(m + n + r)': (size) => removed({ last }, size, {}, readers(8, ['last'])),
     'ArrayNode.remove: n, r of O(m + n + r)': (size) =>
       removed({ ...fields(size), last }, 8, {}, readers(size, ['last'])),
+    'submitWithSnapshot: n of O(n)': (n) => {
+      const form = listOf(n);
+      return () => submitWithSnapshot(form);
+    },
+    'submitWithSnapshot: n of O(n): a chain': (n) => {
+      const form = createForm(chain(n).spec);
+      return () => submitWithSnapshot(form);
+    },
     'Form.submit: n of O(n)': (n) => {
       const form = listOf(n);
       return () => form.submit();

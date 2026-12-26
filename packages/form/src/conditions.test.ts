@@ -337,16 +337,16 @@ test('the options are checked, and a condition reads only paths of the form', ()
   }
   assert.throws(() => field('', { readonly: { when: () => true } } as never), TypeError);
   // `optional` belongs to a group: a field or an array given it is refused, not left silently present.
-  assert.throws(() => field('', { optional: true } as never), /optional is a boolean of a group/);
-  assert.throws(() => array(field(''), { optional: false } as never), /optional is a boolean of a group/);
+  assert.throws(() => field('', { optional: true } as never), /optional: not a boolean of a group/);
+  assert.throws(() => array(field(''), { optional: false } as never), /optional: not a boolean of a group/);
   assert.doesNotThrow(() => group({ a: field('') }, { optional: false }));
   assert.throws(
     () => createForm(group({ a: field('', { hidden: { reads: [['nope']], when: () => true } }) })),
-    /a condition reads a path that names no node of this form/,
+    /reads: no node of this form/,
   );
   assert.throws(
     () => createForm(group({ a: field('', { readonly: { reads: [['a', 'b']], when: () => true } }) })),
-    /a condition reads a path that names no node of this form/,
+    /reads: no node of this form/,
   );
 });
 

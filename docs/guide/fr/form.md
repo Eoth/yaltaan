@@ -299,7 +299,7 @@ Une promesse rejetée, un serveur injoignable par exemple, place `form.validatio
 
 Une issue d'un autre moteur porte le code `issue.external`, son message dans `params.message` ; un schéma de `@yaltaan/schema` garde ses propres codes et données, pour votre formateur.
 
-Si `submit().ok` vaut `false` sans erreur, lisez `pending`. Attendez la fin des contrôles en cours et relisez `parsed`. Si un contrôle échoue, permettez un nouvel essai. Gardez l'exception hors du message.
+Si `submit().ok` vaut `false` sans erreur, lisez `pending`. Attendez la fin des contrôles en cours. Si vous avez besoin d’un instantané, rappelez `submitWithSnapshot(form)` et envoyez son résultat uniquement en cas de succès. Lire `parsed` seul ne mémorise rien. Si un contrôle échoue, permettez un nouvel essai. Gardez l'exception hors du message.
 
 ```ts
 import { createForm, field, type FormIssue } from '@yaltaan/form';
@@ -405,15 +405,16 @@ siren.issues.get().map((issue) => issue.code); // → ['app.siren_registered']
 Chaque exécution a son propre `signal`, interrompu quand l'exécution cesse de compter avant d'avoir répondu : quand le nœud est lu après un changement de sa valeur, quand un schéma ou une règle place une issue sur lui, ou quand le nœud quitte le formulaire, un élément retiré de sa liste ; passez-le à `fetch` pour que la requête s'arrête. Un schéma qui n'a pas encore répondu, après un changement ailleurs, ne lance ni n'arrête une exécution : taper dans un autre champ ne réinterroge pas le serveur. Quoi que la vérification fasse de son signal, une réponse ne compte que tant que son exécution est la dernière du nœud et que le nœud est dans le formulaire. Une promesse rejetée place `form.validation_failed` sur le nœud, avec la raison dans `cause`.
 
 - **Attendre avant de demander.** Chaque nouvelle valeur interrompt l'exécution précédente : une vérification qui attend d'abord un délai respectant son signal n'interroge le serveur qu'une fois que l'utilisateur s'arrête de taper ; le nœud est `pending` pendant le délai.
-- **Un formulaire que vous abandonnez.** Combinez le signal avec le vôtre, `AbortSignal.any([signal, destroyed])`, pour arrêter ce qui est en cours quand le composant disparaît.
+- **Quand la page se ferme.** Donnez à la page son propre `AbortController`. Dans chaque validateur, combinez `signal` et `page.signal` avec `AbortSignal.any([signal, page.signal])`. Après la dernière attente, appelez `throwIfAborted()` sur ce signal combiné juste avant d’envoyer la demande. Passez-le aussi à `fetch`. Vous couvrez ainsi la pause et la demande déjà partie. Voir [Angular](angular.md#arrêter-les-contrôles-à-la-fermeture) et [React](react.md#arrêter-les-contrôles-à-la-fermeture).
+- **Abandonnez le formulaire avec la page.** Seules les opérations qui respectent le signal s’arrêtent. Un délai peut encore expirer et une promesse rejetée produit toujours `form.validation_failed`. La recette garde les saisies intactes et n’annule ni les schémas ni les soumissions. Si plusieurs vues partagent le formulaire, donnez au contrôleur la durée de vie du formulaire.
 - **Dans une vérification**, ne lisez que ses arguments : un calcul du formulaire l'appelle, et y lire un nœud du formulaire lève une `TypeError`. Ce qui écoute son signal s'exécute plus tard, hors de tout calcul, et peut lire le formulaire.
 
 ## Ce que le serveur répond à un envoi
 
-Certaines vérifications n'ont lieu qu'une fois l'envoi reçu par le serveur : un e-mail qu'un autre fournisseur tient déjà, un SIREN enregistré entre-temps. `placeIssues(form, issues)` pose ce que le serveur répond sur les nœuds que nomment leurs chemins depuis la racine, lus dans ce que le formulaire envoie au moment de l'appel, c'est-à-dire ce que le serveur a lu, sauf si l'utilisateur l'a changé depuis : un enfant par sa clé, un élément par la clé que tient sa valeur à `identity`, ou par son rang parmi les éléments envoyés. Chaque issue suit alors son nœud, un élément déplacé l'emportant avec lui. Elle tient `parsed` en échec, si bien que le formulaire n'est pas renvoyé tel quel, et elle disparaît pour de bon dès que la valeur de son nœud change, à un `reset` du nœud ou d'un ancêtre, ou au prochain appel.
+Si les utilisateurs peuvent modifier le formulaire pendant la requête, appelez `submitWithSnapshot(form)`. En cas de succès, le formulaire garde les entrées retenues et l’ordre des lignes **avant les transformations des schémas**. Si le serveur désigne les valeurs de sortie, traduisez ses chemins en chemins d’entrée. Par exemple, quand le schéma inverse `['A', 'B']`, le rang 0 en sortie correspond au rang 1 en entrée. À la réception de la réponse, `placeIssues(form, issues)` lit chaque chemin dans cet envoi. Un rang désigne donc la même ligne après un déplacement. Une ligne retirée ou un champ dont la valeur diffère encore ne reçoit aucune issue. Les autres champs de la ligne gardent les leurs.
 
 ```ts
-import { array, createForm, field, group, placeIssues } from '@yaltaan/form';
+import { array, createForm, field, group, placeIssues, submitWithSnapshot } from '@yaltaan/form';
 
 const form = createForm(
   group({
@@ -426,11 +427,15 @@ const form = createForm(
     }),
   }),
 );
-form.submit().ok; // → true
-// Le serveur répond : l'e-mail du deuxième contact appartient à un autre fournisseur.
-placeIssues(form, [{ code: 'app.email_taken', path: ['contacts', { key: 'c2' }, 'email'] }]);
-const [, second] = form.children.contacts.items.get();
+submitWithSnapshot(form).ok; // → true
+const [first, second] = form.children.contacts.items.get();
+first!.children.email.set('new@example.org');
 form.children.contacts.move(second!, 0);
+placeIssues(form, [
+  { code: 'app.email_taken', path: ['contacts', 0, 'email'] },
+  { code: 'app.email_taken', path: ['contacts', 1, 'email'] },
+]);
+first!.children.email.issues.get(); // → []
 second!.children.email.issues.get().map((issue) => issue.path); // → [['contacts', { key: 1 }, 'email']]
 form.submit().ok; // → false
 second!.children.email.set('grace@example.com');
@@ -438,12 +443,38 @@ second!.children.email.issues.get(); // → []
 form.submit().ok; // → true
 ```
 
+Si une vérification est en cours, attendez et soumettez de nouveau. Seul l’appel réussi garde un instantané. Ici, l’erreur de la ligne retirée ne touche jamais sa voisine.
+
+```ts
+import { array, createForm, field, placeIssues, submitWithSnapshot } from '@yaltaan/form';
+
+const rows = createForm(array(field(''), { initial: ['A', 'B'], validate: async () => [] }));
+submitWithSnapshot(rows).ok; // → false
+await new Promise<void>((resolve) => {
+  const stop = rows.pending.subscribe(() => {
+    if (!rows.pending.get()) {
+      stop();
+      resolve();
+    }
+  });
+});
+const sent = submitWithSnapshot(rows);
+sent.ok && sent.value; // → ['A', 'B']
+rows.remove(rows.items.get()[0]!);
+placeIssues(rows, [{ code: 'app.bad_a', path: [0] }]);
+rows.items.get()[0]!.issues.get(); // → []
+```
+
+Le formulaire lit uniquement `code`, `path`, `params`, `severity` et `cause` sur chaque issue, une fois par occurrence. Les accesseurs du prototype comptent aussi. Placez les données supplémentaires dans `params`. Cette règle vaut aussi pour les validateurs, les règles et les schémas natifs. Chaque réponse locale peut contenir jusqu’à 1 000 000 d’issues et 1 000 000 de segments de chemin au total. Au-delà, la lecture lève une `RangeError`. Pour une vérification asynchrone, le formulaire place `form.validation_failed` avec cette erreur dans `cause`.
+
 - **Les chemins** partent de la racine : `{ key }` nomme un élément par sa clé métier avec `identity`, ou par la clé que le formulaire lui a donnée (`item.key`) sans ; un nombre nomme un élément parmi ceux que la liste envoie. Du `{ key, index }` que donne une règle appliquée par le serveur, la clé compte d'abord avec `identity`, puisque l'utilisateur a pu déplacer les lignes entre-temps, et le rang seul sans. Un chemin qui ne nomme aucun nœud pose son issue sur le nœud le plus profond qu'il nomme, le reste du chemin gardé, si bien que rien de ce que dit le serveur n'est perdu.
 - **Quand une issue disparaît** : la première fois que les issues de son nœud sont lues ou écoutées après que ce que le nœud envoie a changé (`Object.is` ; un nœud caché ou désactivé, ou placé sous l'un d'eux, n'envoie rien). Une valeur tapée puis remise dans un même lot, ou avant que rien ne lise les issues, la garde, comme le fait le `linkedSignal` d'Angular. `placeIssues(form, [])` les retire toutes.
 - **Un avertissement** (`severity: 'warning'`) est montré et ne retient rien. Une réponse qui ne porte pas sur les valeurs, un serveur injoignable, se montre à côté du formulaire ou se pose en avertissement, pour que l'utilisateur puisse renvoyer.
-- **Une réponse à des valeurs changées depuis** : si l'utilisateur a modifié le formulaire pendant que le serveur répondait, un rang peut nommer une autre ligne, et une valeur tapée depuis reçoit l'issue. `form.parsed.get()` rend le même résultat tant que rien n'a changé : ne posez la réponse que s'il est encore celui que `submit()` a rendu ; sinon montrez-la à côté du formulaire, ou renvoyez.
+- **Un seul envoi en mémoire.** Un échec de validation conserve l’instantané. Le prochain appel réussi à `submitWithSnapshot(form)` le remplace. Un appel réussi à `form.submit()` l’efface. Un `reset` de la racine l’efface aussi. Sans instantané, `placeIssues` lit le formulaire actuel. Ignorez les réponses aux requêtes précédentes ou abandonnées.
+- **Valeurs comparées.** Les chemins décrivent les entrées des schémas. Remplacez les objets des champs au lieu de les modifier sur place. La comparaison par `Object.is` a lieu à la réception. Un champ rétabli entre-temps peut recevoir son issue. Un groupe recalculé peut être un nouvel objet.
+- **Limites.** Au-delà de `maxItems` issues (10 000 par défaut) ou de 1 000 000 de segments de chemin au total, `placeIssues` lève une `RangeError` et garde les issues précédentes.
 - **Ordre et vérifications** : ces issues viennent après celles des schémas, des vérifications `validate` et des règles de leur nœud, et ne retiennent ni n'interrompent aucune vérification.
-- **Un nœud que l'utilisateur ne peut pas changer** : une issue qui nomme un nœud caché ou désactivé se pose sur le nœud envoyé le plus proche au-dessus de lui, chemin gardé, pour que l'utilisateur la voie ; une issue sur un nœud en lecture seule reste jusqu'à une remise à zéro ou au prochain appel, puisque l'utilisateur ne peut pas changer sa valeur.
+- **Nœuds omis.** Si un chemin traverse un nœud omis de l’envoi, l’issue revient au plus proche ancêtre envoyé et garde son chemin. Si vous masquez ou désactivez un nœud envoyé avant la réponse, son issue est écartée. Chaque appel remplace la réponse précédente. Remettre un nœud à zéro efface les issues posées sur lui et ses descendants.
 - Importez `placeIssues` seulement là où vous traitez les réponses du serveur. Les outils de compilation pourront alors l'omettre ailleurs.
 
 ## Recette : montrer une erreur de façon accessible

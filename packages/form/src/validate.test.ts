@@ -441,7 +441,10 @@ test('nothing is validated before a state that needs it is read, and a schema of
 });
 
 test('validate is checked when the spec is built', () => {
-  assert.throws(() => field('', { validate: 'no' as never }), { name: 'TypeError', message: 'validate is a function' });
+  assert.throws(() => field('', { validate: 'no' as never }), {
+    name: 'TypeError',
+    message: 'validate: not a function',
+  });
   assert.throws(() => group({}, { validate: 1 as never }), TypeError);
   assert.throws(() => array(field(''), { validate: {} as never }), TypeError);
 });
