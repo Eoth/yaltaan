@@ -98,7 +98,7 @@ jobs:
       - run: npm test
 
   interop:
-    name: Interoperability (tests/interop/run.sh)
+    name: Interoperability, and the first version of each framework
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -114,6 +114,8 @@ jobs:
       # Installs other validators and form engines in a folder of its own, under the same .npmrc: exact versions, no
       # lifecycle script, nothing published in the last 7 days. This job holds no secret and only reads the repository.
       - run: bash tests/interop/run.sh
+      # The rest of the CI knows the last versions alone, which the lock pins.
+      - run: node scripts/check-first-peers.ts
 
   engines:
     name: Tests on every engine (${{ matrix.engine }})

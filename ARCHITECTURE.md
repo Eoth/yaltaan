@@ -574,7 +574,7 @@ Clock and scheduling are injectable; async interleavings are explored with fast-
 | Type cost | Reference project |
 | Benchmarks | Hot paths |
 | Integration | Interactions between packages, vertical slice |
-| Adapters | Angular and React, on real components |
+| Adapters | Angular, React and Vue, on real components, under the last version of each and the first its peers allow |
 | Engines | The levels above that run without a file, a process or a DOM library, on every engine of §4 |
 | Non-regression | A fixed bug comes with a test in the same change |
 
