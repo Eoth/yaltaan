@@ -80,14 +80,14 @@ Decided in ADR 0004:
 
 - browsers: "Baseline Widely available" (web-features) at the date of each major release;
 - Node: every LTS line that has not reached its end of life at that date (on 2026-10-12: 22, 24 and 26), from the first release that loads ES modules through `require()` by default (22.12, ADR 0006); recent Deno and Bun; workers and edge runtimes that conform to WinterTC, wherever no runtime-specific API is required; the engines that run the tests are named in §10.4;
-- Temporal is the exception, treated as a platform peer (§7.8, ADR 0005), because stable Safari and iOS do not ship it, nor do Node 22 and 24.
+- Temporal is the exception, treated as a platform peer (§7.8, ADR 0005), because it is Newly available only, since Safari and iOS 27.3 (2026-12-14), and Node 22 and 24 do not ship it.
 
 An API is Widely available when every core browser (Chrome, Edge, Firefox and Safari, on desktop and mobile) has shipped it for at least 30 months. Node, Deno and Bun are outside Baseline, so an API must also exist on every supported Node line before the library relies on it.
 
-### Platform state on 2026-10-12
+### Platform state on 2026-12-26
 
-- Temporal reached Stage 4 at the March 2026 TC39 plenary and belongs to ES2027 (not ES2026). Chrome and Edge 144+ and Firefox 139+ ship it; stable Safari and iOS do not (only Safari Technology Preview has it). Node 22 and 24 do not ship it; Node 26, Deno 2.7 and Bun 1.4 do.
-- Node lines: 22 is in maintenance until 2027-04-30; 24 is LTS until 2028-04-30 (maintenance from 2026-10-20); 26 becomes LTS on 2026-10-28 (end of life 2029-04-30).
+- Temporal reached Stage 4 at the March 2026 TC39 plenary and belongs to ES2027 (not ES2026). Chrome and Edge 144+, Firefox 139+, and Safari and iOS 27.3+ ship it. Node 22 and 24 do not ship it; Node 26, Deno 2.7 and Bun 1.4 do.
+- Node lines: 22 is in maintenance until 2027-04-30; 24 is LTS until 2028-04-30, in maintenance since 2026-10-20; 26 is the active LTS since 2026-10-28 (end of life 2029-04-30).
 
 ### Rule
 
@@ -100,11 +100,11 @@ Consequence: until an API is Widely available at the date of a major release (an
 Made from [docs/native.tsv](docs/native.tsv) and the data of web-features by `node scripts/check-platform.ts --update` ([ADR 0061](docs/adr/0061-platform-baseline-checked.md)). "Widely (date)" means Widely available since that date. "Newly; Widely on (date)" means Newly available (every core browser ships it) and Widely available from that date. "Limited" means at least one core browser lacks it. The lines of Node that miss an API are those the tests find it absent from.
 
 <!-- native:start -->
-| Need | Native | Baseline, by web-features 3.50.0 | What the library adds |
+| Need | Native | Baseline, by web-features 3.51.0 | What the library adds |
 |---|---|---|---|
 | Grouping | `Object.groupBy`, `Map.groupBy` | Widely (2026-09-05) | `indexBy` (unique key, a collision is an explicit error), `countBy` |
 | Non-mutating sort and edit | `toSorted`, `toReversed`, `toSpliced`, `with`, `findLast` | `toSorted`, `toReversed`, `toSpliced`, `with`: Widely (2026-01-04). `findLast`: Widely (2025-02-23) | Multi-criteria `sortBy` (built on the stable native sort) |
-| Set operations | `Set.prototype.union`, `intersection`, `difference`, … | Newly; Widely on 2026-12-11 | Key-based variants on arrays (`intersectionBy`, `differenceBy`) |
+| Set operations | `Set.prototype.union`, `intersection`, `difference`, … | Widely (2026-12-11) | Key-based variants on arrays (`intersectionBy`, `differenceBy`) |
 | Lazy iteration | Iterator helpers (`map`, `filter`, `take`, `drop`, `flatMap`, `toArray`, …), `Iterator.from` | Newly; Widely on 2027-09-30 | What browsers do not all have yet, under the names of the language: `chunks`, `windows`, `zip`. `mapConcurrent`, which it lacks |
 | Deep clone | `structuredClone` | Widely (2024-09-14) | Nothing. The real need is a localized update with structural sharing (§7.1). |
 | Graphemes | `Intl.Segmenter` | Widely (2026-10-16) | `graphemeLength`, grapheme-aware `truncate` |
@@ -114,7 +114,7 @@ Made from [docs/native.tsv](docs/native.tsv) and the data of web-features by `no
 | Promises | `Promise.withResolvers`, `Promise.try` | `Promise.withResolvers`: Widely (2026-09-05). `Promise.try`: Newly; Widely on 2027-07-07; absent from Node 22 | Nothing |
 | Exact floating-point sum | `Math.sumPrecise` | Newly; Widely on 2028-10-10; absent from Node 22, 24 and 26 | Nothing: statistics rely on it, so they wait for it to enter the baseline |
 | Binary Base64 | `Uint8Array.fromBase64`, `toBase64` | Newly; Widely on 2028-03-05; absent from Node 22 and 24 | Nothing |
-| Dates and durations | Temporal | Limited; absent from Node 22 and 24 | Intervals, parsing of declared formats, `Date` ↔ Temporal guard rails (§7.8) |
+| Dates and durations | Temporal | Newly; Widely on 2029-06-14; absent from Node 22 and 24 | Intervals, parsing of declared formats, `Date` ↔ Temporal guard rails (§7.8) |
 | Formatting | `Intl.*` (DateTimeFormat, NumberFormat, PluralRules, ListFormat, RelativeTimeFormat, DurationFormat, Collator) | `Intl.DateTimeFormat`, `Intl.NumberFormat`, `Intl.Collator`: Widely (2020-03-28). `Intl.PluralRules`: Widely (2022-03-19). `Intl.ListFormat`: Widely (2023-10-26). `Intl.RelativeTimeFormat`: Widely (2023-03-16). `Intl.DurationFormat`: Newly; Widely on 2027-09-04; absent from Node 22 | Nothing beyond a locale-resolution recipe |
 | Equality | `Object.is` | Widely (2018-03-30) | Configurable deep equality (absent from the platform) |
 <!-- native:end -->

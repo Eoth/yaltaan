@@ -23,7 +23,7 @@ flowchart LR
 
 ## Where Temporal comes from
 
-On Chrome, Edge, Firefox, Node 26, Deno and Bun, Temporal is native and costs nothing. On Safari, iOS, Node 22 and 24, install `temporal-polyfill` and import it once, at the start of the application: about 18 kB, once. Importing this package never needs Temporal; calling a function that builds a value does, and the error names what to install. Run `npm install --save-exact temporal-polyfill@1.0.8` in the application; where `globalThis.Temporal` exists, leave the first import of each example out.
+On Chrome, Edge, Firefox, Safari and iOS from 27.3, Node 26, Deno and Bun, Temporal is native and costs nothing. On an older Safari or iOS, Node 22 and 24, install `temporal-polyfill` and import it once, at the start of the application: about 18 kB, once. Importing this package never needs Temporal; calling a function that builds a value does, and the error names what to install. Run `npm install --save-exact temporal-polyfill@1.0.8` in the application; where `globalThis.Temporal` exists, leave the first import of each example out.
 
 ```ts
 import 'temporal-polyfill/global';

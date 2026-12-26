@@ -42,7 +42,7 @@ test('an interface out of the baseline is refused, wherever it comes from', () =
     ['global.IteratorObject.map', 'export const twice = (list: number[]) => list.values().map((value) => value * 2);'],
     ['RegExpConstructor.escape', 'export const { escape: escaped } = RegExp;'],
     ['Temporal.Now', 'export const now = () => Temporal.Now;'],
-    ['Set.union', "export const both = (one: Set<string>) => one['union'](one);"],
+    ['Uint8Array.toBase64', "export const text = (bytes: Uint8Array) => bytes['toBase64']();"],
     ['PromiseConstructor.try', 'export const run = async () => Promise.try(() => 1);'],
     ['Document.startViewTransition', 'export const show = () => document.startViewTransition(() => {});'],
     ['Float16Array', 'export const host = { Float16Array };'],

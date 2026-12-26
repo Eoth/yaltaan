@@ -34,7 +34,7 @@ cp "$KIT/try.mjs" .
 node try.mjs
 ```
 
-The last command prints which Temporal it found, then `ok: @yaltaan/core and @yaltaan/temporal work together on this platform.` Node 26 has Temporal and does not use the polyfill; on Node 22 and 24, on Safari and on iOS, an application imports it once, at its start:
+The last command prints which Temporal it found, then `ok: @yaltaan/core and @yaltaan/temporal work together on this platform.` Node 26 has Temporal and does not use the polyfill; on Node 22 and 24, on Safari and iOS before 27.3, an application imports it once, at its start:
 
 ```js
 import 'temporal-polyfill/global';
@@ -80,7 +80,7 @@ Open `docs/comparisons/dayjs-migration.md`: one line per need, the dayjs call, w
 - **With the `timezone` plugin, near a change of clock, it goes wrong**: after `.tz().add(3, 'hour')` the instant is right and the wall clock false; the start of a day with a transition can be an hour off; `dayjs.tz` depends on the day the code runs, `.tz()` on the time zone of the machine.
 - Move the readers first (`parsePlainDate`, `parseZonedDateTime`): they turn silent wrong dates into issues you can show. Then what uses `.tz`. Code in local mode or `dayjs.utc`, with strict reading, can wait.
 
-**What dayjs keeps**, measured in `docs/comparisons/dayjs-measures.md`: it is about three times lighter than the polyfill on Safari, iOS, Node 22 and 24; `format('DD/MM/YYYY')` is shorter than `Intl.DateTimeFormat`, whose output follows a locale, not a pattern; one chained object is less to learn than six classes. The native Temporal costs 0 bytes and does the fewest instructions on every operation it can do; `parsePlainDate` does more than the native `PlainDate.from` on an ISO date, which reads less strictly, and fewer than dayjs in strict mode.
+**What dayjs keeps**, measured in `docs/comparisons/dayjs-measures.md`: it is about three times lighter than the polyfill on Safari and iOS before 27.3, Node 22 and 24; `format('DD/MM/YYYY')` is shorter than `Intl.DateTimeFormat`, whose output follows a locale, not a pattern; one chained object is less to learn than six classes. The native Temporal costs 0 bytes and does the fewest instructions on every operation it can do; `parsePlainDate` does more than the native `PlainDate.from` on an ISO date, which reads less strictly, and fewer than dayjs in strict mode.
 
 ## 4. What is tested, and on what
 
@@ -96,8 +96,8 @@ The date of the data matters: a time zone answer is a statement about the data o
 
 ## 5. What is not covered
 
-- **Firefox, Safari, iOS and every other browser were not run.** Nor were Deno and Bun. `@mdn/browser-compat-data` 8.1.5 reported Temporal native on Chrome 144+, Edge 144+ and Firefox 139+, and missing on Safari and iOS when this was checked (ADR 0005 of the repository), but neither this package nor its laws have run in a browser. If you use one, your first run is the first.
-- **No codecs for `@yaltaan/schema`.** A form cannot carry Temporal values through a schema without your own conversion to and from text: that waits for the codec of the schema package.
+- **No Safari, on a computer or a phone, was run.** The tests of the repository, those of this package included, run in Node, Deno and Bun, and in Chromium, Firefox and WebKit without a screen, which is not Safari. web-features 3.51.0 reports Temporal native on Chrome 144+, Edge 144+, Firefox 139+, and Safari and iOS 27.3+.
+- **The codecs for `@yaltaan/schema`** are in `@yaltaan/temporal/schema`, and the schema package is not in this kit: here, a form carries Temporal values through your own conversion to and from text.
 - **Calendars other than ISO** are carried, not tested by these laws beyond Gregorian; the default entry of the polyfill has only ISO and Gregorian, and `temporal-polyfill/full` the others.
 - **No formatting and no month names**: `Intl.DateTimeFormat` writes, and nothing reads `4 March 2024`.
 - **dayjs plugins other than** `utc`, `timezone`, `customParseFormat`, `isBetween`, `quarterOfYear` and `isoWeek` were not compared, nor its locales.

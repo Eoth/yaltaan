@@ -21,7 +21,7 @@ What a platform adds to it:
 | Platform | Temporal costs | Lighter than dayjs and its plugins? |
 |---|---:|---|
 | Chrome and Edge 144+, Firefox 139+, Node 26 | 0 bytes: native | Yes |
-| Safari, iOS, Node 22, Node 24 | 17554 / 17616 bytes: the polyfill, once for the whole application | **No: dayjs is about three times lighter** |
+| Safari and iOS before 27.3, Node 22, Node 24 | 17554 / 17616 bytes: the polyfill, once for the whole application | **No: dayjs is about three times lighter** |
 
 Platform support as ADR 0005 recorded it; only Node 24 and 26 are run on this machine.
 
@@ -35,7 +35,7 @@ No number here, and no referee: what an application writes.
 | Read `31/12/2024` | `dayjs(text, 'DD/MM/YYYY', true)` | Nothing but ISO 8601: `parsePlainDate` of `@yaltaan/temporal`, an import more |
 | "3 days ago" | `relativeTime` plugin | `Intl.RelativeTimeFormat`, the difference computed by hand: **dayjs is shorter** |
 | One way to do everything | One object, chained calls | Six classes to choose from: **more to learn** |
-| Runs everywhere today, without a polyfill | Yes | No: Safari, iOS, Node 22 and 24 need the polyfill |
+| Runs everywhere today, without a polyfill | Yes | No: Safari and iOS before 27.3, Node 22 and 24 need the polyfill |
 
 ## Instructions per call
 

@@ -34,7 +34,7 @@ cp "$KIT/try.mjs" .
 node try.mjs
 ```
 
-La dernière commande affiche quel Temporal elle a trouvé, puis `ok: @yaltaan/core and @yaltaan/temporal work together on this platform.` Node 26 a Temporal et n'utilise pas le polyfill ; sous Node 22 et 24, sur Safari et sur iOS, une application l'importe une fois, à son démarrage :
+La dernière commande affiche quel Temporal elle a trouvé, puis `ok: @yaltaan/core and @yaltaan/temporal work together on this platform.` Node 26 a Temporal et n'utilise pas le polyfill ; sous Node 22 et 24, sur Safari et iOS avant 27.3, une application l'importe une fois, à son démarrage :
 
 ```js
 import 'temporal-polyfill/global';
@@ -80,7 +80,7 @@ Ouvrez `docs/comparisons/dayjs-migration.md` : une ligne par besoin, l'appel à 
 - **Avec le plugin `timezone`, près d'un changement d'heure, il se trompe** : après `.tz().add(3, 'hour')` l'instant est juste et l'heure affichée fausse ; le début d'une journée avec un changement d'heure peut être décalé d'une heure ; `dayjs.tz` dépend du jour où le code tourne, `.tz()` du fuseau de la machine.
 - Commencez par les lecteurs (`parsePlainDate`, `parseZonedDateTime`) : ils transforment des dates fausses et silencieuses en issues que vous pouvez afficher. Puis ce qui utilise `.tz`. Le code en mode local ou `dayjs.utc`, avec une lecture stricte, peut attendre.
 
-**Ce que dayjs garde**, mesuré dans `docs/comparisons/dayjs-measures.md` : il est environ trois fois plus léger que le polyfill sur Safari, iOS, Node 22 et 24 ; `format('DD/MM/YYYY')` est plus court qu'`Intl.DateTimeFormat`, dont la sortie suit une locale, pas un motif ; un seul objet chaîné s'apprend plus vite que six classes. Le Temporal natif coûte 0 octet et fait le moins d'instructions sur chaque opération qu'il sait faire ; `parsePlainDate` en fait plus que `PlainDate.from` natif sur une date ISO, qui lit moins strictement, et moins que dayjs en mode strict.
+**Ce que dayjs garde**, mesuré dans `docs/comparisons/dayjs-measures.md` : il est environ trois fois plus léger que le polyfill sur Safari et iOS avant 27.3, Node 22 et 24 ; `format('DD/MM/YYYY')` est plus court qu'`Intl.DateTimeFormat`, dont la sortie suit une locale, pas un motif ; un seul objet chaîné s'apprend plus vite que six classes. Le Temporal natif coûte 0 octet et fait le moins d'instructions sur chaque opération qu'il sait faire ; `parsePlainDate` en fait plus que `PlainDate.from` natif sur une date ISO, qui lit moins strictement, et moins que dayjs en mode strict.
 
 ## 4. Ce qui est testé, et sur quoi
 
@@ -96,8 +96,8 @@ La date des données compte : une réponse de fuseau est une affirmation sur les
 
 ## 5. Ce qui n'est pas couvert
 
-- **Firefox, Safari, iOS et tous les autres navigateurs n'ont pas été lancés.** Deno et Bun non plus. `@mdn/browser-compat-data` 8.1.5 annonçait Temporal natif sur Chrome 144+, Edge 144+ et Firefox 139+, et absent de Safari et d'iOS lors de la vérification (ADR 0005 du dépôt), mais ni ce paquet ni ses lois n'ont tourné dans un navigateur. Si vous en utilisez un, votre premier passage est le premier.
-- **Pas de codecs pour `@yaltaan/schema`.** Un formulaire ne peut pas faire passer des valeurs Temporal par un schéma sans votre propre conversion vers et depuis le texte : cela attend le codec du paquet de schémas.
+- **Aucun Safari, sur ordinateur ou sur téléphone, n'a été lancé.** Les tests du dépôt, ceux de ce paquet compris, tournent sous Node, Deno et Bun, et dans Chromium, Firefox et WebKit sans écran, ce qui n'est pas Safari. web-features 3.51.0 annonce Temporal natif sur Chrome 144+, Edge 144+, Firefox 139+, et Safari et iOS 27.3+.
+- **Les codecs pour `@yaltaan/schema`** sont dans `@yaltaan/temporal/schema`, et le paquet de schémas n'est pas dans ce kit : ici, un formulaire fait passer des valeurs Temporal par votre propre conversion vers et depuis le texte.
 - **Les calendriers autres qu'ISO** sont transportés, et testés par ces lois seulement jusqu'au grégorien ; l'entrée par défaut du polyfill n'a que l'ISO et le grégorien, `temporal-polyfill/full` a les autres.
 - **Pas de formatage ni de noms de mois** : `Intl.DateTimeFormat` écrit, et rien ne lit `4 mars 2024`.
 - **Les plugins de dayjs autres que** `utc`, `timezone`, `customParseFormat`, `isBetween`, `quarterOfYear` et `isoWeek` n'ont pas été comparés, ni ses locales.
