@@ -38,7 +38,8 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
-      - run: npm ci --ignore-scripts
+      - run: node scripts/check-install.ts
+      - run: npm ci --ignore-scripts --no-audit
       # Some laws read the packages as they are built.
       - run: bash scripts/build.sh
       - name: Draw

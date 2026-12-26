@@ -28,7 +28,11 @@ on:
     - cron: '17 4 * * 1'
   branch_protection_rule:
 
-permissions: read-all
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}
+  cancel-in-progress: true
 
 jobs:
   analysis:
@@ -37,15 +41,13 @@ jobs:
     timeout-minutes: 15
     # Job-level permissions replace the workflow's: every read the action needs is listed again.
     permissions:
-      # Code scanning upload.
-      security-events: write
-      # OIDC token that authenticates a published result.
-      id-token: write
+      security-events: write # Upload the public report to code scanning.
+      id-token: write # OIDC token that authenticates a published result.
       # What the action reads with the default token on a private repository (its README).
       contents: read
-      issues: read
-      pull-requests: read
-      checks: read
+      issues: read # Issue activity.
+      pull-requests: read # Reviews and merged changes.
+      checks: read # CI results on those changes.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

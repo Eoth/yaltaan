@@ -173,7 +173,12 @@ export function checkPublishingFields(manifest: JsonObject, dir: string): string
     );
   }
   const publishConfig = manifest['publishConfig'];
-  if (!isJsonObject(publishConfig) || publishConfig['access'] !== 'public' || publishConfig['provenance'] !== true) {
+  if (
+    !isJsonObject(publishConfig) ||
+    Object.keys(publishConfig).length !== 2 ||
+    publishConfig['access'] !== 'public' ||
+    publishConfig['provenance'] !== true
+  ) {
     problems.push('"publishConfig" must be { "access": "public", "provenance": true }');
   }
   return [...problems, ...checkExportConditions(manifest['exports'])];

@@ -237,11 +237,14 @@ export function inspectFiles(files: ReadonlyMap<string, Buffer>, dir: string, li
   for (const file of [...javascript.reached, ...declarations.reached]) {
     reached.add(file);
   }
-  // TypeScript emits one declaration file per module: the declarations of a module the JavaScript reaches travel with
-  // it, even when no public declaration imports them (an internal helper's). Excluding them would take a list of
-  // internal modules written into "files" by hand.
+  // TypeScript emits a declaration beside each module. Internal declarations can import one another
+  // without any public type reaching them, so compiling the public entries alone cannot detect a missing pair.
   for (const file of javascript.reached) {
-    reached.add(file.replace(/\.([cm]?)js$/, '.d.$1ts'));
+    const declaration = file.replace(/\.([cm]?)js$/, '.d.$1ts');
+    if (!files.has(declaration)) {
+      problems.push(`${dir}: the tarball holds ${file} without its declaration ${declaration}`);
+    }
+    reached.add(declaration);
   }
   for (const file of [...files.keys()].sort()) {
     if (!reached.has(file)) {

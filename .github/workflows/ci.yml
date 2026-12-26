@@ -3,7 +3,7 @@
 #
 # Actions are pinned to commit SHAs, the version in the comment: a tag can be moved, a commit cannot. A new version is
 # taken once it has been out seven days, as for npm packages (.npmrc), the time a compromised release usually takes to
-# be found and withdrawn. The runner image is pinned too: a new image is a change like any other, not a surprise.
+# be found and withdrawn. The Ubuntu line is fixed. Runner patches still move.
 name: CI
 
 on:
@@ -66,7 +66,8 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -yq --no-install-recommends valgrind
-      - run: npm ci --ignore-scripts
+      - run: node scripts/check-install.ts
+      - run: npm ci --ignore-scripts --no-audit
       - run: bash scripts/verify.sh
       # The gate runs actionlint without shellcheck, which a developer's machine may lack; the runner has it, so the
       # shell of every `run` step is checked here as well.
@@ -91,7 +92,8 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
           package-manager-cache: false
-      - run: npm ci --ignore-scripts
+      - run: node scripts/check-install.ts
+      - run: npm ci --ignore-scripts --no-audit
       - run: npm test
 
   engines:
@@ -112,12 +114,15 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
-      - run: npm ci --ignore-scripts
+      - run: node scripts/check-install.ts
+      - run: npm ci --ignore-scripts --no-audit
       - run: bash scripts/build.sh
       # The versions and their SHA-256 are in scripts/lib/engines/pins.ts, checked before anything of an archive runs.
       # An engine that cannot be fetched or does not start fails the job, as does one that is skipped (exit status 3).
       - name: Play the tests
-        run: node scripts/check-engines.ts --fetch --system-libraries ${{ matrix.engine }}
+        env:
+          ENGINE: ${{ matrix.engine }}
+        run: node scripts/check-engines.ts --fetch --system-libraries "$ENGINE"
 
   mutation:
     name: Faults no test catches (@yaltaan/core)
@@ -134,7 +139,8 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
-      - run: npm ci --ignore-scripts
+      - run: node scripts/check-install.ts
+      - run: npm ci --ignore-scripts --no-audit
       # Every module when there is nothing to compare with: once a week, by hand, or on a branch that was replaced.
       - name: Judge the modules changed
         env:
@@ -201,6 +207,7 @@ jobs:
 
   ci-passed:
     name: CI passed
+    permissions: {}
     needs: [verify, test, engines, mutation, secrets, advisories]
     # Branch protection takes a skipped required check as passed: this job runs whatever became of the others, and
     # anything but a success (failure, cancellation, skip) fails it.

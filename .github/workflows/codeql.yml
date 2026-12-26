@@ -28,9 +28,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
+      # Read the sources and workflow files.
       contents: read
-      # Code scanning upload.
-      security-events: write
+      security-events: write # Code scanning upload.
     strategy:
       fail-fast: false
       matrix:

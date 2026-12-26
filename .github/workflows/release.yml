@@ -38,6 +38,7 @@ defaults:
 
 jobs:
   check:
+    if: github.event.deleted != true
     name: Check and pack (a rehearsal unless the tag names a release)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -56,7 +57,8 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
-      - run: npm ci --ignore-scripts
+      - run: node scripts/check-install.ts
+      - run: npm ci --ignore-scripts --no-audit
       - name: Rehearse a release on a test tag
         if: github.ref_type != 'tag'
         run: bash scripts/release-rehearsal.sh --out "$RUNNER_TEMP/release"
@@ -93,13 +95,17 @@ jobs:
     timeout-minutes: 10
     environment: npm
     permissions:
-      contents: read
-      # The OIDC token npm exchanges for a publish credential, and signs the provenance with.
-      id-token: write
+      id-token: write # The OIDC token npm exchanges for a publish credential, and signs the provenance with.
     steps:
       # A second lock, independent of the checking job: whatever its outputs say, only a pushed tag publishes.
-      - name: Publish only from a pushed tag
+      - name: Publish only from a pushed tag of a public repository
+        env:
+          VISIBILITY: ${{ github.event.repository.visibility }}
         run: |
+          if [ "$VISIBILITY" != public ]; then
+            echo "::error::npm provenance requires a public repository"
+            exit 1
+          fi
           if [ "$GITHUB_EVENT_NAME" != push ] || [ "$GITHUB_REF_TYPE" != tag ]; then
             echo "::error::a $GITHUB_EVENT_NAME of a $GITHUB_REF_TYPE never publishes"
             exit 1
@@ -113,9 +119,15 @@ jobs:
           SUMS: ${{ needs.check.outputs.sums }}
         run: |
           cd release
-          sha512sum --check --strict <<< "$SUMS"
-          # Every tarball of the folder is published below: none may be missing from the sums.
-          [ "$(find . -maxdepth 1 -name '*.tgz' | wc -l)" = "$(grep -c '\.tgz$' <<< "$SUMS")" ]
+          printf '%s\n' "$SUMS" | cmp - SHA512SUMS
+          # Include hidden entries and use the same order as the builder for ASCII release names.
+          export LC_ALL=C
+          shopt -s dotglob
+          for file in *; do
+            [[ -f $file && ! -L $file && $file != *$'\n'* ]] || exit 1
+            if [[ $file != SHA512SUMS ]]; then printf '%s\n' "$file"; fi
+          done | diff -u <(cut -c131- SHA512SUMS) -
+          sha512sum --check --strict SHA512SUMS
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: 24
@@ -130,8 +142,9 @@ jobs:
             echo "::error::npm $npm_version cannot publish through trusted publishing (11.5.1 or later)"
             exit 1
           fi
-          for tarball in release/*.tgz; do
-            npm publish "$tarball" --provenance --access public --tag "$DIST_TAG"
+          # npm reads a bare pair of path segments as a GitHub shorthand.
+          for tarball in ./release/*.tgz; do
+            npm publish "$tarball" --ignore-scripts --provenance --access public --tag "$DIST_TAG"
           done
 
   github-release:
@@ -140,7 +153,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
-      contents: write
+      contents: write # Create the release and attach its files.
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -151,7 +164,15 @@ jobs:
           SUMS: ${{ needs.check.outputs.sums }}
         run: |
           cd release
-          sha512sum --check --strict <<< "$SUMS"
+          printf '%s\n' "$SUMS" | cmp - SHA512SUMS
+          # Include hidden entries and use the same order as the builder for ASCII release names.
+          export LC_ALL=C
+          shopt -s dotglob
+          for file in *; do
+            [[ -f $file && ! -L $file && $file != *$'\n'* ]] || exit 1
+            if [[ $file != SHA512SUMS ]]; then printf '%s\n' "$file"; fi
+          done | diff -u <(cut -c131- SHA512SUMS) -
+          sha512sum --check --strict SHA512SUMS
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
