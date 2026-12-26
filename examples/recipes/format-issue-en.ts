@@ -11,6 +11,8 @@ const EXPECTED: Readonly<Record<string, string>> = {
   boolean: 'true or false',
   array: 'a list',
   object: 'a group of fields',
+  map: 'a map',
+  set: 'a set',
 };
 
 // One function per code. An own-property lookup (Object.hasOwn) keeps a code such as `toString` or `__proto__`
@@ -41,6 +43,14 @@ const MESSAGES: Readonly<Record<string, (params: Params) => string>> = {
   'number.not_integer': () => 'This must be a whole number.',
   'schema.invalid_type': (params) => `This must be ${EXPECTED[String(params['expected'])] ?? 'something else'}.`,
   'schema.invalid_value': () => 'This value is not one of the choices.',
+  'schema.refinement': () => 'This value failed a check.',
+  'schema.no_match': () => 'No option accepts this value.',
+  'schema.conflict': () => 'These values cannot be combined or written without loss.',
+  'schema.too_deep': (params) => `This exceeds the nesting limit of ${String(params['maximum'])}.`,
+  'schema.too_complex': () => 'This input takes too much work to check.',
+  'schema.unreadable': () => 'This value cannot be read.',
+  'schema.unknown_version': () => 'This version is missing or unsupported.',
+  'schema.migration_failed': (params) => `This draft cannot be updated to version ${String(params['version'])}.`,
   'schema.missing': () => 'This is required.',
   'schema.unknown_key': () => 'This field is not expected.',
   'schema.too_short': (params) => `This is too short: at least ${String(params['minimum'])} characters.`,

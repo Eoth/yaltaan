@@ -224,6 +224,7 @@ A function changes only what its `@mutates` tags name, and most name nothing. A 
 @yaltaan/core       data primitives, one subpath per domain:
                    /result /issue /path /object /collection /string /number /equal /diff /async /cache /reactive
 @yaltaan/temporal   layer over Temporal (provided by the platform or by a polyfill the application installs)
+                   /schema
 @yaltaan/schema     schemas and codecs (Standard Schema, interface version 1)
 @yaltaan/rules      declarative relational rules, pure, usable without a form
 @yaltaan/form       form state on reactive nodes; kept by the trial on two frameworks (ADR 0102)
@@ -379,7 +380,6 @@ Each domain is described by its scope, its decisions, what it does not do, and i
 - Parsing of declared formats (`parsePlainDate('01/02/03', { format: 'dd/MM/yy', pivotYear: 1970 })` → `Result`). Without an explicit format, an ambiguous string produces the issue `temporal.ambiguous_format`, never a guess.
 - Boundary conversions `fromDate(date, { timeZone })` / `toDate(...)` that require an explicit time zone.
 - `startOf`/`endOf` (week with an explicit `firstDayOfWeek`, quarter…), business days with an injected holiday calendar (no data embedded).
-- `@yaltaan/schema` codecs for the Temporal types, in a separate subpath so as not to create a dependency from `temporal` to `schema`.
 
 **Decisions**
 
@@ -393,7 +393,7 @@ Each domain is described by its scope, its decisions, what it does not do, and i
 
 ### 7.9 `@yaltaan/schema` (schemas and codecs)
 
-**Scope**: primitives, `literal`, `enum`, `object`, `record`, `array`, `tuple`, `map`, `set`, `union`, discriminated union, `intersect`, `lazy` (recursive and mutually recursive), `optional`, `nullable`, `default`, refinements, transformations, bidirectional codecs, versioning and migrations, `partial`/`deepPartial`/`pick`/`omit`/`extend`.
+**Scope**: primitives, `literal`, `picklist`, `object`, `record`, `array`, `tuple`, `map`, `set`, `union`, `discriminatedUnion`, `intersect`, `lazy` (recursive and mutually recursive), `optional`, `nullable`, `withDefault`, refinements, transformations, bidirectional codecs, versioning and migrations, `partial`/`deepPartial`/`pick`/`omit`/`extend`.
 
 **Decisions**
 
@@ -401,16 +401,15 @@ Each domain is described by its scope, its decisions, what it does not do, and i
 - An interpreted implementation, without `new Function` (compatibility with a strict Content Security Policy).
 - Unknown keys: `'strip' | 'reject' | 'passthrough'`. Default `strip`: a field added on the server must not break deployed clients. `reject` is recommended for untrusted input. Decided in ADR 0008.
 - A missing key, `undefined` and `null` are three distinct states; `optional` accepts absence, and the `exactOptional` option refuses an explicit `undefined`. An object is a plain object, read by its own keys; a number is finite ([ADR 0032](docs/adr/0032-schema-package.md)).
-- A checkbox is `boolean()`, and a choice among a few texts or numbers `picklist(options)`, its issue `schema.invalid_value` with the options; a general `union` waits for T5.1 ([ADR 0039](docs/adr/0039-boolean-and-picklist.md)).
-- An issue carries no message; through `~standard`, its code stands for one until `withMessages(schema, format)` gives it the application's words ([ADR 0032](docs/adr/0032-schema-package.md)).
-- `codec(schema, encode)`: a transformation without `encode` is marked non-reversible at the type level (calling `encode` on it is a compile error).
-- `versioned({ 1: s1, 2: s2 }, migrations)`: chained migrations; an unknown version produces the issue `schema.unknown_version`.
-- Async refinements are separate: the synchronous `parse` refuses an async schema at the type level.
-- Security limits are finite by default. The first version has two, constants: 1,000,000 elements in an array whose schema gives no `maxLength`, and 1,000 issues, since memory follows the issues before it follows the elements: 2.9 MB of JSON once aborted a read ([ADR 0032](docs/adr/0032-schema-package.md)). It needs no limit of depth, since no schema is recursive yet, nor of keys, since they are read in linear time and a refused one counts among the issues. Depth 64 and 10,000 keys (hypotheses to calibrate by measurement) come with the schemas that need them, `lazy` and `record`, and the four become options of a read.
-- The evaluation order is documented: structure, then children, then the parent's refinements. An `abortEarly` mode is opt-in.
-- Validation never mutates its input. External context is passed explicitly, `parse(schema, input, { context })`, never through a global.
+- `boolean()` checks a checkbox and `picklist(options)` checks a choice of texts or numbers (ADR 0039). `union` keeps the first successful alternative. `intersect` checks all parts on the original input and merges compatible outputs. Only guaranteed parts contribute required fields to an intersection type. An exact optional field reused on its own still admits absence. An outer `withDefault` substitutes for absence and explicit `undefined` before validation (ADR 0090).
+- Check structure first, then children, then local `refine` and `transform` callbacks on success. Derive object fields before attaching whole-object checks. Declarations, extensions and selections keep exact types for a single shape with known literal names. Otherwise unguaranteed output fields are unknown and writing requires an explicit codec. `abortEarly` stops at the first committed issue (ADR 0092).
+- `parse` and `parseAsync` accept an explicit `context` and inclusive limits. Defaults are 64 path segments and independently 64 active lazy calls, 10,000 keys, 1,000,000 collection entries and 1,000 issues. The first excess issue adds `schema.too_many_issues` at the root. A shared work budget covers slots, merges, failed trials, tags and migrations. An array comparison or merge checks depth first and reserves the larger valid length in either order. Each pattern test costs an extra unit per full 64 UTF-16 code units. A record checks the name before reading the value and skips values under rejected names. Exhaustion gives `schema.too_complex` unless the same step exceeds a local width limit. Throwing input access gives `schema.unreadable` (ADRs 0091 and 0093).
+- `decode` aliases `parse`. `encode` checks the round trip. A transformation, recursive definition, intersection or versioned schema needs a whole inverse supplied by `codec` (ADR 0094).
+- `versioned` reads an own numeric `version` from 1 through N and checks every migration against the next schema. Unknown tags give `schema.unknown_version`. Failed migrations give `schema.migration_failed` with the destination version (ADR 0095).
+- `refineAsync` checks only the complete decoded output. `parseAsync` preserves issue order, accepts a signal, concurrency and a deadline, and runs serially with `abortEarly`. The synchronous `parse` refuses this schema at compile time and throws a `TypeError` on a missing or asynchronous schema at runtime (ADR 0096).
+- Validation leaves the input unchanged. Standard Schema uses the defaults and codes as messages. `withMessages` supplies application wording for a synchronous schema (ADR 0032).
 
-**Invariants**: determinism (the same input and the same context give the same result); `decode(encode(x))` equals `x` for a reversible codec; `parse` of an already valid value without transformation is idempotent.
+**Invariants**: determinism (the same input and the same context give the same result); `decode(encode(x))` equals `x` for a reversible codec; a value-preserving `parse` is idempotent on stable data. Filling defaults, stripping fields and converting values are transformations.
 
 ### 7.10 `@yaltaan/rules`: the differentiator
 

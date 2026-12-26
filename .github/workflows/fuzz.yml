@@ -9,6 +9,8 @@ name: Fuzz
 on:
   schedule:
     - cron: '7 2 * * 6'
+    # The full Saturday round already includes the schema readers.
+    - cron: '7 2 * * 0-5'
   workflow_dispatch:
     inputs:
       minutes:
@@ -46,4 +48,10 @@ jobs:
         env:
           # Not in the command itself, which a value would then be able to change.
           MINUTES: ${{ inputs.minutes || '45' }}
-        run: node scripts/fuzz.ts --minutes "$MINUTES"
+          SCHEDULE: ${{ github.event.schedule }}
+        run: |
+          if [[ "$SCHEDULE" == '7 2 * * 0-5' ]]; then
+            node scripts/fuzz.ts --minutes 10 schema/src
+          else
+            node scripts/fuzz.ts --minutes "$MINUTES"
+          fi

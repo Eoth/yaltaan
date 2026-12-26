@@ -12,7 +12,7 @@ Pour un seul nombre, `Number.isFinite(value)` peut suffire. Utilisez un schéma 
 
 Le paquet n'est pas encore publié : [l'essayer depuis le dépôt](README.md#lessayer-avant-la-première-version).
 
-Partez de `unknown` pour le corps d'une requête. `JSON.parse` vérifie la syntaxe JSON. Passez la valeur décodée à `parse` pour vérifier ses champs. Une conversion de type TypeScript seule ne vérifie rien à l'exécution.
+Partez de `unknown` pour le corps d'une requête. `JSON.parse` vérifie la syntaxe JSON. Passez la valeur décodée à `parse` pour vérifier ses champs. Une conversion de type TypeScript seule ne vérifie rien à l'exécution. Consultez la [référence du schéma](../../reference/schema.md) et les [codes d’issue](../../issue-codes/schema.md).
 
 ## Ce que vous écrivez
 
@@ -40,7 +40,42 @@ errors[1]?.code; // → 'schema.missing'
 errors.slice(2).map(issue => issue.code); // → ['schema.too_small', 'schema.not_integer']
 ```
 
-Testez `result.ok` avant de lire `result.value`. En cas d'échec, `result.error` contient les erreurs. La lecture en garde 1 000, ajoute `schema.too_many_issues` à la suivante et s'arrête. Elle laisse l'entrée intacte. Chaque objet ou tableau déclaré est neuf en sortie. Les exceptions des accesseurs et des proxys se propagent.
+Vérifiez `result.ok` avant de lire `result.value`. En cas d'échec, `result.error` contient les issues. `parse` ne modifie jamais son entrée. Si un accesseur ou un piège de proxy lève une exception, la lecture s'arrête avec `schema.unreadable` au chemin de l'accès. Les exceptions de vos rappels, dont la fabrique de `lazy`, se propagent. Un argument invalide à la construction du schéma provoque une `TypeError`. Passer un schéma absent ou asynchrone à `parse` ou à `encode` provoque aussi une `TypeError`.
+
+## Limites d'une lecture
+
+Utilisez des entiers sûrs positifs ou nuls pour les quatre limites. Si une limite est invalide, `parse` lève une `TypeError` et `parseAsync` rejette sa promesse avec cette erreur. Standard Schema utilise les valeurs par défaut.
+
+| Option | Défaut | Ce qui est admis |
+|---|---:|---|
+| `maxDepth` | 64 | Segments du chemin jusqu'à une feuille, fusions comprises, et séparément appels actifs de `lazy`. Une paire de `Map` utilise deux segments. Au plus 256. |
+| `maxKeys` | 10 000 | Champs déclarés et chaque liste de clés propres, symboles et clés non énumérables compris, comptés séparément. Un objet en mode `strip` vérifie uniquement ses champs déclarés. |
+| `maxElements` | 1 000 000 | Entrées par tableau, tuple, `Map` ou `Set`. Une paire de `Map` compte une fois. |
+| `maxIssues` | 1 000 | Issues avant un unique `schema.too_many_issues` à la racine en cas de dépassement. Zéro garde ce seul avis en cas d'échec. |
+
+Une remise de trop donne un seul `schema.too_large` avant la lecture des remises. Retirez la quatrième et les 60 % de la première apparaissent. La plus petite limite entre celle du champ et celle de la lecture s'applique.
+
+```ts
+import { array, number, parse } from '@yaltaan/schema';
+
+const discounts = array(number({ max: 50 }), { maxLength: 3 });
+
+parse(discounts, [60, 20, 10, 5]); // → { ok: false, error: [{ code: 'schema.too_large', path: [], params: { maximum: 3 } }] }
+parse(discounts, [60, 20, 10]); // → { ok: false, error: [{ code: 'schema.too_large', path: [0], params: { maximum: 50 } }] }
+parse(discounts, [10, 20], { maxElements: 1 }); // → { ok: false, error: [{ code: 'schema.too_large', path: [], params: { maximum: 1 } }] }
+```
+
+Bornez la longueur des noms d'un `record` et la taille des listes d'options, y compris celle de chaque libellé. JSON répète les noms dans les chemins et les options dans les paramètres des issues. Ne renvoyez jamais `result.error` tel quel au client. Cette réponse contient au plus dix codes fixes, sans chemin ni paramètre.
+
+```ts
+import { array, number, parse, record, string, type ParseOptions } from '@yaltaan/schema';
+
+const prices = record(string({ maxLength: 50 }), array(number()));
+const limits: ParseOptions = { maxIssues: 10 };
+const result = parse(prices, { EUR: ['?', '?'] }, limits);
+const response = result.ok ? [] : result.error.slice(0, 10).map(({ code }) => code);
+response; // → ['schema.invalid_type', 'schema.invalid_type']
+```
 
 ## Les bornes
 
@@ -111,7 +146,7 @@ Ce sont trois états, et un champ dit lesquels il accepte :
 | `optional(nullable(string()))` | valide | valide | valide |
 | `nullable(optional(string()))` | `schema.missing` | valide | valide |
 
-La sortie garde l'état : une clé absente reste absente, et un `undefined` explicite reste là. Les types disent la même chose sous `exactOptionalPropertyTypes`.
+Pour ces combinaisons, la sortie garde l'état : une clé absente reste absente, et un `undefined` explicite reste là. Les types disent la même chose sous `exactOptionalPropertyTypes`. Le type d'un schéma facultatif isolé inclut `undefined` pour que l'élargissement de son type ne masque pas une absence possible. Dans un objet, un champ déclaré avec `exactOptional: true` conserve le type du schéma interne quand il est présent.
 
 ```ts
 import { object, optional, parse, string, type OptionalOptions, type OptionalSchema } from '@yaltaan/schema';
@@ -198,9 +233,216 @@ const issue = cash.ok ? undefined : cash.error[0];
 issue; // → { code: 'schema.invalid_value', path: ['by'], params: { expected: ['card', 'transfer'] } }
 ```
 
+## Lire un ancien brouillon
+
+Avec `versioned`, lisez n'importe quelle version enregistrée et obtenez la sortie de la dernière. Numérotez les schémas à partir de 1 sans sauter de numéro. Déclarez dans chacun le littéral `version` correspondant. Sous chaque numéro sauf le dernier, donnez une fonction pure et synchrone qui prend la sortie de ce schéma et produit l'entrée du suivant. TypeScript vérifie les étapes sur les tables littérales et les interfaces à clés numériques obligatoires. Si une condition détermine la table, les deux branches doivent déclarer les mêmes versions et chaque migration doit convenir aux deux. TypeScript ne peut vérifier que les clés visibles dans le type déduit. À la construction, `versioned` vérifie les clés propres des deux tables et lève une `TypeError` si une clé manque ou est en trop.
+
+```ts
+import { codec, encode, literal, object, parse, string, versioned, withDefault } from '@yaltaan/schema';
+
+const old = object({ version: literal(1), name: withDefault(string(), 'Ada') });
+const current = object({ version: literal(2), title: string({ minLength: 1 }) });
+const draft = versioned({ 1: old, 2: current }, { 1: ({ name }) => ({ version: 2, title: name.trim() }) });
+
+parse(draft, { version: 1, name: ' Ada ' }); // → { ok: true, value: { version: 2, title: 'Ada' } }
+parse(draft, { version: 1, name: ' ' }); // → { ok: false, error: [{ code: 'schema.migration_failed', path: [], params: { version: 2 } }] }
+parse(draft, { version: '1' }); // → { ok: false, error: [{ code: 'schema.unknown_version', path: ['version'] }] }
+parse(draft, { version: 1 }); // → { ok: true, value: { version: 2, title: 'Ada' } }
+const saved = codec(draft, (value) => value);
+encode(saved, { version: 2, title: 'Ada' }); // → { ok: true, value: { version: 2, title: 'Ada' } }
+```
+
+L'objet simple doit porter sa propre clé numérique `version`. Si elle manque, si sa valeur n'est pas un entier ou si le numéro sort de la plage déclarée, le champ reçoit `schema.unknown_version`. Le premier schéma signale ses propres erreurs. Après chaque migration, le lecteur vérifie le numéro et le schéma suivants avant de poursuivre. Une migration qui lève une exception ou produit une valeur invalide arrête la chaîne avec `schema.migration_failed` sur le brouillon et le numéro visé dans `params.version`. Chaque lecture du numéro et chaque tentative de migration coûtent une unité du budget de travail commun. Les limites et le contexte restent les mêmes à toutes les étapes. Si la migration épuise le budget, le brouillon reçoit `schema.too_complex`. Si la même étape dépasse aussi une limite de largeur, `schema.too_large` prime. Un accès qui lève une exception donne `schema.unreadable` au chemin de l'accès ou, pour une donnée produite par une migration, sur le brouillon. Les exceptions des rappels des schémas se propagent. Un brouillon à jour passe directement par le dernier schéma.
+
+Une migration peut perdre de l'information. Donnez avec `codec` l'inverse du schéma versionné entier. Ici la sortie courante est déjà une entrée valide de la dernière version. L'écriture le vérifie par une nouvelle lecture.
+
+## Vérifier ou convertir une sortie
+
+`transform` change le type de sortie et conserve le type d'entrée initial. Chaque rappel reçoit la sortie précédente. Un prédicat faux donne `schema.refinement` au chemin du nœud. Utilisez ici `refine` pour un prédicat synchrone sur une valeur décodée et [`@yaltaan/rules`](rules.md) pour les relations entre chemins déclarés sur tout schéma Standard Schema. Chaque essai d'une union peut répéter un rappel de `refine` ou de `transform` sur la même entrée. Borner le travail de chaque rappel reste à votre charge.
+
+```ts
+import { object, parse, refine, string, transform, type InferInput, type InferOutput } from '@yaltaan/schema';
+import type { Leaf, Through } from '@yaltaan/schema';
+
+const trimmed: Leaf<string, string> = transform(string(), (text) => text.trim());
+const name = refine(trimmed, (text) => text.length > 0) satisfies Through<typeof trimmed>;
+const order = object({ name, units: transform(string({ minLength: 1 }), (text) => text.length) });
+
+const input: InferInput<typeof order> = { name: ' Ada ', units: 'aaa' };
+const output: InferOutput<typeof order> = { name: 'Ada', units: 3 };
+
+parse(order, input); // → { ok: true, value: output }
+parse(order, { name: ' ', units: '' }, { abortEarly: true }); // → { ok: false, error: [{ code: 'schema.refinement', path: ['name'] }] }
+```
+
+La lecture vérifie d'abord la structure (nature de la valeur, taille maximale, longueur du tuple ou discriminant), puis parcourt les enfants en profondeur dans l'ordre de déclaration, des indices ou d'insertion, les clés avant les valeurs. Un tableau signale son minimum après les éléments et un objet ses clés inconnues après les champs déclarés. Les rappels d'un nœud ne s'exécutent qu'après sa réussite complète, de l'intérieur vers l'extérieur. L'échec d'un enfant laisse les autres enfants poursuivre la lecture et bloque les rappels du parent.
+
+`abortEarly` arrête la lecture à la première issue signalée dans cet ordre. Dans chaque essai d’une union, les issues sont provisoires. Seuls le plafond d’issues et les autres limites de lecture s’y appliquent. Abaisser le plafond peut raccourcir un essai infructueux et laisser plus de travail au suivant. Standard Schema utilise les valeurs par défaut.
+
+Écrivez des rappels purs et synchrones dont le travail est borné. Les exceptions remontent. Une conversion peut renvoyer une valeur partagée et sa sortie peut être invalide en entrée. Placez `optional` ou `withDefault` à l'extérieur pour traiter une clé absente.
+
+## Écrire une valeur décodée
+
+Un formulaire modifie des nombres que son fichier stocke en texte. Donnez un inverse à la conversion avec `codec(schema, encode)`. Ici le fichier accepte les écritures numériques de JavaScript dans la limite de longueur. Le résultat doit être un entier sûr et l'inverse écrit sa forme décimale usuelle. `decode` est la même fonction que `parse`.
+
+```ts
+import { array, codec, decode, encode, object, optional, refine, string, transform, withDefault } from '@yaltaan/schema';
+import type { Codec } from '@yaltaan/schema';
+
+const quantity: Codec<string, number> = codec(
+  refine(transform(string({ minLength: 1, maxLength: 17 }), Number), Number.isSafeInteger),
+  String,
+);
+const order = object({ units: withDefault(quantity, '1'), batches: optional(array(quantity)) });
+
+decode(order, { batches: ['02'] }); // → { ok: true, value: { units: 1, batches: [2] } }
+encode(order, { units: 1, batches: [2] }); // → { ok: true, value: { units: '1', batches: ['2'] } }
+encode(quantity, Number.MIN_SAFE_INTEGER); // → { ok: true, value: '-9007199254740991' }
+encode(quantity, '2'); // → { ok: false, error: [{ code: 'schema.conflict', path: [] }] }
+```
+
+Une écriture réussie donne une entrée qui se décode en une valeur [égale selon le cœur](equal.md). La limite de 17 inclut le signe du plus petit entier sûr. Le zéro initial disparaît et la valeur par défaut devient explicite. Un champ facultatif absent reste absent. La chaîne `'2'` échoue en sortie car la lecture de son écriture donne le nombre `2`. Placez `optional` et `withDefault` autour du codec.
+
+TypeScript refuse `encode` sur un `transform` sans inverse, même dans une liste, un champ ou une alternative. Gardez le type déduit ou annotez le schéma avec `Codec<Input, Output>`. Pour un schéma élargi à `Schema`, une définition récursive avec `lazy` ou une intersection, donnez un inverse au schéma entier. Un codec garde le lecteur Standard Schema d'origine. Vous pouvez exporter le schéma et laisser TypeScript émettre sa déclaration.
+
+Employez des fonctions pures, synchrones et de coût borné. Votre inverse peut recevoir une valeur hors de son type déclaré. Si une conversion ou un accès à une propriété lève une exception à l'écriture, vous obtenez `schema.unreadable`. Une valeur modifiée donne `schema.conflict`. Une union essaie les inverses dans l'ordre et vérifie chaque candidat avec l'union entière. Si aucun ne convient, elle donne `schema.no_match`. Donnez un inverse à l'ensemble si l'écriture d'un champ dépend d'un autre.
+
+Le parcours inverse, la lecture finale et la comparaison disposent chacun du budget de lecture par défaut. Les essais de l'union et leurs vérifications entament le budget du parcours inverse. Employez des données stables, des objets simples, des tableaux denses, des dates, des valeurs Temporal et des collections natives `Map` et `Set`. Les clés de la première et les membres de la seconde doivent garder leur identité. Gardez le prototype natif des tableaux et des collections, sans redéfinir la taille, les méthodes de recherche ni l'itérateur des collections. Une paire de `Map` occupe deux segments du chemin. Avant de comparer ou de fusionner deux tableaux distincts, le lecteur vérifie la profondeur puis débite la plus grande longueur valide, même si les longueurs diffèrent ou que l’une est invalide. Une valeur partagée passe immédiatement. Deux objets distincts d'un type non pris en charge échouent à la comparaison.
+
+## Vérifier une valeur avec des données externes
+
+`parse` et `parseAsync` lisent uniquement les propriétés propres de l'objet d'options. Donnez à chaque lecture son propre `context`. Un prédicat synchrone le reçoit directement en deuxième argument. Un prédicat asynchrone reçoit `{ context, signal }`. Le contexte est de type `unknown` et vaut `undefined` par défaut. Vérifiez son type avant de vous en servir et gardez-le stable pendant la lecture.
+
+```ts
+import { object, parse, parseAsync, refine, refineAsync, string } from '@yaltaan/schema';
+import type { AsyncSchema, ParseAsyncOptions } from '@yaltaan/schema';
+
+const name = refine(string(), (value, context) => value !== context);
+parse(name, 'admin', { context: 'admin' }); // → { ok: false, error: [{ code: 'schema.refinement', path: [] }] }
+
+type Account = { name: string; alias: string };
+const account: AsyncSchema<Account> = refineAsync(object({ name: string(), alias: string() }), [
+  { path: ['name'], test: async ({ name }, { context }) => name !== context },
+  { path: ['alias'], test: async ({ alias }, { context }) => alias !== context },
+]);
+
+const input = { name: 'Ada', alias: 'admin' };
+const options: ParseAsyncOptions = { context: 'admin', concurrency: 2 };
+const result = await parseAsync(account, input, options);
+result; // → { ok: false, error: [{ code: 'schema.refinement', path: ['alias'] }] }
+```
+
+Construisez d'abord le schéma synchrone. Ajoutez `refineAsync` en dernier et utilisez `parseAsync`. TypeScript refuse ce schéma dans `parse` et dans les conteneurs synchrones. Une lecture locale en échec ne lance aucune requête. Chaque contrôle reçoit toute la sortie décodée. Un prédicat seul signale un refus à la racine. Une liste de 1 à 1 000 contrôles peut donner un chemin à chaque refus. Ce chemin sert uniquement à situer l'issue.
+
+Au plus `concurrency` contrôles restent en attente, un par défaut. Les issues suivent l'ordre de déclaration même si les réponses arrivent dans le désordre. Avec `abortEarly: true`, les contrôles se suivent un par un et la première issue arrête la lecture. Renvoyez `false` pour une donnée invalide. Dès qu'une exception ou un rejet est connu, aucun nouveau contrôle ne démarre. La lecture rejette avec le même motif quand vient le tour de ce contrôle. Un contrôle précédent peut retarder le rejet.
+
+La validation locale comprend les migrations et les valeurs par défaut. Les refus distants comptent pour `maxIssues` dans l'ordre de déclaration. Le premier dépassement ajoute une seule issue `schema.too_many_issues` à la racine et annule les contrôles en cours. Avec `maxIssues: 0`, le lecteur exécute les contrôles un par un et s'arrête au premier refus.
+
+Passez un `AbortSignal` à `parseAsync` dans `signal` et transmettez le signal de chaque contrôle à l'opération, par exemple `fetch(url, { signal })`. Un événement `abort` synthétique ne peut pas annuler la lecture. Un appel à `abort()` juste après `parseAsync` prime même sur un échec local. L'abandon rejette avec le motif de l'appelant, prévient les contrôles inachevés et n'en lance plus. L'option `timeout` en millisecondes couvre toute la lecture et rejette avec une `TimeoutError`. Les tests peuvent fournir une [horloge](async.md). Une opération qui ignore son signal peut continuer.
+
+Standard Schema utilise les options par défaut et renvoie une promesse avec les codes pour messages. Utilisez `parseAsync` pour transmettre un contexte, un signal ou un délai.
+
+## Dériver un formulaire d'un objet
+
+`pick` et `omit` sélectionnent les champs du schéma, tandis que [`@yaltaan/core/object`](object.md) sélectionne des valeurs. Importez-les sous les noms `pick as pickSchema` et `omit as omitSchema` pour employer les deux ensemble. Ne sélectionnez que des noms déclarés. `extend` ajoute des champs et remplace les champs existants comme le fait la décomposition d'objet. Chaque opération garde la politique des clés inconnues. Sous `passthrough`, un champ retiré peut donc encore passer sans vérification.
+
+Déclarez les champs avec des clés propres, énumérables et textuelles. JavaScript écrit les clés numériques en texte. Remplacer `1` par `'1'` change donc le même champ. Un symbole ou un champ non énumérable provoque une `TypeError` à la construction. TypeScript refuse les symboles connus.
+
+TypeScript conserve les types exacts des champs quand il voit une seule déclaration dont les noms sont des littéraux obligatoires. La même règle vaut des deux côtés de `extend` et pour chaque nom du tuple fixe de `pick` ou `omit`. Une union, une liste variable ou une signature d’index comme `string` ou `x${string}` rend l’opération incertaine. Le type d’entrée sûr est alors `never`. Vous pouvez toujours lire une donnée inconnue. Vérifiez chaque champ de sortie non garanti comme une valeur de type `unknown`, même sous `passthrough`. Pour écrire, enveloppez le schéma entier dans `codec`. Chaque écriture vérifie l’entrée proposée.
+
+Quand `b` ajoute des champs à `a`, TypeScript peut réduire `flag ? b : a` à la forme la plus petite avant l’appel, donc écrivez `object<typeof a | typeof b>(flag ? b : a)` pour garder les deux branches visibles.
+
+```ts
+import { codec, encode, object, string } from '@yaltaan/schema';
+
+function named(key: string) {
+  return codec(object({ [key]: string() }), value => value);
+}
+
+encode(named('city'), { city: 'Oslo' }); // → { ok: true, value: { city: 'Oslo' } }
+encode(named('city'), { city: 3 }).ok; // → false
+```
+
+```ts
+import { deepPartial, extend, number, object, omit, parse, partial, pick, string } from '@yaltaan/schema';
+
+const user = object({ id: number(), address: object({ city: string(), zip: string() }) });
+const edit = omit(user, ['id']);
+const lookup = extend(pick(user, ['id']), { region: string() });
+
+parse(lookup, { id: 1, region: 'EU' }); // → { ok: true, value: { id: 1, region: 'EU' } }
+parse(partial(edit), {}); // → { ok: true, value: {} }
+parse(partial(edit), { address: {} }); // → { ok: false, error: [{ code: 'schema.missing', path: ['address', 'city'] }, { code: 'schema.missing', path: ['address', 'zip'] }] }
+parse(deepPartial(edit), { address: { city: 'Lyon' } }); // → { ok: true, value: { address: { city: 'Lyon' } } }
+```
+
+`partial` rend facultatifs les champs directs. Les champs déjà facultatifs conservent leur réglage `exactOptional`. Les autres acceptent désormais un `undefined` explicite et ignorent les valeurs par défaut. `deepPartial` répète l'opération sur les objets imbriqués, y compris dans `optional`, `nullable`, les tableaux, les tuples, les valeurs de `record` et de `map`, et les ensembles. Les tailles des collections et les schémas de clés restent intacts. Les autres nœuds, dont les valeurs par défaut, les rappels, les unions, les intersections et les schémas paresseux, conservent leurs exigences. Dérivez les champs avant d'envelopper l'objet dans un contrôle ou une conversion.
+
+Laissez TypeScript déduire le schéma enfant. Le déclarer comme `Schema<{ x: string }>` masque sa structure. Comme `deepPartial` peut alors accepter `{}` pour cet enfant, sa sortie est de type `unknown` jusqu'à ce que vous la précisiez.
+
+## Valeurs par défaut et alternatives
+
+Placé à l'extérieur du schéma d'un champ, `withDefault` remplit la clé absente. Il remplace aussi un `undefined` explicite, même à la racine. Le schéma intérieur vérifie la valeur de remplacement. Une valeur par défaut invalide produit donc une issue à cet endroit. La clé de sortie est obligatoire. Pour accepter `null`, placez `nullable` à l'intérieur de `withDefault`.
+
+```ts
+import { intersect, number, object, parse, string, union, withDefault } from '@yaltaan/schema';
+
+const item = intersect([
+  object({ sku: union([string(), number()]) }),
+  object({ quantity: withDefault(number({ min: 1 }), 1) }),
+]);
+
+parse(item, { sku: 42 }); // → { ok: true, value: { sku: 42, quantity: 1 } }
+parse(item, { sku: false }); // → { ok: false, error: [{ code: 'schema.no_match', path: ['sku'] }] }
+```
+
+`union` essaie les options dans l'ordre sur la valeur initiale et garde le premier succès. Si toutes échouent, vous recevez une seule issue `schema.no_match` au chemin de l'union. `intersect` lit chaque option sur la même entrée et garde leurs issues dans l'ordre. Si toutes passent, il combine les objets simples par clé et les tableaux de même longueur par position. Les valeurs identiques s'accordent. Toute autre superposition, y compris deux `Map` ou deux `Set` distincts, donne `schema.conflict` au premier désaccord. Chaque liste exige au moins un schéma. Chaque option peut relire un accesseur. Retirer des clés ou remplir une valeur par défaut peut changer l'option retenue à la lecture suivante.
+
+Pour fusionner deux conteneurs distincts, il faut des champs représentables ou des tableaux denses sans propriété supplémentaire. Un symbole, un champ d'objet non énumérable ou une propriété nommée d'un tableau donne `schema.conflict`. Seuls les champs obligatoires contraignent le type de l'objet combiné. Sous `reject`, deux objets dont les champs obligatoires diffèrent rejettent les clés de l'autre. Utilisez `extend` pour vérifier tous les champs ensemble. Un `record` ne garantit aucune clé en particulier, donc sa signature d'index disparaît du type fusionné. Quand on étale une liste de taille variable, seules les positions connues à la compilation contraignent le résultat. Les `Map`, `Set`, dates et fonctions conservent leurs méthodes ou signatures d'appel.
+
+Une lecture qui conserve la valeur de données stables est idempotente. Une valeur par défaut est une transformation. Par exemple, sur `{}`, un champ texte facultatif accepte l'absence et une autre branche fournit le nombre 2. L'intersection réussit avec ce nombre. Le relire échoue au contrôle du texte.
+
+## Collections
+
+`record` vérifie les clés propres, énumérables et textuelles d'un objet simple et leurs valeurs, au même chemin. Une clé littérale restreint les noms sans les exiger. Chacune des clés `__proto__`, `constructor` et `prototype` donne `schema.unknown_key` sans lecture de sa valeur. Par défaut, au-delà de 10 000 noms, la lecture échoue avant de lire les valeurs. Un `tuple` vérifie d'abord sa longueur exacte, même avec des éléments facultatifs. La lecture saute aussi la valeur si le schéma de clé refuse le nom, si la conversion produit un nom interdit ou si ce nom existe déjà en sortie.
+
+```ts
+import { map, number, parse, record, set, string, tuple } from '@yaltaan/schema';
+
+const locations = record(string(), tuple([number(), number()]));
+const tags = map(string(), set(string()));
+
+parse(locations, { home: [2, 3] }); // → { ok: true, value: { home: [2, 3] } }
+parse(tags, new Map([['home', new Set([1])]])); // → { ok: false, error: [{ code: 'schema.invalid_type', path: [0, 1, 0], params: { expected: 'string' } }] }
+```
+
+`map` et `set` lisent les entrées natives dans l'ordre d'insertion, jusqu'à un million par collection par défaut. Le chemin compte à partir de zéro et ajoute 0 pour une clé de `Map` ou 1 pour sa valeur. Ici, l'erreur désigne le premier élément de la première valeur de la `Map`. Un nom converti par `record` doit aussi éviter les trois noms interdits. Si deux entrées de `record`, de `map` ou de `set` se confondent après conversion ou application des valeurs par défaut, la seconde donne `schema.conflict`. Une clé valide de dictionnaire ou de `Map` compte même si sa valeur échoue.
+
+## Récursion
+
+Donnez un type au schéma récursif et renvoyez sa définition depuis `lazy`. Deux schémas peuvent ainsi se désigner mutuellement. La fabrique ne reçoit aucune donnée et son premier résultat valide est réutilisé.
+
+```ts
+import { array, lazy, object, parse, string, type Schema } from '@yaltaan/schema';
+
+interface Folder {
+  name: string;
+  children: Folder[];
+}
+
+const folder: Schema<Folder> = lazy(() => object({ name: string(), children: array(folder) }));
+const root = { name: 'work', children: [{ name: 'inbox', children: [] }] };
+
+parse(folder, root); // → { ok: true, value: root }
+```
+
+Dépasser une des deux limites de profondeur donne `schema.too_deep`, même si la récursion ne change pas de chemin. Dans une union, l'échec de profondeur reste local à un essai. Si tous les essais échouent, l'union donne `schema.no_match`. Une largeur excessive donne `schema.too_large`. La lecture entière dispose aussi d'un budget égal au plus grand nombre entre un million, `maxKeys` et `maxElements`. Les champs, discriminants, clés énumérées, entrées de collection, appels de `lazy`, options et fusions y comptent, essais infructueux compris. Son épuisement arrête toute la lecture avec une seule issue `schema.too_complex` au chemin atteint, même dans une union. Même un tableau refusé coûte la longueur annoncée. Si une étape dépasse à la fois une borne locale et le budget restant, l’issue indique la borne locale. Avant chaque essai d'un motif, la lecture débite une unité supplémentaire par bloc complet de 64 unités de code UTF-16, même sur un texte déjà testé.
+
+Limitez aussi les octets reçus. JavaScript peut énumérer tous les noms avant de connaître leur nombre et ne peut pas interrompre un accesseur ou un piège de proxy. Les fabriques et rappels doivent terminer. Évitez les empilements profonds de schémas.
+
 ## Dans un moteur de formulaire
 
-Chaque schéma implémente Standard Schema version 1 : passez-le tel quel à `validateStandardSchema` d'Angular Signal Forms, ou aux validateurs de TanStack Form. La librairie n'écrit aucun message : un moteur lit le code comme message tant que vous ne lui donnez pas de mots, avec votre [formateur](issue.md), sur le seul schéma qu'il lit.
+Chaque schéma implémente Standard Schema version 1. Le moteur lit le code comme message. Pour un schéma synchrone, utilisez `withMessages` pour donner un [formateur](issue.md) au seul schéma que vous passez à Angular Signal Forms ou à TanStack Form.
 
 ```ts
 import { number, object, withMessages } from '@yaltaan/schema';
@@ -262,7 +504,3 @@ const sample: StandardTypes<string> = { input: 'Tea', output: 'Tea' };
 await read(title, sample.input); // → sample.output
 await read(title, ''); // → ['schema.too_short']
 ```
-
-## Limites
-
-Un schéma de ce paquet ne convertit pas les valeurs, ne retire pas les espaces et ne lance aucun contrôle asynchrone. Pour relier des champs, utilisez les [règles](rules.md). Consultez la [référence](../../reference/schema.md) et les [codes d'erreur](../../issue-codes/schema.md).

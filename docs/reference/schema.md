@@ -8,12 +8,64 @@ Written by `node scripts/check-contract-tags.ts --update` from the contract tags
 
 A type.
 
-The bounds of the number of elements of an array. `maxLength` is 1,000,000 unless given; it may be larger.
+Bounds on the number of elements of an array. The read limit applies independently.
 
 ```ts
 export interface ArrayOptions {
     readonly minLength?: number;
     readonly maxLength?: number;
+}
+```
+
+| Contract | Value |
+|---|---|
+| `@since` | 0.2 |
+| `@experimental` | yes |
+
+### `AsyncSchema`
+
+A type.
+
+A completed schema with independent asynchronous checks. Read it with `parseAsync` or Standard Schema.
+
+```ts
+export interface AsyncSchema<I = unknown, O = I> extends StandardSchema<I, O> {
+    readonly '~standard': AsyncProps<I, O>;
+    readonly '~base': Schema<I, O>;
+    readonly '~checks': readonly Required<Check<O>>[];
+}
+```
+
+| Contract | Value |
+|---|---|
+| `@since` | 0.2 |
+| `@experimental` | yes |
+
+#### `AsyncSchema.~standard.validate`
+
+A member.
+
+Reads the whole value with default options and uses issue codes as messages.
+
+```ts
+readonly validate: (input: unknown, options?: StandardOptions) => Promise<StandardResult<O>>;
+```
+
+| Contract | Value |
+|---|---|
+| `@pure` | yes |
+| `@sharing` | structural |
+| `@complexity` | O(n) (n = checks), plus the local read, predicates and conversion of issue paths |
+| `@throws` | what the read or a check throws or rejects with, as a rejection |
+
+### `Codec`
+
+A type.
+
+A schema with an inverse, either supplied by the caller or inherited from all its children.
+
+```ts
+export interface Codec<Input = unknown, Output = Input> extends Schema<Input, Output>, Reversible {
 }
 ```
 
@@ -67,6 +119,23 @@ export type InferOutput<S extends StandardSchema> = NonNullable<S['~standard']['
 | `@since` | 0.2 |
 | `@experimental` | yes |
 
+### `Leaf`
+
+A type.
+
+A schema whose output stays whole under a deep patch.
+
+```ts
+export interface Leaf<I, O> extends Schema<I, O> {
+    readonly [leaf]: true;
+}
+```
+
+| Contract | Value |
+|---|---|
+| `@since` | 0.2 |
+| `@experimental` | yes |
+
 ### `LiteralSchema`
 
 A type.
@@ -74,7 +143,7 @@ A type.
 A schema that holds its literal, which an option of a `discriminatedUnion` reads.
 
 ```ts
-export interface LiteralSchema<T extends SchemaLiteral> extends Schema<T> {
+export interface LiteralSchema<T extends SchemaLiteral> extends Codec<T> {
     readonly literal: T;
 }
 ```
@@ -110,11 +179,7 @@ A type.
 The type of a value an object schema takes.
 
 ```ts
-export type ObjectInput<E extends Entries> = Flatten<{
-    -readonly [K in Exclude<keyof E, OptionalKeys<E>>]: InferInput<E[K]>;
-} & {
-    -readonly [K in OptionalKeys<E>]?: InferInput<E[K]>;
-}>;
+export type ObjectInput<E extends Entries> = Certain<E> extends true ? Fields<E, 'input', OptionalKeys<E>['input']> : never;
 ```
 
 | Contract | Value |
@@ -147,11 +212,7 @@ A type.
 The type of the value an object schema gives.
 
 ```ts
-export type ObjectOutput<E extends Entries> = Flatten<{
-    -readonly [K in Exclude<keyof E, OptionalKeys<E>>]: InferOutput<E[K]>;
-} & {
-    -readonly [K in OptionalKeys<E>]?: InferOutput<E[K]>;
-}>;
+export type ObjectOutput<E extends Entries> = Certain<E> extends true ? Fields<E, 'output', OptionalKeys<E>['output']> : Guaranteed<E> & Record<string, unknown>;
 ```
 
 | Contract | Value |
@@ -168,8 +229,9 @@ A schema of objects, which holds its fields.
 ```ts
 export interface ObjectSchema<E extends Entries, U extends UnknownKeys = 'strip'> extends Schema<ObjectInput<E>, U extends 'passthrough' ? ObjectOutput<E> & {
     readonly [key: string]: unknown;
-} : ObjectOutput<E>> {
+} : ObjectOutput<E>>, Through<Certain<E> extends true ? E[keyof E] : Schema> {
     readonly entries: E;
+    readonly unknownKeys: U;
 }
 ```
 
@@ -213,6 +275,54 @@ export interface OptionalSchema<Input, Output = Input> extends Schema<Input, Out
 | `@since` | 0.2 |
 | `@experimental` | yes |
 
+### `ParseAsyncOptions`
+
+A type.
+
+Options for one asynchronous read. Only own properties count. The signal and deadline cover all checks together.
+
+```ts
+export interface ParseAsyncOptions extends ParseOptions, DelayOptions {
+    /** A positive safe integer. One by default, with `abortEarly` or with a zero issue limit. */
+    readonly concurrency?: number;
+    /** Milliseconds from the start of the read. No deadline by default. */
+    readonly timeout?: number;
+}
+```
+
+| Contract | Value |
+|---|---|
+| `@since` | 0.2 |
+| `@experimental` | yes |
+
+### `ParseOptions`
+
+A type.
+
+Options for one synchronous read. Only own properties count.
+
+```ts
+export interface ParseOptions {
+    /** Shared by reference with the refinements of this read only. */
+    readonly context?: unknown;
+    /** Stop at the first reported issue. A union still completes each provisional trial. */
+    readonly abortEarly?: boolean;
+    /** Path segments to a leaf and active lazy calls, separately. Default 64, at most 256. */
+    readonly maxDepth?: number;
+    /** Declared fields or own keys per enumeration. Default 10,000. */
+    readonly maxKeys?: number;
+    /** Entries per array, tuple, map or set. Default 1,000,000. */
+    readonly maxElements?: number;
+    /** Issues before one final notice at the root. Default 1,000. */
+    readonly maxIssues?: number;
+}
+```
+
+| Contract | Value |
+|---|---|
+| `@since` | 0.2 |
+| `@experimental` | yes |
+
 ### `Schema`
 
 A type.
@@ -227,9 +337,8 @@ export interface Schema<Input = unknown, Output = Input> extends StandardSchema<
      * `parse`.
      * @mutates reading
      * @sharing structural
-     * @complexity O(n) (n = size of the part of `input` the schema reads), plus the copy of a path for each issue, 1,000
-     *   at most
-     * @throws what a getter or a Proxy trap of the input throws, unchanged
+     * @complexity O(n) (n = slots visited), plus callback costs and the copy of a path for each issue
+     * @throws what a getter, Proxy trap or callback throws, unchanged
      */
     readonly '~run': (input: unknown, reading: Reading) => Output;
 }
@@ -254,8 +363,8 @@ readonly '~run': (input: unknown, reading: Reading) => Output;
 |---|---|
 | `@mutates` | reading |
 | `@sharing` | structural |
-| `@complexity` | O(n) (n = size of the part of `input` the schema reads), plus the copy of a path for each issue, 1,000 at most |
-| `@throws` | what a getter or a Proxy trap of the input throws, unchanged |
+| `@complexity` | O(n) (n = slots visited), plus callback costs and the copy of a path for each issue |
+| `@throws` | what a getter, Proxy trap or callback throws, unchanged |
 
 #### `Schema.~standard.validate`
 
@@ -271,21 +380,51 @@ readonly validate: (value: unknown, options?: StandardOptions | undefined) => St
 |---|---|
 | `@pure` | yes |
 | `@sharing` | structural |
-| `@complexity` | O(n + i × d) (n = size of the part of `value` the schema reads, i = issues, 1,000 at most, d = segments of their paths) |
-| `@throws` | what a getter or a Proxy trap of the value throws, unchanged |
+| `@complexity` | O(n + i × d) (n = slots visited across all trials and merges, i = all issues including failed trials, d = segments of their paths), plus callback costs |
+| `@throws` | what a callback throws, unchanged |
 
 ### `SchemaIssue`
 
 A type.
 
-An expected failure of a read: - `schema.invalid_type`: the value is not a `string`, a finite `number`, a `boolean`, an `array` or a plain `object`; - `schema.invalid_value`: the value is none of the literals or options of `expected`; - `schema.missing`: the object has no own key here, and its schema is not `optional`; - `schema.unknown_key`: the object has a key its schema does not declare, under `unknownKeys: 'reject'`; - `schema.too_short`, `schema.too_long`: the text has `length` code units, outside `minimum` or `maximum`; - `schema.too_small`, `schema.too_large`: the number or the number of elements is outside `minimum` or `maximum`; - `schema.not_integer`: the number has a fraction; - `schema.invalid_format`: the text does not match `pattern`, the source of the regular expression; - `schema.too_many_issues`: the read stopped at `maximum` issues, the last in the list, at the root.
+An expected failure of a read: - `schema.invalid_type`: the value is outside the expected type of primitive or container; - `schema.unknown_version`: no own numeric version selects a schema; - `schema.migration_failed`: migration to `version` threw or gave invalid input; - `schema.refinement`: a predicate refused the output at this path; - `schema.no_match`: no option of a union accepted the input; - `schema.conflict`: intersected outputs disagree, or a record, map or set would lose an entry; - `schema.too_deep`: the container depth or active lazy calls exceed `maxDepth`; - `schema.too_complex`: the read exhausted its shared work budget at this path; - `schema.unreadable`: input access threw or an array reported an invalid length; - `schema.invalid_value`: the value is none of the literals or options of `expected`; - `schema.missing`: the object has no own key here, and its schema requires the key; - `schema.unknown_key`: the object has a key its schema rejects; - `schema.too_short`, `schema.too_long`: the text has `length` code units, outside `minimum` or `maximum`; - `schema.too_small`, `schema.too_large`: a number or size is outside `minimum` or `maximum`; - `schema.not_integer`: the number has a fraction; - `schema.invalid_format`: the text does not match `pattern`, the source of the regular expression; - `schema.too_many_issues`: the read stopped at `maximum` issues, the last in the list, at the root.
 
 ```ts
 export type SchemaIssue = {
+    readonly code: 'schema.unknown_version';
+    readonly path: SchemaPath;
+} | {
+    readonly code: 'schema.migration_failed';
+    readonly path: SchemaPath;
+    readonly params: {
+        readonly version: number;
+    };
+} | {
+    readonly code: 'schema.too_complex';
+    readonly path: SchemaPath;
+} | {
+    readonly code: 'schema.unreadable';
+    readonly path: SchemaPath;
+} | {
+    readonly code: 'schema.refinement';
+    readonly path: SchemaPath;
+} | {
+    readonly code: 'schema.no_match';
+    readonly path: SchemaPath;
+} | {
+    readonly code: 'schema.conflict';
+    readonly path: SchemaPath;
+} | {
+    readonly code: 'schema.too_deep';
+    readonly path: SchemaPath;
+    readonly params: {
+        readonly maximum: number;
+    };
+} | {
     readonly code: 'schema.invalid_type';
     readonly path: SchemaPath;
     readonly params: {
-        readonly expected: 'string' | 'number' | 'boolean' | 'array' | 'object';
+        readonly expected: 'string' | 'number' | 'boolean' | 'array' | 'object' | 'map' | 'set';
     };
 } | {
     readonly code: 'schema.invalid_value';
@@ -406,13 +545,12 @@ export interface StandardProps<Input = unknown, Output = Input> {
     readonly version: 1;
     readonly vendor: string;
     /**
-     * Reads `value`: the value, or the issues. A schema of this library answers synchronously, as `parse` does, the
-     * messages built by its formatter; any other engine's answers as its own documentation says.
+     * Reads `value` into a value or issues. An asynchronous schema answers with a promise.
      * @pure
      * @sharing structural
-     * @complexity O(n + i × d) for a schema of this library (n = size of the part of `value` it reads, i = issues,
-     *   1,000 at most, d = segments of their paths)
-     * @throws what a getter or a Proxy trap of the value throws, unchanged
+     * @complexity O(n + i × d) (n = slots visited across all trials and merges, i = all issues including failed trials,
+     *   d = segments of their paths), plus callback costs
+     * @throws what a callback throws, unchanged
      */
     readonly validate: (value: unknown, options?: StandardOptions | undefined) => StandardResult<Output> | Promise<StandardResult<Output>>;
     readonly types?: StandardTypes<Input, Output> | undefined;
@@ -428,7 +566,7 @@ export interface StandardProps<Input = unknown, Output = Input> {
 
 A member.
 
-Reads `value`: the value, or the issues. A schema of this library answers synchronously, as `parse` does, the messages built by its formatter; any other engine's answers as its own documentation says.
+Reads `value` into a value or issues. An asynchronous schema answers with a promise.
 
 ```ts
 readonly validate: (value: unknown, options?: StandardOptions | undefined) => StandardResult<Output> | Promise<StandardResult<Output>>;
@@ -438,8 +576,8 @@ readonly validate: (value: unknown, options?: StandardOptions | undefined) => St
 |---|---|
 | `@pure` | yes |
 | `@sharing` | structural |
-| `@complexity` | O(n + i × d) for a schema of this library (n = size of the part of `value` it reads, i = issues, 1,000 at most, d = segments of their paths) |
-| `@throws` | what a getter or a Proxy trap of the value throws, unchanged |
+| `@complexity` | O(n + i × d) (n = slots visited across all trials and merges, i = all issues including failed trials, d = segments of their paths), plus callback costs |
+| `@throws` | what a callback throws, unchanged |
 
 ### `StandardResult`
 
@@ -520,6 +658,23 @@ export type StringOptions = {
 | `@since` | 0.2 |
 | `@experimental` | yes |
 
+### `Through`
+
+A type.
+
+Evidence of an inverse inherited from every child schema.
+
+```ts
+export interface Through<Children> {
+    readonly [provideAnInverseWithCodec]: InverseOf<Children>;
+}
+```
+
+| Contract | Value |
+|---|---|
+| `@since` | 0.2 |
+| `@experimental` | yes |
+
 ### `UnionOption`
 
 A type.
@@ -561,7 +716,9 @@ A function.
 A schema of arrays. An array over `maxLength` gets that one issue, and no element is read. Otherwise each element is read in turn, a hole as `undefined`, and `minLength` is checked after them, so that one read reports them all. The output is a new dense array.
 
 ```ts
-export declare function array<I, O>(element: Schema<I, O>, options?: ArrayOptions): Schema<I[], O[]>;
+export declare function array<S extends Schema>(element: S, { minLength, maxLength }?: ArrayOptions): Schema<InferInput<S>[], InferOutput<S>[]> & Through<S> & {
+    readonly element: S;
+} & ArrayOptions;
 ```
 
 | Contract | Value |
@@ -586,7 +743,7 @@ A function.
 A schema of `true` and `false`: a checkbox. Nothing else is read as one, neither `0`, `'false'` nor a `Boolean`.
 
 ```ts
-export declare function boolean(): Schema<boolean>;
+export declare function boolean(): Codec<boolean>;
 ```
 
 | Contract | Value |
@@ -604,6 +761,69 @@ export declare function boolean(): Schema<boolean>;
 parse(boolean(), 'true') // an error, code 'schema.invalid_type'
 ```
 
+### `codec`
+
+A function.
+
+Gives a schema an inverse from its whole output to its original input. Use a pure synchronous callback. For an uncertain object shape the inverse supplies an unknown candidate, checked on every write. Put optional fields and defaults outside this conversion. The Standard Schema reader stays unchanged.
+
+```ts
+export declare function codec<S extends Schema>(schema: S, encode: (value: InferOutput<S>) => Wire<S>): Leaf<Wire<S>, InferOutput<S>> & Codec<Wire<S>, InferOutput<S>>;
+```
+
+| Contract | Value |
+|---|---|
+| `@pure` | yes |
+| `@sharing` | structural |
+| `@complexity` | O(1) to build, plus the schema or callback cost on use |
+| `@throws` | TypeError for an invalid schema or inverse |
+| `@since` | 0.2 |
+| `@experimental` | yes |
+
+### `decode`
+
+A function.
+
+Reads `input` by `schema`: a `Result` of the output, or of every issue found, in the order of the schema, up to `maxIssues` and then `schema.too_many_issues`. A throwing input access gives `schema.unreadable`. Without transformations such as stripping keys, substituting defaults or converting values, stable data reads the same again. With `abortEarly` only the first issue is reported. A callback runs after the node succeeds.
+
+```ts
+export declare function parse<I, O>(schema: Schema<I, O>, input: unknown, options?: ParseOptions): Result<O, readonly SchemaIssue[]>;
+```
+
+| Contract | Value |
+|---|---|
+| `@pure` | yes |
+| `@sharing` | structural |
+| `@complexity` | O(n) (n = slots visited), plus callback costs and the copy of a path for each issue |
+| `@throws` | TypeError for a missing or asynchronous schema or an invalid limit, and whatever a callback throws |
+| `@since` | 0.2 |
+| `@experimental` | yes |
+
+**Example**
+
+```ts
+parse(number(), '1') // an error at path [], code 'schema.invalid_type'
+```
+
+### `deepPartial`
+
+A function.
+
+Like `partial`, through objects, optional and nullable wrappers, arrays, tuples, record and map values and sets. Other nodes, including defaults, callbacks, unions and lazy schemas, keep their original requirements. Widening a child to `Schema` can erase its structure and leave its patched value unknown.
+
+```ts
+export declare function deepPartial<E extends Entries, U extends UnknownKeys>(schema: Shape<E, U>): ObjectSchema<DeepFields<E>, U>;
+```
+
+| Contract | Value |
+|---|---|
+| `@pure` | yes |
+| `@sharing` | structural |
+| `@complexity` | O(n) to build (n = schema nodes and slots visited) |
+| `@throws` | TypeError for a non-object schema |
+| `@since` | 0.2 |
+| `@experimental` | yes |
+
 ### `discriminatedUnion`
 
 A function.
@@ -611,7 +831,7 @@ A function.
 A schema of objects of several forms, told apart by the literal under `key`: the option it names reads the object, and the issues are those of that option alone. An absent `key` is `schema.missing`, and a value no option names is `schema.invalid_value`, both at `key`.
 
 ```ts
-export declare function discriminatedUnion<K extends string, const O extends readonly UnionOption<K>[]>(key: K, options: O): Schema<InferInput<O[number]>, InferOutput<O[number]>>;
+export declare function discriminatedUnion<K extends string, const O extends readonly UnionOption<K>[]>(key: K, options: O): Schema<InferInput<O[number]>, InferOutput<O[number]>> & Through<O[number]>;
 ```
 
 | Contract | Value |
@@ -620,7 +840,7 @@ export declare function discriminatedUnion<K extends string, const O extends rea
 | `@sharing` | structural |
 | `@complexity` | O(n) to build (n = number of options); a read is O(1), plus the cost of the option |
 | `@throws` | TypeError when an option is not a schema or has no literal under `key`, or two options have the same one |
-| `@throws` | what a getter or a Proxy trap of the input throws, unchanged, when reading |
+| `@throws` | what a callback throws when reading |
 | `@since` | 0.2 |
 | `@experimental` | yes |
 
@@ -630,6 +850,82 @@ export declare function discriminatedUnion<K extends string, const O extends rea
 const pay = discriminatedUnion('by', [object({ by: literal('card') }), object({ by: literal('cash') })]);
 parse(pay, { by: 'cash' }) // { ok: true, value: { by: 'cash' } }
 ```
+
+### `encode`
+
+A function.
+
+Writes a decoded value to an input that decodes to the same value. Checks the round trip, including union order. Uses the default read limits. A disagreement gives schema.conflict and a thrown conversion gives schema.unreadable.
+
+```ts
+export declare function encode<S extends Codec>(schema: S, value: unknown): Result<InferInput<S>, readonly SchemaIssue[]>;
+```
+
+| Contract | Value |
+|---|---|
+| `@pure` | yes |
+| `@sharing` | structural |
+| `@complexity` | O(n) (n = slots visited across all trials, reads and comparisons), plus callbacks and issue path copies |
+| `@throws` | TypeError for a missing or asynchronous schema |
+| `@since` | 0.2 |
+| `@experimental` | yes |
+
+### `extend`
+
+A function.
+
+Adds or replaces fields as with object spread. Keeps the original unknown key policy.
+
+```ts
+export declare function extend<E extends Entries, U extends UnknownKeys, const F extends Entries>(schema: Shape<E, U>, entries: Named<F>): ObjectSchema<Extended<E, F>, U>;
+```
+
+| Contract | Value |
+|---|---|
+| `@pure` | yes |
+| `@sharing` | structural |
+| `@complexity` | O(n) to build (n = original and supplied fields) |
+| `@throws` | TypeError for a non-object schema or invalid entries, and whatever an entry getter throws |
+| `@since` | 0.2 |
+| `@experimental` | yes |
+
+### `intersect`
+
+A function.
+
+Reads each option on the original input. Merges agreeing outputs, reporting the first conflict at its path. Only required fields constrain a combined output. Defaults and conversions can make a second read fail.
+
+```ts
+export declare function intersect<const T extends Options>(options: T): Schema<Common<T, 'input'>, T extends readonly [Schema] ? InferOutput<T[0]> : Common<T, 'output'>>;
+```
+
+| Contract | Value |
+|---|---|
+| `@pure` | yes |
+| `@sharing` | structural |
+| `@complexity` | O(n) (n = options and slots visited while merging), plus the option reads |
+| `@throws` | TypeError for an empty or invalid schema list, and whatever the inner schemas throw on a read |
+| `@since` | 0.2 |
+| `@experimental` | yes |
+
+### `lazy`
+
+A function.
+
+Resolves the factory on the first read. By default up to 64 nested lazy calls may be active, even at the same path.
+
+```ts
+export declare function lazy<I, O = I>(factory: () => Schema<I, O>): Schema<I, O>;
+```
+
+| Contract | Value |
+|---|---|
+| `@pure` | yes |
+| `@sharing` | structural |
+| `@complexity` | O(1) per call plus the factory and the schema it returns |
+| `@throws` | TypeError for a missing factory or a result that is no schema, and whatever the factory throws |
+| `@since` | 0.2 |
+| `@experimental` | yes |
 
 ### `literal`
 
@@ -656,6 +952,28 @@ export declare function literal<const T extends SchemaLiteral>(value: T): Litera
 parse(literal('card'), 'cash') // an error, code 'schema.invalid_value'
 ```
 
+### `map`
+
+A function.
+
+A fresh map with checked entries in insertion order. Paths use the entry index then 0 for key or 1 for value.
+
+```ts
+export declare function map<K extends Schema, V extends Schema>(key: K, value: V): Schema<Map<InferInput<K>, InferInput<V>>, Map<InferOutput<K>, InferOutput<V>>> & Through<K | V> & {
+    readonly mapValue: V;
+    readonly mapKey: K;
+};
+```
+
+| Contract | Value |
+|---|---|
+| `@pure` | yes |
+| `@sharing` | structural |
+| `@complexity` | O(n) (n = entries, up to one million by default), plus the key and value reads |
+| `@throws` | TypeError for an invalid schema, and whatever the inner schemas throw on a read |
+| `@since` | 0.2 |
+| `@experimental` | yes |
+
 ### `nullable`
 
 A function.
@@ -663,7 +981,9 @@ A function.
 `schema`, or `null`. An object must still hold the key: absence and `null` are two states, stated one by one.
 
 ```ts
-export declare function nullable<I, O>(schema: Schema<I, O>): Schema<I | null, O | null>;
+export declare function nullable<S extends Schema>(schema: S): Schema<InferInput<S> | null, InferOutput<S> | null> & Through<S> & {
+    readonly nullable: S;
+};
 ```
 
 | Contract | Value |
@@ -688,7 +1008,7 @@ A function.
 A schema of finite numbers: `NaN` and the infinities are refused, as they are by JSON; `-0` is kept.
 
 ```ts
-export declare function number(options?: NumberOptions): Schema<number>;
+export declare function number({ min, max, integer }?: NumberOptions): Codec<number>;
 ```
 
 | Contract | Value |
@@ -710,10 +1030,10 @@ parse(number({ max: 10 }), 11) // an error, code 'schema.too_large'
 
 A function.
 
-A schema of plain objects: a prototype of `Object.prototype` or `null`, own keys only. An absent key is `schema.missing` unless its schema is `optional`; the output holds the keys the input held, in a new object.
+A schema of plain objects: a prototype of `Object.prototype` or `null`, own keys only. An absent key is `schema.missing` unless its schema is `optional` or `withDefault`; the output is fresh.
 
 ```ts
-export declare function object<const E extends Entries, const U extends UnknownKeys = 'strip'>(entries: E, options?: ObjectOptions<U>): ObjectSchema<E, U>;
+export declare function object<const E extends Entries, const U extends UnknownKeys = 'strip'>(entries: Named<E>, { unknownKeys }?: ObjectOptions<U>): ObjectSchema<E, U>;
 ```
 
 | Contract | Value |
@@ -721,8 +1041,8 @@ export declare function object<const E extends Entries, const U extends UnknownK
 | `@pure` | yes |
 | `@sharing` | structural |
 | `@complexity` | O(k) to build and to read (k = number of declared keys), plus, to read, the fields' cost and, unless `strip`, the keys of the input |
-| `@throws` | TypeError when `entries` is not a plain object (`{ __proto__: string() }` sets its prototype), an entry is not a schema, or its key is `__proto__`, `constructor` or `prototype` |
-| `@throws` | what a getter or a Proxy trap of the input throws, unchanged, when reading |
+| `@throws` | TypeError when `entries` is not a plain object (`{ __proto__: string() }` sets its prototype), an entry is not a schema, is hidden, has a symbol key, or its key is `__proto__`, `constructor` or `prototype` |
+| `@throws` | what a callback throws when reading |
 | `@since` | 0.2 |
 | `@experimental` | yes |
 
@@ -732,6 +1052,25 @@ export declare function object<const E extends Entries, const U extends UnknownK
 parse(object({ name: string() }), { name: 'Ada', x: 1 }) // { ok: true, value: { name: 'Ada' } }
 ```
 
+### `omit`
+
+A function.
+
+Removes the named fields. The original unknown key policy applies to those names too. Dynamic key lists have the same limits on inference as in `pick`.
+
+```ts
+export declare function omit<E extends Entries, U extends UnknownKeys, const K extends readonly NamesOf<E>[]>(schema: Shape<E, U>, keys: K): ObjectSchema<Selection<E, K, Omit<E, Matching<E, K[number]>>>, U>;
+```
+
+| Contract | Value |
+|---|---|
+| `@pure` | yes |
+| `@sharing` | structural |
+| `@complexity` | O(n) to build (n = declared and requested names) |
+| `@throws` | TypeError for a non-object schema or an undeclared name |
+| `@since` | 0.2 |
+| `@experimental` | yes |
+
 ### `optional`
 
 A function.
@@ -739,9 +1078,12 @@ A function.
 `schema`, or nothing: an object may leave the key out, and an explicit `undefined` is kept as it is, unless `exactOptional` refuses it. Under `exactOptionalPropertyTypes`, the types say the same.
 
 ```ts
-export declare function optional<I, O, const Exact extends boolean = false>(schema: Schema<I, O>, options?: OptionalOptions & {
+export declare function optional<S extends Schema, const Exact extends boolean = false>(schema: S, options?: OptionalOptions & {
     readonly exactOptional?: Exact;
-}): OptionalSchema<Exact extends true ? I : I | undefined, Exact extends true ? O : O | undefined>;
+}): OptionalSchema<InferInput<S> | undefined, InferOutput<S> | undefined> & Through<S> & {
+    readonly inner: S;
+    readonly exact: Exact;
+};
 ```
 
 | Contract | Value |
@@ -763,18 +1105,18 @@ parse(object({ age: optional(number()) }), {}) // { ok: true, value: {} }
 
 A function.
 
-Reads `input` by `schema`: a `Result` of the output, or of every issue found, in the order of the schema, up to 1,000 and then `schema.too_many_issues`. Never mutates `input`; the same input and schema give the same result, and parsing an output again gives an equal one.
+Reads `input` by `schema`: a `Result` of the output, or of every issue found, in the order of the schema, up to `maxIssues` and then `schema.too_many_issues`. A throwing input access gives `schema.unreadable`. Without transformations such as stripping keys, substituting defaults or converting values, stable data reads the same again. With `abortEarly` only the first issue is reported. A callback runs after the node succeeds.
 
 ```ts
-export declare function parse<I, O>(schema: Schema<I, O>, input: unknown): Result<O, readonly SchemaIssue[]>;
+export declare function parse<I, O>(schema: Schema<I, O>, input: unknown, options?: ParseOptions): Result<O, readonly SchemaIssue[]>;
 ```
 
 | Contract | Value |
 |---|---|
 | `@pure` | yes |
 | `@sharing` | structural |
-| `@complexity` | O(n) (n = size of the part of `input` the schema reads), plus the copy of a path for each issue, 1,000 at most |
-| `@throws` | what a getter or a Proxy trap of the input throws, unchanged |
+| `@complexity` | O(n) (n = slots visited), plus callback costs and the copy of a path for each issue |
+| `@throws` | TypeError for a missing or asynchronous schema or an invalid limit, and whatever a callback throws |
 | `@since` | 0.2 |
 | `@experimental` | yes |
 
@@ -784,6 +1126,64 @@ export declare function parse<I, O>(schema: Schema<I, O>, input: unknown): Resul
 parse(number(), '1') // an error at path [], code 'schema.invalid_type'
 ```
 
+### `parseAsync`
+
+A function.
+
+Reads locally, then checks the output in declaration order. Pass the supplied signal on to the operation. A rejection is delivered at its position, after earlier answers. An abort ends the wait immediately.
+
+```ts
+export declare function parseAsync<I, O>(schema: AsyncSchema<I, O>, input: unknown, options?: ParseAsyncOptions): Promise<Answer<O>>;
+```
+
+| Contract | Value |
+|---|---|
+| `@pure` | yes |
+| `@sharing` | structural |
+| `@complexity` | O(n) (n = checks), plus the local read and predicates, O(c) memory for c outstanding checks |
+| `@throws` | RangeError for invalid concurrency or timeout, TypeError for invalid limits, signal or answer |
+| `@throws` | option access and callback errors, the abort reason or a TimeoutError, as rejections |
+| `@since` | 0.2 |
+| `@experimental` | yes |
+
+### `partial`
+
+A function.
+
+Makes each field optional, preserving fields already optional, including exact ones.
+
+```ts
+export declare function partial<E extends Entries, U extends UnknownKeys>(schema: Shape<E, U>): ObjectSchema<Patch<E>, U>;
+```
+
+| Contract | Value |
+|---|---|
+| `@pure` | yes |
+| `@sharing` | structural |
+| `@complexity` | O(n) to build (n = declared fields) |
+| `@throws` | TypeError for a non-object schema |
+| `@since` | 0.2 |
+| `@experimental` | yes |
+
+### `pick`
+
+A function.
+
+Keeps the named fields in declaration order, with the original unknown key policy. An uncertain declaration or selection guarantees no input shape or inverse. Check unknown fields before use.
+
+```ts
+export declare function pick<E extends Entries, U extends UnknownKeys, const K extends readonly NamesOf<E>[]>(schema: Shape<E, U>, keys: K): ObjectSchema<Selection<E, K, Pick<E, Matching<E, K[number]>>>, U>;
+```
+
+| Contract | Value |
+|---|---|
+| `@pure` | yes |
+| `@sharing` | structural |
+| `@complexity` | O(n) to build (n = declared and requested names) |
+| `@throws` | TypeError for a non-object schema or an undeclared name |
+| `@since` | 0.2 |
+| `@experimental` | yes |
+
 ### `picklist`
 
 A function.
@@ -791,7 +1191,7 @@ A function.
 A schema of one of a few texts or numbers, compared by `===`: the options of a select or of radio buttons. `picklist([0])` also takes `-0`, and a read gives back what it read.
 
 ```ts
-export declare function picklist<const T extends readonly (string | number)[]>(options: T): Schema<T[number]>;
+export declare function picklist<const T extends readonly (string | number)[]>(options: T): Codec<T[number]>;
 ```
 
 | Contract | Value |
@@ -809,6 +1209,88 @@ export declare function picklist<const T extends readonly (string | number)[]>(o
 parse(picklist(['EUR', 'USD']), 'GBP') // an error, code 'schema.invalid_value'
 ```
 
+### `record`
+
+A function.
+
+Checks the own enumerable names and values of a plain object. A forbidden write name gives `schema.unknown_key`. Read a value only after its name passes and converts to a safe, unique string (`schema.conflict` on a collision). At most 10,000 names by default. Even inherited names become own data properties on the output.
+
+```ts
+export declare function record<K extends Schema<string, string>, V extends Schema>(key: K, value: V): Schema<Dictionary<InferInput<K>, InferInput<V>>, Dictionary<InferOutput<K>, InferOutput<V>>> & Through<K | V> & {
+    readonly recordValue: V;
+    readonly recordKey: K;
+};
+```
+
+| Contract | Value |
+|---|---|
+| `@pure` | yes |
+| `@sharing` | structural |
+| `@complexity` | O(n) (n = names), plus the key and value reads |
+| `@throws` | TypeError for an invalid schema, and whatever the inner schemas throw on a read |
+| `@since` | 0.2 |
+| `@experimental` | yes |
+
+### `refine`
+
+A function.
+
+Tests the successful output with the read's context. False gives `schema.refinement` at the node.
+
+```ts
+export declare function refine<S extends Schema>(schema: S, test: (value: InferOutput<S>, context: unknown) => boolean): Leaf<InferInput<S>, InferOutput<S>> & Through<S>;
+```
+
+| Contract | Value |
+|---|---|
+| `@pure` | yes |
+| `@sharing` | structural |
+| `@complexity` | O(1) plus the inner read and the predicate |
+| `@throws` | TypeError for an invalid schema, predicate or non-boolean answer, and whatever the read or predicate throws |
+| `@since` | 0.2 |
+| `@experimental` | yes |
+
+### `refineAsync`
+
+A function.
+
+Checks the decoded output, once per predicate, only after the whole synchronous schema succeeds. Supply one predicate or a nonempty list of `{ test, path? }`. False reports `schema.refinement` at that path.
+
+```ts
+export declare function refineAsync<I, O>(schema: Schema<I, O>, checks: Predicate<NoInfer<O>> | readonly Check<NoInfer<O>>[]): AsyncSchema<I, O>;
+```
+
+| Contract | Value |
+|---|---|
+| `@pure` | yes |
+| `@sharing` | structural |
+| `@complexity` | O(n) (n = checks and declared path segments) |
+| `@throws` | TypeError for an invalid schema, empty list, invalid predicate or path |
+| `@throws` | RangeError for more than 1,000 checks |
+| `@since` | 0.2 |
+| `@experimental` | yes |
+
+### `set`
+
+A function.
+
+A fresh set with checked members in insertion order. Paths use the member index.
+
+```ts
+export declare function set<V extends Schema>(value: V): Schema<Set<InferInput<V>>, Set<InferOutput<V>>> & Through<V> & {
+    readonly member: V;
+};
+```
+
+| Contract | Value |
+|---|---|
+| `@pure` | yes |
+| `@sharing` | structural |
+| `@complexity` | O(n) (n = members, up to one million by default), plus the member reads |
+| `@throws` | TypeError for an invalid schema, and whatever the inner schemas throw on a read |
+| `@since` | 0.2 |
+| `@experimental` | yes |
+
 ### `string`
 
 A function.
@@ -816,7 +1298,7 @@ A function.
 A schema of strings, any string by default: empty, with lone surrogates, of any length.
 
 ```ts
-export declare function string(options?: StringOptions): Schema<string>;
+export declare function string({ minLength, maxLength, pattern }?: StringOptions): Codec<string>;
 ```
 
 | Contract | Value |
@@ -833,6 +1315,112 @@ export declare function string(options?: StringOptions): Schema<string>;
 ```ts
 parse(string({ minLength: 2 }), 'a') // an error, code 'schema.too_short'
 ```
+
+### `transform`
+
+A function.
+
+Converts a successful output once. Use a pure synchronous function. The input type stays the same.
+
+```ts
+export declare function transform<I, O, T>(schema: Schema<I, O>, convert: (value: NoInfer<O>) => T & ([Extract<T, PromiseLike<unknown>>] extends [never] ? unknown : never)): Leaf<I, T>;
+```
+
+| Contract | Value |
+|---|---|
+| `@pure` | yes |
+| `@sharing` | structural |
+| `@complexity` | O(1) plus the inner read and the conversion |
+| `@throws` | TypeError for an invalid schema or conversion, and whatever the read or conversion throws |
+| `@since` | 0.2 |
+| `@experimental` | yes |
+
+### `tuple`
+
+A function.
+
+An array of exactly as many elements as there are schemas, read in order after the length check.
+
+```ts
+export declare function tuple<const T extends readonly Schema[]>(items: T): Schema<{
+    -readonly [K in keyof T]: InferInput<T[K]>;
+}, {
+    -readonly [K in keyof T]: InferOutput<T[K]>;
+}> & Through<T[number]> & {
+    readonly items: Readonly<T>;
+};
+```
+
+| Contract | Value |
+|---|---|
+| `@pure` | yes |
+| `@sharing` | structural |
+| `@complexity` | O(n) (n = items), plus the element reads |
+| `@throws` | TypeError for an invalid schema list, and whatever the inner schemas throw on a read |
+| `@since` | 0.2 |
+| `@experimental` | yes |
+
+### `union`
+
+A function.
+
+Tries options in order, discarding the issues of each failed trial. One `schema.no_match` here if none succeeds.
+
+```ts
+export declare function union<const T extends Options>(options: T): Schema<InferInput<T[number]>, InferOutput<T[number]>> & Through<T[number]>;
+```
+
+| Contract | Value |
+|---|---|
+| `@pure` | yes |
+| `@sharing` | structural |
+| `@complexity` | O(n) (n = options), plus the reads and the issues of the options tried |
+| `@throws` | TypeError for an empty or invalid schema list, and whatever the inner schemas throw on a read |
+| `@since` | 0.2 |
+| `@experimental` | yes |
+
+### `versioned`
+
+A function.
+
+Reads a plain object at its own numeric `version`, then migrates and checks each successor through the last. Declare versions 1 to N and a synchronous migration under each source number below N. An unknown tag fails at `version`. A thrown migration or a rejected result fails at the object with the destination in `params.version`. Exhaustion at a destination reports `schema.too_complex` at the object unless a simultaneous width limit takes precedence. A throwing access to generated data gives `schema.unreadable` at the object.
+
+```ts
+export declare function versioned<const S extends Record<keyof S, Schema> & {
+    1: Schema;
+}>(schemas: S & Tagged<S>, migrations: NoInfer<keyof S extends 1 ? Record<PropertyKey, never> : Links<S>>): Schema<InferInput<S[keyof S & number]>, Latest<S>>;
+```
+
+| Contract | Value |
+|---|---|
+| `@pure` | yes |
+| `@sharing` | structural |
+| `@complexity` | O(n) to build (n = versions), O(k) to read (k = versions visited), plus schemas and migrations |
+| `@throws` | TypeError for incomplete tables, invalid schemas or non-function migrations |
+| `@throws` | what a schema callback throws outside a migration |
+| `@since` | 0.2 |
+| `@experimental` | yes |
+
+### `withDefault`
+
+A function.
+
+Substitutes `value` for an absent field or an explicit `undefined`, then reads it through `schema`. The key is optional on input and required on output.
+
+```ts
+export declare function withDefault<S extends Schema>(schema: S, value: InferInput<S>): Schema<InferInput<S> | undefined, InferOutput<S>> & Through<S> & {
+    readonly optional: false;
+};
+```
+
+| Contract | Value |
+|---|---|
+| `@pure` | yes |
+| `@sharing` | structural |
+| `@complexity` | O(1) plus the cost of the inner read |
+| `@throws` | TypeError when given no schema, and whatever the inner schema throws on a read |
+| `@since` | 0.2 |
+| `@experimental` | yes |
 
 ### `withMessages`
 

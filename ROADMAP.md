@@ -29,7 +29,7 @@ Outillage de développement (empreinte installée, à ne laisser croître que pa
 
 Une version utilisable d'abord (décision du 2026-10-23, §3) : la 0.1.0 livre `@yaltaan/core`, les utilitaires que les équipes recodent, sur les contrats de §5 d'`ARCHITECTURE.md` ; la 0.2.0 ajoute schéma et règles, validés sur le formulaire pilote ; la 0.3.0 le formulaire et Angular. L'outillage qui reste attend d'être utile. Ces versions sont des jalons de travail : **rien n'est publié avant la v1** (décision du 2026-11-02, §3). Les contrats sont gelés depuis le pilote (T2.7 a, ADR 0052). Une itération peut prendre deux tickets S ou M d'un même domaine.
 
-**Avancement** : 130 étapes closes sur 151 ; prochaine : T0.35 ; premiers tickets que rien ne retient : T5.1 a, T6.3, T6.7.
+**Avancement** : 136 étapes closes sur 151 ; prochaine : T0.35 ; premiers tickets que rien ne retient : T4.4, T6.2, T6.3.
 
 | # | Lot | Tickets, dans l'ordre | Avancement | Sortie |
 |---|---|---|---|---|
@@ -41,7 +41,7 @@ Une version utilisable d'abord (décision du 2026-10-23, §3) : la 0.1.0 livre `
 | 6 | Outillage reporté | T1.7, T0.18 a, b, T0.19, T0.21, T0.22, T0.24, T0.25, T0.26 a, b, T0.27, T0.28, T0.29, T0.30, T0.31, T0.32, T0.33, T0.34, T0.35, T0.36, T0.8, T0.9, T0.13, T0.15, T0.37, T0.38, T0.39, T0.40 | 27 / 28 clos ; prochain : T0.35 | Selon le besoin réel des versions précédentes. |
 | 7 | 3 — Données (suite) | T3.13, T3.3 c, T3.10, T3.11, T3.12 a, b, T3.14, T3.15, T3.6 a, b, c, T3.7 a, b, c, T3.8, T3.9 | 15 / 16 clos ; prochain : T3.7 c | Modules `@experimental`. |
 | 8 | 4 — Temporal (suite) | T4.4, T4.8 | 1 / 2 clos ; prochain : T4.4 | Codecs des types Temporal, après T5.2 ; second polyfill. |
-| 9 | 5 — Schéma et règles complets | T5.1 a, b, T5.2, T5.3, T5.4, T5.5, T5.6, T5.7, T5.8, T5.9 | 4 / 10 clos ; prochain : T5.1 a | Interopérabilité Standard Schema vérifiée avec au moins deux moteurs tiers. |
+| 9 | 5 — Schéma et règles complets | T5.1 a, b, T5.2, T5.3, T5.4, T5.5, T5.6, T5.7, T5.8, T5.9 | 10 / 10 clos, terminé | Interopérabilité Standard Schema vérifiée avec au moins deux moteurs tiers. |
 | 10 | 6 — Formulaire complet (gardé, ADR 0102) | T6.4, T6.5 a, b, T6.1, T6.2, T6.3, T6.6, T6.7, T6.8, T6.9, T6.10, T6.11 | 7 / 12 clos ; prochain : T6.2 | Second projet pilote. |
 | 11 | 7 — Durcissement | T0.11, T0.12, T7.1, T7.2, T7.3, T7.6, T1.8, T7.4 a, b, c, d, e, f, g, h, i, j, k, T7.5, T0.23 | 13 / 20 clos ; prochain : T7.4 e | 1.0 = uniquement des modules `@stable`. |
 
@@ -164,41 +164,6 @@ Une décision de produit (nom, licence, API publique, contrat transverse, exclus
 - **Taille** S · **Prio** P1 · **Dépend de** T4.2, T5.2
 
 ### Lot 5 — Schéma et règles complets
-
-#### T5.1 — Combinateurs complets
-- **Pourquoi** : couvrir les formes de données réelles.
-- **Faire** : (a) `record`, `tuple`, `map`, `set`, `union`, `intersect`, `lazy` (récursif et mutuellement récursif), `default` ; (b) raffinements, transformations, `partial`, `deepPartial`, `pick`, `omit`, `extend` ; ordre d'évaluation documenté (structure → enfants → raffinements du parent), `abortEarly` en option.
-- **Où** : `packages/schema/`.
-- **Accepté si** : déterminisme et idempotence de `parse` sur une valeur valide sans transformation (propriétés).
-- **Taille** L → (a) M, (b) M · **Prio** P1 · **Dépend de** T2.7 a
-
-#### T5.2 — Codecs bidirectionnels
-- **Pourquoi** : un codec est un schéma réversible ; une transformation sans `encode` doit l'être au niveau des types.
-- **Faire** : `codec(schema, encode)` ; appeler `encode` sur une transformation non réversible est une erreur de compilation.
-- **Où** : `packages/schema/`.
-- **Accepté si** : `decode(encode(x))` égal à `x` (propriété) ; test de type `@ts-expect-error` sur une transformation non réversible.
-- **Taille** M · **Prio** P1 · **Dépend de** T5.1
-
-#### T5.3 — Versions et migrations
-- **Pourquoi** : les brouillons et les données stockées survivent aux évolutions du schéma.
-- **Faire** : `versioned({ 1: s1, 2: s2 }, migrations)`, migrations chaînées, version inconnue → `schema.unknown_version`.
-- **Où** : `packages/schema/`.
-- **Accepté si** : toute donnée v1 valide migre en v2 valide (propriété).
-- **Taille** M · **Prio** P1 · **Dépend de** T5.1
-
-#### T5.4 — Raffinements asynchrones
-- **Pourquoi** : la validation serveur entre dans le même modèle que la validation locale.
-- **Faire** : raffinements asynchrones séparés ; `parse` synchrone refuse un schéma asynchrone au niveau des types ; contexte externe passé explicitement, jamais global.
-- **Où** : `packages/schema/`.
-- **Accepté si** : test de type de refus ; annulation par `AbortSignal`.
-- **Taille** M · **Prio** P1 · **Dépend de** T5.1, T3.7
-
-#### T5.5 — Limites de sécurité et fuzz du schéma
-- **Pourquoi** : un schéma valide des entrées non fiables.
-- **Faire** : options de lecture à défauts finis (profondeur 64, 10 000 clés, 1 000 000 éléments, 1 000 issues : hypothèses à calibrer ; les deux dernières existent en constantes depuis T2.2, ADR 0032) ; fuzz continu des parseurs ; dire si une liste qui dépasse de peu son `maxLength` lit ses éléments : le pilote ne montre une remise à 60 % qu'une fois la quatrième remise retirée (T2.1 b, scénario « too many discounts »), là où valibot montre les deux issues.
-- **Où** : `packages/schema/`.
-- **Accepté si** : chaque limite atteinte donne une issue à code stable, sans exception ni temps non borné.
-- **Taille** S · **Prio** P1 · **Dépend de** T5.1
 
 ### Lot 6 — Formulaire complet (si go)
 
@@ -410,3 +375,9 @@ Une ligne par ticket : `identifiant — commit — résultat mesuré — itérat
 | T6.9 | `feat(angular): connect a native control to a field, and drop the checks of a page that closes` | ADR 0112 accepté : aucune API de plus. La page tient un `AbortController`, son signal joint à celui de chaque contrôle par `AbortSignal.any` ; fermée pendant la pause, aucune demande ne part ; pendant l'attente, la demande est annulée. Le contournement qui vidait des champs a quitté les pilotes Angular et React, et les guides disent comment faire. | 1 (S) |
 | T7.4 f | `feat(core): promote core/async and core/cache to stable` | ADR 0125 et 0124 acceptés : les 18 exports de `core/async` et les 13 de `core/cache` sont `@stable`, signatures inchangées, octets inchangés (1 232 / 1 249 et 1 797 / 1 814). 587 fautes plantées, aucune manquée. Exemples réels : l'aperçu du dernier fichier choisi, le stock relu après une vente. Un banc de `memo` contre es-toolkit sur le même stockage : à 1 % près sur une page de 100 produits, 16 % plus cher quand presque tout manque. Les guides disent ce que ces modules ne font pas ; ceux d'`equal` et de `diff` aussi, et leurs masques `pick` et `omit` s'excluent dès le typage. | 0,6 (M) |
 | T7.4 d | `feat(core): promote core/number and core/collection to stable` | ADR 0120 et 0121 acceptés : les 14 exports de `core/number` et les 28 de `core/collection` sont `@stable`. Avant de figer, deux types disent enfin ce que le code donne : le chemin d'un `NumberIssue` est toujours vide, celui d'un `CollectionIssue` est la position du second élément. Trois défauts corrigés : `inRange` et `approxEqual` lisaient deux fois une option, qu'un accesseur pouvait changer entre le contrôle et l'usage, et `topK` perdait l'indice du parent au-delà de 2³¹ éléments. Une option refusée sur mesure : appeler les méthodes d'un itérateur par `Reflect.apply` coûte 8 % par élément, pour une fonction que personne n'écrit. 1 635 fautes plantées, aucune manquée. Deux budgets de plus, 2 430 o (2 411 / 2 416) et 1 560 o (1 518 / 1 533). Exemples réels : la température d'une livraison, la commande de réassort. | 0,6 (M) |
+| T5.1 a | `feat(schema): compose, bound, invert, version and refine schemas` | ADR 0090 et 0091 acceptés : `record`, `tuple`, `map`, `set`, `union`, `intersect`, `lazy` et `withDefault` (`default` est un mot réservé). La récursion est bornée, un cycle donne une issue et jamais une exception. Juge : valibot 1.5.0, par lois, sur les schémas que les deux savent écrire. | 1 (M) |
+| T5.1 b | `feat(schema): compose, bound, invert, version and refine schemas` | ADR 0092 accepté : `refine`, `transform`, `partial`, `deepPartial`, `pick`, `omit`, `extend` ; ordre écrit et vérifié (structure, enfants, raffinements du parent), `abortEarly` en option. Une absence reste visible quand un champ exact est élargi. Lire une connexion coûte 2,3 % d'instructions de moins qu'avant la série, cent connexions 0,6 % de moins, et 1 416 / 1 335 octets brotli contre 1 403 / 1 410. | 1 (M) |
+| T5.2 | `feat(schema): compose, bound, invert, version and refine schemas` | ADR 0094 accepté : `codec`, `decode`, `encode`. `encode` relit ce qu'il rend et refuse un inverse qui ne revient pas à la valeur ; une transformation seule est refusée à la compilation, une clé incertaine aussi. `encode` a ses propres limites et refuse, comme `parse`, un schéma absent ou asynchrone. | 1,5 (M) |
+| T5.3 | `feat(schema): compose, bound, invert, version and refine schemas` | ADR 0095 accepté : `versioned` lit une valeur d'une ancienne version et la mène à la dernière, chaque étape vérifiée ; version inconnue : `schema.unknown_version`. Les migrations partagent les limites de la lecture. Mille versions compilées sous TypeScript 7 et 6, construction et lecture linéaires. | 1,5 (M) |
+| T5.4 | `feat(schema): compose, bound, invert, version and refine schemas` | ADR 0096 accepté : `refineAsync` et `parseAsync`, qu'un `AbortSignal` arrête ; le contexte est passé à chaque lecture, jamais global. `parse` refuse un schéma asynchrone à la compilation et à l'exécution. L'ordre des réponses est tiré par l'ordonnanceur de fast-check. | 1,5 (M) |
+| T5.5 | `feat(schema): compose, bound, invert, version and refine schemas` | ADR 0093 accepté : profondeur, clés, éléments et issues ont une limite finie par lecture, réglable, et la limite atteinte donne une issue à code stable. Un accesseur ou un proxy qui lève donne `schema.unreadable`. Une liste qui dépasse son `maxLength` ne lit pas ses éléments. Fuzz quotidien des lecteurs. | 1 (S) |

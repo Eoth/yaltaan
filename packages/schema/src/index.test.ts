@@ -541,11 +541,13 @@ test('array: over maxLength no element is read, and a length with nothing behind
   ]);
 });
 
-test('array: the default limit is 1,000,000 elements, included, and a schema can name a larger one', () => {
+test('array: the default limit is 1,000,000 elements, included, and only the read can raise it', () => {
   const read = array(optional(number()));
   assert.ok(parse(read, new Array(1_000_000)).ok);
   assert.ok(!parse(read, new Array(1_000_001)).ok);
-  assert.ok(parse(array(optional(number()), { maxLength: 1_000_001 }), new Array(1_000_001)).ok);
+  const larger = new Array(1_000_001);
+  assert.ok(!parse(array(optional(number()), { maxLength: larger.length }), larger).ok);
+  assert.ok(parse(read, larger, { maxElements: larger.length }).ok);
 });
 
 test('a read keeps 1,000 issues, then says so once at the root, and stops walking', () => {
@@ -609,8 +611,8 @@ test('a read takes time proportional to its input', () => {
     const [small, large] = [make(5_000), make(40_000)];
     assertScales(
       name,
-      () => parse(read, small),
-      () => parse(read, large),
+      () => parse(read, small, { maxKeys: 40_000 }),
+      () => parse(read, large, { maxKeys: 40_000 }),
       growth,
     );
   }
@@ -812,6 +814,27 @@ test('object: under a frozen Object.prototype, a hardening some apply, a key of 
     { ok: true, value },
     { ok: true, value },
   ]);
+});
+
+test('object: declared slots produce just the present fields and defaults as own data properties', () => {
+  const field = optional(number());
+  fc.assert(
+    fc.property(fc.array(fc.option(fc.integer()), { maxLength: 80 }), (values) => {
+      const names = values.map((_, i) => (i === 0 ? 'toString' : i % 2 ? String(i) : `k${i}`));
+      const present = names.flatMap((name, i) => (values[i] === null ? [] : [[name, values[i]] as const]));
+      const entries = Object.fromEntries(names.map((name) => [name, field]));
+      const read = object({ ...entries, count: schema.withDefault(number(), 0) });
+      const input = Object.fromEntries(present);
+      const expected = Object.fromEntries([...present, ['count', 0]]);
+      for (const options of [undefined, { maxKeys: names.length + 1, maxDepth: 1 }]) {
+        const result = parse(read, input, options);
+        assert.ok(result.ok);
+        assert.equal(Object.getPrototypeOf(result.value), Object.prototype);
+        assert.deepEqual(Object.getOwnPropertyDescriptors(result.value), Object.getOwnPropertyDescriptors(expected));
+      }
+    }),
+    { examples: [[[null]], [Array(7).fill(null)], [Array(8).fill(null)]] },
+  );
 });
 
 test('object: a key is read once, and the output holds what was checked', () => {
