@@ -445,6 +445,8 @@ interface Program {
   readonly root: Shape;
   readonly steps: readonly Step[];
   readonly watched: boolean;
+  /** Whether the application freezes each node as soon as it is given it, which must change nothing. */
+  readonly frozen: boolean;
 }
 
 const programs: fc.Arbitrary<Program> = fc.record({
@@ -484,6 +486,7 @@ const programs: fc.Arbitrary<Program> = fc.record({
   ),
   steps: fc.array(steps, { minLength: 4, maxLength: 30 }),
   watched: fc.boolean(),
+  frozen: fc.boolean(),
 });
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
@@ -2404,6 +2407,9 @@ async function run(program: Program, scheduler: fc.Scheduler, counts: Counts): P
     const nodes = nodesOf(form);
     const models = naive.nodes();
     assert.equal(nodes.length, models.length, `${label}: number of nodes`);
+    if (program.frozen) {
+      nodes.forEach(Object.freeze);
+    }
     // The nodes that left the tree since the last look, watched or not: their validators must have been aborted.
     const departed = pairs.filter(([node]) => !nodes.includes(node));
     pairs = nodes.map((node, index) => [node, models[index]!]);
@@ -2783,6 +2789,7 @@ const crowded: fc.Arbitrary<Program> = fc.record({
     { minLength: 10, maxLength: 40 },
   ),
   watched: fc.boolean(),
+  frozen: fc.boolean(),
 });
 
 test('moving items keep their states and issues, under schemas of the item, the array and the form', async () => {
@@ -2869,6 +2876,7 @@ const reduced: readonly (readonly [string, Program])[] = [
         { kind: 'remove', node: 0, item: 0 },
       ],
       watched: true,
+      frozen: false,
     },
   ],
   [
@@ -2982,6 +2990,7 @@ const reduced: readonly (readonly [string, Program])[] = [
         { kind: 'release' },
       ],
       watched: true,
+      frozen: false,
     },
   ],
 ];
@@ -3049,6 +3058,7 @@ const validating: fc.Arbitrary<Program> = fc.record({
     { minLength: 10, maxLength: 30 },
   ),
   watched: fc.boolean(),
+  frozen: fc.boolean(),
 });
 
 test('a run in flight is aborted when its item leaves, and an item given back asks again', async () => {
@@ -3106,6 +3116,7 @@ const ruling: fc.Arbitrary<Program> = fc.record({
   }),
   steps: fc.array(steps, { minLength: 10, maxLength: 30 }),
   watched: fc.boolean(),
+  frozen: fc.boolean(),
 });
 
 test('rules are checked again exactly when what they read changes, through moved items and empty groups', async () => {
@@ -3175,6 +3186,7 @@ const hiding: fc.Arbitrary<Program> = fc.record({
   }),
   steps: fc.array(steps, { minLength: 10, maxLength: 30 }),
   watched: fc.boolean(),
+  frozen: fc.boolean(),
 });
 
 test('a node disabled, hidden, or optional and empty is left out, checked by nothing, read as absent', async () => {
@@ -3229,6 +3241,7 @@ const placing: fc.Arbitrary<Program> = fc.record({
     { minLength: 6, maxLength: 30 },
   ),
   watched: fc.boolean(),
+  frozen: fc.boolean(),
 });
 
 test('an issue placed follows its node, stays while it submits the same value, goes at a change or reset', async () => {

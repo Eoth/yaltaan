@@ -127,8 +127,6 @@ export interface ArrayInternal extends ArraySpec {
 // An array node, and all that only arrays do, reached only through the spec `array` builds.
 export class List extends Node {
   declare readonly items: SourceNode<readonly Node[]>;
-  /** What rules read of every item, by what each reads, and what rewires it to the items. */
-  declare views: Map<Reads, readonly [ReadableNode<unknown>, () => void]> | undefined;
 
   // Whether an item of `spec`, or a node below it, may be left out of the submission by an option of its own: read once
   // for a form, whatever the number of its arrays that `spec` describes.
@@ -141,7 +139,7 @@ export class List extends Node {
   }
 
   override get dirty(): ReadableNode<boolean> {
-    return (this.dirtyNode ??= this.graph.derived(
+    return (this.late.dirty ??= this.graph.derived(
       [this.start, this.raw, this.off],
       (initial, raw, off) => !off && !same(this.spec, initial, raw),
     ));
@@ -151,7 +149,8 @@ export class List extends Node {
   fill(value: unknown[]): void {
     const { graph, rows } = this.shared;
     const items = value.map((inner) => item(this, inner));
-    Object.assign(this, { items: graph.source<readonly Node[]>(items), first: items, start: graph.source(value) });
+    this.late.first = items;
+    Object.assign(this, { items: graph.source<readonly Node[]>(items), start: graph.source(value) });
     Object.assign(this, {
       raw: graph.derived([this.items, ...items.map((inner) => inner.raw)], (list, ...values) => {
         rows.set(values, list);
@@ -171,7 +170,7 @@ export class List extends Node {
   // What a rule reads of every item submitted, a list, its items named in `rows`: one node for each `reads`, rewired by
   // `relist`.
   view(reads: Reads): ReadableNode<unknown> {
-    const views = (this.views ??= new Map());
+    const views = (this.late.views ??= new Map());
     let made = views.get(reads);
     if (!made) {
       let make: (values: unknown[]) => unknown;
@@ -254,7 +253,7 @@ export class List extends Node {
       relist(this, items);
     }
     if (how !== 'set') {
-      this.first = items;
+      this.late.first = items;
       this.start.set(values);
     }
   }
@@ -296,8 +295,8 @@ export class List extends Node {
     const { element, options } = spec;
     const { identity, maxLength = MAX_LENGTH } = options;
     if (restore) {
-      const values = node!.first.map((item) => plan(element, item, undefined, mode, writes));
-      writes.arrays.push([node!, [...node!.first], values, mode]);
+      const values = node!.late.first!.map((item) => plan(element, item, undefined, mode, writes));
+      writes.arrays.push([node!, [...node!.late.first!], values, mode]);
       return values;
     }
     check(Array.isArray(raw), 'an array is set to an array');
@@ -391,8 +390,8 @@ function relist(array: Node, items: readonly Node[]): void {
     rewire(array.sent, [array.off, array.items!, ...items.map((item) => item.sent)]);
   }
   rewire(array.below, [...(answer ? [answer] : []), ...items.map((item) => item.below)]);
-  if (array.allNode) {
-    rewire(array.allNode, [array.issues, ...items.map((item) => item.all)]);
+  if (array.late.all) {
+    rewire(array.late.all, [array.issues, ...items.map((item) => item.all)]);
   }
   if (!array.own) {
     rewire(array.output, [array.gone, ...items.map((item) => item.output)]);
@@ -400,19 +399,19 @@ function relist(array: Node, items: readonly Node[]): void {
   if (array.doubt) {
     rewire(array.doubt, doubtsOf(array));
   }
-  (array as List).views?.forEach(([, refresh]) => refresh());
+  array.late.views?.forEach(([, refresh]) => refresh());
   for (const item of before) {
-    item.stay!.out = true;
+    item.late.out = true;
   }
   for (const item of items) {
-    item.stay!.out = false;
-    if (item.stay!.life?.get() === null) {
-      item.stay!.life.set({});
+    item.late.out = false;
+    if (item.late.life?.get() === null) {
+      item.late.life.set({});
     }
   }
   for (const item of before) {
-    if (item.stay!.out && item.stay!.life) {
-      item.stay!.life.set(null);
+    if (item.late.out && item.late.life) {
+      item.late.life.set(null);
       stopAll(item);
     }
   }

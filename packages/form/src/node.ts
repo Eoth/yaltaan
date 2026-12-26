@@ -263,11 +263,29 @@ const blocks = (issue: Issue): boolean => issue.severity !== 'warning';
 const sameParsed = (a: Result<unknown, readonly Issue[]>, b: Result<unknown, readonly Issue[]>): boolean =>
   a.ok ? b.ok && Object.is(a.value, b.value) : !b.ok && a.error === b.error;
 
-/** What a list writes about an item, apart from the node: an application may have frozen the node it was given. */
-interface Stay {
-  /** Whether the item was taken out of its array, and is not back. */
+/**
+ * What is written on a node once it is built, apart from it: an application may have frozen the node it was given, and
+ * a write that stopped there would leave the form half-way.
+ */
+interface Late {
+  /**
+   * `dirty`, `parsed`, `required`, `issues` and the issues of this node and below it (`all`), built on their first
+   * read: few views read them on every field, nor every item of a long list.
+   */
+  dirty?: ReadableNode<boolean>;
+  issues?: ReadableNode<readonly Issue[]>;
+  all?: ReadableNode<readonly Issue[]>;
+  required?: ReadableNode<boolean>;
+  parsed?: ReadableNode<Result<unknown, readonly Issue[]>>;
+  /** The items of an array's last reset, which `reset()` gives back. */
+  first?: readonly Node[];
+  /** For a node that may be left out, what each rule that reads it reads of it, by what it reads: built once. */
+  reading?: Map<Reads, ReadableNode<unknown>>;
+  /** What rules read of every item of an array, by what each reads, and what rewires it to the items. */
+  views?: Map<Reads, readonly [ReadableNode<unknown>, () => void]>;
+  /** Whether an item was taken out of its array, and is not back. */
   out?: boolean;
-  /** While a validator sits at or below the item: a new object each time it enters the form, null out. */
+  /** While a validator sits at or below an item: a new object each time it enters the form, null out. */
   life?: SourceNode<object | null>;
 }
 
@@ -282,8 +300,6 @@ export class Node {
   declare readonly children: Readonly<Record<string, Node>> | undefined;
   /** An array's items. */
   declare readonly items: SourceNode<readonly Node[]> | undefined;
-  /** The items of an array's last reset, which `reset()` gives back. */
-  declare first: readonly Node[];
   /** A field's initial raw value; an array's, the list of its items' at its last reset. */
   declare readonly start: SourceNode<unknown>;
   declare readonly raw: ReadableNode<unknown>;
@@ -301,8 +317,6 @@ export class Node {
   declare judged: ReadableNode<unknown>;
   /** Whether it or an ancestor is left out of the submission. */
   declare gone: ReadableNode<boolean>;
-  /** For a node that may be left out, what each rule that reads it reads of it, by what it reads: built once. */
-  declare reading: Map<Reads, ReadableNode<unknown>> | undefined;
   declare pending: ReadableNode<boolean>;
   declare output: ReadableNode<unknown>;
   /** Whether the schema of an ancestor has not answered. */
@@ -330,34 +344,24 @@ export class Node {
   declare doubt: ReadableNode<number> | undefined;
   /** Aborts the run of this node's validator in flight. */
   declare stop: (() => void) | undefined;
-  /** Whether an item is in its array; `undefined` for any other node. */
-  declare readonly stay: Stay | undefined;
-
-  /**
-   * `dirty`, `parsed`, `required`, `issues` and the issues of this node and below it (`all`), built on their first
-   * read: few views read them on every field, nor every item of a long list.
-   */
-  declare dirtyNode: ReadableNode<boolean> | undefined;
-  declare issuesNode: ReadableNode<readonly Issue[]> | undefined;
-  declare allNode: ReadableNode<readonly Issue[]> | undefined;
-  declare requiredNode: ReadableNode<boolean> | undefined;
-  declare parsedNode: ReadableNode<Result<unknown, readonly Issue[]>> | undefined;
+  /** All that is written on the node once it is built. */
+  declare readonly late: Late;
 
   get graph(): Graph {
     return this.shared.graph;
   }
 
   get required(): ReadableNode<boolean> {
-    return (this.requiredNode ??= requiredOf(this));
+    return (this.late.required ??= requiredOf(this));
   }
 
   get dirty(): ReadableNode<boolean> {
-    return (this.dirtyNode ??= dirtyOf(this));
+    return (this.late.dirty ??= dirtyOf(this));
   }
 
   // No issue is the shared empty list, so that a node holds no list of its own until it has one.
   get issues(): ReadableNode<readonly Issue[]> {
-    return (this.issuesNode ??= this.graph.derived(
+    return (this.late.issues ??= this.graph.derived(
       sourcesOf(this),
       (...placed) => {
         const issues = placed.flatMap((map): readonly Issue[] => map.get(this) ?? NONE);
@@ -369,7 +373,7 @@ export class Node {
 
   /** The issues placed on this node and below it, this node's first. */
   get all(): ReadableNode<readonly Issue[]> {
-    return (this.allNode ??=
+    return (this.late.all ??=
       this.items || under(this).length
         ? this.graph.derived([this.issues, ...under(this).map((child) => child.all)], (...lists) => lists.flat(), {
             equals: equal,
@@ -378,7 +382,7 @@ export class Node {
   }
 
   get parsed(): ReadableNode<Result<unknown, readonly Issue[]>> {
-    return (this.parsedNode ??= this.graph.derived(
+    return (this.late.parsed ??= this.graph.derived(
       [this.all, this.pending, this.output, this.gone],
       (all, pending, output, gone) => (gone || all.some(blocks) || pending ? err(all) : ok(output)),
       { equals: sameParsed },
@@ -544,7 +548,7 @@ export function build(
     parent,
     shared,
     key,
-    stay: parent?.kind === 'array' ? {} : undefined,
+    late: {},
   });
   if (spec.kind === 'field') {
     node.value = node.raw = graph.source(value);
@@ -646,7 +650,7 @@ function readsOf(spec: Spec, paths: readonly Path[]): Reads {
  */
 export function resolve(node: Node, reads: Reads, deps: ReadableNode<unknown>[]): (values: unknown[]) => unknown {
   const { graph, no } = node.shared;
-  const made = node.gone === no ? undefined : node.reading?.get(reads);
+  const made = node.gone === no ? undefined : node.late.reading?.get(reads);
   if (made) {
     const at = deps.push(made) - 1;
     return (values) => values[at];
@@ -669,7 +673,7 @@ export function resolve(node: Node, reads: Reads, deps: ReadableNode<unknown>[])
     return make;
   }
   const read = graph.derived([node.gone, ...inner], (gone, ...values) => (gone ? ABSENT : make(values)));
-  (node.reading ??= new Map()).set(reads, read);
+  (node.late.reading ??= new Map()).set(reads, read);
   const at = deps.push(read) - 1;
   return (values) => values[at];
 }
@@ -957,9 +961,10 @@ function ask(node: Node, shared: Shared): void {
     const own = node.own;
     // The life of each item that holds the node, out of the form already when it is out of its array.
     const lives: SourceNode<object | null>[] = [];
-    for (let at: Node | undefined = node; at; at = at.parent) {
-      if (at.stay) {
-        lives.push((at.stay.life ??= graph.source(at.stay.out ? null : {})));
+    for (let at = node; at.parent; at = at.parent) {
+      if (at.parent.items) {
+        const { late } = at;
+        lives.push((late.life ??= graph.source(late.out ? null : {})));
       }
     }
     // The run that counts: the raw value and the lives it was asked for, and what it answered or will.
