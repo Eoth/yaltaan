@@ -29,6 +29,8 @@ The full tree including hoisted packages and npm metadata takes 156,540,710 byte
 
 For 75 entries the cached npm history showed a release within a year. Review the other 14 at the next update. They are the specification, fsevents, nine jsdom dependencies (decimal.js, is-alphabetical, is-alphanumerical, is-decimal, is-potential-custom-element-name, punycode, saxes, xml-name-validator, xmlchars) and three under publint (mri, picocolors, sade). No cached version reviewed was marked deprecated. Release activity is a proxy for maintenance.
 
+React, React DOM, their types and TanStack Form joined the tree after this review, for the bridge and its trial ([ADR 0100](adr/0100-react-development-dependencies.md)): all MIT, no lifecycle script, their signatures checked by the audit of the gate like the others. The figures above leave them out. So do the validators and engines of `tests/interop/`, installed in a folder of their own by a job of CI that holds no secret ([ADR 0107](adr/0107-standard-schema-in-form-engines.md)).
+
 ## Automation and release
 
 Five workflows make 25 action calls at six verified upstream commits. Checkout drops credentials. setup-node disables package caching. Commands take event values through environment variables. No workflow requests a stored secret. Dependabot proposes npm and Actions changes monthly with a seven-day cooldown. The CI downloads of actionlint, gitleaks and osv-scanner carry SHA-256 pins. Node, test262 and the second Temporal polyfill have separate checksums outside the lock.

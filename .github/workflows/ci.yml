@@ -96,6 +96,24 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit
       - run: npm test
 
+  interop:
+    name: Interoperability (tests/interop/run.sh)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: node scripts/check-install.ts
+      - run: npm ci --ignore-scripts --no-audit
+      # Installs other validators and form engines in a folder of its own, under the same .npmrc: exact versions, no
+      # lifecycle script, nothing published in the last 7 days. This job holds no secret and only reads the repository.
+      - run: bash tests/interop/run.sh
+
   engines:
     name: Tests on every engine (${{ matrix.engine }})
     runs-on: ubuntu-24.04
@@ -208,7 +226,7 @@ jobs:
   ci-passed:
     name: CI passed
     permissions: {}
-    needs: [verify, test, engines, mutation, secrets, advisories]
+    needs: [verify, test, interop, engines, mutation, secrets, advisories]
     # Branch protection takes a skipped required check as passed: this job runs whatever became of the others, and
     # anything but a success (failure, cancellation, skip) fails it.
     if: always()
