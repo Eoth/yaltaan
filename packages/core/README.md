@@ -4,7 +4,7 @@ The shared contracts and data primitives of Yaltaan. The other packages build on
 
 **Not published yet**: the package is private until its first release. Every export is `@experimental`: it may change in a minor version until the contracts are frozen.
 
-It holds one sub-path per domain, each imported on its own (`@yaltaan/core/result`), so that an application ships only what it imports. Available today: `result`, `issue`, `path`, `equal`, `object` (selection by mask, merging, defaults, mapping, reading and writing by `Path`), `collection` (by key and by order), `string`, `number`, `async` and `reactive`. The others are planned:
+It holds one sub-path per domain, each imported on its own (`@yaltaan/core/result`), so that an application ships only what it imports. Available today: `result`, `issue`, `path`, `equal`, `diff`, `object` (selection by mask, merging, defaults, mapping, reading and writing by `Path`), `collection` (by key and by order), `string`, `number`, `async` and `reactive`. The others are planned:
 
 | Sub-path | Holds |
 |---|---|
@@ -16,7 +16,7 @@ It holds one sub-path per domain, each imported on its own (`@yaltaan/core/resul
 | `string` | Length and truncation by grapheme, slugs by written rules, whitespace collapsed, detection of invisible, bidirectional and control characters. |
 | `number` | Strict parsing to a `Result` with explicit separators, bounds, comparison within explicit tolerances, rounding by the named modes of `Intl.NumberFormat`, exact conversions between `number` and `bigint`. |
 | `equal` | Configurable deep equality, on all fields or on those a mask selects. |
-| `diff` | Diffs and patches addressed by `Path`. |
+| `diff` | What changed between two values as a list of operations on `Path`; applying it with structural sharing. |
 | `async` | Waits, time limits, attempts, concurrency limits, the latest of several calls, one call shared by all those that ask the same thing, debouncing and throttling, each stopped by an `AbortSignal`, with an injectable clock. |
 | `cache` | Bounded caches, whose maximum size is mandatory, and memoization. |
 | `reactive` | Reactive nodes: sources and derived values in a graph instance, lazy, glitch-free and batched explicitly, behind the `get` and `subscribe` contract of React's `useSyncExternalStore`. |
@@ -82,6 +82,22 @@ equal({ id: 1, name: 'Ada' }, { id: 2, name: 'Ada' }, { omit: { id: true } }); /
 ```
 
 `Map` keys and `Set` elements are matched as `has` matches them, by SameValueZero. A hole in an array differs from `undefined`, as a missing key differs from one that holds `undefined`. The walk keeps its own stack and the pairs it has met: cycles end, a branch shared by several places is compared once, and depth costs no call stack.
+
+## `diff`
+
+`diff` gives what changes a value into another, as data; `apply` does it on a copy that shares what does not change, and answers a patch that does not fit by an issue.
+
+```ts
+import { apply, diff } from '@yaltaan/core/diff';
+
+const before = { name: 'Ada', age: 36 };
+const patch = diff(before, { name: 'Ada', age: 37 });
+patch; // → [{ op: 'replace', path: ['age'], value: 37 }]
+apply(patch, before); // → { ok: true, value: { name: 'Ada', age: 37 } }
+apply(patch, { name: 'Grace' }).ok; // → false
+```
+
+A patch may come from outside: it is read and never trusted, and no path of it reaches a prototype.
 
 ## `object`
 

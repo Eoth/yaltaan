@@ -24,6 +24,10 @@
       "types": "./dist/collection/index.d.ts",
       "default": "./dist/collection/index.js"
     },
+    "./diff": {
+      "types": "./dist/diff/index.d.ts",
+      "default": "./dist/diff/index.js"
+    },
     "./equal": {
       "types": "./dist/equal/index.d.ts",
       "default": "./dist/equal/index.js"

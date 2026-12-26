@@ -1,0 +1,56 @@
+# ADR 0074 — A patch is a list of operations on paths, read and never trusted
+
+- Date: 2026-12-25
+- Status: accepted
+
+## Context
+
+An application that saves what changed in a form, keeps a history or sends its edits to a server needs the difference between two values, as data, and a way to do it on another copy. `ARCHITECTURE.md` §7.5 fixes that a patch uses `Path`, not JSON Pointer; that `diff` refuses cycles; that `apply` never changes what it is given. It leaves open what the operations are, what is not compared field by field, and what `apply` does of a patch that anyone may have written.
+
+## Options
+
+1. **Native, or do nothing.** The platform has no difference of two values: `structuredClone` copies, `Object.assign` lays fields over others. Kept for what they do: a whole value sent back needs no patch.
+2. **JSON Patch (RFC 6902) inside.** A standard, with libraries on every server. Its places are texts, which `core/path` keeps at the boundary: `/list/0` is an element or a field according to the value, an element cannot be named by its key, `undefined` and symbols do not exist. Rejected inside, provided at the boundary.
+3. **A tree shaped like the value**, as the changesets of json-diff-ts. Shorter where many neighbours change; no order between the operations, so no element that moves, and a field of the data may bear the name of a marker. Rejected.
+4. **A list of operations on `Path`**, with the names of RFC 6902, done one after the other. Kept.
+
+## Measurements
+
+2026-12-25, esbuild 0.28 minified, brotli 11, one diff and its application:
+
+| Library | Exports | Bytes |
+|---|---|---:|
+| just-diff 6.0.2, just-diff-apply 5.5.0 | `diff`, `diffApply` | 1,112 |
+| json-diff-ts 5.1.2 | `diff`, `applyChangeset`, `revertChangeset` | 2,188 |
+| rfc6902 6.0.0 | `createPatch`, `applyPatch` | 3,150 |
+| fast-json-patch 3.2.0 | `compare`, `applyPatch` | 3,383 |
+| `@yaltaan/core/diff` | `diff`, `apply` | 2,485 |
+
+Ours counts `equal`, 1,595 of these bytes, and compares records alone: `diff` and `equal` say the same of the same values, dates, maps and native objects included.
+
+## Decision
+
+- **Operations**: `add`, `remove` and `replace` at a `path`. Each applies to what those before it have left. An empty path is the whole value. The patch is plain data: JSON where the values are.
+- **`add` is strict**: a field that is there already is an issue, `diff.conflict`, as a missing one is for `remove` and `replace`, `path.missing`. A patch made for another value is refused at its first contradiction, and an operation has one that undoes it. RFC 6902 lets `add` replace: the conversion turns it into `replace`.
+- **`diff` returns the patch itself**, not a `Result`: every pair of values has one. A cycle in what it walks is a mistake of the caller: a `TypeError`, as `JSON.stringify` throws. What is taken whole is not searched for one.
+- **What is walked** is the records that `get` and `set` walk, of prototype `Object.prototype` or `null`. Anything else that `equal` finds different is replaced whole, by reference: an array, a class instance, a `Map`, a date, a function. A record with a field named `__proto__`, `constructor` or `prototype` is replaced whole as well, since no path writes there: the law holds for every value, and `apply` keeps refusing these names.
+- **Bounds of `diff`**: a path has 64 segments at most, as those `parsePath` reads; what is deeper is replaced whole. So is what is met again once 10,000 records have been met at more than one place. Without the first, a value 10,000 levels deep that changes at each of them gives paths of 50 million segments in all; without the second, thirty records that each hold the next one twice give a billion places.
+- **`apply(patch, value)` reads the patch and trusts nothing of it**: an operation that is none, a name that would reach a prototype, a place that is not there are issues that say which operation and which segment. No exception, no array of the size a patch names. The first issue ends it: nothing is half done, since the value never changes.
+- **A record is copied once**, when an operation first enters it, and changed in place from then on; the rest is shared. Wide records that change in each field cost their width, not its square.
+- **What comes out may not have the type of what went in**: `apply` returns `T` because a patch of `diff` keeps it; a patch from outside asks for a schema after it, and the contract says so.
+- **Budget**: 4,200 bytes for `diff` and `apply` together, `yaltaan/core-diff` in `bench/size/budgets.tsv`: 1.24 times fast-json-patch, the closest in what it does, under the one and a half times that `ARCHITECTURE.md` §9.1 allows.
+
+Judges: `util.isDeepStrictEqual` for what `diff` finds; a model that changes a deep copy in place for what `apply` does.
+
+## Consequences
+
+- Two applications of the same patch give equal values; a patch does not say which version it was made for. An application that wants to refuse a stale one compares a version of its own.
+- The names `op`, `path` and `value` are those a reader of RFC 6902 knows; `path` is not a text.
+
+## To undo it
+
+Before 1.0, a change of format is a minor version. After it, a patch that an application has stored is a contract: another format would come beside this one.
+
+## Review condition
+
+A native difference of two values; a use that needs more than 64 levels; a store of patches whose size shows the tree of option 3 to be worth it.

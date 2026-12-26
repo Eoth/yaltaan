@@ -1219,6 +1219,150 @@ export declare function zip<S extends readonly Source[] | readonly [], P extends
 [...zip([['a', 'b'], [1, 2]])] // [['a', 1], ['b', 2]]
 ```
 
+## `@yaltaan/core/diff`
+
+### `DiffOptions`
+
+A type.
+
+How `diff` compares, as `equal` does: its `equality` and its `symbols`.
+
+```ts
+export interface DiffOptions extends EqualOptions {
+}
+```
+
+| Contract | Value |
+|---|---|
+| `@since` | 0.1 |
+| `@experimental` | yes |
+
+### `Operation`
+
+A type.
+
+One change of a patch, at the place `path` designates once the operations before it are done. - `add`: `value` takes a place that nothing holds, a field. - `remove`: the place no longer is. - `replace`: `value` takes the place of what is there; an empty path is the whole value.
+
+```ts
+export type Operation = {
+    readonly op: 'add';
+    readonly path: Path;
+    readonly value: unknown;
+} | {
+    readonly op: 'remove';
+    readonly path: Path;
+} | {
+    readonly op: 'replace';
+    readonly path: Path;
+    readonly value: unknown;
+};
+```
+
+| Contract | Value |
+|---|---|
+| `@since` | 0.1 |
+| `@experimental` | yes |
+
+### `Patch`
+
+A type.
+
+What changes a value into another: operations done in their order.
+
+```ts
+export type Patch = readonly Operation[];
+```
+
+| Contract | Value |
+|---|---|
+| `@since` | 0.1 |
+| `@experimental` | yes |
+
+### `PatchIssue`
+
+A type.
+
+Why a patch cannot be applied to a value. `operation` is the position of the operation that fails, `path` its path, and `index` the segment where it stopped. - `path.missing`: the value holds nothing there to enter, remove or replace; the whole value cannot be removed. - `path.not_traversable`: what is there cannot be entered by that segment. - `path.forbidden_segment`: the segment is `__proto__`, `constructor` or `prototype`. - `diff.conflict`: the place an `add` takes is held already. - `diff.malformed`: the patch is no patch; `path` is then the place, in the patch, of what is wrong.
+
+```ts
+export type PatchIssue = {
+    readonly code: 'path.missing' | 'path.not_traversable' | 'diff.conflict';
+    readonly path: Path;
+    readonly params: {
+        readonly index: number;
+        readonly operation: number;
+    };
+} | {
+    readonly code: 'path.forbidden_segment';
+    readonly path: Path;
+    readonly params: {
+        readonly index: number;
+        readonly segment: string;
+        readonly operation: number;
+    };
+} | {
+    readonly code: 'diff.malformed';
+    readonly path: Path;
+};
+```
+
+| Contract | Value |
+|---|---|
+| `@since` | 0.1 |
+| `@experimental` | yes |
+
+### `apply`
+
+A function.
+
+A copy of `value` changed by the operations of `patch`, in their order; the records on their paths are copied, and everything else is shared, with `value` or with the patch. An operation that the value cannot take makes the whole an issue, which says which one. The patch may come from outside: it is read, not trusted, whatever its type says, and what comes out may have lost the shape of `T`: check it by a schema.
+
+```ts
+export declare function apply<T>(patch: Patch, value: T): Result<T, PatchIssue>;
+```
+
+| Contract | Value |
+|---|---|
+| `@pure` | yes |
+| `@sharing` | structural |
+| `@complexity` | O(s + w) (s = operations and segments of their paths, w = fields of the records on these paths) |
+| `@throws` | what a getter or a Proxy trap throws, unchanged |
+| `@since` | 0.1 |
+| `@experimental` | yes |
+
+**Example**
+
+```ts
+apply([{ op: 'replace', path: ['age'], value: 37 }], { age: 36 }) // { ok: true, value: { age: 37 } }
+```
+
+### `diff`
+
+A function.
+
+The patch that changes `a` into `b`: `apply(diff(a, b), a)` gives a value `equal` to `b`. Empty when they are equal. Records are compared field by field; anything else that differs is replaced whole, and what the patch holds of `b` it shares.
+
+```ts
+export declare function diff(a: unknown, b: unknown, options?: DiffOptions): Patch;
+```
+
+| Contract | Value |
+|---|---|
+| `@pure` | yes |
+| `@sharing` | structural |
+| `@complexity` | O(n) (n = records and their fields, at each of their places) |
+| `@throws` | TypeError when a record of `a` is found inside itself |
+| `@throws` | TypeError when `equality` is neither 'SameValueZero' nor 'SameValue', or `symbols` is not a boolean |
+| `@throws` | what `equal` throws, a getter or a Proxy trap, unchanged |
+| `@since` | 0.1 |
+| `@experimental` | yes |
+
+**Example**
+
+```ts
+diff({ name: 'Ada', age: 36 }, { name: 'Ada', age: 37 }) // [{ op: 'replace', path: ['age'], value: 37 }]
+```
+
 ## `@yaltaan/core/equal`
 
 ### `EqualMasks`

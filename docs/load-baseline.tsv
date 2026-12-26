@@ -16,6 +16,7 @@ references/temporal-polyfill	1000.0	221.2
 references/valibot-login	45.0	29.6
 yaltaan/angular-adapter	52.5	0.6
 yaltaan/core-async	43.4	0.6
+yaltaan/core-diff	98.9	1.9
 yaltaan/core-equal	63.3	0.6
 yaltaan/core-issue	16.0	0.5
 yaltaan/core-lazy	29.4	0.5

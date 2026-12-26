@@ -20,3 +20,5 @@ A row is never deleted: a removed code keeps its row, with the version that remo
 | `number.out_of_range` | | The value is beyond the largest finite number, or not zero and nearer to zero than the smallest. | 0.1 | |
 | `number.inexact` | `digits` | The value has `digits` significant digits, more than the nearest number keeps. | 0.1 | |
 | `number.not_integer` | | An integer was required: the number has a fraction, or is `NaN` or infinite. | 0.1 | |
+| `diff.conflict` | `index`, `operation` | The value is not the one the operation `operation` of a patch expects at the segment at `index` of its path: the place an `add` takes is held. | 0.1 | |
+| `diff.malformed` | | A patch is no patch; the issue's path is the place in it of what is wrong. | 0.1 | |
