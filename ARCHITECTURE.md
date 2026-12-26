@@ -482,7 +482,7 @@ aggregate(arrayPath, options)  when(discriminantPath, cases)  withContext(contex
 ## 8. TypeScript
 
 - Reference compiler: TypeScript 7, the native compiler, GA since July 2026 (7.0.2). Supported versions (ADR 0006): TypeScript 6.0 and 7.x, because Angular template tooling stays on TypeScript 6.0. Dropping a version line is a major release.
-- TypeScript 7.0 ships without a stable compiler API. The contract-tag check of §5.6 reads its `unstable/sync` entry point through one adapter ([ADR 0012](docs/adr/0012-contract-tag-checker.md)); the type-cost harness and the type tests also run TypeScript 6.0, from `@typescript/typescript6` installed beside 7 under the command `tsc6` ([ADR 0014](docs/adr/0014-type-cost-harness-and-typescript-6.md)).
+- TypeScript 7 answers through `typescript/sync`, published since 7.1. The contract-tag check of §5.6 reads it through one adapter ([ADR 0012](docs/adr/0012-contract-tag-checker.md)); the type-cost harness and the type tests also run TypeScript 6.0, from `@typescript/typescript6` installed beside 7 under the command `tsc6` ([ADR 0014](docs/adr/0014-type-cost-harness-and-typescript-6.md)).
 - Library settings: `strict`, `exactOptionalPropertyTypes`, `noUncheckedIndexedAccess`, `isolatedDeclarations` (explicit public return types: a stable API, and declaration files that are fast to produce).
 - Also `verbatimModuleSyntax` and `erasableSyntaxOnly`: sources and tests run directly through Node's type stripping, which requires type-only imports to say so, and Node 26 removed the transform of non-erasable syntax (`enum`, runtime `namespace`, parameter properties), so such syntax could never run there.
 - Public types are tested in a consumer project with and without `exactOptionalPropertyTypes`.

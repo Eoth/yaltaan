@@ -1,14 +1,14 @@
 // Reads the public exports of declaration files through the compiler of this repository. TypeScript 7 answers
-// through `typescript/unstable/sync`, an API that may change in any release: this file is the only one that imports
-// it, and it hands out plain data, so that an upgrade that changes the API is repaired here and nowhere else.
+// through `typescript/sync`, published since 7.1: this file is the only one that imports it, and it hands out plain
+// data, so that an upgrade that changes the API is repaired here and nowhere else.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { isNamedTupleMember, isParameterDeclaration, isTupleTypeNode, SyntaxKind } from 'typescript/unstable/ast';
-import type { Node } from 'typescript/unstable/ast';
-import { API, SignatureKind, SymbolFlags, TypeFlags } from 'typescript/unstable/sync';
-import type { Checker, NodeHandle, Project, Signature, Symbol as CompilerSymbol, Type } from 'typescript/unstable/sync';
+import { isNamedTupleMember, isParameterDeclaration, isTupleTypeNode, SyntaxKind } from 'typescript/ast';
+import type { Node } from 'typescript/ast';
+import { API, SignatureKind, SymbolFlags, TypeFlags } from 'typescript/sync';
+import type { Checker, NodeHandle, Project, Signature, Symbol as CompilerSymbol, Type } from 'typescript/sync';
 
 import type { ExportKind, PublicExport, PublicMember, PublicSignature } from './contract-tags.ts';
 import { describeError } from './workspace.ts';
@@ -42,7 +42,7 @@ export function readDeclarations(files: readonly string[]): DeclarationsRead {
   let api: API | undefined;
   try {
     api = new API({ cwd: folder });
-    const snapshot = api.updateSnapshot({ openProjects: [config] });
+    const snapshot = api.createSnapshot({ openProjects: [config] });
     const project = snapshot.getProjects()[0];
     if (project === undefined) {
       return { ok: false, problem: 'the compiler opened no project for the declaration files' };
