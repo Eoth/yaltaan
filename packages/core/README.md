@@ -4,7 +4,7 @@ The shared contracts and data primitives of Yaltaan. The other packages build on
 
 **Not published yet**: the package is private until its first release. Every export is `@experimental`: it may change in a minor version until the contracts are frozen.
 
-It holds one sub-path per domain, each imported on its own (`@yaltaan/core/result`), so that an application ships only what it imports. Available today: `result`, `issue`, `path`, `equal`, `diff`, `object` (selection by mask, merging, defaults, mapping, reading and writing by `Path`), `collection` (by key and by order), `string`, `number`, `async` and `reactive`. The others are planned:
+It holds one sub-path per domain, each imported on its own (`@yaltaan/core/result`), so that an application ships only what it imports:
 
 | Sub-path | Holds |
 |---|---|
@@ -18,7 +18,7 @@ It holds one sub-path per domain, each imported on its own (`@yaltaan/core/resul
 | `equal` | Configurable deep equality, on all fields or on those a mask selects. |
 | `diff` | What changed between two values as a list of operations on `Path`, by index or by key in arrays; applying it with structural sharing, undoing it, and JSON Patch (RFC 6902) at the boundary. |
 | `async` | Waits, time limits, attempts, concurrency limits, the latest of several calls, one call shared by all those that ask the same thing, debouncing and throttling, each stopped by an `AbortSignal`, with an injectable clock. |
-| `cache` | Bounded caches, whose maximum size is mandatory, and memoization. |
+| `cache` | A cache of the entries used last, whose maximum size is mandatory, bounded by weight and by time as well; functions that keep their answers, by a key, by an object, or once they come. |
 | `reactive` | Reactive nodes: sources and derived values in a graph instance, lazy, glitch-free and batched explicitly, behind the `get` and `subscribe` contract of React's `useSyncExternalStore`. |
 
 Zero runtime dependencies. ESM only, `"sideEffects": false`.
@@ -198,6 +198,25 @@ const loadUser = dedupe(
 );
 
 await Promise.all([loadUser('ada'), loadUser('ada')]); // → [{ id: 'ada' }, { id: 'ada' }]
+```
+
+## `cache`
+
+Keep what was computed or fetched, never without a maximum. `createLru` holds the entries used last, by number, by weight and by time; `memo` and `memoWeak` keep the answers of a function; `memoAsync` keeps those that come later, shares the request that runs, and never keeps an answer asked for before its key was invalidated.
+
+```ts
+import { createLru, memo, memoAsync } from '@yaltaan/core/cache';
+
+const initials = memo((name: string) => name.replace(/[^A-Z]/g, ''), { cache: createLru({ max: 1000 }) });
+initials('Ada Lovelace'); // → 'AL'
+
+let version = 1;
+const load = memoAsync(async (id: string) => `${id}, version ${version}`, { max: 500, ttl: 60_000 });
+const before = load('page');
+version = 2;
+load.delete('page');
+await load('page'); // → 'page, version 2'
+await before; // → 'page, version 1'
 ```
 
 How to use each sub-path, in English and in French: the [guide](../../docs/guide/README.md). The contract of each export is in the [reference](../../docs/reference/core.md).

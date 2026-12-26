@@ -27,7 +27,7 @@ An export that runs (a function, a constant that can be called, a class) carries
 ## Packages
 
 - [`@yaltaan/angular`](angular.md): 6 public export(s).
-- [`@yaltaan/core`](core.md): 147 public export(s).
+- [`@yaltaan/core`](core.md): 160 public export(s).
 - [`@yaltaan/form`](form.md): 31 public export(s).
 - [`@yaltaan/rules`](rules.md): 22 public export(s).
 - [`@yaltaan/schema`](schema.md): 36 public export(s).

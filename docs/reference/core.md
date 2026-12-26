@@ -520,6 +520,619 @@ export declare function withTimeout<T>(task: (context: TaskContext) => T, ms: nu
 await withTimeout(({ signal }) => fetch(url, { signal }).then((response) => response.json()), 5000);
 ```
 
+## `@yaltaan/core/cache`
+
+### `CacheClock`
+
+A type.
+
+What tells the time of a cache: `globalThis` is one, and the clock of every cache that is given no other; so is any object with a `performance.now()`, whose time a test moves.
+
+```ts
+export interface CacheClock {
+    readonly performance: {
+        /**
+         * Called by each call of a cache whose entries expire: a number of milliseconds, that never goes back.
+         * @supplied
+         */
+        now(): number;
+    };
+}
+```
+
+| Contract | Value |
+|---|---|
+| `@since` | 0.1 |
+| `@experimental` | yes |
+
+#### `CacheClock.performance.now`
+
+A supplied member.
+
+Called by each call of a cache whose entries expire: a number of milliseconds, that never goes back.
+
+```ts
+now(): number;
+```
+
+| Contract | Value |
+|---|---|
+| `@supplied` | yes |
+
+### `Keyed`
+
+A type.
+
+The key of an input that is not one by itself.
+
+```ts
+export interface Keyed<I, K> {
+    /**
+     * Called at each call: the key of its input, compared as a `Map` compares them.
+     * @supplied
+     */
+    readonly key: (input: I) => K;
+}
+```
+
+| Contract | Value |
+|---|---|
+| `@since` | 0.1 |
+| `@experimental` | yes |
+
+#### `Keyed.key`
+
+A supplied member.
+
+Called at each call: the key of its input, compared as a `Map` compares them.
+
+```ts
+readonly key: (input: I) => K;
+```
+
+| Contract | Value |
+|---|---|
+| `@supplied` | yes |
+
+### `Lru`
+
+A type.
+
+A cache of the entries used last. Keys are compared as a `Map` compares them. An entry that has expired is gone, for every method and for the size: each call first lets go of those.
+
+```ts
+export interface Lru<K, V> {
+    /** How many entries there are, `max` at most. */
+    readonly size: number;
+    /** What the entries weigh together, `maxWeight` at most; 0 without `weigh`. */
+    readonly weight: number;
+    /**
+     * The value of `key`, which counts as a use, or `undefined`. A value may be `undefined` too: `has`, asked afterwards,
+     * tells the two apart.
+     * @mutates this
+     * @sharing identity-preserving
+     * @complexity O(1 + e) (e = entries expired since the last call)
+     * @throws never
+     */
+    get(key: K): V | undefined;
+    /**
+     * As `get`, without counting as a use.
+     * @mutates this
+     * @sharing identity-preserving
+     * @complexity O(1 + e) (e = entries expired since the last call)
+     * @throws never
+     */
+    peek(key: K): V | undefined;
+    /**
+     * Whether there is an entry for `key`, which does not count as a use.
+     * @mutates this
+     * @sharing none
+     * @complexity O(1 + e) (e = entries expired since the last call)
+     * @throws never
+     */
+    has(key: K): boolean;
+    /**
+     * Puts `value` under `key`, in the place of the one before: a use, from which its time counts. The entries used least
+     * recently leave, as few as make room for it. Gives whether it is kept: an entry heavier than `maxWeight` is not, and
+     * the one it replaces is gone all the same.
+     * @mutates this
+     * @sharing structural
+     * @complexity O(1 + e) (e = entries expired since the last call, or evicted)
+     * @throws RangeError when `weigh` gives something else than a whole number from 0; the cache is then as it was
+     * @throws what `weigh` throws, unchanged; the cache is then as it was
+     */
+    set(key: K, value: V): boolean;
+    /**
+     * Removes the entry of `key`; gives whether there was one.
+     * @mutates this
+     * @sharing none
+     * @complexity O(1 + e) (e = entries expired since the last call)
+     * @throws never
+     */
+    delete(key: K): boolean;
+    /**
+     * Removes every entry.
+     * @mutates this
+     * @sharing none
+     * @complexity O(1)
+     * @throws never
+     */
+    clear(): void;
+    /**
+     * The entries as they are now, the next one to be evicted first, whatever becomes of the cache meanwhile. None of
+     * them counts as used.
+     * @mutates this
+     * @sharing structural
+     * @complexity O(n + e) (n = entries, e = those expired since the last call)
+     * @throws never
+     */
+    [Symbol.iterator](): IteratorObject<[K, V], undefined>;
+}
+```
+
+| Contract | Value |
+|---|---|
+| `@since` | 0.1 |
+| `@experimental` | yes |
+
+#### `Lru.clear`
+
+A member.
+
+Removes every entry.
+
+```ts
+clear(): void;
+```
+
+| Contract | Value |
+|---|---|
+| `@mutates` | this |
+| `@sharing` | none |
+| `@complexity` | O(1) |
+| `@throws` | never |
+
+#### `Lru.delete`
+
+A member.
+
+Removes the entry of `key`; gives whether there was one.
+
+```ts
+delete(key: K): boolean;
+```
+
+| Contract | Value |
+|---|---|
+| `@mutates` | this |
+| `@sharing` | none |
+| `@complexity` | O(1 + e) (e = entries expired since the last call) |
+| `@throws` | never |
+
+#### `Lru.get`
+
+A member.
+
+The value of `key`, which counts as a use, or `undefined`. A value may be `undefined` too: `has`, asked afterwards, tells the two apart.
+
+```ts
+get(key: K): V | undefined;
+```
+
+| Contract | Value |
+|---|---|
+| `@mutates` | this |
+| `@sharing` | identity-preserving |
+| `@complexity` | O(1 + e) (e = entries expired since the last call) |
+| `@throws` | never |
+
+#### `Lru.has`
+
+A member.
+
+Whether there is an entry for `key`, which does not count as a use.
+
+```ts
+has(key: K): boolean;
+```
+
+| Contract | Value |
+|---|---|
+| `@mutates` | this |
+| `@sharing` | none |
+| `@complexity` | O(1 + e) (e = entries expired since the last call) |
+| `@throws` | never |
+
+#### `Lru.peek`
+
+A member.
+
+As `get`, without counting as a use.
+
+```ts
+peek(key: K): V | undefined;
+```
+
+| Contract | Value |
+|---|---|
+| `@mutates` | this |
+| `@sharing` | identity-preserving |
+| `@complexity` | O(1 + e) (e = entries expired since the last call) |
+| `@throws` | never |
+
+#### `Lru.set`
+
+A member.
+
+Puts `value` under `key`, in the place of the one before: a use, from which its time counts. The entries used least recently leave, as few as make room for it. Gives whether it is kept: an entry heavier than `maxWeight` is not, and the one it replaces is gone all the same.
+
+```ts
+set(key: K, value: V): boolean;
+```
+
+| Contract | Value |
+|---|---|
+| `@mutates` | this |
+| `@sharing` | structural |
+| `@complexity` | O(1 + e) (e = entries expired since the last call, or evicted) |
+| `@throws` | RangeError when `weigh` gives something else than a whole number from 0; the cache is then as it was |
+| `@throws` | what `weigh` throws, unchanged; the cache is then as it was |
+
+#### `Lru[Symbol.iterator]`
+
+A member.
+
+The entries as they are now, the next one to be evicted first, whatever becomes of the cache meanwhile. None of them counts as used.
+
+```ts
+[Symbol.iterator](): IteratorObject<[K, V], undefined>;
+```
+
+| Contract | Value |
+|---|---|
+| `@mutates` | this |
+| `@sharing` | structural |
+| `@complexity` | O(n + e) (n = entries, e = those expired since the last call) |
+| `@throws` | never |
+
+### `LruOptions`
+
+A type.
+
+How much a cache holds, and for how long.
+
+```ts
+export type LruOptions<K, V> = Weighing<K, V> & {
+    /** The most entries, a whole number from 1. */
+    readonly max: number;
+    /** How long an entry lives once it is set, in milliseconds, above 0. By default, until it is evicted. */
+    readonly ttl?: number | undefined;
+    /** `globalThis` by default, whose `performance.now()` is read at each call when there is a `ttl`. */
+    readonly clock?: CacheClock | undefined;
+};
+```
+
+| Contract | Value |
+|---|---|
+| `@since` | 0.1 |
+| `@experimental` | yes |
+
+#### `LruOptions.weigh`
+
+A supplied member.
+
+Called once by each `set`, before the cache changes: the weight of the entry, a whole number from 0, such as the length of a text.
+
+```ts
+readonly weigh: (value: V, key: K) => number;
+readonly weigh?: undefined;
+```
+
+| Contract | Value |
+|---|---|
+| `@supplied` | yes |
+
+### `MemoAsyncOptions`
+
+A type.
+
+How many answers are kept, and for how long.
+
+```ts
+export type MemoAsyncOptions<K, V> = Weighing<K, V> & {
+    /** The most answers, a whole number from 1; and the most failures, with `failureTtl`. */
+    readonly max: number;
+    /**
+     * How long an answer is given without asking again, in milliseconds since it arrived. By default, until it is
+     * evicted. It may be 0 with `staleWhileRevalidate`.
+     */
+    readonly ttl?: number | undefined;
+    /**
+     * For how long after `ttl` an answer is still given, at once, while the task runs for the next calls, in
+     * milliseconds. By default, none is.
+     */
+    readonly staleWhileRevalidate?: number | undefined;
+    /** How long a failure is given again without running the task, in milliseconds, above 0. By default, none is kept. */
+    readonly failureTtl?: number | undefined;
+    /** `globalThis` by default, whose `performance.now()` is read at each call when something expires. */
+    readonly clock?: CacheClock | undefined;
+};
+```
+
+| Contract | Value |
+|---|---|
+| `@since` | 0.1 |
+| `@experimental` | yes |
+
+#### `MemoAsyncOptions.weigh`
+
+A supplied member.
+
+Called once by each `set`, before the cache changes: the weight of the entry, a whole number from 0, such as the length of a text.
+
+```ts
+readonly weigh: (value: V, key: K) => number;
+readonly weigh?: undefined;
+```
+
+| Contract | Value |
+|---|---|
+| `@supplied` | yes |
+
+### `MemoOptions`
+
+A type.
+
+Where a function keeps its answers.
+
+```ts
+export interface MemoOptions<K, V> {
+    /** An `Lru` for this function alone, which its owner reads and invalidates. */
+    readonly cache: Pick<Lru<K, V>, 'get' | 'has' | 'set'>;
+}
+```
+
+| Contract | Value |
+|---|---|
+| `@since` | 0.1 |
+| `@experimental` | yes |
+
+### `MemoizedAsync`
+
+A type.
+
+A function that remembers what its task answered.
+
+```ts
+export interface MemoizedAsync<I, K, V> {
+    /** Gives the answer kept for `input`, or waits for the task; rejects as it does, or with the reason of `signal`. */
+    (input: I, options?: CallOptions): Promise<V>;
+    /**
+     * Forgets what is kept under `key`, and does not keep the answer of a task that runs: the next call runs another one.
+     * Those who wait for it still get it; when nobody does, its signal is aborted.
+     * @mutates this
+     * @sharing none
+     * @complexity O(1), an answer that has expired being counted with the call that put it there
+     * @throws never
+     */
+    delete(key: K): void;
+    /**
+     * As `delete`, for every key.
+     * @mutates this
+     * @sharing none
+     * @complexity O(r) (r = tasks that run)
+     * @throws never
+     */
+    clear(): void;
+}
+```
+
+| Contract | Value |
+|---|---|
+| `@since` | 0.1 |
+| `@experimental` | yes |
+
+#### `MemoizedAsync.clear`
+
+A member.
+
+As `delete`, for every key.
+
+```ts
+clear(): void;
+```
+
+| Contract | Value |
+|---|---|
+| `@mutates` | this |
+| `@sharing` | none |
+| `@complexity` | O(r) (r = tasks that run) |
+| `@throws` | never |
+
+#### `MemoizedAsync.delete`
+
+A member.
+
+Forgets what is kept under `key`, and does not keep the answer of a task that runs: the next call runs another one. Those who wait for it still get it; when nobody does, its signal is aborted.
+
+```ts
+delete(key: K): void;
+```
+
+| Contract | Value |
+|---|---|
+| `@mutates` | this |
+| `@sharing` | none |
+| `@complexity` | O(1), an answer that has expired being counted with the call that put it there |
+| `@throws` | never |
+
+### `Primitive`
+
+A type.
+
+What a cache finds again by its value: the inputs that are a key by themselves.
+
+```ts
+export type Primitive = string | number | bigint | boolean | symbol | null | undefined;
+```
+
+| Contract | Value |
+|---|---|
+| `@since` | 0.1 |
+| `@experimental` | yes |
+
+### `Weighing`
+
+A type.
+
+The limit on the weight of a cache: both options, or neither.
+
+```ts
+export type Weighing<K, V> = {
+    /** The most that the entries weigh together, a whole number from 1. */
+    readonly maxWeight: number;
+    /**
+     * Called once by each `set`, before the cache changes: the weight of the entry, a whole number from 0, such as
+     * the length of a text.
+     * @supplied
+     */
+    readonly weigh: (value: V, key: K) => number;
+} | {
+    readonly maxWeight?: undefined;
+    readonly weigh?: undefined;
+};
+```
+
+| Contract | Value |
+|---|---|
+| `@since` | 0.1 |
+| `@experimental` | yes |
+
+#### `Weighing.weigh`
+
+A supplied member.
+
+Called once by each `set`, before the cache changes: the weight of the entry, a whole number from 0, such as the length of a text.
+
+```ts
+readonly weigh: (value: V, key: K) => number;
+readonly weigh?: undefined;
+```
+
+| Contract | Value |
+|---|---|
+| `@supplied` | yes |
+
+### `createLru`
+
+A function.
+
+A cache of `max` entries at most: the one used least recently leaves first. With `maxWeight` and `weigh`, they weigh `maxWeight` together at most; with `ttl`, each lives that many milliseconds. No timer is set.
+
+```ts
+export declare function createLru<K, V>(options: LruOptions<K, V>): Lru<K, V>;
+```
+
+| Contract | Value |
+|---|---|
+| `@pure` | yes |
+| `@sharing` | none |
+| `@complexity` | O(1) |
+| `@throws` | RangeError when `max` or `maxWeight` is not a whole number from 1, or `ttl` is not a number above 0 |
+| `@throws` | TypeError when `maxWeight` is given and `weigh` is not a function |
+| `@since` | 0.1 |
+| `@experimental` | yes |
+
+**Example**
+
+```ts
+const pages = createLru<string, string>({ max: 500, maxWeight: 5e6, weigh: (html) => html.length });
+```
+
+### `memo`
+
+A function.
+
+`fn`, whose answers are kept in `cache` under the key of its input, and given again without calling it while they are there. What it throws is not kept. An input that is not a primitive value asks for a `key`: an object built for a call is never found again. A promise is kept as any value is, and its failure too: `memoAsync` is for those.
+
+```ts
+export declare function memo<V, I extends Primitive | void = void>(fn: (input: I) => V, options: MemoOptions<NoInfer<I>, V> & {
+    readonly key?: undefined;
+}): (input: I) => V;
+export declare function memo<I, K, V>(fn: (input: I) => V, options: MemoOptions<K, V> & Keyed<I, K>): (input: I) => V;
+```
+
+| Contract | Value |
+|---|---|
+| `@mutates` | options |
+| `@sharing` | structural |
+| `@complexity` | O(1), and the time `key` and the cache take |
+| `@throws` | TypeError when `fn` or `key` is not a function, or `cache` is not a cache |
+| `@since` | 0.1 |
+| `@experimental` | yes |
+
+**Example**
+
+```ts
+const slug = memo(slugify, { cache: createLru({ max: 1000 }) });
+```
+
+### `memoAsync`
+
+A function.
+
+`task`, whose answers are kept, `max` of them at most, and given again without calling it. The calls of a key made while the task runs for it share its answer, as those of `dedupe` do: a caller that stops waiting leaves the others to it, and the signal of the task is aborted when the last one has left. A failure is given to those who wait, and is not kept unless `failureTtl` is given. An answer begun before its key was invalidated, by `delete` or `clear`, is never kept.
+
+```ts
+export declare function memoAsync<T, I extends Primitive | void = void>(task: (input: I, context: TaskContext) => T, options: MemoAsyncOptions<NoInfer<I>, Awaited<T>> & {
+    readonly key?: undefined;
+}): MemoizedAsync<I, I, Awaited<T>>;
+export declare function memoAsync<T, I, K>(task: (input: I, context: TaskContext) => T, options: MemoAsyncOptions<K, Awaited<T>> & Keyed<I, K>): MemoizedAsync<I, K, Awaited<T>>;
+```
+
+| Contract | Value |
+|---|---|
+| `@pure` | yes |
+| `@sharing` | none |
+| `@complexity` | O(1) to build, and to call besides the time `key` takes, an answer that leaves the cache being counted with the call that put it there |
+| `@throws` | TypeError when `task` or `key` is not a function, or `maxWeight` is given and `weigh` is not one |
+| `@throws` | RangeError when `max` or `maxWeight` is not a whole number from 1, or a time is not a number, is negative, or is 0 where nothing would then be kept |
+| `@since` | 0.1 |
+| `@experimental` | yes |
+
+**Example**
+
+```ts
+const loadUser = memoAsync((id: string, { signal }) => getUser(id, signal), { max: 500, ttl: 60_000 });
+```
+
+### `memoWeak`
+
+A function.
+
+`fn`, whose answers are kept as long as the objects it was given, and given again without calling it for the same object. Nothing tells that an object has changed: `cache.delete(object)` does, on a `cache` given. What `fn` throws is not kept.
+
+```ts
+export declare function memoWeak<I extends object, V>(fn: (input: I) => V, options?: {
+    readonly cache?: WeakMap<I, V> | undefined;
+}): (input: I) => V;
+```
+
+| Contract | Value |
+|---|---|
+| `@mutates` | options |
+| `@sharing` | structural |
+| `@complexity` | O(1), and the time `fn` takes at the first call for an object |
+| `@throws` | TypeError when `fn` is not a function, or `cache` is not a cache |
+| `@since` | 0.1 |
+| `@experimental` | yes |
+
+**Example**
+
+```ts
+const columnsOf = memoWeak((rows: readonly Row[]) => measure(rows));
+```
+
 ## `@yaltaan/core/collection`
 
 ### `CollectionIssue`

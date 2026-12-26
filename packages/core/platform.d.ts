@@ -27,3 +27,4 @@ declare var DOMException: { readonly prototype: object; new (message: string, na
 
 declare function setTimeout(run: () => void, ms: number): unknown;
 declare function clearTimeout(timer: unknown): void;
+declare var performance: { now(): number };

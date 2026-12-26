@@ -1,0 +1,6 @@
+# The faults of scripts/mutate.ts in packages/core/src/cache/ that no test can catch, since the code gives the same
+# answers with them, each with its reason. A fault that a test catches, or that is gone from the code, is refused.
+file	function	line	planted	reason
+packages/core/src/cache/later.ts	memoAsync	let now = «0»;	1	without `ttl` nor `failureTtl` the time is this number for ever: an answer is stale after an endless one, which neither 0 nor 1 reaches; with one of them, it is read before it is used
+packages/core/src/cache/lru.ts	createLru.set	const left = («maxWeight ?? Infinity») - weight;	maxWeight	without `maxWeight` there is no `weigh`: every weight is 0 and `left` is NaN, which `total` is not above and which is not under 0, as Infinity
+packages/core/src/cache/lru.ts	createLru.set	if («ttl !== Infinity») {	true	without `ttl` the time is NaN: the entry takes a place in the line of the writes, whose time NaN no comparison holds with, and leaves it with the entry; only memory is lost

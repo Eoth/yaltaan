@@ -355,13 +355,21 @@ Each domain is described by its scope, its decisions, what it does not do, and i
 
 ### 7.7 `core/cache`
 
-**Scope**: `createLru({ max, maxWeight?, weigh?, ttl?, clock? })`, `memo(fn, { cache })`, `memoAsync` (deduplication of in-flight calls, stale-while-revalidate, opt-in negative cache), `memoWeak` (object keys through a `WeakMap`).
+**Scope**: `createLru({ max, maxWeight?, weigh?, ttl?, clock? })`, `memo(fn, { cache, key? })`, `memoAsync(task, { max, key?, ttl?, staleWhileRevalidate?, failureTtl?, … })` (one task for the calls of a key made while it runs, stale-while-revalidate, failures kept only when asked), `memoWeak(fn, { cache? })` (object keys through a `WeakMap`).
 
-**Decisions**
+**Does not do**: a time counted from the last use, a time or a weight given with each `set`, a function told of what is evicted ([ADR 0077](docs/adr/0077-a-bounded-cache.md)).
+
+**Decisions** ([ADR 0077](docs/adr/0077-a-bounded-cache.md))
 
 - Always an instance, never a global cache.
 - A maximum size is mandatory: no cache is unbounded by default. An unbounded cache is a deferred memory leak.
-- Strict, deterministic LRU eviction.
+- Strict, deterministic LRU eviction: one order, the least recent use first, for the number and for the weight. `get` and `set` are uses; `peek`, `has` and an iteration are not.
+- An entry lives `ttl` milliseconds from its `set`. Once expired it is gone, as if deleted at that moment, for every method, for the size and for what is evicted: each call first lets go of what has expired, and no timer is set.
+- The time is `performance.now()` of the clock, `globalThis` by default, read at each call and only when entries expire.
+- `memo` asks for its cache, which its owner invalidates; `memoAsync` holds its own, since an invalidation must reach the calls in flight. A key is the input itself when it is a primitive value, and is asked for otherwise.
+- What a function throws is never kept, nor what a task rejects with unless `failureTtl` is given.
+
+**Invariants**: never more than `max` entries, nor more than `maxWeight` in all; a call made after an invalidation never gets, and a cache never keeps, an answer whose work began before it; a use, an eviction and an expiry cost the same whatever the cache holds.
 
 ### 7.8 `@yaltaan/temporal`
 

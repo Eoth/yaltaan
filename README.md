@@ -17,7 +17,7 @@ Dependencies flow one way and never back: `core ← temporal`, and `core ← sch
 
 | Package | Status | Purpose |
 |---|---|---|
-| [`@yaltaan/core`](packages/core/README.md) | experimental, unpublished | The shared contracts (`Result`, `Issue`, `Path`, reactive nodes) and the data primitives the platform lacks: objects, collections, strings, numbers and deep equality today; diff, async control and bounded caches are planned. |
+| [`@yaltaan/core`](packages/core/README.md) | experimental, unpublished | The shared contracts (`Result`, `Issue`, `Path`, reactive nodes) and the data primitives the platform lacks: objects, collections, strings, numbers, deep equality, patches, async control and bounded caches. |
 | [`@yaltaan/temporal`](packages/temporal/README.md) | experimental, unpublished | What Temporal does not provide: intervals, parsing of declared formats, `Date` conversions that require an explicit time zone, start and end of a unit, business days. Temporal itself comes from the platform or from a polyfill the application installs. |
 | [`@yaltaan/schema`](packages/schema/README.md) | experimental, unpublished | Schemas implementing Standard Schema v1, usable by any engine that reads it; reversible codecs are planned. |
 | [`@yaltaan/rules`](packages/rules/README.md) | experimental, unpublished | Declarative relational rules (required if, all or none, at least n of) that work in any form engine, with or without `@yaltaan/form`. |

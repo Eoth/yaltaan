@@ -5,6 +5,7 @@
 # 0051); or "hypothesis" until one is measured.
 scenario	brotli	basis
 yaltaan/core-async	1250	references/es-toolkit-async
+yaltaan/core-cache	1800	references/es-toolkit-memoize
 yaltaan/core-diff	4200	hypothesis
 yaltaan/core-equal	1750	references/es-toolkit-is-equal
 yaltaan/core-issue	550	pilot

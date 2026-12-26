@@ -12,6 +12,8 @@ references/es-toolkit-lazy	esbuild	745	394	342	ce468863fc7fe0f3
 references/es-toolkit-lazy	rollup	755	398	340	641f277b478008d4
 references/es-toolkit-map-async	esbuild	962	476	420	36de57aa971cae86
 references/es-toolkit-map-async	rollup	966	474	422	a9fbacf830f3f4d1
+references/es-toolkit-memoize	esbuild	196	164	143	509c90ccbb913641
+references/es-toolkit-memoize	rollup	202	164	146	d3820ddf81a74872
 references/es-toolkit-omit	esbuild	108	116	90	45d594c53e3c6de1
 references/es-toolkit-omit	rollup	112	116	97	51ad18dd0793fec6
 references/es-toolkit-rate	esbuild	865	433	381	14bd876bd000b64b
@@ -30,6 +32,8 @@ yaltaan/angular-adapter	esbuild	3354	1640	1479	c963fa57e9f61b1c
 yaltaan/angular-adapter	rollup	3428	1656	1494	3c8d4ff9a8b0d0f2
 yaltaan/core-async	esbuild	2833	1337	1232	b2f4e08eb4918572
 yaltaan/core-async	rollup	2875	1353	1249	3e4be75d329a7655
+yaltaan/core-cache	esbuild	4113	1921	1777	126a2ad6c7849eba
+yaltaan/core-cache	rollup	4191	1941	1794	3a312b69baa940a5
 yaltaan/core-diff	esbuild	11545	4289	3917	bd368ae845e4b18e
 yaltaan/core-diff	rollup	11713	4327	3947	cc1b19186061af48
 yaltaan/core-equal	esbuild	4680	1763	1595	6f7da9a91f6fee78
