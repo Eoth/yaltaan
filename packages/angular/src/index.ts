@@ -401,3 +401,5 @@ export function validateRules<TValue, TPathKind extends PathKind = PathKind.Root
   }
   validateTree(path, ({ state }) => gathered.flatMap((errorsOf) => state.metadata(errorsOf)?.()?.[1] ?? []));
 }
+
+export { bindField, type BindFieldOptions } from './field.ts';

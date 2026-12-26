@@ -7,9 +7,9 @@
 // esbuild and Rollup, minified, brotli, Angular's constants of development set to false), its components compiled and
 // the directives of `@angular/forms` linked as Angular's build does both (angular-build.ts), Angular's core and what it
 // needs left out; then the same entry with every package left out, which leaves the application's own code. A form is
-// weighed alone, then in the page that shows it. The form of the library
-// ships no directive that connects an input to a node: its page writes one (`NodeControl`). That of Signal Forms
-// (`[formField]`) is weighed with the form alone, and by the page without it, a directive written by hand in its place
+// weighed alone, then in the page that shows it. The form of the library ships no directive that connects an input to a
+// node: its page writes one (`NodeControl`), over `bindField`. That of Signal Forms (`[formField]`) is weighed with the
+// form alone, and by the page without it, a directive written by hand in its place
 // (packages/angular/pilot/pages/form-field-by-hand.ts).
 //
 // Leaving Angular's core out weighs a page in an application that already ships all of the core the page uses. A

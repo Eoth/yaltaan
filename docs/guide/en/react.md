@@ -56,6 +56,12 @@ Keep paths immutable. Reusing the same path saves a walk when React commits a re
 
 Looking up a key scans the list. To display every row, read `useNode(rows.items)` once in the parent and pass each item to a row component with `key={item.key}`. Inside the row read `useField(item, [])` or a path relative to that item. React ends each subscription on unmount.
 
+## Stop checks on page close
+
+Create a form and an `AbortController` together outside render. In each [validator](form.md), combine its signal with the controller’s signal. Call `controller.abort()` when you finally unmount the root. Strict Mode can unsubscribe and subscribe again while the page is still open. Keep the controller alive across those subscriptions.
+
+If a component manages the form in an effect, create a fresh controller and form inside each setup. Return `() => controller.abort()` from that setup. Strict Mode runs setup, cleanup and setup again in development. A controller stored once in a ref would give the second form an already aborted signal.
+
 ## Render on the server
 
 Both hooks use the same read for `getServerSnapshot` and `getSnapshot`. Create one form per request. Recreate it in the browser with the same initial values, item order and visible states. Wait for hydration before writing. In a Server Components application, call the hooks from a client component. These hooks and the form are experimental.

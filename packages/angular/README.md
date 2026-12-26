@@ -1,6 +1,6 @@
 # @yaltaan/angular
 
-Use `validateRules` with Angular 22 Signal Forms to put each error on the field it names. Use `fromNode` for one reactive value or `signalsOf` for the states of a Yaltaan form. The bridge supplies no markup.
+Use `validateRules` with Angular 22 Signal Forms to put each error on the field it names. Use `fromNode` for one reactive value or `signalsOf` for the states of a Yaltaan form. In your directive, [`bindField`](../../docs/adr/0116-angular-field-binding.md) connects a native input or single select to a Yaltaan field. You choose the markup and when to show errors.
 
 **Not published yet**, and every export is `@experimental`. The guide, in [English](../../docs/guide/en/angular.md) and in [French](../../docs/guide/fr/angular.md), says how to try it from the repository. Use matching 22.x versions of `@angular/core` and `@angular/forms`.
 

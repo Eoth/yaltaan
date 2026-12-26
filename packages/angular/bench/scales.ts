@@ -9,6 +9,8 @@ import { createForm, field, group, type Spec } from '@yaltaan/form';
 import { allOrNone, type Rule } from '@yaltaan/rules';
 import { names, record, type Scales } from '../../../bench/perf/scale.ts';
 
+import { numericChoice } from '../src/select.ts';
+
 // Angular's packages are partially compiled: Node loads them with the JIT compiler above.
 getTestBed().initTestEnvironment(BrowserTestingModule, platformBrowserTesting());
 TestBed.configureTestingModule({ providers: [{ provide: RendererFactory2, useValue: null }] });
@@ -24,6 +26,10 @@ function within(work: (injector: EnvironmentInjector) => unknown): void {
 const scales = {
   specifier: '@yaltaan/angular',
   works: {
+    'bindField: n of O(n)': (n) => {
+      const options = Array.from({ length: n }, (_, index) => ({ value: index + '.00' }));
+      return () => numericChoice(options, n - 1);
+    },
     'signalsOf: c of O(c)': (c) => {
       const node = createForm(group(record<Spec>(c, field(0))));
       return () => within((injector) => signalsOf(node, { injector }).children);

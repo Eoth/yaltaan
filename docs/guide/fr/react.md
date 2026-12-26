@@ -56,6 +56,12 @@ Gardez les chemins immuables. Réutiliser le même chemin évite un parcours qua
 
 La recherche d’une clé parcourt la liste. Pour afficher toutes les lignes, lisez `useNode(rows.items)` une fois dans le parent et passez chaque élément à un composant de ligne avec `key={item.key}`. Dans la ligne, lisez `useField(item, [])` ou un chemin relatif à cet élément. React arrête chaque abonnement au démontage.
 
+## Arrêter les contrôles à la fermeture
+
+Créez ensemble un formulaire et un `AbortController` hors du rendu. Dans chaque [validateur](form.md), combinez son signal avec celui du contrôleur. Appelez `controller.abort()` au démontage définitif de la racine. Le mode strict peut interrompre puis reprendre les abonnements alors que la page reste ouverte. Gardez le contrôleur pendant ces changements.
+
+Si un composant gère le formulaire dans un effet, créez un contrôleur et un formulaire neufs à chaque exécution de l’effet. Renvoyez `() => controller.abort()` depuis cet effet. En développement, le mode strict exécute l’effet, appelle le nettoyage et relance l’effet. Un contrôleur conservé une fois pour toutes dans une ref donnerait au second formulaire un signal déjà annulé.
+
 ## Rendre sur le serveur
 
 Les deux hooks font la même lecture pour `getServerSnapshot` et `getSnapshot`. Créez un formulaire par requête. Recréez-le dans le navigateur avec les mêmes valeurs initiales, le même ordre des lignes et les mêmes états visibles. Attendez la fin de l’hydratation avant d’écrire. Dans une application avec des composants serveur, appelez les hooks depuis un composant client. Ces hooks et le formulaire sont expérimentaux.

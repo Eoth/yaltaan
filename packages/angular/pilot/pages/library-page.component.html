@@ -43,12 +43,7 @@
     }
   </section>
   <section pageStep="contacts">
-    <pilot-list
-      legend="Contacts"
-      [node]="form.children.contacts"
-      [row]="contact"
-      [blank]="{ firstName: '', lastName: '', email: '', phone: '', roles: [], primary: false }"
-    />
+    <pilot-list legend="Contacts" [node]="form.children.contacts" [row]="contact" />
     <ng-template #contact let-item>
       <pilot-field label="First name" [node]="item.children.firstName" />
       <pilot-field label="Last name" [node]="item.children.lastName" />
@@ -73,21 +68,7 @@
   </section>
   <section pageStep="catalogue">
     <pilot-field label="Currency" kind="choice" [options]="choices.currencies" [node]="catalogue.currency" />
-    <pilot-list
-      legend="Products"
-      [node]="catalogue.products"
-      [row]="product"
-      [blank]="{
-        reference: '',
-        label: '',
-        category: '',
-        unitPrice: null,
-        taxable: false,
-        vatRate: '',
-        minimumQuantity: null,
-        volumeDiscounts: [],
-      }"
-    />
+    <pilot-list legend="Products" [node]="catalogue.products" [row]="product" />
     <ng-template #product let-item>
       <pilot-field label="Reference" [node]="item.children.reference" />
       <pilot-field label="Label" [node]="item.children.label" />
@@ -99,12 +80,7 @@
         Price with tax: <output>{{ priceWithTax(item) }}</output>
       </p>
       <pilot-field label="Minimum quantity" kind="number" [node]="item.children.minimumQuantity" />
-      <pilot-list
-        legend="Volume discounts"
-        [node]="item.children.volumeDiscounts"
-        [row]="tier"
-        [blank]="{ fromQuantity: null, discountPercent: null }"
-      />
+      <pilot-list legend="Volume discounts" [node]="item.children.volumeDiscounts" [row]="tier" />
     </ng-template>
     <ng-template #tier let-item>
       <pilot-field label="From quantity" kind="number" [node]="item.children.fromQuantity" />
@@ -118,12 +94,7 @@
     </p>
   </section>
   <section pageStep="documents">
-    <pilot-list
-      legend="Documents"
-      [node]="form.children.documents"
-      [row]="document"
-      [blank]="{ kind: '', fileName: '', issuedOn: '', expiresOn: '' }"
-    />
+    <pilot-list legend="Documents" [node]="form.children.documents" [row]="document" />
     <ng-template #document let-item>
       <pilot-field label="Kind" kind="choice" [options]="choices.documents" [node]="item.children.kind" />
       <pilot-field label="File name" [node]="item.children.fileName" />

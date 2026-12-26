@@ -4,6 +4,62 @@ Written by `node scripts/check-contract-tags.ts --update` from the contract tags
 
 ## `@yaltaan/angular`
 
+### `BindFieldOptions`
+
+A type.
+
+What a field's application shows alongside its input.
+
+```ts
+export interface BindFieldOptions {
+    /**
+     * The description ID. Read an Angular signal for each change that should update it after rendering.
+     * @supplied
+     */
+    readonly describedBy: () => string;
+    /**
+     * Visible errors without warnings. Read Angular signals for changes to the list or its visibility.
+     * @supplied
+     */
+    readonly errors: () => readonly Issue[];
+    /** Read nonempty values of a single select as numbers. Use finite decimal values. */
+    readonly numeric?: boolean;
+}
+```
+
+| Contract | Value |
+|---|---|
+| `@since` | 0.3 |
+| `@experimental` | yes |
+
+#### `BindFieldOptions.describedBy`
+
+A supplied member.
+
+The description ID. Read an Angular signal for each change that should update it after rendering.
+
+```ts
+readonly describedBy: () => string;
+```
+
+| Contract | Value |
+|---|---|
+| `@supplied` | yes |
+
+#### `BindFieldOptions.errors`
+
+A supplied member.
+
+Visible errors without warnings. Read Angular signals for changes to the list or its visibility.
+
+```ts
+readonly errors: () => readonly Issue[];
+```
+
+| Contract | Value |
+|---|---|
+| `@supplied` | yes |
+
 ### `FromNodeOptions`
 
 A type.
@@ -103,6 +159,32 @@ readonly resolveKey?: (segment: KeySegment, parent: Path, values: unknown) => nu
 | Contract | Value |
 |---|---|
 | `@supplied` | yes |
+
+### `bindField`
+
+A function.
+
+Connects a native control to the field that `node` gives. Call once in the directive's injection context. A checkbox writes a boolean. An empty number writes null. Text, dates and single selects write strings by default. Bad input writes NaN even for a date. Choose a raw type that admits those values and a schema that rejects NaN. Blur and Enter with any modifiers recheck unreadable entries and touch the field. Selects match the exact spelling first, then the first numerically equal option in numeric mode. A replacement field never inherits a partial edit. Read Angular signals for changes to the field, description or errors. After rendering the control shows the value, required state and description, with aria-invalid true for visible errors. Destroying the directive ends the binding.
+
+```ts
+export declare function bindField(element: HTMLInputElement | HTMLSelectElement, node: () => FieldNode<unknown, unknown>, options: BindFieldOptions): void;
+```
+
+| Contract | Value |
+|---|---|
+| `@mutates` | element |
+| `@mutates` | node |
+| `@sharing` | none |
+| `@complexity` | O(n) per numeric selection (n = options), O(1) otherwise, plus DOM operations, decimal conversions, node operations and supplied functions |
+| `@throws` | Error (NG0203) outside an injection context |
+| `@since` | 0.3 |
+| `@experimental` | yes |
+
+**Example**
+
+```ts
+bindField(inject(ElementRef).nativeElement, this.field, { describedBy: this.id, errors: this.errors });
+```
 
 ### `fromNode`
 

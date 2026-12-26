@@ -54,9 +54,13 @@ const pageOf = (fixture: ComponentFixture<unknown>): HTMLElement => fixture.nati
 const texts = (within: Element, selector: string): (string | undefined)[] =>
   [...within.querySelectorAll(selector)].map((element) => element.textContent?.trim());
 
-async function type(fixture: ComponentFixture<unknown>, input: HTMLInputElement, value: string): Promise<void> {
+function enter(input: HTMLInputElement, value: string): void {
   input.value = value;
   input.dispatchEvent(new window.Event('input', { bubbles: true }));
+}
+
+async function type(fixture: ComponentFixture<unknown>, input: HTMLInputElement, value: string): Promise<void> {
+  enter(input, value);
   await fixture.whenStable();
 }
 
@@ -108,4 +112,31 @@ test('a form of the library shows its states, and writes go through its nodes', 
   await fixture.whenStable();
   assert.deepEqual([texts(page, 'li'), undo.disabled, email.value], [[], true, '']);
   fixture.destroy();
+});
+
+test('the email check ends with its page, before or after fetch starts', async (t) => {
+  const sent: AbortSignal[] = [];
+  t.mock.method(globalThis, 'fetch', (_url: string, { signal }: { signal: AbortSignal }) => {
+    sent.push(signal);
+    return new Promise(() => {});
+  });
+  const first = await rendered('Account');
+  const second = await rendered('Account');
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  enter(pageOf(first).querySelector('input')!, 'ada@example.org');
+  enter(pageOf(second).querySelector('input')!, 'emmy@example.org');
+  first.destroy();
+  t.mock.timers.tick(300);
+  await Promise.resolve();
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0]!.aborted, false);
+  enter(pageOf(second).querySelector('input')!, 'grace@example.org');
+  await Promise.resolve();
+  assert.equal(sent[0]!.aborted, true);
+  t.mock.timers.tick(300);
+  await Promise.resolve();
+  assert.equal(sent.length, 2);
+  assert.equal(sent[1]!.aborted, false);
+  second.destroy();
+  assert.equal(sent[1]!.aborted, true);
 });

@@ -1,6 +1,6 @@
 # Angular: rules and forms on signals
 
-`import { fromNode, signalsOf, validateRules } from '@yaltaan/angular';`
+`import { bindField, fromNode, signalsOf, validateRules } from '@yaltaan/angular';`
 
 ## The problem
 
@@ -20,6 +20,7 @@ Choose the entry point that matches your data. Signal Forms takes [rules](rules.
 flowchart LR
   rules["Your rules"] -->|"validateRules"| fields["Errors and required on the fields"]
   form["A form of the library"] -->|"signalsOf"| states["Its states, as signals"]
+  form <-->|"bindField"| control["A native input or single select"]
   node["A node of a graph"] -->|"fromNode"| signal["One signal"]
 ```
 
@@ -128,49 +129,98 @@ A [rule of your own](rules.md#a-rule-of-your-own) names an element in the same w
 `signalsOf` turns each state of a node of `@yaltaan/form` into a signal: `raw`, `parsed`, `issues`, `required`, `dirty`, `touched`, `pending`, `submitted`, `disabled`, `hidden`, `readonly`, the `items` of an array, and the `children` of a group in the same way. Writes go through the node, never through its signals.
 
 ```ts angular
-import { Component, inject, Injector } from '@angular/core';
-import { fromNode, signalsOf, type FromNodeOptions, type NodeSignals } from '@yaltaan/angular';
+import { Component, computed, DestroyRef, Directive, ElementRef, inject, Injector } from '@angular/core';
+import {
+  bindField, fromNode, signalsOf, type BindFieldOptions, type FromNodeOptions, type NodeSignals,
+} from '@yaltaan/angular';
 import { createForm, field, group } from '@yaltaan/form';
 import { string } from '@yaltaan/schema';
 
+@Directive({ selector: 'input[accountEmail]' })
+class EmailControl {
+  constructor() {
+    const account = inject(Account);
+    const input = inject<ElementRef<HTMLInputElement>>(ElementRef);
+    const options: BindFieldOptions = { describedBy: () => 'email-errors', errors: account.errors };
+    bindField(input.nativeElement, () => account.email, options);
+  }
+}
+
 @Component({
   selector: 'app-account',
+  imports: [EmailControl],
   template: `
     <label for="email">Email</label>
-    <input
-      id="email"
-      [value]="states.raw()"
-      [attr.aria-invalid]="states.touched() && states.issues().length > 0"
-      aria-describedby="email-errors"
-      (input)="email.set($any($event.target).value)"
-      (blur)="email.touch()"
-    />
+    <input id="email" accountEmail />
+    @if (states.pending()) { Checking… }
     <ul id="email-errors" aria-live="polite">
-      @if (states.touched()) {
-        @for (issue of states.issues(); track $index) {
-          <li>{{ issue.code }}</li>
-        }
+      @for (issue of errors(); track $index) {
+        <li>{{ issue.code }}</li>
       }
     </ul>
     <button type="button" [disabled]="!changed()" (click)="account.reset()">Undo</button>
   `,
 })
 export class Account {
-  readonly account = createForm(group({ email: field('', { schema: string({ minLength: 3 }) }) }));
+  private readonly page = new AbortController();
+  readonly account = createForm(
+    group({
+      email: field('', {
+        schema: string({ minLength: 3 }),
+        validate: async (email, run) => {
+          const signal = AbortSignal.any([run.signal, this.page.signal]);
+          await new Promise((resolve) => setTimeout(resolve, 300));
+          signal.throwIfAborted();
+          const response = await fetch('/check-email', { method: 'POST', body: email, signal });
+          return response.status === 409 ? [{ code: 'app.taken', path: [] }] : [];
+        },
+      }),
+    }),
+  );
   readonly email = this.account.children.email;
   readonly states: NodeSignals<typeof this.email> = signalsOf(this.email);
+  readonly errors = computed(() =>
+    this.states.touched() ? this.states.issues().filter(issue => issue.severity !== 'warning') : [],
+  );
   private readonly options: FromNodeOptions = { injector: inject(Injector) };
   readonly changed = fromNode(this.account.dirty, this.options);
+
+  constructor() {
+    inject(DestroyRef).onDestroy(() => this.page.abort());
+  }
 }
 ```
 
-Call it once per node, in a constructor or a field initializer: its subscriptions end with the component. For a list, call it on each item in the component of its row, so that a row removed takes its subscriptions with it.
+Call `signalsOf` once per node, in a constructor or a field initializer: its subscriptions end with the component. For a list, call it on each item in the component of its row, so that a row removed takes its subscriptions with it.
+
+### Connecting the input
+
+Call `bindField` once in your directive's constructor. Pass the native element, a function returning its field and the options. In a reusable directive, pass the field's input signal as the second argument. Subscriptions follow that signal and end with the directive. Keep one control type per element.
+
+Angular tracks the signals read by `describedBy` and `errors`. Use a signal for each change that should update the attributes, including whether to show errors. Reading `email.issues.get()` alone does not notify Angular. Read `states.issues()` as in the example.
+
+The binding reads `required` from the rules. Standard Schema exposes no portable input constraints through the field. Set bounds such as `min` or `maxlength` yourself. Supply the ID of your description and the errors you show, excluding warnings. The binding sets `aria-describedby` and sets `aria-invalid` to true when this list has entries. You choose the markup and the moment to show errors.
+
+| Control | Raw value |
+|---|---|
+| Text or date | A string, empty when cleared |
+| Checkbox | A boolean |
+| Number | A number, or `null` when cleared. Typing `1.0` keeps the zero for the next digit. |
+| Single select | A string. With `numeric: true`, use finite decimal options. The empty option stays `''`. Include any draft choice in your options. |
+
+After each render the select follows the field, even when Angular reuses options. For a numeric value it looks for the exact spelling first, then the first numerically equal nonempty option. For example, `5.5` selects `5.50` if there is no `5.5`. Without a match nothing is selected.
+
+A partial number or date can set the browser's `badInput` flag. The field receives `NaN` and the input keeps the edit. Allow `number` in the raw type even for dates and reject `NaN` in your schema. A date can then have both a schema error and an ordering error. Blur and Enter, with or without modifiers, recheck silent edits and call `touch()`. A reset from `NaN` to an empty value clears the editor. Switching to another field holding `NaN` clears the old edit and leaves the new field invalid. A write that leaves the raw value unchanged cannot clear an edit the browser has yet to report. A direct call to `submit()` cannot see an edit the browser has yet to report. Use this binding in the browser with native controls. Handle multiple selections separately.
 
 ## One node
 
 The Undo button needs just one [node](reactive.md). `fromNode` subscribes to `account.dirty` and exposes it as `changed()`. Type a letter, leave the input and click Undo. The error appears on blur and disappears on reset.
 
-If Angular reports `NG0203`, move the call into a field initializer or constructor. Outside an injection context, pass a live `injector` captured there. Both functions unsubscribe when the injector is destroyed.
+If Angular reports `NG0203`, move the call into a field initializer or constructor. Outside an injection context, pass a live `injector` captured there. This option applies to `fromNode` and `signalsOf`. Both unsubscribe when the injector is destroyed.
+
+## Stop checks on page close
+
+Register the cleanup once on the component that creates the form. In `Account`, the page checks the email after a pause. The endpoint returns 409 for an address already taken. A new address or a closed page cancels the request. Destroying a row only ends its subscriptions.
 
 ## Good to know
 

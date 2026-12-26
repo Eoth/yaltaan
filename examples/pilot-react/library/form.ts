@@ -20,16 +20,17 @@ interface Controller {
 }
 
 export function create({ opens, today, server }: PilotOptions): Controller {
-  const form = createForm(liveSpec(today, server)) as unknown as SupplierForm;
+  const page = new AbortController();
+  const check =
+    (ask: typeof server.siren): typeof server.siren =>
+    async (value, run) => {
+      const signal = AbortSignal.any([run, page.signal]);
+      signal.throwIfAborted();
+      return ask.call(server, value, signal);
+    };
+  const { siren, email } = server;
+  const spec = liveSpec(today, { siren: check(siren), ...(email && { email: check(email) }) });
+  const form = createForm(spec) as unknown as SupplierForm;
   if (opens) form.reset(opens);
-
-  return {
-    form,
-    // Workaround: the form has no close operation. Invalidate the checks and force the lazy validators to observe it.
-    close() {
-      form.children.company.children.siren.set('');
-      form.children.contacts.set([]);
-      form.parsed.get();
-    },
-  };
+  return { form, close: () => page.abort() };
 }
