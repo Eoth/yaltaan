@@ -16,12 +16,13 @@ import { isPlainArray, isRecord, keysOf } from '../object/mask.ts';
 import type { PathSegment } from '../path/index.ts';
 import { checkKeyOf, keyIn, type KeyOf } from './list.ts';
 import { moves } from './order.ts';
-import type { Operation, Patch } from './patch.ts';
+import { MOST_SEGMENTS, type Operation, type Patch } from './patch.ts';
 
 /**
  * How `diff` compares: `equality` and `symbols` as `equal` does. With `keyOf`, the one that `apply`, `get` and `set`
  * take, two arrays are compared by the keys of their elements, where all have one and no two the same: `null`,
- * `undefined` and an element whose key is `undefined` have none. Any other array is compared by index.
+ * `undefined` and an element whose key is `undefined`, an object or a function have none. Any other array is compared
+ * by index. A key is read in what `equal` compares: two elements that are `equal` have the same.
  * @since 0.1
  * @experimental
  */
@@ -30,8 +31,6 @@ export interface DiffOptions extends EqualOptions, AccessOptions {
   readonly reversible?: boolean;
 }
 
-/** The most segments of a path of a patch: as many as `parsePath` reads. */
-const MOST_SEGMENTS = 64;
 /** How many times the records and the arrays met before are walked again. */
 const MOST_REPEATS = 10_000;
 
@@ -53,12 +52,15 @@ function holed(elements: Elements): boolean {
   return false;
 }
 
-/** The index of each element by its key; nothing when one has no key, or two the same. */
+/**
+ * The index of each element by its key; nothing when one has no key, or two the same. An object is no key, nor is a
+ * function: it is the same as itself only, and two elements that are `equal` would have different ones.
+ */
 function indexed(elements: Elements, keyOf: KeyOf): ReadonlyMap<unknown, number> | undefined {
   const indexes = new Map<unknown, number>();
-  for (const [index, element] of elements.entries()) {
-    const key = keyIn(element, keyOf);
-    if (key === undefined || indexes.has(key)) {
+  for (let index = 0; index < elements.length; index += 1) {
+    const key = keyIn(elements[index], keyOf);
+    if (key === undefined || Object(key) === key || indexes.has(key)) {
       return undefined;
     }
     indexes.set(key, index);
@@ -82,7 +84,7 @@ function indexed(elements: Elements, keyOf: KeyOf): ReadonlyMap<unknown, number>
  * @experimental
  * @example diff({ name: 'Ada', age: 36 }, { name: 'Ada', age: 37 }) // [{ op: 'replace', path: ['age'], value: 37 }]
  */
-export function diff(a: unknown, b: unknown, options: DiffOptions = {}): Patch {
+export function diff<T>(a: T, b: T, options: DiffOptions = {}): Patch<T> {
   const { equality = 'SameValueZero', symbols = false, reversible = false, keyOf } = options;
   const how = { equality, symbols };
   // Nothing may be left to compare by `equal`, which checks the options.
@@ -212,5 +214,5 @@ export function diff(a: unknown, b: unknown, options: DiffOptions = {}): Patch {
   };
 
   compare(a, b);
-  return patch;
+  return patch as readonly Operation[] as Patch<T>;
 }

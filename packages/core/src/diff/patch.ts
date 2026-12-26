@@ -22,12 +22,21 @@ export type Operation =
   | { readonly op: 'replace'; readonly path: Path; readonly value: unknown; readonly old?: unknown }
   | { readonly op: 'move'; readonly path: Path; readonly to: number; readonly from?: number };
 
+/** The most segments of a path of a patch: as many as `parsePath` reads. */
+export const MOST_SEGMENTS = 64;
+
+/** A field of the type only, which no patch has when the code runs. */
+declare const between: unique symbol;
+
 /**
- * What changes a value into another: operations done in their order.
+ * What changes a `T` into another: operations done in their order, that `diff` found between two values of this type,
+ * hence of any wider one. What is written by hand or read from outside says no type: it is a `readonly Operation[]`.
  * @since 0.1
  * @experimental
  */
-export type Patch = readonly Operation[];
+export interface Patch<T = unknown> extends ReadonlyArray<Operation> {
+  readonly [between]: T;
+}
 
 /**
  * Why a patch cannot be applied to a value. `operation` is the position of the operation that fails, `path` its path,
@@ -69,7 +78,7 @@ export function faultOf(operation: unknown): readonly string[] | undefined {
   if (op !== 'add' && op !== 'remove' && op !== 'replace' && op !== 'move') {
     return ['op'];
   }
-  if (!Array.isArray(path)) {
+  if (!Array.isArray(path) || path.length > MOST_SEGMENTS) {
     return ['path'];
   }
   if ((op === 'add' || op === 'replace') && !('value' in operation)) {

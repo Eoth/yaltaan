@@ -15,7 +15,7 @@ import {
   toJsonPatch,
   type JsonPatchIssue,
   type JsonPatchOperation,
-  type Patch,
+  type Operation,
 } from './index.ts';
 
 const BY_KEY = { keyOf: (element: unknown) => (element as { readonly id?: unknown }).id };
@@ -26,7 +26,7 @@ type Document = readonly JsonPatchOperation[];
 const isObject = (value: unknown): value is Holder => typeof value === 'object' && value !== null;
 const copyOf = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
 
-function applied(patch: Patch, value: unknown, options = {}): unknown {
+function applied(patch: readonly Operation[], value: unknown, options = {}): unknown {
   const result = apply(patch, value, options);
   assert.ok(result.ok, result.ok ? '' : result.error.code);
   return result.value;
@@ -212,7 +212,10 @@ test('law: a JSON Patch drawn at random does through ours what the RFC says, or 
         stopped += 1;
         assert.ok('issue' in result, 'done');
         const { issue } = result;
-        assert.equal('params' in issue ? issue.params.operation : issue.path[0], expected.failed);
+        assert.equal(
+          'params' in issue && 'operation' in issue.params ? issue.params.operation : issue.path[0],
+          expected.failed,
+        );
       } else {
         done += document.length > 3 ? 1 : 0;
         assert.deepEqual(result, expected);
@@ -256,6 +259,144 @@ function heldByJson(value: unknown): boolean {
   }
 }
 
+type Quirk = 'none' | 'twice' | 'hidden' | 'more' | 'getter' | 'toJSON field' | 'toJSON';
+
+/** A copy of `held` that JSON reads the same, but for `toJSON`, and that is not made as its text says. */
+function disguised(held: Holder, quirk: Quirk): Holder {
+  const list = Array.isArray(held);
+  const made: Holder = list ? [...held] : { ...held };
+  const [first] = Object.keys(held);
+  const hide = (key: PropertyKey, value: unknown): Holder =>
+    Object.defineProperty(made, key, { value, enumerable: false });
+  switch (quirk) {
+    case 'none':
+      return made;
+    case 'twice':
+      return list ? [made, made] : { left: made, right: made };
+    case 'hidden':
+      // An element that no enumeration gives is one for JSON, a field is none.
+      return list && first !== undefined ? hide(first, held[0]) : hide('hidden', new Date(0));
+    case 'more':
+      return list ? Object.assign(made, { more: [held, held], [Symbol('more')]: held }) : hide(Symbol('more'), held);
+    case 'getter':
+      return first === undefined
+        ? made
+        : Object.defineProperty(made, first, { get: () => held[first as never] as unknown, enumerable: true });
+    case 'toJSON field':
+      return list ? hide('toJSON', held) : { ...held, toJSON: held };
+    case 'toJSON':
+      return hide('toJSON', () => null);
+  }
+}
+/** Values of JSON made in all these ways, down to three levels. */
+const quirky = (...quirks: Quirk[]): fc.Arbitrary<Holder> =>
+  fc.letrec<{ value: unknown; holder: Holder }>((tie) => ({
+    value: fc.oneof({ maxDepth: 3 }, fc.constantFrom<unknown>(0, 1, 'a', null, true), tie('holder')),
+    holder: fc
+      .tuple(
+        fc.oneof(
+          fc.array(tie('value'), { maxLength: 3 }),
+          fc.dictionary(names, tie('value'), { maxKeys: 3, noNullPrototype: true }),
+        ),
+        fc.constantFrom(...quirks),
+      )
+      .map(([held, quirk]) => disguised(held, quirk)),
+  })).holder;
+const disguises = quirky('none', 'twice', 'hidden', 'more', 'getter', 'toJSON field');
+
+/** The objects of a tree, at each of their places, and how many places it has. */
+function* objectsOf(value: unknown): Generator<object> {
+  if (isObject(value)) {
+    yield value;
+    for (const held of Array.isArray(value) ? value : Object.values(value)) {
+      yield* objectsOf(held);
+    }
+  }
+}
+const sizeOf = (tree: unknown): number =>
+  [...objectsOf(tree)].reduce((size, held) => size + Object.keys(held).length, 1);
+
+test('law: `copy` brings what JSON writes of a value, a copy for each of its places, and counts them all', () => {
+  let shared = 0;
+  fc.assert(
+    fc.property(disguises, (value) => {
+      const written = copyOf(value);
+      const maximum = sizeOf(written);
+      const document: Document = [{ op: 'copy', from: '/a', path: '/b' }];
+      const read = fromJsonPatch(document, { a: value }, { maxCopied: maximum });
+      assert.deepEqual(read, { ok: true, value: [{ op: 'add', path: ['b'], value: written }] });
+      const [{ value: copy }] = read.value as unknown as readonly [{ readonly value: unknown }];
+      const [copies, originals] = [[...objectsOf(copy)], new Set(objectsOf(value))];
+      assert.equal(new Set(copies).size, copies.length);
+      assert.ok(copies.every((held) => !originals.has(held)));
+      shared += originals.size < copies.length ? 1 : 0;
+      assert.deepEqual(fromJsonPatch(document, { a: value }, { maxCopied: maximum - 1 }), {
+        ok: false,
+        error: { code: 'diff.too_large', path: ['a'], params: { maximum: maximum - 1, operation: 0 } },
+      });
+    }),
+    { numRuns: 1000 },
+  );
+  assertCovers('values that hold an object twice', 1000, shared, 0.32);
+});
+
+test('law: a document that is sent gives what the patch gives, or an issue says that it cannot', () => {
+  let [sent, refused] = [0, 0];
+  const values = quirky('none', 'twice', 'hidden', 'more', 'getter', 'toJSON field', 'toJSON');
+  fc.assert(
+    fc.property(fc.record({ a: values, b: values }), fc.record({ a: values, b: values }), (from, to) => {
+      const patch = diff(from, to);
+      const written = toJsonPatch(patch, from);
+      if (written.ok) {
+        sent += patch.length > 0 ? 1 : 0;
+        const read = fromJsonPatch(copyOf(written.value), from);
+        assert.ok(read.ok);
+        assert.ok(equal(applied(read.value, from), applied(patch, from)));
+      } else {
+        refused += 1;
+        assert.equal(written.error.code, 'diff.not_json');
+        const { value } = patch[written.error.path[0] as number] as { readonly value: unknown };
+        assert.ok([...objectsOf(value)].some((held) => typeof (held as { toJSON?: unknown }).toJSON === 'function'));
+      }
+    }),
+    { numRuns: 1000 },
+  );
+  assertCovers('documents sent', 1000, sent, 0.58);
+  assertCovers('documents refused', 1000, refused, 0.4);
+});
+
+test('a `toJSON` that a record or an array only inherits is one too', () => {
+  for (const [prototype, value] of [
+    [Object.prototype, { price: 42 }],
+    [Array.prototype, [42]],
+  ] as const) {
+    const patch = [{ op: 'replace', path: [], value }] as const;
+    assert.ok(toJsonPatch(patch, 0).ok);
+    try {
+      Object.defineProperty(prototype, 'toJSON', { value: () => null, configurable: true });
+      assert.deepEqual(toJsonPatch(patch, 0), { ok: false, error: { code: 'diff.not_json', path: [0, 'value'] } });
+    } finally {
+      delete (prototype as { toJSON?: unknown }).toJSON;
+    }
+  }
+});
+
+test('a raw text of JSON is written as another value, and refused', { skip: !('rawJSON' in JSON) }, () => {
+  const value = (JSON as unknown as { rawJSON: (text: string) => object }).rawJSON('1');
+  assert.equal(JSON.stringify([value]), '[1]');
+  assert.equal(toJsonPatch([{ op: 'replace', path: [], value: [value] }], 0).ok, heldByJson([value]));
+});
+
+test('a platform that makes no raw text of JSON has none to refuse', () => {
+  const made = Object.getOwnPropertyDescriptor(JSON, 'isRawJSON');
+  try {
+    delete (JSON as { isRawJSON?: unknown }).isRawJSON;
+    assert.ok(toJsonPatch([{ op: 'replace', path: [], value: { rawJSON: '1' } }], 0).ok);
+  } finally {
+    Object.defineProperties(JSON, made === undefined ? {} : { isRawJSON: made });
+  }
+});
+
 test('law: a value is written if, and only if, JSON gives back its equal', () => {
   let held = 0;
   const anything = fc.anything({
@@ -267,7 +408,7 @@ test('law: a value is written if, and only if, JSON gives back its equal', () =>
     withSparseArray: true,
   });
   fc.assert(
-    fc.property(fc.oneof(anything, json), (value) => {
+    fc.property(fc.oneof(anything, json, disguises), (value) => {
       const expected = heldByJson(value);
       const written = toJsonPatch([{ op: 'replace', path: [], value }], 0);
       assert.equal(written.ok, expected);
@@ -275,7 +416,7 @@ test('law: a value is written if, and only if, JSON gives back its equal', () =>
     }),
     { numRuns: 1000 },
   );
-  assertCovers('objects that JSON holds', 1000, held, 0.367);
+  assertCovers('objects that JSON holds', 1000, held, 0.57);
   // What an operation brings says nothing of what the next one does.
   const second = toJsonPatch(
     [1, undefined].map((value) => ({ op: 'replace', path: [], value })),
@@ -298,7 +439,7 @@ test('law: a value is written if, and only if, JSON gives back its equal', () =>
 
 test('what ours says otherwise: keys, places held, and operations that JSON Patch has not', () => {
   const [one, two, three] = [{ id: 1 }, { id: 2 }, { id: 3 }];
-  const patch: Patch = [
+  const patch: readonly Operation[] = [
     { op: 'replace', path: ['list', { key: 2 }, 'n'], value: 2, old: 1 },
     { op: 'remove', path: ['list', { key: 1 }], old: one, at: 0 },
     { op: 'move', path: ['list', { key: 3 }], to: 0, from: 1 },
@@ -417,7 +558,7 @@ test('table: what cannot be converted, and where it is', () => {
     ],
   ];
   for (const [operation, error] of written) {
-    assert.deepEqual(toJsonPatch([operation] as Patch, value), { ok: false, error });
+    assert.deepEqual(toJsonPatch([operation] as readonly Operation[], value), { ok: false, error });
   }
   assert.deepEqual(toJsonPatch('' as never, value), { ok: false, error: { code: 'diff.malformed', path: [] } });
   assert.throws(() => toJsonPatch([], value, { keyOf: 1 as never }), TypeError);
@@ -463,6 +604,8 @@ test('what `copy` and `move` bring elsewhere is bounded, all together, and is wh
   ];
   // The list, its two elements, the one of the second; then the second and its own.
   assert.ok(fromJsonPatch(both, value, { maxCopied: 6 }).ok);
+  // A field may take any name: its record, itself, and the element of what it holds.
+  assert.ok(fromJsonPatch([both[0]], { a: { undefined: [1] } }, { maxCopied: 3 }).ok);
   assert.deepEqual(fromJsonPatch(both, value, { maxCopied: 5 }), {
     ok: false,
     error: { code: 'diff.too_large', path: ['a', 1], params: { maximum: 5, operation: 1 } },

@@ -21,7 +21,7 @@ import type { Path } from '../path/index.ts';
 import { err, ok, type Result } from '../result/index.ts';
 import { Draft, elementBy, type Resolve } from './draft.ts';
 import { checkKeyOf, List } from './list.ts';
-import { faultOf, isIndex, isKeySegment, type Operation, type Patch, type PatchIssue } from './patch.ts';
+import { faultOf, isIndex, isKeySegment, MOST_SEGMENTS, type Operation, type Patch, type PatchIssue } from './patch.ts';
 
 /**
  * An operation of a JSON Patch document (RFC 6902); `path` and `from` are JSON Pointers (RFC 6901).
@@ -36,7 +36,8 @@ export type JsonPatchOperation =
 /**
  * Why a patch cannot be written as a JSON Patch, or read from one: it cannot be applied to the value (`PatchIssue`), or
  * - `path.not_textual`: the segment at `index` is a symbol, which no JSON Pointer names;
- * - `diff.not_json`: a value that JSON does not hold; `path` is its place in the patch;
+ * - `path.too_deep`: a JSON Pointer has more than `maximum` tokens; `path` is its place in the patch;
+ * - `diff.not_json`: a value that JSON does not hold, or writes as another; `path` is its place in the patch;
  * - `diff.test_failed`: the value does not hold at `path` what a `test` asks;
  * - `diff.too_large`: what `copy` and `move` bring elsewhere holds more than `maximum` values.
  * @since 0.1
@@ -49,6 +50,7 @@ export type JsonPatchIssue =
       readonly path: Path;
       readonly params: { readonly index: number; readonly operation: number };
     }
+  | { readonly code: 'path.too_deep'; readonly path: Path; readonly params: { readonly maximum: number } }
   | { readonly code: 'diff.not_json'; readonly path: Path }
   | { readonly code: 'diff.test_failed'; readonly path: Path; readonly params: { readonly operation: number } }
   | {
@@ -78,13 +80,16 @@ const malformed = (...path: (string | number)[]): Result<never, JsonPatchIssue> 
 const pointerOf = (keys: readonly PropertyKey[]): string =>
   keys.map((key) => `/${String(key).replaceAll('~', '~0').replaceAll('/', '~1')}`).join('');
 
-/** The tokens of a JSON Pointer; nothing for what is none. */
-function tokensOf(pointer: unknown): string[] | undefined {
+/** The tokens of the JSON Pointer that a field of the operation at `index` holds. */
+function tokensOf(pointer: unknown, index: number, field: 'path' | 'from'): Result<readonly string[], JsonPatchIssue> {
   if (typeof pointer !== 'string' || !/^(?:\/|$)/.test(pointer) || /~(?![01])/.test(pointer)) {
-    return undefined;
+    return malformed(index, field);
   }
   const [, ...tokens] = pointer.split('/');
-  return tokens.map((token) => token.replaceAll('~1', '/').replaceAll('~0', '~'));
+  if (tokens.length > MOST_SEGMENTS) {
+    return err({ code: 'path.too_deep', path: [index, field], params: { maximum: MOST_SEGMENTS } });
+  }
+  return ok(tokens.map((token) => token.replaceAll('~1', '/').replaceAll('~0', '~')));
 }
 
 /** How a token designates an element: by its index without a leading zero, or as the one after the last, `-`. */
@@ -94,9 +99,28 @@ const byToken: Resolve = (list, token) => {
   return isIndex(index) ? index : undefined;
 };
 
+/** Whether a value is a text that JSON writes as it is, from `JSON.rawJSON`; no, where the platform makes none. */
+const isRawJson = (value: unknown): boolean | undefined =>
+  (JSON as { isRawJSON?: (value: unknown) => boolean }).isRawJSON?.(value);
+
+/**
+ * What JSON writes of a record or an array, in turn; nothing where it holds what JSON does not, or where something else
+ * is written in its place: it has a `toJSON`, of its own or not, or is a raw text.
+ */
+function writtenOf(value: unknown): Iterator<unknown> | undefined {
+  const list = isPlainArray(value);
+  if (!list && !(isRecord(value) && keysOf(value, true).every((key) => typeof key === 'string'))) {
+    return undefined;
+  }
+  if (typeof (value as { readonly toJSON?: unknown }).toJSON === 'function' || isRawJson(value)) {
+    return undefined;
+  }
+  return Array.prototype.values.call(list ? value : Object.values(value));
+}
+
 /** Whether what JSON writes of a value, it reads back `equal`. `known`: the objects met, and whether it is over. */
 function isJson(value: unknown, known: Map<unknown, boolean>): boolean {
-  const rest = [[value].values()];
+  const rest: Iterator<unknown>[] = [[value].values()];
   // What each of them reads, the first of them the value itself.
   const inside: unknown[] = [rest];
   while (rest.length > 0) {
@@ -106,16 +130,13 @@ function isJson(value: unknown, known: Map<unknown, boolean>): boolean {
       known.set(inside.pop(), true);
     } else if (typeof held !== 'string' && typeof held !== 'boolean' && held !== null && !Number.isFinite(held)) {
       const over = known.get(held);
-      if (over === undefined && isRecord(held) && keysOf(held, true).every((key) => typeof key === 'string')) {
-        rest.push(Object.values(held).values());
-      } else if (over === undefined && isPlainArray(held)) {
-        rest.push(held.values() as ArrayIterator<unknown>);
-      } else if (!over) {
-        return false;
-      }
-      if (over === undefined) {
+      const written = over === undefined ? writtenOf(held) : undefined;
+      if (written !== undefined) {
+        rest.push(written);
         known.set(held, false);
         inside.push(held);
+      } else if (!over) {
+        return false;
       }
     }
   }
@@ -126,7 +147,7 @@ function isJson(value: unknown, known: Map<unknown, boolean>): boolean {
  * Writes `patch` as a JSON Patch document (RFC 6902) for `value`, the one it is to be applied to: each element named by
  * its key is then at the index where the operations before leave it. What the operations hold for `invert` is left out.
  * A patch that cannot be applied to the value, that names a symbol, or that brings what JSON does not hold
- * (`undefined`, `NaN`, a `Date`, a value inside itself) is an issue.
+ * (`undefined`, `NaN`, a `Date`, a value inside itself, or one with a `toJSON` that gives another) is an issue.
  * @pure
  * @sharing structural
  * @complexity O(s × w) (s = operations, segments of their paths and what their values hold, w = fields and
@@ -138,7 +159,7 @@ function isJson(value: unknown, known: Map<unknown, boolean>): boolean {
  * @example toJsonPatch([{ op: 'remove', path: ['tags', 0] }], { tags: ['a'] }) // an ok, at '/tags/0'
  */
 export function toJsonPatch(
-  patch: Patch,
+  patch: readonly Operation[],
   value: unknown,
   options: AccessOptions = {},
 ): Result<readonly JsonPatchOperation[], JsonPatchIssue> {
@@ -150,7 +171,8 @@ export function toJsonPatch(
   const draft = new Draft(value, elementBy(keyOf), keyOf);
   const known = new Map<unknown, boolean>();
   const written: JsonPatchOperation[] = [];
-  for (const [index, operation] of patch.entries() as Iterable<[number, Operation]>) {
+  for (let index = 0; index < patch.length; index += 1) {
+    const operation = patch[index] as Operation;
     const fault = faultOf(operation);
     if (fault !== undefined) {
       return malformed(index, ...fault);
@@ -182,27 +204,34 @@ export function toJsonPatch(
   return ok(written);
 }
 
-/** A copy of a value, which later operations do not change; nothing if it holds more than `most`. */
+/**
+ * A copy of a value, which later operations do not change; nothing if it holds more than `most`. Of an array, the
+ * elements only, as JSON writes it, so that all that is copied counts; its holes stay holes.
+ */
 function cloned(value: unknown, most: number): { readonly value: unknown; readonly count: number } | undefined {
   const copy = { value };
   const work: [Readonly<Record<PropertyKey, unknown>>, Record<PropertyKey, unknown>][] = [[copy, copy]];
   let count = 0;
   for (const [from, to] of work) {
-    const keys = keysOf(from, true);
-    count += Array.isArray(from) ? from.length : keys.length;
+    const list = Array.isArray(from);
+    const keys = list ? from : keysOf(from, true);
+    count += keys.length;
     if (count > most) {
       return undefined;
     }
-    if (Array.isArray(from)) {
-      to['length'] = from.length;
-    }
-    for (const key of keys) {
-      const held = from[key];
-      const inner = isRecord(held) ? blank(held) : isPlainArray(held) ? [] : undefined;
-      if (inner !== undefined) {
-        work.push([held as Readonly<Record<PropertyKey, unknown>>, inner as Record<PropertyKey, unknown>]);
+    for (let index = 0; index < keys.length; index += 1) {
+      const key = list ? index : (keys[index] as PropertyKey);
+      if (key in from) {
+        const held = from[key];
+        const inner = isRecord(held) ? blank(held) : isPlainArray(held) ? [] : undefined;
+        if (inner !== undefined) {
+          work.push([held as Readonly<Record<PropertyKey, unknown>>, inner as Record<PropertyKey, unknown>]);
+        }
+        Copy.put(to, key, inner ?? held);
       }
-      Copy.put(to, key, inner ?? held);
+    }
+    if (list) {
+      to['length'] = from.length;
     }
   }
   return { value: copy.value, count };
@@ -250,7 +279,8 @@ export function fromJsonPatch(
     return malformed();
   }
   const reader = new Reader(value, maxCopied);
-  for (const [index, operation] of patch.entries()) {
+  for (let index = 0; index < patch.length; index += 1) {
+    const operation: unknown = patch[index];
     const fault = jsonFaultOf(operation);
     if (fault !== undefined) {
       return malformed(index, ...fault);
@@ -260,7 +290,7 @@ export function fromJsonPatch(
       return err(issue);
     }
   }
-  return ok(reader.patch);
+  return ok(reader.patch as readonly Operation[] as Patch);
 }
 
 /** Reads the operations of a JSON Patch one by one, and does them, so that the next ones are read where they apply. */
@@ -289,16 +319,18 @@ class Reader {
 
   read(operation: JsonPatchOperation, index: number): JsonPatchIssue | undefined {
     const { op } = operation;
-    const tokens = tokensOf(operation.path);
-    if (tokens === undefined) {
-      return { code: 'diff.malformed', path: [index, 'path'] };
+    const target = tokensOf(operation.path, index, 'path');
+    if (!target.ok) {
+      return target.error;
     }
+    const tokens = target.value;
     let { value } = operation as { readonly value?: unknown };
     if (op === 'move' || op === 'copy') {
-      const from = tokensOf(operation.from);
-      if (from === undefined) {
-        return { code: 'diff.malformed', path: [index, 'from'] };
+      const source = tokensOf(operation.from, index, 'from');
+      if (!source.ok) {
+        return source.error;
       }
+      const from = source.value;
       const keys: PropertyKey[] = [];
       const issue = this.#find(from, index, false, keys);
       if (issue !== undefined) {

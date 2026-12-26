@@ -13,8 +13,14 @@ A form is loaded, edited, and sent back whole: the server overwrites what anothe
 ```ts
 import { apply, diff } from '@yaltaan/core/diff';
 
-const loaded = { name: 'Ada', address: { city: 'Lyon', zip: '69001' }, note: 'vip' };
-const edited = { name: 'Ada', address: { city: 'Paris', zip: '69001' }, phone: '0102' };
+interface Contact {
+  readonly name: string;
+  readonly address: { readonly city: string; readonly zip: string };
+  readonly note?: string;
+  readonly phone?: string;
+}
+const loaded: Contact = { name: 'Ada', address: { city: 'Lyon', zip: '69001' }, note: 'vip' };
+const edited: Contact = { name: 'Ada', address: { city: 'Paris', zip: '69001' }, phone: '0102' };
 const patch = diff(loaded, edited);
 patch; // → [{ op: 'replace', path: ['address', 'city'], value: 'Paris' }, { op: 'remove', path: ['note'] }, { op: 'add', path: ['phone'], value: '0102' }]
 apply(patch, loaded); // → { ok: true, value: edited }
@@ -34,6 +40,7 @@ flowchart LR
 - Operations are done one after the other, each on what those before it have left.
 - Nothing is changed in place. What no operation goes through keeps its reference: a component that compares references draws again only what changed.
 - `apply` is strict: `add` wants the place free, `remove` and `replace` want something there. A patch made for another value stops at the first contradiction.
+- `diff` compares two values of one type, and its patch says which: a `Patch<Contact>`, applied to a contact, gives a contact. `diff<unknown>(a, b)` compares any two, and `apply` then gives an `unknown`. On another contact than the one `diff` read, a type that is a union asks for care: a patch made for one of its cases may give another one a field of the first.
 
 ## What is compared, and how
 
@@ -49,20 +56,20 @@ Two objects are compared field by field, two arrays element by element. Whatever
 
 ## A patch from outside
 
-A patch that a browser sends is input like any other. `apply` never trusts it: an operation that is none, a place that does not exist, an index of a billion, a path through `__proto__` give an issue that names the operation and the segment, never an exception nor half of the changes.
+A patch that a browser sends is input like any other. `apply` never trusts it: an operation that is none, a place that does not exist, an index of a billion, a path through `__proto__` or of more than 64 segments give an issue that names the operation and the segment, never an exception nor half of the changes.
 
 ```ts
-import { apply, type Patch } from '@yaltaan/core/diff';
+import { apply, type Operation } from '@yaltaan/core/diff';
 
 const order = { total: 12, lines: [{ sku: 'a' }] };
-const sent = JSON.parse('[{ "op": "replace", "path": ["totl"], "value": 0 }]') as Patch;
+const sent = JSON.parse('[{ "op": "replace", "path": ["totl"], "value": 0 }]') as Operation[];
 apply(sent, order); // → { ok: false, error: { code: 'path.missing', path: ['totl'], params: { index: 0, operation: 0 } } }
-const hostile = JSON.parse('[{ "op": "add", "path": ["__proto__", "isAdmin"], "value": true }]') as Patch;
+const hostile = JSON.parse('[{ "op": "add", "path": ["__proto__", "isAdmin"], "value": true }]') as Operation[];
 const refused = apply(hostile, order);
 refused.ok ? '' : refused.error.code; // → 'path.forbidden_segment'
 ```
 
-The patch may still ask for what the user has no right to change, and give a field another type. Check who may write each path, bound the number of the operations, and read the result with a [schema](schema.md) before you store it.
+The patch may still ask for what the user has no right to change, and give a field another type: what it gives is `unknown` for the compiler. Check who may write each path, bound the number of the operations, and read the result with a [schema](schema.md) before you store it.
 
 ## Lists: by index, or by key
 
@@ -81,7 +88,7 @@ apply(patch, before, { keyOf }); // → { ok: true, value: after }
 
 - `apply` needs the same `keyOf`, the one [`get` and `set`](access.md) take.
 - As few rows as possible are moved. The patch then applies to another copy of the list, whose rows have moved meanwhile.
-- A list where a row has no key, or two rows the same, is compared by index: `keyOf` is asked about every list of the value, and answers `undefined` for the elements that have no key.
+- A list where a row has no key, or two rows the same, is compared by index: `keyOf` is asked about every list of the value, and answers `undefined` for the elements that have no key. An object or a function is no key either: it is the same as itself only, and a copy of the row would have another one.
 - The issue `diff.conflict` says that a key is there already, that two rows have it, or that the list is too short for the index asked.
 
 ## Undoing
@@ -102,6 +109,8 @@ invert(diff(draft, saved)); // → { ok: false, error: { code: 'diff.not_inverti
 
 Such a patch is larger, and shows what was there: send the plain one where the old values must not go.
 
+A patch written by hand is turned round as well, if its operations say as much. One thing `invert` cannot see: which field `keyOf` reads. Where an operation names a row by its key, `[{ key: 1 }, 'id']`, and changes that very field, the row has another key in the end, and the inverse looks for the old one: it finds no row, or another row that has taken this key, without an issue. In a patch that changes its key, name such a row by its index, everywhere. `diff` never writes such an operation.
+
 ## JSON Patch (RFC 6902)
 
 A server may speak JSON Patch, whose places are texts: `/lines/0/qty`. `toJsonPatch` writes ours for it, `fromJsonPatch` reads one. Both take the value the patch is for: `/lines/0` does not say whether `0` is an element or a field, and an element named by its key has an index only in a given list.
@@ -109,7 +118,11 @@ A server may speak JSON Patch, whose places are texts: `/lines/0/qty`. `toJsonPa
 ```ts
 import { apply, diff, fromJsonPatch, toJsonPatch } from '@yaltaan/core/diff';
 
-const stock = { lines: [{ id: 7, qty: 1 }], 'a/b': 1 };
+interface Stock {
+  readonly lines: readonly { readonly id: number; readonly qty: number }[];
+  readonly 'a/b'?: number;
+}
+const stock: Stock = { lines: [{ id: 7, qty: 1 }], 'a/b': 1 };
 const patch = diff(stock, { lines: [{ id: 7, qty: 2 }] });
 toJsonPatch(patch, stock); // → { ok: true, value: [{ op: 'replace', path: '/lines/0/qty', value: 2 }, { op: 'remove', path: '/a~1b' }] }
 const read = fromJsonPatch([{ op: 'test', path: '/lines/0/id', value: 7 }, { op: 'add', path: '/lines/-', value: { id: 8 } }], stock);
@@ -121,11 +134,12 @@ read.ok ? apply(read.value, { ...stock, lines: [{ id: 7 }] }) : read; // → { o
 |---|---|
 | `add` on a field that is there | `replace` |
 | `test` | Done by `fromJsonPatch`: a failure is the issue `diff.test_failed`, a success leaves nothing in the patch. |
-| `copy`, and `move` from one place to another | The value is copied into the patch. All together they bring 100,000 values at most, `maxCopied` to change it: thirty `copy` can ask for a billion. |
+| `copy`, and `move` from one place to another | The value is copied into the patch, a list by its elements only. All together they bring 100,000 values at most, `maxCopied` to change it: thirty `copy` can ask for a billion. |
 | `move` inside one list | `move` |
 | `remove` of the whole document | Refused. |
+| A pointer of more than 64 parts | Refused, `path.too_deep`: no path of ours is longer. |
 
-The other way, a symbol in a path (`path.not_textual`) and a value that JSON does not hold, such as `undefined`, `NaN` or a date (`diff.not_json`), have no JSON Patch. What `invert` needs is left out.
+The other way, a symbol in a path (`path.not_textual`) and a value that JSON does not hold, such as `undefined`, `NaN` or a date (`diff.not_json`), have no JSON Patch. Nor has an object with a `toJSON` method, whatever it gives: the server would receive something else than what `apply` puts here. What `invert` needs is left out.
 
 ## What it costs
 

@@ -34,8 +34,8 @@ yaltaan/core-async	esbuild	2833	1337	1232	b2f4e08eb4918572
 yaltaan/core-async	rollup	2875	1353	1249	3e4be75d329a7655
 yaltaan/core-cache	esbuild	4174	1940	1795	f303fe97a5a4fe54
 yaltaan/core-cache	rollup	4252	1958	1810	11275f6f24f9605b
-yaltaan/core-diff	esbuild	11545	4289	3917	bd368ae845e4b18e
-yaltaan/core-diff	rollup	11713	4327	3947	cc1b19186061af48
+yaltaan/core-diff	esbuild	11678	4347	3971	3cf2082436757c78
+yaltaan/core-diff	rollup	11847	4387	4002	762dc5a6f27684d9
 yaltaan/core-equal	esbuild	4680	1763	1595	6f7da9a91f6fee78
 yaltaan/core-equal	rollup	4738	1772	1604	098fa80884710aa5
 yaltaan/core-issue	esbuild	1072	580	487	4e3e828ba9784eb9

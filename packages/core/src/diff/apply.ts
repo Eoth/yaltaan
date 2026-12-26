@@ -15,8 +15,9 @@ import { faultOf, type Operation, type Patch, type PatchIssue } from './patch.ts
 /**
  * A copy of `value` changed by the operations of `patch`, in their order; the records and the arrays on their paths are
  * copied, and everything else is shared, with `value` or with the patch. An operation that the value cannot take makes
- * the whole an issue, which says which one. The patch may come from outside: it is read, not trusted, whatever its type
- * says, and what comes out may have lost the shape of `T`: check it by a schema.
+ * the whole an issue, which says which one. The patch may come from outside: it is read, not trusted, and what comes
+ * out is then `unknown`, for a schema to check. A patch that `diff` found between two `T` makes a `T` of the first one;
+ * of another `T`, it may mix two cases of a union.
  * @pure
  * @sharing structural
  * @complexity O(s + w) (s = operations and segments of their paths, w = fields and elements of the records and the
@@ -27,14 +28,25 @@ import { faultOf, type Operation, type Patch, type PatchIssue } from './patch.ts
  * @experimental
  * @example apply([{ op: 'replace', path: ['age'], value: 37 }], { age: 36 }) // { ok: true, value: { age: 37 } }
  */
-export function apply<T>(patch: Patch, value: T, options: AccessOptions = {}): Result<T, PatchIssue> {
+export function apply<T, V extends T = T>(patch: Patch<T>, value: V, options?: AccessOptions): Result<T, PatchIssue>;
+export function apply(
+  patch: readonly Operation[],
+  value: unknown,
+  options?: AccessOptions,
+): Result<unknown, PatchIssue>;
+export function apply(
+  patch: readonly Operation[],
+  value: unknown,
+  options: AccessOptions = {},
+): Result<unknown, PatchIssue> {
   const { keyOf } = options;
   checkKeyOf(keyOf);
   if (!Array.isArray(patch)) {
     return err({ code: 'diff.malformed', path: [] });
   }
   const draft = new Draft(value, elementBy(keyOf), keyOf);
-  for (const [index, operation] of patch.entries() as Iterable<[number, Operation]>) {
+  for (let index = 0; index < patch.length; index += 1) {
+    const operation = patch[index] as Operation;
     const fault = faultOf(operation);
     if (fault !== undefined) {
       return err({ code: 'diff.malformed', path: [index, ...fault] });
@@ -44,5 +56,5 @@ export function apply<T>(patch: Patch, value: T, options: AccessOptions = {}): R
       return err(issue);
     }
   }
-  return ok(draft.whole() as T);
+  return ok(draft.whole());
 }

@@ -1,5 +1,5 @@
 import { apply, diff, fromJsonPatch, invert, toJsonPatch, type Operation } from '@yaltaan/core/diff';
-import { names, nested, onRecord, record, shuffled, type Scales, type SizedWork } from '../scale.ts';
+import { nested, onRecord, record, shuffled, type Scales, type SizedWork } from '../scale.ts';
 
 interface Row {
   readonly id: number;
@@ -79,10 +79,14 @@ const scales: Scales = {
       const [value, patch] = [record(w, 1), changes(1100, w)];
       return () => apply(patch, value);
     }),
-    // A path is as long as what it goes down is deep.
-    'apply: w of O(s + w): a chain': (w) => {
-      const [value, patch] = [nested(w, 1), [{ op: 'replace', path: names(w), value: 2 }] as const];
-      return () => apply(patch, value);
+    // As deep as a path may go: lists of the same length, each the first element of another.
+    'apply: w of O(s + w): a chain': {
+      from: 8192,
+      at: (w) => {
+        const path = Array<number>(64).fill(0);
+        const value = path.reduce<unknown>((inner) => [inner, ...upTo(w / 64)], 1);
+        return () => apply([{ op: 'replace', path, value: 2 }], value);
+      },
     },
     'apply: s, w of O(s + w)': onRecord((n) => {
       const [value, patch] = [record(n, 1), changes(n, n)];

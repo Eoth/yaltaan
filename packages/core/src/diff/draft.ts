@@ -99,7 +99,8 @@ export class Draft {
     this.holder = this.#root;
     this.key = 'value';
     this.held = true;
-    for (const [index, segment] of path.entries()) {
+    for (let index = 0; index < path.length; index += 1) {
+      const segment = path[index]!;
       const inner = this.#enter();
       const key =
         inner instanceof List

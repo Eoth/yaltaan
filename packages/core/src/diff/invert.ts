@@ -1,5 +1,7 @@
 // A patch turned round: its operations from the last to the first, each made into the one that undoes it.
+import type { PathSegment } from '../path/index.ts';
 import { err, ok, type Result } from '../result/index.ts';
+import { copyOf } from './list.ts';
 import { faultOf, isIndex, isKeySegment, type Operation, type Patch } from './patch.ts';
 
 /**
@@ -18,6 +20,9 @@ export interface InvertIssue {
  * The patch that undoes `patch`: once `patch` has made `b` of `a`, it makes of `b` a value `equal` to `a`. The patch
  * is one that `diff` gives if `reversible`, or whose operations hold as much; it may come from outside, and one that
  * does not say what it takes out is an issue. Turned round twice, it is itself.
+ *
+ * It does not see what a key is made of: a patch that names an element by its key and changes, inside it, the field
+ * that `keyOf` reads is not undone, nor is it an issue if another element has this key by then. `diff` writes none.
  * @pure
  * @sharing structural
  * @complexity O(n) (n = operations and segments of their paths)
@@ -26,12 +31,15 @@ export interface InvertIssue {
  * @experimental
  * @example invert([{ op: 'add', path: ['a'], value: 1 }]) // an ok, [{ op: 'remove', path: ['a'], old: 1 }]
  */
-export function invert(patch: Patch): Result<Patch, InvertIssue> {
+export function invert<T>(patch: Patch<T>): Result<Patch<T>, InvertIssue>;
+export function invert(patch: readonly Operation[]): Result<Patch, InvertIssue>;
+export function invert(patch: readonly Operation[]): Result<Patch, InvertIssue> {
   if (!Array.isArray(patch)) {
     return err({ code: 'diff.malformed', path: [] });
   }
   const inverse: Operation[] = [];
-  for (const [index, operation] of patch.entries() as Iterable<[number, Operation]>) {
+  for (let index = 0; index < patch.length; index += 1) {
+    const operation = patch[index] as Operation;
     const fault = faultOf(operation);
     if (fault !== undefined) {
       return err({ code: 'diff.malformed', path: [index, ...fault] });
@@ -42,7 +50,7 @@ export function invert(patch: Patch): Result<Patch, InvertIssue> {
     }
     inverse.push(undone);
   }
-  return ok(inverse.reverse());
+  return ok(inverse.reverse() as readonly Operation[] as Patch);
 }
 
 /** What undoes an operation, or the field that it lacks. */
@@ -58,7 +66,12 @@ function undo(operation: Operation): Operation | 'old' | 'at' | 'from' | 'path' 
     if (named) {
       return isIndex(from) ? { op, path, to: from, from: to } : 'from';
     }
-    return isIndex(last) ? { op, path: [...path.slice(0, -1), to], to: last } : 'path';
+    if (!isIndex(last)) {
+      return 'path';
+    }
+    const there = copyOf(path) as PathSegment[];
+    there[there.length - 1] = to;
+    return { op, path: there, to: last };
   }
   if (!('old' in operation)) {
     return 'old';

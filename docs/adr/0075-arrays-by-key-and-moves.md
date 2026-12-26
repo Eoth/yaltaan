@@ -42,13 +42,15 @@ The tree has to be built before the first element moves, and read back at the en
 
 ## Decision
 
-- `diff(a, b, { keyOf })` compares two arrays by key when every element of both has one and none has it twice; `null`, `undefined` and an element whose key is `undefined` have none. Any other pair of arrays is compared by index. The choice is made for each pair: a list of rows by key, the tags of each row by index.
+- `diff(a, b, { keyOf })` compares two arrays by key when every element of both has one and none has it twice; `null`, `undefined` and an element whose key is `undefined` have none. Nor has one whose key is an object or a function: it is the same as itself only, so that two `equal` rows would have two keys, one taken out and the other put in where nothing changed, by a patch that finds no row once it has been JSON. A key is read in what `equal` compares. Any other pair of arrays is compared by index. The choice is made for each pair: a list of rows by key, the tags of each row by index.
 - **In an array compared by key, operations name elements by `{ key }`**, so that a patch still finds its row where another copy has it at another index; the position is given aside, `at` for `add`, `to` for `move`. What is added or put under a key must have that key, or the patch is malformed: whoever reads the path knows what the patch brings.
 - **Order of the operations**: what changes inside the rows, the rows taken out from the last, the moves, the rows brought from the first. Each is needed, and no fewer moves would do.
 - **`move` stays inside one array.** `to` is counted once the element has left, as in RFC 6902. An element that goes to another list is taken out here and added there: `diff` does not search for it.
 - **`apply` without `keyOf`** finds no element by a key: an issue, not an exception, since the patch may be the one at fault. Keys are read once, when a patch first asks for one: changing the field a key is made of does not lose the row. A key that two elements have, or have had meanwhile, names neither: `diff.conflict`.
 - **An index past the end is refused**, whatever it is: no hole is made. An array that has one is replaced whole by `diff`, and `apply` keeps those it finds.
 - **`apply` changes an array of the platform.** A row that a key names is where it was last as long as nothing before it has moved, and is looked for in the whole list otherwise. The cost where a patch moves elements is the product of its operations and of the length, and is published as such.
+
+- **A patch that changes a key is not undone.** `apply` finds a row by the key it had first; `invert`, which has neither the value nor `keyOf`, leaves the same names, and they are looked for in the result, where the row has another key: it is missing, or another row has its key and is changed in its place, without an issue. `diff` writes no such patch, since the two rows it compares have the same key. One written by hand must not change, in a row that it names by its key, what the key is made of; the contract of `invert` says so. To see it, `invert` would have to take the value and `keyOf`, and do the patch again: not worth it for an operation that an index names as well.
 
 ## Consequences
 

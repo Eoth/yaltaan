@@ -30,6 +30,17 @@ export function keyIn(element: unknown, keyOf: KeyOf): unknown {
   return element === undefined || element === null ? undefined : keyOf?.(element);
 }
 
+/** A copy of an array, its holes left holes, read by its indexes: a method it has of its own may give anything. */
+export function copyOf(elements: readonly unknown[]): unknown[] {
+  const copy = Array<unknown>(elements.length);
+  for (let index = 0; index < elements.length; index += 1) {
+    if (index in elements) {
+      copy[index] = elements[index];
+    }
+  }
+  return copy;
+}
+
 export class List {
   readonly copy: unknown[];
   readonly #keyOf: KeyOf;
@@ -39,7 +50,7 @@ export class List {
   readonly #byKey = new Map<unknown, Row | undefined>();
 
   constructor(elements: readonly unknown[], keyOf: KeyOf) {
-    this.copy = elements.slice();
+    this.copy = copyOf(elements);
     this.#keyOf = keyOf;
   }
 

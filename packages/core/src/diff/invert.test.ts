@@ -7,17 +7,18 @@ import { isDeepStrictEqual } from 'node:util';
 import { assertCovers, declareAdversarial, fc, HostileError } from '@yaltaan/testing';
 
 import { equal } from '../equal/index.ts';
+import type { Path } from '../path/index.ts';
 import { apply, diff, invert, type Operation, type Patch } from './index.ts';
 
 const BY_KEY = { keyOf: (element: unknown) => (element as { readonly id?: unknown }).id };
 
-function applied(patch: Patch, value: unknown): unknown {
+function applied(patch: readonly Operation[], value: unknown): unknown {
   const result = apply(patch, value, BY_KEY);
   assert.ok(result.ok, result.ok ? '' : result.error.code);
   return result.value;
 }
 
-function inverted(patch: Patch): Patch {
+function inverted(patch: readonly Operation[]): Patch {
   const result = invert(patch);
   assert.ok(result.ok, result.ok ? '' : `${result.error.code} at ${result.error.path.join()}`);
   return result.value;
@@ -63,11 +64,113 @@ test('law: what a reversible patch has done, its inverse undoes, and the inverse
   assertCovers('patches that move an element', 1000, moved, 0.13);
 });
 
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
+
+/** Each place of a value, by index and by key where a row has an id, with what holds it; not the ids themselves. */
+function* placesOf(value: unknown, path: Path = []): Generator<{ path: Path; holder: object; key: string }> {
+  if (isObject(value)) {
+    for (const key of Object.keys(value).filter((name) => name !== 'id')) {
+      const held = value[key];
+      const names = Array.isArray(value)
+        ? [Number(key), ...(isObject(held) && 'id' in held ? [{ key: held['id'] }] : [])]
+        : [key];
+      for (const segment of names) {
+        yield { path: [...path, segment], holder: value, key };
+        yield* placesOf(held, [...path, segment]);
+      }
+    }
+  }
+}
+
+const steps = fc.record({
+  op: fc.constantFrom('add', 'add', 'remove', 'replace', 'move', 'move'),
+  place: fc.nat(),
+  to: fc.nat(),
+  value: leaf,
+  named: fc.boolean(),
+});
+
+/**
+ * Patches written by hand, each operation at a place that the ones before it leave, with what `invert` needs. No row
+ * takes another id where it is, nor the one of another row of its list.
+ */
+const written = fc.tuple(documents, fc.array(steps, { maxLength: 9, size: 'max' })).map(([value, drawn]) => {
+  const patch: Operation[] = [];
+  let current: unknown = value;
+  let fresh = 100;
+  for (const { op, place, to, value: brought, named } of drawn) {
+    const places = [...placesOf(current)].filter(({ holder }) => op !== 'move' || Array.isArray(holder));
+    const { path, holder, key } = places[place % Math.max(places.length, 1)] ?? {};
+    if (path === undefined || holder === undefined) {
+      continue;
+    }
+    const above = path.slice(0, -1);
+    const { key: id } = Object(path[path.length - 1]) as { readonly key?: unknown };
+    const [old, list] = [(holder as Record<string, unknown>)[key!], Array.isArray(holder)];
+    const [byKey, index] = [id !== undefined, Number(key)];
+    const length = Array.isArray(holder) ? holder.length : 0;
+    let operation: Operation;
+    if (op === 'remove') {
+      operation = { op, path, old, ...(byKey && { at: index }) };
+    } else if (op === 'move') {
+      operation = { op, path, to: to % length, ...(byKey && { from: index }) };
+    } else if (op === 'replace') {
+      const row = { id: byKey ? id : (fresh += 1), b: brought };
+      operation = { op, path, value: byKey || named ? row : brought, old };
+    } else if (list) {
+      const row = { id: (fresh += 1), a: brought };
+      const at = to % (length + 1);
+      operation = named
+        ? { op, path: [...above, { key: row.id }], value: row, at }
+        : { op, path: [...above, at], value: to % 2 === 0 ? row : brought };
+    } else {
+      operation = { op, path: [...above, `new${(fresh += 1)}`], value: named ? [{ id: 1, a: brought }] : brought };
+    }
+    patch.push(operation);
+    current = applied([operation], current);
+  }
+  return [value, patch] as const;
+});
+
+test('law: a patch written by hand that says as much is undone too, if each row keeps the key it is named by', () => {
+  let [keyed, long] = [0, 0];
+  fc.assert(
+    fc.property(written, ([value, patch]) => {
+      const inverse = inverted(patch);
+      assert.ok(isDeepStrictEqual(applied(inverse, applied(patch, value)), value), 'not undone');
+      assert.deepEqual(inverted(inverse), patch);
+      keyed += patch.some(({ path }) => path.some((segment) => typeof segment === 'object')) ? 1 : 0;
+      long += patch.length > 5 ? 1 : 0;
+    }),
+    { numRuns: 1000 },
+  );
+  assertCovers('patches that name a row by its key', 1000, keyed, 0.68);
+  assertCovers('patches of six operations or more', 1000, long, 0.37);
+});
+
+test('what gives a row another key is not undone: the inverse finds the rows by the keys they have in the end', () => {
+  const rowsOf = (first: string, second: string): unknown => [
+    { id: 1, n: first },
+    { id: 2, n: second },
+  ];
+  const swapped = [1, 2].map((key): Operation => ({ op: 'replace', path: [{ key }, 'id'], value: 3 - key, old: key }));
+  const result = applied(swapped, rowsOf('a', 'b'));
+  assert.deepEqual(result, [
+    { id: 2, n: 'a' },
+    { id: 1, n: 'b' },
+  ]);
+  assert.deepEqual(applied(inverted(swapped), result), result);
+  // By index, it is.
+  const byIndex = [1, 2].map((id): Operation => ({ op: 'replace', path: [id - 1, 'id'], value: 3 - id, old: id }));
+  assert.deepEqual(applied(byIndex, rowsOf('a', 'b')), result);
+  assert.deepEqual(applied(inverted(byIndex), result), rowsOf('a', 'b'));
+});
+
 test('a reversible patch says what it takes out, and from where', () => {
   const [one, two, three, four] = [{ id: 1 }, { id: 2, n: 1 }, { id: 3 }, { id: 4 }];
   const a = { list: [one, two, three], tags: ['x'], old: undefined };
   const b = { list: [three, { id: 2, n: 2 }, four], tags: [] };
-  const patch = diff(a, b, { ...BY_KEY, reversible: true });
+  const patch = diff<unknown>(a, b, { ...BY_KEY, reversible: true });
   assert.deepEqual(patch, [
     { op: 'replace', path: ['list', { key: 2 }, 'n'], value: 2, old: 1 },
     { op: 'remove', path: ['list', { key: 1 }], old: one, at: 0 },
@@ -128,7 +231,7 @@ test('table: an operation that does not say enough, or is none, has no inverse',
   ];
   const first: Operation = { op: 'add', path: ['first'], value: 0 };
   for (const [operation, expected] of table) {
-    const result = invert([first, operation as Operation]);
+    const result: unknown = invert([first, operation as Operation]);
     const undone = [expected, { op: 'remove', path: ['first'], old: 0 }];
     const [code, ...path] = Array.isArray(expected) ? (expected as string[]) : [];
     assert.deepEqual(

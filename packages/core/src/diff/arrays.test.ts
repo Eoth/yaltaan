@@ -29,7 +29,7 @@ function deepFreeze<T>(value: T): T {
   return value;
 }
 
-function applied(patch: Patch, value: unknown, options = {}): unknown {
+function applied(patch: readonly Operation[], value: unknown, options = {}): unknown {
   const result = apply(patch, value, options);
   assert.ok(result.ok, result.ok ? '' : result.error.code);
   return result.value;
@@ -51,8 +51,10 @@ const rowOf =
 const lists = (depth: number): fc.Arbitrary<unknown[]> => {
   const held = depth === 0 ? leaves : fc.oneof(leaves, lists(depth - 1));
   const ids = fc.uniqueArray(fc.integer({ min: 0, max: 8 }), { maxLength: 7, size: 'max' });
+  const objects = ids.map((all) => all.map((n) => ({ n })));
   return fc.oneof(
     { weight: 6, arbitrary: ids.chain((all) => fc.tuple(...all.map(rowOf(held)))) },
+    { weight: 1, arbitrary: objects.chain((all) => fc.tuple(...all.map(rowOf(held)))) },
     { weight: 1, arbitrary: fc.array(fc.constantFrom(0, 1, 2, undefined).chain(rowOf(held)), { maxLength: 4 }) },
     { weight: 2, arbitrary: fc.array(held, { maxLength: 6, size: 'max' }) },
     { weight: 1, arbitrary: fc.array(fc.oneof(held, fc.constant(HOLE)), { maxLength: 4 }).map(holed) },
@@ -83,7 +85,7 @@ test('law: the patch from a to b makes b of a, and is empty when they are equal,
     }),
     { numRuns: 2000 },
   );
-  assertCovers('patches that move an element', 2000, moved, 0.135);
+  assertCovers('patches that move an element', 2000, moved, 0.125);
 });
 
 test('law: each operation is needed, and no path is longer than what it changes is deep', () => {
@@ -98,7 +100,7 @@ test('law: each operation is needed, and no path is longer than what it changes 
         );
         assert.ok(!others.ok || !equal(others.value, b));
       });
-      assert.ok(patch.every(({ path }) => path.length <= 4));
+      assert.ok(patch.every(({ path }) => path.length <= 5));
     }),
     { numRuns: 500 },
   );
@@ -151,7 +153,7 @@ test('law: elements put in or taken out together, among others that stay, are th
  * What an operation does, by the letter, to a deep copy of the value; or the position of the first it cannot do. The
  * keys of an array are read when the first of them is asked for: one that two elements have had since names none.
  */
-function model(patch: Patch, value: unknown): { value: unknown } | { failed: number } {
+function model(patch: readonly Operation[], value: unknown): { value: unknown } | { failed: number } {
   const root: Record<string, unknown> = { value: JSON.parse(JSON.stringify(value)) };
   const twice = new Map<unknown, Set<unknown>>();
   const note = (list: readonly unknown[]): void => {
@@ -271,7 +273,7 @@ const draws = fc.record({
 /** A patch whose operations mostly find the place they ask for, in what the ones before them leave. */
 const drifting = fc
   .tuple(json, fc.array(draws, { maxLength: 8, size: 'max' }))
-  .map(([value, drawn]): [unknown, Patch] => {
+  .map(([value, drawn]): [unknown, readonly Operation[]] => {
     const patch: Operation[] = [];
     let current: { value: unknown } = { value };
     for (const { op, value: brought, place, at, named } of drawn) {
@@ -386,6 +388,13 @@ test('a list where an element has no key, or two have the same, is compared by i
     lists.map(([a, b]) => diff(a, b, BY_KEY).every(({ path }) => typeof path[0] === 'object')),
     [true, false, false, false, false, false, false],
   );
+  // An object is the same as itself only, and so is a function: two equal rows would have two keys.
+  for (const id of [{ n: 1 }, [1], new Date(0), () => 1, Object(1)] as const) {
+    assert.deepEqual(diff([row(id)], [row(id, 1)], BY_KEY), [{ op: 'replace', path: [0, 'a'], value: 1 }]);
+  }
+  for (const id of [null, '', false, 0, 1n, Symbol('s')]) {
+    assert.deepEqual(diff([row(id)], [row(id, 1)], BY_KEY), [{ op: 'replace', path: [{ key: id }, 'a'], value: 1 }]);
+  }
   // Keys are told apart as a Map does.
   assert.deepEqual(diff([row(Number.NaN)], [row(Number.NaN, 1)], BY_KEY), [
     { op: 'replace', path: [{ key: Number.NaN }, 'a'], value: 1 },
@@ -423,7 +432,7 @@ test('an array with a hole is replaced whole, and one that is applied to keeps i
 
 /** What `apply` answers for one operation: the value, or the code of the issue and where it is. */
 function answer(operation: unknown, value: unknown, how = {}): unknown {
-  const result = apply([operation] as Patch, value, how);
+  const result = apply([operation] as readonly Operation[], value, how);
   if (result.ok) {
     return result.value;
   }
@@ -502,7 +511,7 @@ test('table: what each operation does in an array, by index and by key', () => {
 
 test('an element keeps the key it had when the patch first asked for one', () => {
   const value = [{ id: 1, at: 0 }, { id: 2 }];
-  const patch: Patch = [
+  const patch: readonly Operation[] = [
     { op: 'replace', path: [{ key: 1 }, 'id'], value: 2 },
     { op: 'replace', path: [{ key: 1 }, 'at'], value: 5 },
     { op: 'move', path: [{ key: 1 }], to: 1 },
@@ -541,7 +550,7 @@ test('law: a patch of anything gives a result or an issue, never an exception, a
   const before = Reflect.ownKeys(Object.prototype).length;
   fc.assert(
     fc.property(fc.array(operation, { maxLength: 4 }), fc.boolean(), (patch, inList) => {
-      const result = apply(patch as Patch, inList ? value.a : value, BY_KEY);
+      const result = apply(patch as readonly Operation[], inList ? value.a : value, BY_KEY);
       codes[result.ok ? 'none' : result.error.code] += 1;
     }),
     { numRuns: 2000 },

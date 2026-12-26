@@ -1838,7 +1838,7 @@ export declare function zip<S extends readonly Source[] | readonly [], O extends
 
 A type.
 
-How `diff` compares: `equality` and `symbols` as `equal` does. With `keyOf`, the one that `apply`, `get` and `set` take, two arrays are compared by the keys of their elements, where all have one and no two the same: `null`, `undefined` and an element whose key is `undefined` have none. Any other array is compared by index.
+How `diff` compares: `equality` and `symbols` as `equal` does. With `keyOf`, the one that `apply`, `get` and `set` take, two arrays are compared by the keys of their elements, where all have one and no two the same: `null`, `undefined` and an element whose key is `undefined`, an object or a function have none. Any other array is compared by index. A key is read in what `equal` compares: two elements that are `equal` have the same.
 
 ```ts
 export interface DiffOptions extends EqualOptions, AccessOptions {
@@ -1895,7 +1895,7 @@ export interface InvertIssue {
 
 A type.
 
-Why a patch cannot be written as a JSON Patch, or read from one: it cannot be applied to the value (`PatchIssue`), or - `path.not_textual`: the segment at `index` is a symbol, which no JSON Pointer names; - `diff.not_json`: a value that JSON does not hold; `path` is its place in the patch; - `diff.test_failed`: the value does not hold at `path` what a `test` asks; - `diff.too_large`: what `copy` and `move` bring elsewhere holds more than `maximum` values.
+Why a patch cannot be written as a JSON Patch, or read from one: it cannot be applied to the value (`PatchIssue`), or - `path.not_textual`: the segment at `index` is a symbol, which no JSON Pointer names; - `path.too_deep`: a JSON Pointer has more than `maximum` tokens; `path` is its place in the patch; - `diff.not_json`: a value that JSON does not hold, or writes as another; `path` is its place in the patch; - `diff.test_failed`: the value does not hold at `path` what a `test` asks; - `diff.too_large`: what `copy` and `move` bring elsewhere holds more than `maximum` values.
 
 ```ts
 export type JsonPatchIssue = PatchIssue | {
@@ -1904,6 +1904,12 @@ export type JsonPatchIssue = PatchIssue | {
     readonly params: {
         readonly index: number;
         readonly operation: number;
+    };
+} | {
+    readonly code: 'path.too_deep';
+    readonly path: Path;
+    readonly params: {
+        readonly maximum: number;
     };
 } | {
     readonly code: 'diff.not_json';
@@ -1996,10 +2002,12 @@ export type Operation = {
 
 A type.
 
-What changes a value into another: operations done in their order.
+What changes a `T` into another: operations done in their order, that `diff` found between two values of this type, hence of any wider one. What is written by hand or read from outside says no type: it is a `readonly Operation[]`.
 
 ```ts
-export type Patch = readonly Operation[];
+export interface Patch<T = unknown> extends ReadonlyArray<Operation> {
+    readonly [between]: T;
+}
 ```
 
 | Contract | Value |
@@ -2044,10 +2052,11 @@ export type PatchIssue = {
 
 A function.
 
-A copy of `value` changed by the operations of `patch`, in their order; the records and the arrays on their paths are copied, and everything else is shared, with `value` or with the patch. An operation that the value cannot take makes the whole an issue, which says which one. The patch may come from outside: it is read, not trusted, whatever its type says, and what comes out may have lost the shape of `T`: check it by a schema.
+A copy of `value` changed by the operations of `patch`, in their order; the records and the arrays on their paths are copied, and everything else is shared, with `value` or with the patch. An operation that the value cannot take makes the whole an issue, which says which one. The patch may come from outside: it is read, not trusted, and what comes out is then `unknown`, for a schema to check. A patch that `diff` found between two `T` makes a `T` of the first one; of another `T`, it may mix two cases of a union.
 
 ```ts
-export declare function apply<T>(patch: Patch, value: T, options?: AccessOptions): Result<T, PatchIssue>;
+export declare function apply<T, V extends T = T>(patch: Patch<T>, value: V, options?: AccessOptions): Result<T, PatchIssue>;
+export declare function apply(patch: readonly Operation[], value: unknown, options?: AccessOptions): Result<unknown, PatchIssue>;
 ```
 
 | Contract | Value |
@@ -2073,7 +2082,7 @@ A function.
 The patch that changes `a` into `b`: `apply(diff(a, b), a)` gives a value `equal` to `b`. Empty when they are equal. Records are compared field by field, arrays by index, or by key with `keyOf`: the elements that change place are then moved, as few of them as can be. Anything else that differs is replaced whole, and what the patch holds of `b` it shares.
 
 ```ts
-export declare function diff(a: unknown, b: unknown, options?: DiffOptions): Patch;
+export declare function diff<T>(a: T, b: T, options?: DiffOptions): Patch<T>;
 ```
 
 | Contract | Value |
@@ -2125,8 +2134,11 @@ A function.
 
 The patch that undoes `patch`: once `patch` has made `b` of `a`, it makes of `b` a value `equal` to `a`. The patch is one that `diff` gives if `reversible`, or whose operations hold as much; it may come from outside, and one that does not say what it takes out is an issue. Turned round twice, it is itself.
 
+It does not see what a key is made of: a patch that names an element by its key and changes, inside it, the field that `keyOf` reads is not undone, nor is it an issue if another element has this key by then. `diff` writes none.
+
 ```ts
-export declare function invert(patch: Patch): Result<Patch, InvertIssue>;
+export declare function invert<T>(patch: Patch<T>): Result<Patch<T>, InvertIssue>;
+export declare function invert(patch: readonly Operation[]): Result<Patch, InvertIssue>;
 ```
 
 | Contract | Value |
@@ -2148,10 +2160,10 @@ invert([{ op: 'add', path: ['a'], value: 1 }]) // an ok, [{ op: 'remove', path: 
 
 A function.
 
-Writes `patch` as a JSON Patch document (RFC 6902) for `value`, the one it is to be applied to: each element named by its key is then at the index where the operations before leave it. What the operations hold for `invert` is left out. A patch that cannot be applied to the value, that names a symbol, or that brings what JSON does not hold (`undefined`, `NaN`, a `Date`, a value inside itself) is an issue.
+Writes `patch` as a JSON Patch document (RFC 6902) for `value`, the one it is to be applied to: each element named by its key is then at the index where the operations before leave it. What the operations hold for `invert` is left out. A patch that cannot be applied to the value, that names a symbol, or that brings what JSON does not hold (`undefined`, `NaN`, a `Date`, a value inside itself, or one with a `toJSON` that gives another) is an issue.
 
 ```ts
-export declare function toJsonPatch(patch: Patch, value: unknown, options?: AccessOptions): Result<readonly JsonPatchOperation[], JsonPatchIssue>;
+export declare function toJsonPatch(patch: readonly Operation[], value: unknown, options?: AccessOptions): Result<readonly JsonPatchOperation[], JsonPatchIssue>;
 ```
 
 | Contract | Value |
