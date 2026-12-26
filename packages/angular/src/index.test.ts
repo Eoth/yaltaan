@@ -790,6 +790,30 @@ test('without an index, or when resolveKey finds none, an error stops at the lis
   }
 });
 
+test('the path before a { key } is copied for resolveKey alone: a deep path costs its length, not its square', () => {
+  const at: Path = Array.from({ length: 64 }, () => ({ key: 'a', index: 0 }));
+  let copied = 0;
+  const path = Object.assign([...at], {
+    slice: (...ends: [number, number]) => {
+      const copy = at.slice(...ends);
+      copied += copy.length;
+      return copy;
+    },
+  });
+  const rule: Rule = { reads: [[]], targets: [[]], check: () => [{ path, code: 'deep' }] };
+  const parents: number[] = [];
+  const counted = (_: unknown, parent: Path) => (parents.push(parent.length), 0);
+  for (const [options, copies] of [
+    [{}, 0],
+    [{ resolveKey: counted }, (64 * 63) / 2],
+  ] as const) {
+    copied = 0;
+    const bridge = form(signal({}), (root) => validateRules(root, [rule], options), { injector: environment });
+    assert.deepEqual([kinds(bridge()), copied], [['deep'], copies]);
+  }
+  assert.deepEqual(parents, [...at.keys()]);
+});
+
 test('a warning is no error, format builds the message, a hidden field shows no error and stays required', () => {
   const warns: Rule = {
     reads: [['a']],

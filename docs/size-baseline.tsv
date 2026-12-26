@@ -26,8 +26,8 @@ references/temporal-polyfill	esbuild	56107	19422	17554	503d84247b12c465
 references/temporal-polyfill	rollup	56829	19450	17616	c53bdf27f483ae74
 references/valibot-login	esbuild	3472	1408	1285	bbd0d9439e42b90b
 references/valibot-login	rollup	3354	1371	1254	7e92d1ca736dfefc
-yaltaan/angular-adapter	esbuild	3359	1645	1485	80d78c27ad4c9048
-yaltaan/angular-adapter	rollup	3433	1659	1499	6052e03074ebe5af
+yaltaan/angular-adapter	esbuild	3354	1640	1479	c963fa57e9f61b1c
+yaltaan/angular-adapter	rollup	3428	1656	1494	3c8d4ff9a8b0d0f2
 yaltaan/core-async	esbuild	2930	1293	1178	4d6eadd80cef6867
 yaltaan/core-async	rollup	2976	1309	1204	08fa19dc87765c48
 yaltaan/core-equal	esbuild	4680	1763	1595	6f7da9a91f6fee78

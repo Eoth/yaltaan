@@ -247,10 +247,16 @@ type Resolve = NonNullable<ValidateRulesOptions['resolveKey']>;
 
 // The keys of `path` in the form, each `{ key }` replaced by the index `resolveKey` gives: stops before one it does not
 // resolve.
-function keysOf(path: Path, values: unknown, resolveKey: Resolve): PropertyKey[] {
+function keysOf(path: Path, values: unknown, resolveKey: Resolve | undefined): PropertyKey[] {
   const keys: PropertyKey[] = [];
   for (const segment of path) {
-    const key = typeof segment === 'object' ? resolveKey(segment, path.slice(0, keys.length), values) : segment;
+    // The path is copied for a resolver of the application alone: its copies grow with the square of the depth.
+    const key =
+      typeof segment === 'object'
+        ? resolveKey
+          ? resolveKey(segment, path.slice(0, keys.length), values)
+          : (segment as Partial<ElementSegment>).index
+        : segment;
     if (key === undefined || key === -1) {
       break;
     }
@@ -289,8 +295,8 @@ function mark(path: AnyPath, target: Path, from: number, when: (context: RootFie
  * @mutates path
  * @sharing none
  * @complexity O(r × d) to define (r = rules, d = paths they declare); a check costs that of the rule, O(d) reads and
- *   O(k) (k = segments of its issues and required paths), a call of `resolveKey` for each that is a `{ key }`; Angular
- *   then filters the tree errors of `path` for each field below it
+ *   O(k) (k = segments of its issues and required paths), a call of `resolveKey` for each that is a `{ key }`, with
+ *   a copy of the path before it; Angular then filters the tree errors of `path` for each field below it
  * @throws TypeError when `rules` is not an array of rules
  * @throws Error when called outside a schema function of Signal Forms
  * @throws what a rule, `format` or `resolveKey` throws, unchanged, when Angular computes the errors or the required
@@ -307,7 +313,7 @@ export function validateRules<TValue, TPathKind extends PathKind = PathKind.Root
   if (!Array.isArray(rules) || !rules.every((rule: Partial<Rule> | null) => typeof rule?.check === 'function')) {
     throw new TypeError('not an array of rules');
   }
-  const { format = (issue: Issue) => issue.code, resolveKey = ({ index }: Partial<ElementSegment>) => index } = options;
+  const { format = (issue: Issue) => issue.code, resolveKey } = options;
   const gathered: Key<readonly Error[]>[] = [];
   for (const rule of rules) {
     const read = reader(pointsOf(rule.reads));
