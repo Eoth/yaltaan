@@ -126,3 +126,11 @@ read(order, ['lines', 0, 'sk']);
 ```
 
 Gardez `Path<T>` pour un chemin qui tient seul, dans une constante ou une liste. Les deux suivent la même règle, à une différence près : une liste ne peut pas écarter un index négatif, ni `'01'` pour la clé d'un nombre, que `ValidPath` refuse.
+
+## Ce qu'il ne fait pas
+
+- Il lit une seule grammaire : `lines.0.sku`, `lines[*].sku` et `/lines/0/sku` sont refusés, jamais devinés.
+- Il ne suit aucun chemin : [`get` et `set`](access.md) le font.
+- `checkWritablePath` refuse trois noms et ne dit rien d'autre : ni que l'endroit existe, ni que cet utilisateur peut y écrire.
+- Il ne donne pas de texte à un symbole ni à un segment `{ key }`.
+- Les types croient le modèle : un index au-delà de la fin passe le compilateur, et de même un champ d'une instance de classe ou d'une `Map`, où `get` et `set` n'entrent pas.

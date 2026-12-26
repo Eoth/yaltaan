@@ -78,7 +78,7 @@ flowchart LR
 |---|---|---|---|
 | [Vue](vue.md) | `@yaltaan/vue` | Suivre un nœud dans une ref et écrire dans une source. | Gérer l'abonnement et sa fin à la main. |
 
-Les [contrats communs](../../adr/0052-contracts-frozen-form-judged-later.md) sont figés, et trois modules sont `@stable` : une fois publiés, seule une version majeure change [`@yaltaan/core/result`](result.md), [`@yaltaan/core/string`](string.md) et [`@yaltaan/core/reactive`](reactive.md). Le reste d'une API `@experimental` peut changer dans une version mineure. Consultez le [journal des changements](../../../CHANGELOG.md) avant une mise à jour.
+Les [contrats communs](../../adr/0052-contracts-frozen-form-judged-later.md) sont figés. La [référence](../../reference/README.md#packages) donne la liste des modules `@stable` : une fois publiés, seule une version majeure les change. Les autres sont `@experimental` et peuvent changer dans une version mineure. Consultez le [journal des changements](../../../CHANGELOG.md) avant une mise à jour.
 
 ## L'essayer avant la première version
 

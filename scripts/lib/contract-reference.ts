@@ -43,7 +43,9 @@ export function renderReference(packages: readonly ReferencedPackage[]): Readonl
       index.push(`- \`${referenced.name}\`: no public export yet.`);
       continue;
     }
-    index.push(`- [\`${referenced.name}\`](${referenced.folder}.md): ${count} public export(s).`);
+    const stable = referenced.subpaths.filter(({ exports }) => exports.length > 0 && exports.every(isStable));
+    const promoted = stable.length === 0 ? '' : ` Stable: ${stable.map(linkTo(referenced)).join(', ')}.`;
+    index.push(`- [\`${referenced.name}\`](${referenced.folder}.md): ${count} public export(s).${promoted}`);
     files.set(`${referenced.folder}.md`, renderPackage(referenced));
   }
   files.set(
@@ -52,6 +54,14 @@ export function renderReference(packages: readonly ReferencedPackage[]): Readonl
   );
   return files;
 }
+
+const isStable = ({ tags }: PublicExport): boolean => tags.some(({ name }) => name === 'stable');
+
+/** The link to the section of a subpath in the page of its package, whose heading is the specifier in a code span. */
+const linkTo =
+  ({ folder }: ReferencedPackage) =>
+  ({ specifier }: ReferencedSubpath): string =>
+    `[\`${specifier}\`](${folder}.md#${specifier.replaceAll(/[^\w-]/g, '')})`;
 
 function renderTagTable(): string[] {
   const out = [

@@ -10,7 +10,7 @@ import type { KeySegment, Path } from '../path/index.ts';
 /**
  * How much an issue blocks: an `error` makes the value invalid, a `warning` is shown without blocking.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export type IssueSeverity = 'error' | 'warning';
 
@@ -18,7 +18,7 @@ export type IssueSeverity = 'error' | 'warning';
  * An expected failure: a stable namespaced code (`path.syntax`, `schema.too_small`), where it happened, and the data
  * a message is built from. The library writes no message; codes are listed in a registry per package.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export interface Issue {
   /** Stable, namespaced, part of the SemVer contract of the package that produces it. */
@@ -36,14 +36,14 @@ export interface Issue {
 /**
  * Builds the message of an issue, in the language and the words of the application.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export type IssueFormatter = (issue: Issue) => string;
 
 /**
  * A path segment of the Standard Schema issue: a property name wrapped in an object, never an identity.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export interface StandardPathSegment {
   readonly key: PropertyKey;
@@ -52,7 +52,7 @@ export interface StandardPathSegment {
 /**
  * The issue of the Standard Schema interface, version 1: what its consumers (form engines, resolvers) read.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export interface StandardIssue {
   readonly message: string;
@@ -62,7 +62,7 @@ export interface StandardIssue {
 /**
  * An issue read from another Standard Schema validator: its message is kept as data, the foreign issue as cause.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export interface ExternalIssue extends Issue {
   readonly code: 'issue.external';
@@ -73,7 +73,7 @@ export interface ExternalIssue extends Issue {
 /**
  * How `toStandardIssue` builds the message and turns `{ key }` segments into indexes.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export interface ToStandardIssueOptions {
   /**
@@ -129,7 +129,7 @@ function toStandardPath(path: Path, resolveKey: ToStandardIssueOptions['resolveK
  * @throws TypeError when `resolveKey` returns something else than an index, -1 or undefined
  * @throws what `format` or `resolveKey` throws, unchanged
  * @since 0.1
- * @experimental
+ * @stable
  * @example toStandardIssue({ code: 'a.b', path: ['x'] }, { format: (i) => i.code }) // { message: 'a.b', path: ['x'] }
  */
 export function toStandardIssue(issue: Issue, options: ToStandardIssueOptions): StandardIssue {
@@ -150,7 +150,7 @@ export function toStandardIssue(issue: Issue, options: ToStandardIssueOptions): 
  * @throws TypeError when `message` is not a string, `path` is neither an array nor undefined, or a segment is neither
  *   a property key nor `{ key }` holding one
  * @since 0.1
- * @experimental
+ * @stable
  * @example fromStandardIssue({ message: 'Too short', path: [{ key: 'name' }] }) // code 'issue.external', path ['name']
  */
 export function fromStandardIssue(issue: StandardIssue): ExternalIssue {

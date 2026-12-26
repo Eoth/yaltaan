@@ -99,3 +99,11 @@ Votre formateur affiche alors ce message tel quel, ou le remplace en lisant `cau
 - La conversion ne copie rien quand le chemin n'a pas de segment `{ key }` : le même tableau est réutilisé.
 - `format` doit rendre une chaîne, et `resolveKey` un index, -1 ou `undefined` : tout le reste est un bogue du code appelant et lève une `TypeError`.
 - Environ 500 octets (minifiés et compressés en brotli) pour les deux conversions ; le type `Issue` seul ne coûte rien.
+
+## Ce qu'il ne fait pas
+
+- Il n'écrit aucun message, dans aucune langue : le formateur est le vôtre, la recette ci-dessus un départ.
+- `toStandardIssue` ne garde que le message et le chemin : le code, les paramètres et la gravité restent derrière, et un avertissement ressemble à une erreur. Choisissez d'abord ce que vous transmettez.
+- Il ne revient pas en arrière : une issue passée par `toStandardIssue` puis `fromStandardIssue` revient en `issue.external`.
+- `fromStandardIssue` ne devine pas de code dans le message d'un autre validateur : lisez `cause` quand cette librairie en donne un.
+- Il ne trie pas les issues et ne retire pas celles qui sont dites deux fois.

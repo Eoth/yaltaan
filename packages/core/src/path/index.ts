@@ -29,7 +29,7 @@ import type { Beyond, Fit, IsWide, NameOf, PathLeaf, Step, Taker, Vague } from '
  * A segment that designates an array element by a stable identity (an id) rather than by its index, so that what is
  * attached to it follows the element when it moves.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export interface KeySegment {
   readonly key: unknown;
@@ -38,7 +38,7 @@ export interface KeySegment {
 /**
  * One step of a `Path`: a property name, an array index, a symbol, or a key segment.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export type PathSegment = string | number | symbol | KeySegment;
 
@@ -52,7 +52,7 @@ export type PathSegment = string | number | symbol | KeySegment;
  * further, for a model that needs it. A parameter is better typed by `ValidPath`, which checks one path along itself,
  * and refuses what a list cannot leave out: a negative index, or `'01'` for a numeric key.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export type Path<T = unknown, Depth extends 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 = 6> = unknown extends T
   ? readonly PathSegment[]
@@ -84,7 +84,7 @@ type IndexOf<Key> = Key extends `${infer Index extends number}` ? Index : never;
  * key of an index signature, an array element, a field only some members of a union have); `unknown` for a path `T`
  * does not type.
  * @since 0.3
- * @experimental
+ * @stable
  */
 export type PathValue<T, P extends Path> = P extends readonly [infer Segment, ...infer Rest extends Path]
   ? PathValue<ValueIn<T, Segment>, Rest>
@@ -127,7 +127,7 @@ type Unlisted<T, Segment extends PropertyKey> = T extends { [Name in Segment]: u
  * a field may be, and so is any segment under `unknown`: the caller vouches for them, as for what follows a segment
  * whose type is a type parameter, which is compared with little.
  * @since 0.3
- * @experimental
+ * @stable
  */
 export type ValidPath<T, P extends Path> = Walk<T, P> extends readonly [unknown] ? P : NoInfer<Along<T, P>>;
 
@@ -193,7 +193,7 @@ interface CanonicalNumber extends KeySegment {
  * What `get` finds at this path of `T`, a step that holds nothing being its error and not a value; `unknown` for a path
  * `T` does not type. Of a path that may lead to several places, a union of paths or of segments, what each holds.
  * @since 0.3
- * @experimental
+ * @stable
  */
 export type FoundAt<T, P extends Path> = Walk<T, P>[0];
 
@@ -204,7 +204,7 @@ export type FoundAt<T, P extends Path> = Walk<T, P>[0];
  * element there, if the tuple has no rest; any if it has elements after its rest. `unknown` for a path `T` does not
  * type.
  * @since 0.3
- * @experimental
+ * @stable
  */
 export type TakenAt<T, P extends Path> =
   Takers<T, P> extends never ? never : Takers<T, P> extends (value: infer Value) => void ? Value : never;
@@ -231,7 +231,7 @@ type TakersBeyond<Entry, Rest> = Entry extends { or: (value: infer Held) => void
  * - `path.not_textual`: the segment at `index` has no text form (a symbol, a key segment, a number that is no index).
  * - `path.forbidden_segment`: the segment at `index` is `__proto__`, `constructor` or `prototype`.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export type PathIssue =
   | { readonly code: 'path.syntax'; readonly path: Path; readonly params: { readonly index: number } }
@@ -251,7 +251,7 @@ export type PathIssue =
 /**
  * Limits of `parsePath`. The text is refused before it is read when it is longer than `maxLength`.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export interface ParsePathOptions {
   /** Most code units of the text; 4,096 by default. */
@@ -292,7 +292,7 @@ function syntax(index: number): Result<never, PathIssue> {
  * @throws TypeError when `text` is not a string
  * @throws RangeError when `maxLength` or `maxDepth` is neither a non-negative integer nor Infinity
  * @since 0.1
- * @experimental
+ * @stable
  * @example parsePath('items[3].name') // { ok: true, value: ['items', 3, 'name'] }
  */
 export function parsePath(text: string, options: ParsePathOptions = {}): Result<Path, PathIssue> {
@@ -346,7 +346,7 @@ export function parsePath(text: string, options: ParsePathOptions = {}): Result<
  * @complexity O(n) (n = total length of the segments)
  * @throws never
  * @since 0.1
- * @experimental
+ * @stable
  * @example formatPath(['items', 3, 'first name']) // { ok: true, value: 'items[3]["first name"]' }
  */
 export function formatPath(path: Path): Result<string, PathIssue> {
@@ -377,7 +377,7 @@ export function formatPath(path: Path): Result<string, PathIssue> {
  * @complexity O(d) (d = number of segments)
  * @throws never
  * @since 0.1
- * @experimental
+ * @stable
  * @example checkWritablePath(['user', '__proto__', 'isAdmin']) // an error, code 'path.forbidden_segment', index 1
  */
 export function checkWritablePath(path: Path): Result<Path, PathIssue> {

@@ -78,7 +78,7 @@ flowchart LR
 |---|---|---|---|
 | [Vue](vue.md) | `@yaltaan/vue` | Follow a node in a ref and write through to a source. | Managing the subscription and its disposal by hand. |
 
-The [shared contracts](../../adr/0052-contracts-frozen-form-judged-later.md) are frozen, and three modules are `@stable`: once published, only a major release changes [`@yaltaan/core/result`](result.md), [`@yaltaan/core/string`](string.md) and [`@yaltaan/core/reactive`](reactive.md). Other parts of an `@experimental` API can change in a minor release. Check the [changelog](../../../CHANGELOG.md) before upgrading.
+The [shared contracts](../../adr/0052-contracts-frozen-form-judged-later.md) are frozen. The [reference](../../reference/README.md#packages) lists the modules that are `@stable`: once published, only a major release changes them. The others are `@experimental` and can change in a minor release. Check the [changelog](../../../CHANGELOG.md) before upgrading.
 
 ## Try it before the first release
 

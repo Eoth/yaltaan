@@ -2286,7 +2286,7 @@ export interface ExternalIssue extends Issue {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `Issue`
 
@@ -2312,7 +2312,7 @@ export interface Issue {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `IssueFormatter`
 
@@ -2327,7 +2327,7 @@ export type IssueFormatter = (issue: Issue) => string;
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `IssueSeverity`
 
@@ -2342,7 +2342,7 @@ export type IssueSeverity = 'error' | 'warning';
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `StandardIssue`
 
@@ -2360,7 +2360,7 @@ export interface StandardIssue {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `StandardPathSegment`
 
@@ -2377,7 +2377,7 @@ export interface StandardPathSegment {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `ToStandardIssueOptions`
 
@@ -2404,7 +2404,7 @@ export interface ToStandardIssueOptions {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 #### `ToStandardIssueOptions.format`
 
@@ -2451,7 +2451,7 @@ export declare function fromStandardIssue(issue: StandardIssue): ExternalIssue;
 | `@complexity` | O(d) (d = number of segments) |
 | `@throws` | TypeError when `message` is not a string, `path` is neither an array nor undefined, or a segment is neither a property key nor `{ key }` holding one |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -2478,7 +2478,7 @@ export declare function toStandardIssue(issue: Issue, options: ToStandardIssueOp
 | `@throws` | TypeError when `resolveKey` returns something else than an index, -1 or undefined |
 | `@throws` | what `format` or `resolveKey` throws, unchanged |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -3480,7 +3480,7 @@ export type FoundAt<T, P extends Path> = Walk<T, P>[0];
 | Contract | Value |
 |---|---|
 | `@since` | 0.3 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `KeySegment`
 
@@ -3497,7 +3497,7 @@ export interface KeySegment {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `ParsePathOptions`
 
@@ -3517,7 +3517,7 @@ export interface ParsePathOptions {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `Path`
 
@@ -3532,7 +3532,7 @@ export type Path<T = unknown, Depth extends 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 = 6> =
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `PathIssue`
 
@@ -3579,7 +3579,7 @@ export type PathIssue = {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `PathSegment`
 
@@ -3594,7 +3594,7 @@ export type PathSegment = string | number | symbol | KeySegment;
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `PathValue`
 
@@ -3609,7 +3609,7 @@ export type PathValue<T, P extends Path> = P extends readonly [infer Segment, ..
 | Contract | Value |
 |---|---|
 | `@since` | 0.3 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `TakenAt`
 
@@ -3624,7 +3624,7 @@ export type TakenAt<T, P extends Path> = Takers<T, P> extends never ? never : Ta
 | Contract | Value |
 |---|---|
 | `@since` | 0.3 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `ValidPath`
 
@@ -3639,7 +3639,7 @@ export type ValidPath<T, P extends Path> = Walk<T, P> extends readonly [unknown]
 | Contract | Value |
 |---|---|
 | `@since` | 0.3 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `checkWritablePath`
 
@@ -3658,7 +3658,7 @@ export declare function checkWritablePath(path: Path): Result<Path, PathIssue>;
 | `@complexity` | O(d) (d = number of segments) |
 | `@throws` | never |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -3683,7 +3683,7 @@ export declare function formatPath(path: Path): Result<string, PathIssue>;
 | `@complexity` | O(n) (n = total length of the segments) |
 | `@throws` | never |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -3709,7 +3709,7 @@ export declare function parsePath(text: string, options?: ParsePathOptions): Res
 | `@throws` | TypeError when `text` is not a string |
 | `@throws` | RangeError when `maxLength` or `maxDepth` is neither a non-negative integer nor Infinity |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 

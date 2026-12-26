@@ -9,6 +9,8 @@ import { after, before, test } from 'node:test';
 import { fc } from '@yaltaan/testing';
 
 import { checkContractTags } from '../check-contract-tags.ts';
+import { renderReference, type ReferencedSubpath } from '../lib/contract-reference.ts';
+import type { PublicExport } from '../lib/contract-tags.ts';
 import { withRepo } from './run-script.ts';
 
 const temporaryRoots: string[] = [];
@@ -849,4 +851,33 @@ test('only positions of the library count, whatever the receiver, options, or ne
     }),
     { numRuns: 3, seed: 52, endOnFailure: true },
   );
+});
+
+test('the index of the reference lists the subpaths whose every export is stable', () => {
+  const subpath = (specifier: string, ...levels: readonly string[]): ReferencedSubpath => ({
+    specifier,
+    exports: levels.map(
+      (name, index) =>
+        ({
+          name: `e${index}`,
+          kind: 'type',
+          kindDetail: '',
+          value: false,
+          tags: [{ name, text: '' }],
+          signatures: [],
+          documentation: '',
+          declarations: [],
+          members: [],
+        }) satisfies PublicExport,
+    ),
+  });
+  const subpaths = [
+    subpath('@yaltaan/demo', 'stable', 'experimental'),
+    subpath('@yaltaan/demo/done', 'stable', 'stable'),
+    subpath('@yaltaan/demo/empty'),
+    subpath('@yaltaan/demo/new', 'experimental'),
+  ];
+  const index = renderReference([{ folder: 'demo', name: '@yaltaan/demo', subpaths }]).get('README.md') ?? '';
+  const line = '5 public export(s). Stable: [`@yaltaan/demo/done`](demo.md#yaltaandemodone).';
+  assert.equal(index.trimEnd().split('\n').at(-1), `- [\`@yaltaan/demo\`](demo.md): ${line}`);
 });

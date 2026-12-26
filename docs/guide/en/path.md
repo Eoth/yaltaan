@@ -126,3 +126,11 @@ read(order, ['lines', 0, 'sk']);
 ```
 
 Keep `Path<T>` for a path that stands alone, in a constant or a list. Both follow the same rule, with one difference: a list cannot leave out a negative index, nor `'01'` for the key of a number, which `ValidPath` refuses.
+
+## What it does not do
+
+- It reads one grammar: `lines.0.sku`, `lines[*].sku` and `/lines/0/sku` are refused, not guessed at.
+- It follows no path: [`get` and `set`](access.md) do.
+- `checkWritablePath` refuses three names, and says nothing else: not that the place exists, nor that this user may write there.
+- It gives no text to a symbol or to a `{ key }` segment.
+- The types trust the model: an index past the end passes the compiler, and so does a field of a class instance or of a `Map`, which `get` and `set` do not enter.

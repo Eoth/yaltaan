@@ -99,3 +99,11 @@ Your formatter then shows that message as it is, or replaces it by reading `caus
 - Converting copies nothing when the path has no `{ key }` segment: the same array is reused.
 - `format` must return a string, and `resolveKey` an index, -1 or `undefined`: anything else is a bug in the calling code and throws a `TypeError`.
 - About 500 bytes (minified and brotli-compressed) for both conversions; the `Issue` type alone costs nothing.
+
+## What it does not do
+
+- It writes no message, in any language: the formatter is yours, the recipe above a start.
+- `toStandardIssue` keeps the message and the path only: the code, the parameters and the severity stay behind, and a warning looks like an error. Choose what you hand over first.
+- It does not go back: an issue sent through `toStandardIssue`, then `fromStandardIssue`, comes back as `issue.external`.
+- `fromStandardIssue` does not guess a code from the message of another validator: read `cause` where that library gives one.
+- It neither sorts issues nor removes the ones said twice.
