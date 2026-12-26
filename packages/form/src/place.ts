@@ -107,8 +107,8 @@ function follow(placed: Map<Node, Issue[]>, inputs: Map<Node, unknown>): (node?:
  * @throws RangeError above the form's `maxItems` issues (10,000 by default) or 1,000,000 path segments in total.
  *   Neither case changes the issues already placed.
  * @throws what a getter of `issues` throws, each issue read once; nothing put
- * @throws what the graph's `batch` throws: the errors of listeners, or a `TypeError` when called by a computation of
- *   the form's graph
+ * @throws TypeError when called by a computation of the form's graph; nothing put
+ * @throws what the graph's `batch` throws: the errors of listeners
  * @since 0.3
  * @stable
  * @example
@@ -121,6 +121,8 @@ export function placeIssues(form: Root<unknown>, issues: readonly Issue[]): void
   const root = form as unknown as Node;
   check(root instanceof Node && !root.parent, 'form is the root of a form');
   const { shared, graph } = root;
+  // Refuses a call by a computation, which `now` would take for the error of a condition.
+  shared.no.get();
   const inputs = shared.snapshot ?? save(root);
   const given = readIssues(issues, shared.maxItems);
   if (given instanceof RangeError) throw given;

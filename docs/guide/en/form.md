@@ -397,22 +397,19 @@ rename(first, '');
 first.parsed.get().ok; // → false
 ```
 
-`equals` affects `dirty` only. Trim the value yourself if you want to send it trimmed. `Staying` rules out `hidden` and `disabled` in a reusable options type. For conditional options, the `Given` types let you specify which condition you pass. Usually TypeScript infers this from inline options.
+`equals` affects `dirty` only. Trim the value yourself if you want to send it trimmed. `Staying` rules out `hidden` and `disabled` in a reusable options type. Write options apart with `satisfies`, which keeps the type of what they hold: the output of a field that a condition may hide then has `undefined`, and the output of a schema given only sometimes, the raw value.
 
 ```ts
-import { array, createForm, field, group } from '@yaltaan/form';
-import type { ArrayOptionsGiven, ConditionGiven, FieldOptionsGiven, GroupOptionsGiven } from '@yaltaan/form';
+import { array, createForm, field, group, type ArrayOptions, type FieldOptions } from '@yaltaan/form';
 
-const local = (ship: unknown) => ship !== true;
-const hidden: ConditionGiven<typeof local> = { reads: [['ship']], when: local };
-const city = { hidden } satisfies FieldOptionsGiven<string, string, unknown, typeof local>;
-const address = { hidden } satisfies GroupOptionsGiven<{ zip: string }, { zip: string }, unknown, typeof local, false>;
-const notes = { hidden } satisfies ArrayOptionsGiven<string, string[], unknown, typeof local>;
+const hidden = { reads: [['ship']], when: (ship: unknown) => ship !== true };
+const city = { hidden } satisfies FieldOptions<string>;
+const notes = { hidden } satisfies ArrayOptions<string>;
 
 const order = createForm(group({
   ship: field(false),
   city: field('Lyon', city),
-  address: group({ zip: field('69001') }, address),
+  address: group({ zip: field('69001') }, { hidden }),
   notes: array(field(''), notes),
 }));
 order.submit(); // → { ok: true, value: { ship: false, city: undefined, address: undefined, notes: undefined } }
@@ -659,6 +656,8 @@ shown(form.children.name); // → ['Too short']
 ## Recipe: write a component for any field
 
 A node says what it takes: a component for texts asks for a `FormNode<string, unknown>`, and the compiler refuses the field of a number there. Two types are for a component that takes any node. `ReadableFormNode` shows the values, the issues and the states, and writes nothing. `AnyFieldNode` adds `set`, `touch` and `reset` for a component that binds an input: the input alone knows what it gives, so you assert the value it writes. `useInput` of the [React bridge](react.md) and `bindField` of the [Angular bridge](angular.md) take one.
+
+Call a write on its node: `onBlur={() => node.touch()}`, not `onBlur={node.touch}`, which loses the node and throws. Only `submit` of a form can be passed as it is.
 
 ```ts
 import { createForm, field, group, type AnyFieldNode, type FormNode } from '@yaltaan/form';

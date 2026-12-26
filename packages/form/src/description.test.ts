@@ -1,8 +1,18 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { fc } from '@yaltaan/testing';
-import { array, createForm, field, group, type FieldNode, type FieldOptions, type FormIssue } from './index.ts';
+import type { StandardSchema } from '@yaltaan/schema';
+import { assertType, type Equal, fc } from '@yaltaan/testing';
+import {
+  array,
+  createForm,
+  field,
+  group,
+  type FieldNode,
+  type FieldOptions,
+  type FormIssue,
+  type OutputOf,
+} from './index.ts';
 
 test('a description uses the children and options it checked, even through inherited getters', () => {
   fc.assert(
@@ -51,6 +61,28 @@ test('each synchronous check propagates the very error it threw', () => {
     () => createForm(field('', { equals: fail })).dirty.get(),
     (thrown) => thrown === error,
   );
+});
+
+test('a schema that may be absent leaves the raw value among the outputs', () => {
+  const schema: StandardSchema<unknown, number> = {
+    '~standard': { version: 1, vendor: 'test', validate: (value) => ({ value: Number(value) }) },
+  };
+  for (const strict of [true, false]) {
+    const spread = field('7', { ...(strict && { schema }) });
+    const either = field('7', strict ? { schema } : {});
+    const rows = array(field('7'), { initial: ['7'], ...(strict && { schema }) });
+    const parts = group({ a: field('7') }, { ...(strict && { schema }) });
+    const read = strict ? 7 : '7';
+    for (const spec of [spread, either]) assert.deepEqual(createForm(spec).submit(), { ok: true, value: read });
+    assert.deepEqual(createForm(rows).submit(), { ok: true, value: strict ? 7 : ['7'] });
+    assert.deepEqual(createForm(parts).submit(), { ok: true, value: strict ? NaN : { a: '7' } });
+    assertType<Equal<OutputOf<typeof spread>, string | number>>();
+    assertType<Equal<OutputOf<typeof either>, string | number>>();
+    assertType<Equal<OutputOf<typeof rows>, string[] | number>>();
+    assertType<Equal<OutputOf<typeof parts>, { a: string } | number>>();
+  }
+  const always = field('7', { schema });
+  assertType<Equal<OutputOf<typeof always>, number>>();
 });
 
 test('callback domains include every value the node can receive', () => {

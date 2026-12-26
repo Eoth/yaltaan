@@ -74,12 +74,12 @@ yaltaan/core-string	esbuild	2849	1428	1324	8905e0d307dbdb36
 yaltaan/core-string	rollup	2912	1457	1350	03a3da53ac80e425
 yaltaan/core-ten-primitives	esbuild	3821	1579	1431	f73f60551a7854b7
 yaltaan/core-ten-primitives	rollup	3884	1575	1430	d0374ad8863239e5
-yaltaan/form-array	esbuild	29279	11013	10041	b97113edb9416ba5
-yaltaan/form-array	rollup	29189	10895	9954	9f481dff3bb126fe
-yaltaan/form-draft	esbuild	13743	5105	4650	10300ac44fe3924e
+yaltaan/form-array	esbuild	29325	11028	10065	a95252dfd64cd2c6
+yaltaan/form-array	rollup	29235	10909	9971	db963109907d0f8e
+yaltaan/form-draft	esbuild	13743	5104	4653	5e08004e40026c49
 yaltaan/form-draft	rollup	13305	4917	4494	71c74c512f85a49b
-yaltaan/form-realistic	esbuild	23322	8873	8118	0782ee57282f8823
-yaltaan/form-realistic	rollup	23091	8728	7989	22d123a371edbf0d
+yaltaan/form-realistic	esbuild	23368	8891	8127	45bf197a0bfbdb4f
+yaltaan/form-realistic	rollup	23137	8744	8007	48ba6986367f34ac
 yaltaan/react-adapter	esbuild	1417	773	723	c584911be3d3b9e5
 yaltaan/react-adapter	rollup	1447	785	734	140f35d98a5e78f6
 yaltaan/react-input	esbuild	2055	969	877	a3fdb07d65ae9690

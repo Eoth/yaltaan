@@ -3,9 +3,10 @@ import { test } from 'node:test';
 
 import { createGraph } from '@yaltaan/core/reactive';
 import { requiredIf } from '@yaltaan/rules';
+import type { StandardSchema } from '@yaltaan/schema';
 
 import { List } from './array.ts';
-import { array, createForm, field, group, placeIssues } from './index.ts';
+import { array, createForm, field, group, placeIssues, type FormIssue } from './index.ts';
 import { readIssues } from './node.ts';
 
 test('looking up a business key stops at the end of the identity path, even on a group', () => {
@@ -204,6 +205,7 @@ test('an identity write reorders the same rows, including their touched state', 
 });
 
 test('a severity planted on Object.prototype lets no error through', () => {
+  const kept = createForm(field(''));
   const required = requiredIf({ reads: [[]], when: () => true }, [['name']]);
   const validate = () => [{ code: 'app.refused', path: [] }];
   const form = createForm(group({ name: field(''), code: field('x', { validate }) }, { rules: [required] }));
@@ -217,10 +219,72 @@ test('a severity planted on Object.prototype lets no error through', () => {
       each.set({ name: 'Ada', code: 'y' });
       assert.equal(each.children.code.parsed.get().ok, false);
     }
+    placeIssues(kept, [{ code: 'app.server', path: [] }]);
   } finally {
     Reflect.deleteProperty(Object.prototype, 'severity');
   }
+  // The issue placed meanwhile did not keep as its own what it inherited.
+  assert.equal(kept.parsed.get().ok, false);
+  // Nor does one keep a severity that says nothing.
+  placeIssues(kept, JSON.parse('[{ "code": "app.server", "path": [], "severity": null }]') as FormIssue[]);
+  assert.deepEqual(kept.issues.get(), [{ code: 'app.server', path: [] }]);
   // A warning said by the issue itself still holds nothing back.
   const warned = createForm(field('', { validate: () => [{ code: 'app.note', path: [], severity: 'warning' }] }));
   assert.equal(warned.submit().ok, true);
+});
+
+test('an `out` planted on Object.prototype takes no node out of the form', () => {
+  const taken = () => [{ code: 'app.taken', path: [] }];
+  const spec = group({ rows: array(field('', { validate: taken }), { initial: ['a'] }), code: field('x') });
+  const form = createForm(spec);
+  Object.defineProperty(Object.prototype, 'out', { value: true, configurable: true, writable: true });
+  try {
+    for (const each of [form, createForm(spec)]) {
+      each.children.rows.insert(1, 'b');
+      assert.equal(each.submit().ok, false);
+      for (const item of each.children.rows.items.get())
+        assert.deepEqual(
+          item.issues.get(),
+          taken().map((issue) => ({ ...issue, path: item.path })),
+        );
+      placeIssues(each, [{ code: 'app.server', path: ['code'] }]);
+      assert.deepEqual(each.children.code.issues.get(), [{ code: 'app.server', path: ['code'] }]);
+    }
+  } finally {
+    Reflect.deleteProperty(Object.prototype, 'out');
+  }
+});
+
+test('a `value` planted on Object.prototype answers for no schema', () => {
+  const schemaOf = (answer: object) =>
+    ({ '~standard': { version: 1, vendor: 'test', validate: () => answer } }) as unknown as StandardSchema<string>;
+  class Kept {
+    get value() {
+      return 'kept';
+    }
+  }
+  const down = createForm(field('a', { schema: schemaOf({ error: 'down' }) }));
+  assert.equal(down.submit().ok, false);
+  assert.deepEqual(createForm(field('a', { schema: schemaOf(new Kept()) })).submit(), { ok: true, value: 'kept' });
+  Object.defineProperty(Object.prototype, 'value', { value: 'planted', configurable: true, writable: true });
+  try {
+    assert.equal(createForm(field('a', { schema: schemaOf({ error: 'down' }) })).submit().ok, false);
+    const read = createForm(field('a', { schema: schemaOf({ value: 'read' }) }));
+    assert.deepEqual(read.submit(), { ok: true, value: 'read' });
+  } finally {
+    Reflect.deleteProperty(Object.prototype, 'value');
+  }
+});
+
+test('issues placed by a computation of the form are refused, not lost', () => {
+  const form = createForm(group({ code: field('x') }));
+  const issues = [{ code: 'app.refused', path: ['code'] }];
+  const { graph } = form;
+  assert.throws(() => graph.derived([form.raw], () => placeIssues(form, issues)).get(), TypeError);
+  assert.deepEqual(form.children.code.issues.get(), []);
+  placeIssues(form, issues);
+  assert.deepEqual(form.children.code.issues.get(), issues);
+  // The refusal leaves the issues of the previous call in place.
+  assert.throws(() => graph.derived([form.raw], () => placeIssues(form, [])).get(), TypeError);
+  assert.deepEqual(form.children.code.issues.get(), issues);
 });

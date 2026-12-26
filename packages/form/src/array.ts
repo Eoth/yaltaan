@@ -35,7 +35,6 @@ import {
 } from './node.ts';
 import type {
   ArrayOptions,
-  ArrayOptionsGiven,
   ArraySpec,
   FieldOptions,
   OutputOf,
@@ -75,14 +74,10 @@ let indexes: WeakMap<object, readonly [Map<unknown, number>, unknown[]]> | undef
  * @stable
  * @example array(group({ sku: field(''), qty: field(1) }), { identity: ['sku'], initial: [{ sku: 'A', qty: 2 }] })
  */
-export function array<
-  const E extends Spec,
-  const O extends ArrayOptions<RawOf<NoInfer<E>>, unknown, Sent<NoInfer<E>>> | undefined,
->(element: E, options: O): ArraySpec<E, Configured<O, OutputOf<E>[]>>;
-export function array<const E extends Spec, Disabled, Hidden, Output = OutputOf<E>[]>(
+export function array<const E extends Spec, const O extends ArrayOptions<RawOf<E>, unknown, Sent<E>> | undefined>(
   element: E,
-  options: ArrayOptionsGiven<RawOf<NoInfer<E>>, Output, Disabled, Hidden, Sent<NoInfer<E>>>,
-): ArraySpec<E, NoInfer<Output> | (unknown extends Disabled & Hidden ? never : undefined)>;
+  options: O,
+): ArraySpec<E, Configured<O, OutputOf<E>[]>>;
 export function array<const E extends Spec, Output = OutputOf<E>[]>(
   element: E,
   options?: ArrayOptions<RawOf<NoInfer<E>>, Output, Sent<NoInfer<E>>> & Staying,

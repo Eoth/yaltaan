@@ -23,13 +23,14 @@ export type SentChildren<C extends Children> = {
 };
 
 // Distribute over the alternatives before inferring the schema of each one.
-type Parsed<O, Default> = 'schema' extends keyof O
-  ? [NonNullable<O['schema']>] extends [never]
-    ? Default
-    : NonNullable<O['schema']> extends StandardSchema<unknown, infer Output>
-      ? Output
-      : Default
-  : Default;
+// One that may be absent leaves the value it would have read.
+type Parsed<O, Default> = O extends { readonly schema: StandardSchema<unknown, infer Output> }
+  ? Output
+  : 'schema' extends keyof O
+    ? [NonNullable<O['schema']>] extends [never]
+      ? Default
+      : Default | (NonNullable<O['schema']> extends StandardSchema<unknown, infer Output> ? Output : never)
+    : Default;
 
 type Missing<O> = O extends { readonly disabled?: undefined; readonly hidden?: undefined; readonly optional?: false }
   ? never
@@ -64,7 +65,7 @@ export interface FieldSpec<Raw = unknown, Output = Raw> {
 export interface GroupSpec<C extends Children = Children, Output = OutputOf<C>> {
   readonly kind: 'group';
   readonly children: C;
-  readonly options: GroupOptions<Output, Children extends C ? never : SentChildren<C>>;
+  readonly options: GroupOptions<Output, never>;
 }
 
 /**
@@ -75,7 +76,7 @@ export interface GroupSpec<C extends Children = Children, Output = OutputOf<C>> 
 export interface ArraySpec<E extends Spec = Spec, Output = OutputOf<E>[]> {
   readonly kind: 'array';
   readonly element: E;
-  readonly options: ArrayOptions<unknown, Output, Spec extends E ? never : Sent<E>>;
+  readonly options: ArrayOptions<unknown, Output, never>;
 }
 
 /**
@@ -275,52 +276,6 @@ export interface Staying {
 }
 
 /**
- * A condition as `field`, `group` and `array` read it when they infer their type arguments: `When`, the type of its
- * `when`, tells them that it was given, so that the node, which may be left out of the submission, reads
- * `Output | undefined` in its group's.
- * @since 0.3
- * @stable
- */
-export interface ConditionGiven<When> {
-  /** The paths whose values `when` is given. */
-  readonly reads: readonly Path[];
-  /**
-   * Given the value of each path of `reads`, in order, and `undefined` for an absent one.
-   * @supplied
-   */
-  readonly when: When extends Condition['when'] ? When : Condition['when'];
-}
-
-/**
- * The options of a field as `field` reads them when it infers its type arguments: `Disabled` and `Hidden` are the
- * types of the `when` of the conditions given, `unknown` for none.
- * @since 0.3
- * @stable
- */
-export interface FieldOptionsGiven<Raw, Output, Disabled, Hidden> extends FieldOptions<Raw, Output> {
-  /** As `disabled` of `NodeSpecOptions`. */
-  readonly disabled?: Condition | ConditionGiven<Disabled>;
-  /** As `hidden` of `NodeSpecOptions`. */
-  readonly hidden?: Condition | ConditionGiven<Hidden>;
-}
-
-/**
- * The options of a group as `group` reads them when it infers its type arguments: `Disabled` and `Hidden` are the
- * types of the `when` of the conditions given, `unknown` for none; `Optional` the type of `optional`, `unknown` when
- * absent.
- * @since 0.3
- * @stable
- */
-export interface GroupOptionsGiven<Output, Raw, Disabled, Hidden, Optional> extends GroupOptions<Output, Raw> {
-  /** As `disabled` of `NodeSpecOptions`. */
-  readonly disabled?: Condition | ConditionGiven<Disabled>;
-  /** As `hidden` of `NodeSpecOptions`. */
-  readonly hidden?: Condition | ConditionGiven<Hidden>;
-  /** As `optional` of `GroupOptions`. */
-  readonly optional?: Optional extends boolean ? Optional : boolean;
-}
-
-/**
  * The options of an array.
  * @since 0.3
  * @stable
@@ -340,23 +295,6 @@ export interface ArrayOptions<Item, Output = Item[], Submitted = Item> extends N
   readonly identity?: Path;
   /** The most items the array may hold, 1,000 by default: a write that would hold more throws a `RangeError`. */
   readonly maxLength?: number;
-}
-
-/**
- * The options of an array as `array` reads them when it infers its type arguments: `Disabled` and `Hidden` are the
- * types of the `when` of the conditions given, `unknown` for none.
- * @since 0.3
- * @stable
- */
-export interface ArrayOptionsGiven<Item, Output, Disabled, Hidden, Submitted = Item> extends ArrayOptions<
-  Item,
-  Output,
-  Submitted
-> {
-  /** As `disabled` of `NodeSpecOptions`. */
-  readonly disabled?: Condition | ConditionGiven<Disabled>;
-  /** As `hidden` of `NodeSpecOptions`. */
-  readonly hidden?: Condition | ConditionGiven<Hidden>;
 }
 
 /**
@@ -413,7 +351,8 @@ export interface ReadableFormNode<Raw = unknown, Output = unknown> {
 
 /**
  * What every node of a form holds: what it shows, and the writes. A write takes the raw values of its own node, so
- * that a node of a text is no node of `unknown`, which a number could be written to.
+ * that a node of a text is no node of `unknown`, which a number could be written to. It is called on its node: pass
+ * `() => node.touch()` where a function is expected, not `node.touch`, which throws a TypeError without its node.
  * @since 0.3
  * @stable
  */
@@ -518,7 +457,7 @@ export interface ArrayNode<E extends Spec, Output = OutputOf<E>[]> extends FormN
    *   conditions of the item and the rules above it read, those of each rule counted, walked to refuse a cycle), plus
    *   the notifications of the graph
    * @throws RangeError when `index` is not a whole number from 0 to the number of items, or the array already holds
-   *   `maxLength` items; nothing written
+   *   `maxLength` items, or above an array's `maxLength` or the form's `maxItems` in `raw`; nothing written
    * @throws TypeError when `raw` does not fit the element, as for `set`, or with `identity`, its key is blank or
    *   another item's; nothing written
    * @throws what a getter of `raw` throws, nothing written

@@ -397,22 +397,19 @@ rename(first, '');
 first.parsed.get().ok; // → false
 ```
 
-`equals` ne change que `dirty`. Retirez vous-même les espaces si vous voulez envoyer une valeur sans espaces autour. `Staying` exclut `hidden` et `disabled` dans un type d'options réutilisable. Pour les options conditionnelles, les types en `Given` permettent de préciser la condition fournie. TypeScript la déduit en général des options écrites sur place.
+`equals` ne change que `dirty`. Retirez vous-même les espaces si vous voulez envoyer une valeur sans espaces autour. `Staying` exclut `hidden` et `disabled` dans un type d'options réutilisable. Écrivez des options à part avec `satisfies`, qui garde le type de ce qu'elles contiennent : la sortie d'un champ qu'une condition peut cacher comprend alors `undefined`, et celle d'un schéma donné seulement parfois, la valeur brute.
 
 ```ts
-import { array, createForm, field, group } from '@yaltaan/form';
-import type { ArrayOptionsGiven, ConditionGiven, FieldOptionsGiven, GroupOptionsGiven } from '@yaltaan/form';
+import { array, createForm, field, group, type ArrayOptions, type FieldOptions } from '@yaltaan/form';
 
-const local = (ship: unknown) => ship !== true;
-const hidden: ConditionGiven<typeof local> = { reads: [['ship']], when: local };
-const city = { hidden } satisfies FieldOptionsGiven<string, string, unknown, typeof local>;
-const address = { hidden } satisfies GroupOptionsGiven<{ zip: string }, { zip: string }, unknown, typeof local, false>;
-const notes = { hidden } satisfies ArrayOptionsGiven<string, string[], unknown, typeof local>;
+const hidden = { reads: [['ship']], when: (ship: unknown) => ship !== true };
+const city = { hidden } satisfies FieldOptions<string>;
+const notes = { hidden } satisfies ArrayOptions<string>;
 
 const order = createForm(group({
   ship: field(false),
   city: field('Lyon', city),
-  address: group({ zip: field('69001') }, address),
+  address: group({ zip: field('69001') }, { hidden }),
   notes: array(field(''), notes),
 }));
 order.submit(); // → { ok: true, value: { ship: false, city: undefined, address: undefined, notes: undefined } }
@@ -659,6 +656,8 @@ shown(form.children.name); // → ['Too short']
 ## Recette : écrire un composant pour n'importe quel champ
 
 Un nœud dit ce qu'il accepte : un composant de texte demande un `FormNode<string, unknown>`, et le compilateur y refuse le champ d'un nombre. Pour un composant qui prend n'importe quel nœud, il y a deux types. `ReadableFormNode` montre les valeurs, les issues et les états, et n'écrit rien. `AnyFieldNode` ajoute `set`, `touch` et `reset`, pour un composant qui relie une saisie : elle seule sait ce qu'elle donne, donc vous affirmez le type de la valeur écrite. `useInput` du [pont React](react.md) et `bindField` du [pont Angular](angular.md) en prennent un.
+
+Appelez une écriture sur son nœud : `onBlur={() => node.touch()}`, et non `onBlur={node.touch}`, qui perd le nœud et lève une erreur. Seul `submit` d'un formulaire se passe tel quel.
 
 ```ts
 import { createForm, field, group, type AnyFieldNode, type FormNode } from '@yaltaan/form';

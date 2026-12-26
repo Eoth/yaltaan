@@ -41,7 +41,7 @@ export interface ArrayNode<E extends Spec, Output = OutputOf<E>[]> extends FormN
      *   conditions of the item and the rules above it read, those of each rule counted, walked to refuse a cycle), plus
      *   the notifications of the graph
      * @throws RangeError when `index` is not a whole number from 0 to the number of items, or the array already holds
-     *   `maxLength` items; nothing written
+     *   `maxLength` items, or above an array's `maxLength` or the form's `maxItems` in `raw`; nothing written
      * @throws TypeError when `raw` does not fit the element, as for `set`, or with `identity`, its key is blank or
      *   another item's; nothing written
      * @throws what a getter of `raw` throws, nothing written
@@ -95,7 +95,7 @@ readonly insert: (index: number, raw?: RawOf<E>) => ItemOf<E>;
 | `@mutates` | this |
 | `@sharing` | structural |
 | `@complexity` | O(n × d + m + r) (n = nodes the item holds, d = depth of the tree, each node holding its path and following the checks above it, m = items, and the segments of `identity` read in each, r = nodes that the conditions of the item and the rules above it read, those of each rule counted, walked to refuse a cycle), plus the notifications of the graph |
-| `@throws` | RangeError when `index` is not a whole number from 0 to the number of items, or the array already holds `maxLength` items; nothing written |
+| `@throws` | RangeError when `index` is not a whole number from 0 to the number of items, or the array already holds `maxLength` items, or above an array's `maxLength` or the form's `maxItems` in `raw`; nothing written |
 | `@throws` | TypeError when `raw` does not fit the element, as for `set`, or with `identity`, its key is blank or another item's; nothing written |
 | `@throws` | what a getter of `raw` throws, nothing written |
 | `@throws` | what the graph's `set` throws: the errors of listeners, or a `TypeError` when called by a computation of the form's graph |
@@ -165,26 +165,6 @@ export interface ArrayOptions<Item, Output = Item[], Submitted = Item> extends N
 | `@since` | 0.3 |
 | `@stable` | yes |
 
-### `ArrayOptionsGiven`
-
-A type.
-
-The options of an array as `array` reads them when it infers its type arguments: `Disabled` and `Hidden` are the types of the `when` of the conditions given, `unknown` for none.
-
-```ts
-export interface ArrayOptionsGiven<Item, Output, Disabled, Hidden, Submitted = Item> extends ArrayOptions<Item, Output, Submitted> {
-    /** As `disabled` of `NodeSpecOptions`. */
-    readonly disabled?: Condition | ConditionGiven<Disabled>;
-    /** As `hidden` of `NodeSpecOptions`. */
-    readonly hidden?: Condition | ConditionGiven<Hidden>;
-}
-```
-
-| Contract | Value |
-|---|---|
-| `@since` | 0.3 |
-| `@stable` | yes |
-
 ### `ArraySpec`
 
 A type.
@@ -195,7 +175,7 @@ What `createForm` builds an array from: the spec of each item, and its options.
 export interface ArraySpec<E extends Spec = Spec, Output = OutputOf<E>[]> {
     readonly kind: 'array';
     readonly element: E;
-    readonly options: ArrayOptions<unknown, Output, Spec extends E ? never : Sent<E>>;
+    readonly options: ArrayOptions<unknown, Output, never>;
 }
 ```
 
@@ -218,43 +198,6 @@ export type Children = Readonly<Record<string, Spec>>;
 |---|---|
 | `@since` | 0.3 |
 | `@stable` | yes |
-
-### `ConditionGiven`
-
-A type.
-
-A condition as `field`, `group` and `array` read it when they infer their type arguments: `When`, the type of its `when`, tells them that it was given, so that the node, which may be left out of the submission, reads `Output | undefined` in its group's.
-
-```ts
-export interface ConditionGiven<When> {
-    /** The paths whose values `when` is given. */
-    readonly reads: readonly Path[];
-    /**
-     * Given the value of each path of `reads`, in order, and `undefined` for an absent one.
-     * @supplied
-     */
-    readonly when: When extends Condition['when'] ? When : Condition['when'];
-}
-```
-
-| Contract | Value |
-|---|---|
-| `@since` | 0.3 |
-| `@stable` | yes |
-
-#### `ConditionGiven.when`
-
-A supplied member.
-
-Given the value of each path of `reads`, in order, and `undefined` for an absent one.
-
-```ts
-readonly when: When extends Condition['when'] ? When : Condition['when'];
-```
-
-| Contract | Value |
-|---|---|
-| `@supplied` | yes |
 
 ### `FieldNode`
 
@@ -309,26 +252,6 @@ readonly equals?: (initial: Raw, raw: Raw) => boolean;
 | Contract | Value |
 |---|---|
 | `@supplied` | yes |
-
-### `FieldOptionsGiven`
-
-A type.
-
-The options of a field as `field` reads them when it infers its type arguments: `Disabled` and `Hidden` are the types of the `when` of the conditions given, `unknown` for none.
-
-```ts
-export interface FieldOptionsGiven<Raw, Output, Disabled, Hidden> extends FieldOptions<Raw, Output> {
-    /** As `disabled` of `NodeSpecOptions`. */
-    readonly disabled?: Condition | ConditionGiven<Disabled>;
-    /** As `hidden` of `NodeSpecOptions`. */
-    readonly hidden?: Condition | ConditionGiven<Hidden>;
-}
-```
-
-| Contract | Value |
-|---|---|
-| `@since` | 0.3 |
-| `@stable` | yes |
 
 ### `FieldSpec`
 
@@ -420,7 +343,7 @@ export interface FormIssue extends Issue {
 
 A type.
 
-What every node of a form holds: what it shows, and the writes. A write takes the raw values of its own node, so that a node of a text is no node of `unknown`, which a number could be written to.
+What every node of a form holds: what it shows, and the writes. A write takes the raw values of its own node, so that a node of a text is no node of `unknown`, which a number could be written to. It is called on its node: pass `() => node.touch()` where a function is expected, not `node.touch`, which throws a TypeError without its node.
 
 ```ts
 export interface FormNode<Raw, Output> extends ReadableFormNode<Raw, Output> {
@@ -608,28 +531,6 @@ export interface GroupOptions<Output, Raw = unknown> extends NodeSpecOptions<Out
 | `@since` | 0.3 |
 | `@stable` | yes |
 
-### `GroupOptionsGiven`
-
-A type.
-
-The options of a group as `group` reads them when it infers its type arguments: `Disabled` and `Hidden` are the types of the `when` of the conditions given, `unknown` for none; `Optional` the type of `optional`, `unknown` when absent.
-
-```ts
-export interface GroupOptionsGiven<Output, Raw, Disabled, Hidden, Optional> extends GroupOptions<Output, Raw> {
-    /** As `disabled` of `NodeSpecOptions`. */
-    readonly disabled?: Condition | ConditionGiven<Disabled>;
-    /** As `hidden` of `NodeSpecOptions`. */
-    readonly hidden?: Condition | ConditionGiven<Hidden>;
-    /** As `optional` of `GroupOptions`. */
-    readonly optional?: Optional extends boolean ? Optional : boolean;
-}
-```
-
-| Contract | Value |
-|---|---|
-| `@since` | 0.3 |
-| `@stable` | yes |
-
 ### `GroupSpec`
 
 A type.
@@ -640,7 +541,7 @@ What `createForm` builds a group from: its children by key, and its options.
 export interface GroupSpec<C extends Children = Children, Output = OutputOf<C>> {
     readonly kind: 'group';
     readonly children: C;
-    readonly options: GroupOptions<Output, Children extends C ? never : SentChildren<C>>;
+    readonly options: GroupOptions<Output, never>;
 }
 ```
 
@@ -945,8 +846,7 @@ A function.
 An array of items, each built from `element`: its raw value is the list of theirs. Each item keeps a generated key. A business key at `identity` lets a write find the item again. Its states and issues follow it when it moves; `initial` items are read and checked when a form is built. With a `disabled` or a `hidden` condition, or options of a wider type, its read value may be `undefined` in its group's.
 
 ```ts
-export declare function array<const E extends Spec, const O extends ArrayOptions<RawOf<NoInfer<E>>, unknown, Sent<NoInfer<E>>> | undefined>(element: E, options: O): ArraySpec<E, Configured<O, OutputOf<E>[]>>;
-export declare function array<const E extends Spec, Disabled, Hidden, Output = OutputOf<E>[]>(element: E, options: ArrayOptionsGiven<RawOf<NoInfer<E>>, Output, Disabled, Hidden, Sent<NoInfer<E>>>): ArraySpec<E, NoInfer<Output> | (unknown extends Disabled & Hidden ? never : undefined)>;
+export declare function array<const E extends Spec, const O extends ArrayOptions<RawOf<E>, unknown, Sent<E>> | undefined>(element: E, options: O): ArraySpec<E, Configured<O, OutputOf<E>[]>>;
 export declare function array<const E extends Spec, Output = OutputOf<E>[]>(element: E, options?: ArrayOptions<RawOf<NoInfer<E>>, Output, Sent<NoInfer<E>>> & Staying): ArraySpec<E, NoInfer<Output>>;
 export declare function array<const E extends Spec, Output = OutputOf<E>[]>(element: E, options?: ArrayOptions<RawOf<NoInfer<E>>, Output, Sent<NoInfer<E>>>): ArraySpec<E, NoInfer<Output> | undefined>;
 ```
@@ -1005,8 +905,7 @@ A function.
 A field holding `initial` until it is set; with a `disabled` or a `hidden` condition, or options of a wider type, its read value may be `undefined` in its group's.
 
 ```ts
-export declare function field<Raw, const O extends FieldOptions<NoInfer<Raw>, unknown> | undefined>(initial: Raw, options: O): FieldSpec<Raw, Configured<O, Raw>>;
-export declare function field<Raw, Disabled, Hidden, Output = Raw>(initial: Raw, options: FieldOptionsGiven<NoInfer<Raw>, Output, Disabled, Hidden>): FieldSpec<Raw, NoInfer<Output> | (unknown extends Disabled & Hidden ? never : undefined)>;
+export declare function field<Raw, const O extends FieldOptions<Raw, unknown> | undefined>(initial: Raw, options: O): FieldSpec<Raw, Configured<O, Raw>>;
 export declare function field<Raw, Output = Raw>(initial: Raw, options?: FieldOptions<NoInfer<Raw>, Output> & Staying): FieldSpec<Raw, NoInfer<Output>>;
 export declare function field<Raw, Output = Raw>(initial: Raw, options?: FieldOptions<NoInfer<Raw>, Output>): FieldSpec<Raw, NoInfer<Output> | undefined>;
 ```
@@ -1035,7 +934,6 @@ A group of `children`, by key: its raw value is the object of theirs; with a `di
 
 ```ts
 export declare function group<const C extends Children, const O extends GroupOptions<unknown, SentChildren<C>> | undefined>(children: C, options: O): GroupSpec<C, Configured<O, OutputOf<C>>>;
-export declare function group<const C extends Children, Disabled, Hidden, Optional, Output = OutputOf<C>>(children: C, options: GroupOptionsGiven<Output, SentChildren<C>, Disabled, Hidden, Optional>): GroupSpec<C, NoInfer<Output> | (unknown extends Disabled & Hidden ? unknown extends Optional ? never : true extends Optional ? undefined : never : undefined)>;
 export declare function group<const C extends Children, Output = OutputOf<C>>(children: C, options?: GroupOptions<Output, SentChildren<C>> & Staying & {
     readonly optional?: false;
 }): GroupSpec<C, NoInfer<Output>>;
@@ -1076,7 +974,8 @@ export declare function placeIssues(form: Root<unknown>, issues: readonly Issue[
 | `@throws` | TypeError when `form` is not the root of a form, or `issues` not a list of issues, each with a code and a path; nothing put |
 | `@throws` | RangeError above the form's `maxItems` issues (10,000 by default) or 1,000,000 path segments in total. Neither case changes the issues already placed. |
 | `@throws` | what a getter of `issues` throws, each issue read once; nothing put |
-| `@throws` | what the graph's `batch` throws: the errors of listeners, or a `TypeError` when called by a computation of the form's graph |
+| `@throws` | TypeError when called by a computation of the form's graph; nothing put |
+| `@throws` | what the graph's `batch` throws: the errors of listeners |
 | `@since` | 0.3 |
 | `@stable` | yes |
 

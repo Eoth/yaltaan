@@ -13,13 +13,11 @@ import type { ArrayInternal, List } from './array.ts';
 import type {
   Children,
   FieldOptions,
-  FieldOptionsGiven,
   FieldSpec,
   Form,
   FormIssue,
   FormOptions,
   GroupOptions,
-  GroupOptionsGiven,
   GroupSpec,
   NodeSpecOptions,
   Staying,
@@ -51,8 +49,9 @@ const CONDITIONS = ['disabled', 'hidden', 'readonly'] as const;
 const DANGEROUS = ['__proto__', 'constructor', 'prototype'];
 export const MAX_ITEMS = 10_000;
 export const INITIAL = {};
-// What an issue inherits: a severity planted on `Object.prototype` must not turn every error into a warning.
-const PLAIN: Partial<Issue> = {};
+// What every object inherits. Planted on `Object.prototype`, a severity must not turn every error into a warning, nor a
+// `value` make an answer of a schema that has none.
+const PLAIN: { readonly severity?: string; readonly value?: unknown } = {};
 
 export function check(holds: unknown, message: string): asserts holds {
   if (!holds) throw new TypeError(message);
@@ -130,14 +129,10 @@ export function checkOptions<T>(options: T, group = false): T {
  * @stable
  * @example field('', { schema: string({ minLength: 1 }) })
  */
-export function field<Raw, const O extends FieldOptions<NoInfer<Raw>, unknown> | undefined>(
+export function field<Raw, const O extends FieldOptions<Raw, unknown> | undefined>(
   initial: Raw,
   options: O,
 ): FieldSpec<Raw, Configured<O, Raw>>;
-export function field<Raw, Disabled, Hidden, Output = Raw>(
-  initial: Raw,
-  options: FieldOptionsGiven<NoInfer<Raw>, Output, Disabled, Hidden>,
-): FieldSpec<Raw, NoInfer<Output> | (unknown extends Disabled & Hidden ? never : undefined)>;
 export function field<Raw, Output = Raw>(
   initial: Raw,
   options?: FieldOptions<NoInfer<Raw>, Output> & Staying,
@@ -170,20 +165,6 @@ export function group<const C extends Children, const O extends GroupOptions<unk
   children: C,
   options: O,
 ): GroupSpec<C, Configured<O, OutputOf<C>>>;
-export function group<const C extends Children, Disabled, Hidden, Optional, Output = OutputOf<C>>(
-  children: C,
-  options: GroupOptionsGiven<Output, SentChildren<C>, Disabled, Hidden, Optional>,
-): GroupSpec<
-  C,
-  | NoInfer<Output>
-  | (unknown extends Disabled & Hidden
-      ? unknown extends Optional
-        ? never
-        : true extends Optional
-          ? undefined
-          : never
-      : undefined)
->;
 export function group<const C extends Children, Output = OutputOf<C>>(
   children: C,
   options?: GroupOptions<Output, SentChildren<C>> & Staying & { readonly optional?: false },
@@ -303,7 +284,10 @@ function heard(list: unknown, read: unknown, standard = false): Answer {
     if (standard) {
       if (!isObject(list)) return failed(list);
       const problems = list['issues'];
-      if (!problems) return 'value' in list ? { value: list['value'], issues: NONE } : failed(list);
+      if (!problems)
+        return ('value' in PLAIN ? Object.hasOwn(list, 'value') : 'value' in list)
+          ? { value: list['value'], issues: NONE }
+          : failed(list);
       list = problems;
     }
     issues = readIssues(list, undefined, standard);
@@ -611,7 +595,8 @@ export function build(
     parent,
     shared,
     key,
-    late: {},
+    // Its own, so that nothing planted on `Object.prototype` takes the node out of the form.
+    late: { out: false },
   });
   if (spec.kind === 'field') {
     node.raw = graph.source(value);
