@@ -20,6 +20,7 @@ references/preact-signals	77.8	11.4
 references/temporal-polyfill	1000.0	221.2
 references/valibot-login	45.0	29.6
 yaltaan/angular-adapter	59.1	0.6
+yaltaan/angular-field	31.1	0.5
 yaltaan/core-async	43.4	0.6
 yaltaan/core-cache	60.3	0.6
 yaltaan/core-collection	62.9	0.5
@@ -38,13 +39,14 @@ yaltaan/core-result	7.7	0.5
 yaltaan/core-string	56.9	0.5
 yaltaan/core-ten-primitives	63.0	0.5
 yaltaan/form-array	381.1	617.0
+yaltaan/form-draft	183.8	82.2
 yaltaan/form-realistic	296.8	710.6
 yaltaan/react-adapter	27.1	1.0
-yaltaan/rules-five	58.4	87.3
+yaltaan/react-input	28.5	0.6
+yaltaan/rules-five	70.4	100.8
 yaltaan/schema-login	45.6	53.9
+yaltaan/schema-package	344.8	2.4
 yaltaan/temporal-layer	52.9	2.1
 yaltaan/temporal-package	108.3	3.1
 yaltaan/vue-adapter	10.3	0.5
-whole/@yaltaan/form/draft	147.0	2.1
-whole/@yaltaan/react/input	29.7	0.6
 whole/@yaltaan/temporal/schema	20.3	0.7
