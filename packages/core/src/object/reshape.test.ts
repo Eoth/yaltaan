@@ -356,7 +356,7 @@ test('the types: merged, defaulted and mapped records keep the fields of both si
       }
     >
   >();
-  assertType<Equal<Merged<{ a: number }, { a?: string }, 'replace'>, { a?: number | string }>>();
+  assertType<Equal<Merged<{ a: number }, { a?: string }, 'replace'>, { a: number | string }>>();
   assertType<Equal<Merged<{ a: number }, undefined, 'replace'>, undefined>>();
   assertType<Equal<Merged<unknown, { a: 1 }, 'replace'>, unknown>>();
   // A missing field takes the fallback's type and a present one is merged: the union of both reads as one type, which

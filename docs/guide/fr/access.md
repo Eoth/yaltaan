@@ -59,15 +59,19 @@ update(draft, ['visits'], (n) => (n ?? 0) + 1, { createMissing: 'object' }); // 
 
 ## Des éléments par identité : le segment { key }
 
-Un index change quand on trie une liste ou qu'on en retire un élément. Un segment `{ key }` désigne l'élément dont la clé, lue par votre `keyOf`, est cette clé.
+Un index change quand on trie une liste ou qu'on en retire un élément. Un segment `{ key }` désigne l'élément dont la clé, lue par votre `keyOf`, est cette clé. Le premier élément correspondant l'emporte. Le parcours utilise l'élément passé à `keyOf` sans relire la case, même si un accesseur fournit sa valeur.
 
 ```ts
-import { get, remove } from '@yaltaan/core/object';
+import { get, remove, set } from '@yaltaan/core/object';
 
 const cart = { lines: [{ id: 'x', qty: 2 }, { id: 'y', qty: 5 }] };
 const keyOf = (line: unknown) => (line as { id: string }).id;
 get(cart, ['lines', { key: 'y' }, 'qty'], { keyOf }); // → { ok: true, value: 5 }
 remove(cart, ['lines', { key: 'x' }], { keyOf }); // → { ok: true, value: { lines: [{ id: 'y', qty: 5 }] } }
+const path = ['lines', { key: 'y' }, 'id'] as const;
+const changed = set(cart, path, 'z', { keyOf });
+changed.ok; // → true
+changed.ok && get(changed.value, path, { keyOf }).ok; // → false
 ```
 
 ## Ce que désigne un segment
@@ -75,7 +79,7 @@ remove(cart, ['lines', { key: 'x' }], { keyOf }); // → { ok: true, value: { li
 - Une chaîne ou un symbole nomme un champ propre et énumérable d'un objet simple (`Object.create(null)` compris) : jamais un champ hérité comme `toString`.
 - Un nombre est un index d'un tableau simple ; `'0'` sur un tableau, ou `0` sur un objet, ne désigne rien. Un chemin lu par `parsePath` n'a qu'une forme par segment : cela ne compte que pour un chemin construit à la main.
 - `Map`, `Set`, les dates, les instances de classe et les primitives ne se parcourent pas.
-- `__proto__`, `constructor` et `prototype` sont refusés à l'écriture, avec l'issue `path.forbidden_segment`.
+- `__proto__`, `constructor` et `prototype` sont refusés à l'écriture, avec l'issue `path.forbidden_segment`. Chaque appel lit les segments une fois dans l'ordre et s'arrête au premier échec, même lors de la création des conteneurs manquants.
 - Retirer un élément d'un tableau le sort du tableau : les éléments suivants descendent d'un index.
 
 ## Le compilateur suit le chemin
@@ -146,13 +150,13 @@ Pour prendre un tel chemin dans une fonction à vous, voir [`ValidPath`](path.md
 
 ## Les lois qu'elles tiennent
 
-Chacune vaut pour toute valeur et tout chemin, vérifiée sur des milliers de cas générés et comparée aux fonctions compatibles lodash d'es-toolkit :
+Ces lois supposent des données stables et une fonction `keyOf` déterministe. Les tests comparent les cas générés aux fonctions compatibles lodash d'es-toolkit là où leurs règles coïncident.
 
-- `get(set(x, p, v).value, p)` vaut `v` ; chaque branche que le chemin ne suit pas est le même objet qu'avant.
-- `update(x, p, (v) => v)` et `set(x, p, get(x, p).value)` rendent `x` lui-même.
+- Après un `set(x, p, v, options)` réussi, relire le même chemin avec les mêmes options donne `v` si chaque `{ key }` désigne encore le même élément. Changer l'identifiant peut rompre cette condition, comme dans le panier ci-dessus. Chaque branche hors du chemin garde son identité.
+- Quand `get(x, p)` réussit et que le chemin permet l'écriture, `update(x, p, (v) => v)` et `set(x, p, get(x, p).value)` rendent `x` lui-même.
 - `has(x, p)` vaut `get(x, p).ok` ; en cas d'échec, le chemin jusqu'à `index` existe et le segment suivant non.
 - Aucun appel ne modifie ce qu'on lui donne.
 
 ## Ce que cela coûte
 
-Minifié et compressé par brotli : `get` seul environ 570 octets (le `get` compatible lodash d'es-toolkit, 780), `set` seul environ 1 320 (le `set` d'es-toolkit, 1 174, qui modifie son argument), les cinq ensemble environ 1 430 (les cinq d'es-toolkit, 1 483).
+Minifié et compressé par brotli : `get` seul environ 580 octets (le `get` compatible lodash d'es-toolkit, 780), `set` seul environ 1 190 (le `set` d'es-toolkit, 1 174, qui modifie son argument), les cinq ensemble environ 1 290 (les cinq d'es-toolkit, 1 483).

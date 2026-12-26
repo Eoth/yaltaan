@@ -2850,7 +2850,7 @@ export type AccessIssue = {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `AccessOptions`
 
@@ -2862,7 +2862,7 @@ Options of every function that reads a value by a path.
 export interface AccessOptions {
     /**
      * The stable key of an array element, which a `{ key }` segment is matched against; required by such a segment, and
-     * called on the elements of the array it searches.
+     * called up to the first match. The walk uses that same element without reading its slot again.
      * @supplied
      */
     readonly keyOf?: (element: unknown) => unknown;
@@ -2872,13 +2872,13 @@ export interface AccessOptions {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 #### `AccessOptions.keyOf`
 
 A supplied member.
 
-The stable key of an array element, which a `{ key }` segment is matched against; required by such a segment, and called on the elements of the array it searches.
+The stable key of an array element, which a `{ key }` segment is matched against; required by such a segment, and called up to the first match. The walk uses that same element without reading its slot again.
 
 ```ts
 readonly keyOf?: (element: unknown) => unknown;
@@ -2901,7 +2901,7 @@ export type ArrayStrategy = 'replace' | 'concat';
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `Defaulted`
 
@@ -2910,17 +2910,13 @@ A type.
 What `defaults(value, fallback)` returns: `D` where `T` is `undefined`, the records merged where both are records, `T` anywhere else.
 
 ```ts
-export type Defaulted<T, D> = unknown extends T ? unknown : T extends undefined ? D : T extends readonly unknown[] | Opaque ? T : T extends object ? D extends readonly unknown[] | Opaque ? T : D extends object ? Flat<{
-    [K in keyof T as K extends keyof D ? never : K]: T[K];
-} & Omit<D, keyof T> & {
-    [K in keyof T & keyof D]: Defaulted<T[K], D[K]>;
-}> : T : T;
+export type Defaulted<T, D> = Combined<D, T, 'defaults'>;
 ```
 
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `KeyOptions`
 
@@ -2938,7 +2934,7 @@ export interface KeyOptions {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `Mask`
 
@@ -2955,7 +2951,7 @@ export type Mask<T> = unknown extends T ? UntypedMask : T extends readonly (infe
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -2977,7 +2973,7 @@ export interface MaskOptions extends KeyOptions {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `MergeOptions`
 
@@ -2994,7 +2990,7 @@ export interface MergeOptions<S extends ArrayStrategy> extends KeyOptions {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `Merged`
 
@@ -3003,53 +2999,43 @@ A type.
 What `merge(base, overrides, { arrays: S })` returns: `B`, unless both are records (merged field by field) or both arrays joined by `'concat'`. A field `B` declares optional may be missing, so it may hold `A`'s.
 
 ```ts
-export type Merged<A, B, S extends ArrayStrategy> = unknown extends A ? unknown : unknown extends B ? unknown : A extends readonly (infer EA)[] ? B extends readonly (infer EB)[] ? S extends 'concat' ? (EA | EB)[] : B : B : A extends Opaque ? B : A extends object ? B extends readonly unknown[] | Opaque ? B : B extends object ? Flat<Omit<A, keyof B> & {
-    [K in keyof B]: K extends keyof A ? {} extends Pick<B, K> ? A[K] | Merged<A[K], Present<B>[K], S> : Merged<A[K], B[K], S> : Present<B>[K];
-}> : B : B;
+export type Merged<A, B, S extends ArrayStrategy> = Combined<A, B, S>;
 ```
 
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `Omitted`
 
 A type.
 
-What `omit(value, mask)` returns: every field but those the mask names `true`, walked into where it nests. Exact for a mask written as a literal; a mask typed wider (`Mask<T>`) keeps every field of `T`.
+The fields a mask leaves after omission. A field it may drop and a copied symbol are optional.
 
 ```ts
-export type Omitted<T, M> = unknown extends T ? T : T extends readonly unknown[] ? {
-    [I in keyof T]: Omitted<T[I], M>;
-} : T extends Opaque ? T : T extends object ? {
-    [K in keyof T as K extends keyof M ? (M[K] extends true ? never : K) : K]: K extends keyof M ? Omitted<T[K], M[K]> : T[K];
-} : T;
+export type Omitted<T, M> = Selected<T, M, 'omit'>;
 ```
 
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `Picked`
 
 A type.
 
-What `pick(value, mask)` returns: the fields the mask names, walked into where it nests. Exact for a mask written as a literal; a mask typed wider (`Mask<T>`) keeps every field of `T`.
+The fields a mask picks. A field the mask may leave out and a copied symbol are optional.
 
 ```ts
-export type Picked<T, M> = unknown extends T ? T : T extends readonly unknown[] ? {
-    [I in keyof T]: Picked<T[I], M>;
-} : T extends Opaque ? T : T extends object ? {
-    [K in keyof T as K extends keyof M ? K : never]: K extends keyof M ? M[K] extends true ? T[K] : Picked<T[K], M[K]> : never;
-} : T;
+export type Picked<T, M> = Selected<T, M, 'pick'>;
 ```
 
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `RedactOptions`
 
@@ -3067,26 +3053,22 @@ export interface RedactOptions<R> extends MaskOptions {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `Redacted`
 
 A type.
 
-What `redact(value, mask, { replacement })` returns: every field, those the mask names `true` holding `R` instead.
+The fields after redaction, including `R` wherever the mask may replace a field. Copied symbols are optional.
 
 ```ts
-export type Redacted<T, M, R> = unknown extends T ? T : T extends readonly unknown[] ? {
-    [I in keyof T]: Redacted<T[I], M, R>;
-} : T extends Opaque ? T : T extends object ? {
-    [K in keyof T]: K extends keyof M ? (M[K] extends true ? R : Redacted<T[K], M[K], R>) : T[K];
-} : T;
+export type Redacted<T, M, R> = Selected<T, M, 'redact', R>;
 ```
 
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `UntypedMask`
 
@@ -3104,7 +3086,7 @@ export interface UntypedMask {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `WriteIssue`
 
@@ -3121,7 +3103,7 @@ export type WriteIssue = AccessIssue | Extract<PathIssue, {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `WriteOptions`
 
@@ -3144,7 +3126,7 @@ export interface WriteOptions extends AccessOptions {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `defaults`
 
@@ -3165,7 +3147,7 @@ export declare function defaults<T, D>(value: T, fallback: D, options?: KeyOptio
 | `@throws` | what a getter or a Proxy trap throws, unchanged |
 | `@throws` | RangeError when both values are cyclic along the same keys, or deeper than the call stack |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -3191,7 +3173,7 @@ export declare function get<T, const P extends Path>(value: T, path: ValidPath<T
 | `@throws` | TypeError when `path` is not an array, `keyOf` is not a function, or a `{ key }` segment meets no `keyOf` |
 | `@throws` | what a getter, a Proxy trap or `keyOf` throws, unchanged |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -3217,7 +3199,7 @@ export declare function has<T, const P extends Path>(value: T, path: ValidPath<T
 | `@throws` | TypeError when `path` is not an array, `keyOf` is not a function, or a `{ key }` segment meets no `keyOf` |
 | `@throws` | what a getter, a Proxy trap or `keyOf` throws, unchanged |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -3232,7 +3214,7 @@ A function.
 A copy of `record` whose each field is renamed to what `rename` returns for its key and value. When two fields get the same name, the later one in the order of the record wins, as with `Object.fromEntries`.
 
 ```ts
-export declare function mapKeys<T extends object, K extends PropertyKey>(record: T, rename: (key: KeyName<T>, value: T[keyof T]) => K, options?: KeyOptions): Partial<Record<K, T[keyof T]>>;
+export declare function mapKeys<T extends object, K extends PropertyKey>(record: T, rename: (key: FieldKeys<T>, value: Values<T>) => K, options?: KeyOptions): Partial<Record<K, Values<T>>>;
 ```
 
 | Contract | Value |
@@ -3243,7 +3225,7 @@ export declare function mapKeys<T extends object, K extends PropertyKey>(record:
 | `@throws` | TypeError when `record` is not a plain object, `rename` returns no property key, or `symbols` is no boolean |
 | `@throws` | what `rename`, a getter or a Proxy trap throws, unchanged |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -3258,9 +3240,9 @@ A function.
 A copy of `record` whose each field holds what `map` returns for its value and key, in the order of the record. The copy keeps the prototype of the record (a dictionary without prototype stays one).
 
 ```ts
-export declare function mapValues<T extends object, U>(record: T, map: (value: T[keyof T], key: KeyName<T>) => U, options?: KeyOptions): {
+export declare function mapValues<T extends object, U>(record: T, map: (value: Values<T>, key: FieldKeys<T>) => U, options?: KeyOptions): Copied<{
     [K in keyof T]: U;
-};
+}>;
 ```
 
 | Contract | Value |
@@ -3271,7 +3253,7 @@ export declare function mapValues<T extends object, U>(record: T, map: (value: T
 | `@throws` | TypeError when `record` is not a plain object, or `symbols` not a boolean |
 | `@throws` | what `map`, a getter or a Proxy trap throws, unchanged |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -3298,7 +3280,7 @@ export declare function merge<A, B, S extends ArrayStrategy>(base: A, overrides:
 | `@throws` | what a getter or a Proxy trap throws, unchanged |
 | `@throws` | RangeError when both values are cyclic along the same keys, or deeper than the call stack |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -3326,7 +3308,7 @@ export declare function omit<T, const M extends Mask<T>>(value: T, mask: M & Exa
 | `@throws` | what a getter or a Proxy trap throws, unchanged |
 | `@throws` | RangeError when the mask refers to itself and the value is cyclic or deeper than the call stack |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -3354,7 +3336,7 @@ export declare function pick<T, const M extends Mask<T>>(value: T, mask: M & Exa
 | `@throws` | what a getter or a Proxy trap throws, unchanged |
 | `@throws` | RangeError when the mask refers to itself and the value is cyclic or deeper than the call stack |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -3369,7 +3351,11 @@ A function.
 A copy of `value` where each field `mask` names `true` holds `replacement` (`'***'` by default), for a log or an error report; a field the value lacks stays absent. Walks as `omit` does.
 
 ```ts
-export declare function redact<T, const M extends Mask<T>, const R = '***'>(value: T, mask: M & Exact<M, T>, options?: RedactOptions<R>): Redacted<T, M, R>;
+export declare function redact<T, const M extends Mask<T>, const R>(value: T, mask: M & Exact<M, T>, options: RedactOptions<R> & {
+    readonly replacement: R;
+}): Redacted<T, M, R>;
+export declare function redact<T, const M extends Mask<T>, const O extends RedactOptions<unknown> | undefined>(value: T, mask: M & Exact<M, T>, options: O & (string extends keyof O ? unknown : Record<Exclude<keyof O, keyof RedactOptions<unknown>>, never>)): Redacted<T, M, O extends unknown ? Entry<O, 'replacement', '***'> : never>;
+export declare function redact<T, const M extends Mask<T>, const R = '***'>(value: T, mask: M & Exact<M, T>, options?: RedactOptions<R>): Redacted<T, M, R | '***'>;
 ```
 
 | Contract | Value |
@@ -3382,7 +3368,7 @@ export declare function redact<T, const M extends Mask<T>, const R = '***'>(valu
 | `@throws` | what a getter or a Proxy trap throws, unchanged |
 | `@throws` | RangeError when the mask refers to itself and the value is cyclic or deeper than the call stack |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -3408,7 +3394,7 @@ export declare function remove<T, const P extends Path>(value: T, path: ValidPat
 | `@throws` | TypeError when `path` is not an array, `keyOf` is not a function, or a `{ key }` segment meets no `keyOf` |
 | `@throws` | what a getter, a Proxy trap or `keyOf` throws, unchanged |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -3434,7 +3420,7 @@ export declare function set<T, const P extends Path>(value: T, path: ValidPath<T
 | `@throws` | TypeError when `path` is not an array, an option has the wrong type, or a `{ key }` segment meets no `keyOf` |
 | `@throws` | what a getter, a Proxy trap or `keyOf` throws, unchanged |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -3460,7 +3446,7 @@ export declare function update<T, const P extends Path, Mode extends CreateMissi
 | `@throws` | TypeError when `path` is not an array, an option has the wrong type, or a `{ key }` segment meets no `keyOf` |
 | `@throws` | what `change`, a getter, a Proxy trap or `keyOf` throws, unchanged |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 

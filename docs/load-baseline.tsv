@@ -9,6 +9,7 @@ references/es-toolkit-is-equal	49.2	0.8
 references/es-toolkit-lazy	13.8	0.5
 references/es-toolkit-map-async	21.3	2.6
 references/es-toolkit-memoize	6.9	0.5
+references/es-toolkit-object	222.6	1.1
 references/es-toolkit-omit	8.3	0.7
 references/es-toolkit-rate	15.4	0.5
 references/es-toolkit-string	152.5	2.7
@@ -28,6 +29,7 @@ yaltaan/core-issue	16.0	0.5
 yaltaan/core-lazy	29.4	0.5
 yaltaan/core-map-concurrent	55.7	2.3
 yaltaan/core-number	78.3	0.9
+yaltaan/core-object	82.5	1.0
 yaltaan/core-omit	21.4	0.5
 yaltaan/core-parse-path	19.1	0.8
 yaltaan/core-rate	16.3	0.5

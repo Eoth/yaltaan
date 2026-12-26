@@ -220,6 +220,87 @@ test('laws: a { key } segment designates the element whose keyOf is the key, as 
   );
 });
 
+for (const operation of ['get', 'has', 'set', 'update', 'remove'] as const) {
+  test(`${operation} uses the very element compared by key, reading its slot once`, () => {
+    fc.assert(
+      fc.property(fc.array(fc.integer(), { maxLength: 8 }), fc.integer(), (before, n) => {
+        const item = { n };
+        const expected = before.map((value) => ({ n: value }));
+        const rows: { n: number }[] = [];
+        const reads = new Set<number>();
+        for (const [index, row] of [...expected, item].entries()) {
+          Object.defineProperty(rows, index, {
+            get() {
+              if (reads.has(index)) throw new Error(`second read of slot ${index}`);
+              reads.add(index);
+              return row;
+            },
+          });
+        }
+        const options = { keyOf: (element: unknown) => element };
+        const path = [{ key: item }, 'n'] as const;
+        switch (operation) {
+          case 'get':
+            assert.deepEqual(get(rows, path, options), { ok: true, value: n });
+            break;
+          case 'has':
+            assert.equal(has(rows, path, options), true);
+            break;
+          case 'set':
+            assert.deepEqual(set(rows, path, n + 1, options), { ok: true, value: [...expected, { n: n + 1 }] });
+            break;
+          case 'update':
+            assert.deepEqual(
+              update(rows, path, (v) => v + 1, options),
+              { ok: true, value: [...expected, { n: n + 1 }] },
+            );
+            break;
+          case 'remove':
+            assert.deepEqual(remove(rows, [{ key: item }], options), { ok: true, value: expected });
+        }
+        assert.equal(reads.size, rows.length);
+      }),
+    );
+  });
+}
+
+test('remove splices only a slot still within the length after reading it', () => {
+  fc.assert(
+    fc.property(fc.integer({ min: 0, max: 8 }), (index) => {
+      for (const segment of [index, { key: index }]) {
+        for (const length of [0, index, index + 1]) {
+          const rows = Array.from({ length: index + 1 }, (_, i) => i);
+          const expected = rows.slice(0, length).toSpliced(index, 1);
+          Object.defineProperty(rows, index, {
+            configurable: true,
+            get() {
+              rows.length = length;
+              return index;
+            },
+          });
+          let lengths = 0;
+          const array = new Proxy(rows, {
+            get(target, key, receiver) {
+              if (key === 'length') lengths += 1;
+              return Reflect.get(target, key, receiver);
+            },
+          });
+          assert.deepEqual(remove(array, [segment], { keyOf: raw }), { ok: true, value: expected });
+          assert.equal(lengths, 2); // Once for the lookup and once for the copy, after the getter ran.
+        }
+      }
+    }),
+  );
+});
+
+test('a keyed copy preserves trailing holes even when the last own slot is removed', () => {
+  const options = { keyOf: raw };
+  const path = [{ key: 1 }] as const;
+  const rows = [0, , 1, , ,];
+  assert.deepEqual(set(rows, path, 2, options), { ok: true, value: [0, , 2, , ,] });
+  assert.deepEqual(remove(rows, path, options), { ok: true, value: [0, , , ,] });
+});
+
 test('a { key } segment matches by SameValueZero, searches no hole, and needs keyOf even in an empty array', () => {
   const keys: readonly unknown[] = [1, Number.NaN, 0, '1', undefined, null];
   const items = [, ...keys.map((key) => ({ key }))];
@@ -253,6 +334,8 @@ test('what is no segment designates nothing, nor does a number past the last ind
   for (const array of [[], new Array<unknown>(last)]) {
     const holder = Object.assign(array, { [last]: 'a property' });
     assert.equal(has(holder, [last]), false, `an array of ${array.length}`);
+    if (array.length === last) Object.defineProperty(array, 0, { get: () => assert.fail() });
+    assert.equal(set(raw(holder), [last], 1).ok, false);
   }
 });
 
@@ -368,6 +451,116 @@ test('update creates with undefined when asked; remove splices arrays and refuse
     error: { code: 'path.missing', path: [], params: { index: 0 } },
   });
   assert.equal(remove(raw({ a: 1 }), ['b']).ok, false);
+});
+
+test('writing a field keeps the order of the other keys and the place of an existing key', () => {
+  fc.assert(
+    fc.property(fc.dictionary(fc.string(), fc.integer()), fc.integer(), (record, next) => {
+      const first = Symbol();
+      const last = Symbol();
+      const value = { start: 0, ...record, end: 1, [first]: 2, [last]: 3 };
+      for (const key of ['start', first, 'added'] as const) {
+        const written = set(value as unknown, [key], next);
+        assert.ok(written.ok);
+        assert.deepEqual(Reflect.ownKeys(written.value as object), Reflect.ownKeys({ ...value, [key]: next }));
+      }
+    }),
+  );
+});
+
+test('a write uses each segment once in order, even while creating a suffix', () => {
+  fc.assert(
+    fc.property(fc.array(segments, { maxLength: 6 }), (drawn) => {
+      const keys = ['ok', ...drawn.map((key) => (typeof key === 'number' ? 0 : key))];
+      const expected = keys.reduceRight<unknown>((v, k) => (k === 0 ? [v] : { [k]: v }), 1);
+      const opts = { createMissing: 'array-if-numeric' } as const;
+      for (const write of [
+        (p: Path) => set(raw({}), p, 1, opts),
+        (p: Path) => update(raw({}), p, () => 1, opts),
+        (p: Path) => set(expected, p, 1),
+        (p: Path) => remove(expected, p),
+      ]) {
+        const path: Path = [];
+        const seen: number[] = [];
+        keys.forEach((key, index) => {
+          Object.defineProperty(path, index, { get: () => (seen.push(index) === index + 1 ? key : 'constructor') });
+        });
+        const result = write(path);
+        assert.deepEqual(seen, [...keys.keys()]);
+        assert.ok(result.ok);
+        assert.deepEqual(result, write(keys));
+      }
+    }),
+  );
+});
+
+test('a newly created record defines its own field even over a setter', () => {
+  const descriptor = Object.getOwnPropertyDescriptor(Object.prototype, 'valueOf')!;
+  let writes = 0;
+  let result: Result<unknown, WriteIssue>;
+  try {
+    Object.defineProperty(Object.prototype, 'valueOf', {
+      get: () => descriptor.value,
+      set: () => {
+        writes += 1;
+      },
+    });
+    result = set(raw({}), ['a', 'valueOf'], 1, { createMissing: 'object' });
+  } finally {
+    Object.defineProperty(Object.prototype, 'valueOf', descriptor);
+  }
+  assert.equal(writes, 0);
+  assert.deepEqual(result, { ok: true, value: { a: { valueOf: 1 } } });
+});
+
+test('creation checks a numeric step just as a lookup in an empty array does', () => {
+  fc.assert(
+    fc.property(fc.double(), (drawn) => {
+      for (const index of [drawn, -1, 0.5, NaN, Infinity, 2 ** 53]) {
+        if (index === 0) continue;
+        const path: Path = ['a', index];
+        const expected = get(raw({ a: [] }), path);
+        const options = { createMissing: 'array-if-numeric' } as const;
+        assert.deepEqual(set(raw({}), path, 1, options), expected);
+        assert.deepEqual(
+          update(raw({}), path, () => assert.fail(), options),
+          expected,
+        );
+      }
+    }),
+  );
+});
+
+test('a keyed step needs keyOf even below a missing parent', () => {
+  const path: Path = ['a', { key: 1 }];
+  for (const createMissing of ['object', 'array-if-numeric'] as const) {
+    assert.throws(() => set(raw({}), path, 1, { createMissing }), TypeError);
+    assert.throws(() => update(raw({}), path, () => assert.fail(), { createMissing }), TypeError);
+  }
+});
+
+test('creation stops at the first impossible segment before calling change or reading ahead', () => {
+  fc.assert(
+    fc.property(fc.array(fc.constantFrom('b', 0, SYMBOL), { maxLength: 6 }), (prefix) => {
+      for (const [bad, code] of [
+        [1, 'path.missing'],
+        [{ key: 1 }, 'path.missing'],
+        ['constructor', 'path.forbidden_segment'],
+      ] as const) {
+        const index = prefix.length + 1;
+        const path: Path = ['a', ...prefix, bad, 2];
+        const options = { createMissing: 'array-if-numeric', keyOf: raw } as const;
+        for (const result of [set(raw({}), path, 1, options), update(raw({}), path, () => assert.fail(), options)]) {
+          assert.ok(!result.ok);
+          assert.equal(result.error.params.index, index);
+          assert.equal(result.error.code, code);
+        }
+        Object.defineProperty(path, index + 1, { get: () => assert.fail() });
+        assert.equal(set(raw({}), path, 1, options).ok, false);
+        assert.equal(remove(raw({}), path).ok, false);
+      }
+    }),
+  );
 });
 
 test('a write never reaches a prototype, and works on frozen data', () => {

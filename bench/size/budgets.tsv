@@ -12,6 +12,7 @@ yaltaan/core-issue	550	pilot
 yaltaan/core-lazy	900	references/es-toolkit-lazy
 yaltaan/core-map-concurrent	1400	references/es-toolkit-map-async
 yaltaan/core-number	2430	references/number
+yaltaan/core-object	2100	references/es-toolkit-object
 yaltaan/core-omit	600	references/es-toolkit-compat-omit
 yaltaan/core-parse-path	750	references/es-toolkit-to-path
 yaltaan/core-rate	525	references/es-toolkit-rate

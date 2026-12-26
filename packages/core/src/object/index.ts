@@ -37,16 +37,39 @@ export {
   type WriteIssue,
   type WriteOptions,
 } from './access.ts';
+import type { IsWide, NameOf, Own } from '../path/step.ts';
 import { blank, checkRecord, Copy, isPlainArray, isRecord, keysOf, maskEntry } from './mask.ts';
 
-// The values a mask cannot walk into: a mask names them whole. A built-in that has a `Symbol.toStringTag` (Map, Set,
-// typed arrays, Temporal objects, promises) is one, as are dates, regular expressions and functions.
-type Opaque = Date | RegExp | ((...args: never[]) => unknown) | { readonly [Symbol.toStringTag]: string };
+type Opaque =
+  | Date
+  | RegExp
+  | ((...args: never[]) => unknown)
+  | ReadonlyMap<unknown, unknown>
+  | ReadonlySet<unknown>
+  | WeakMap<WeakKey, unknown>
+  | WeakSet<WeakKey>
+  | WeakRef<WeakKey>
+  | FinalizationRegistry<unknown>
+  | ArrayBuffer
+  | SharedArrayBuffer
+  | DataView
+  | Int8Array
+  | Uint8Array
+  | Uint8ClampedArray
+  | Int16Array
+  | Uint16Array
+  | Int32Array
+  | Uint32Array
+  | Float32Array
+  | Float64Array
+  | BigInt64Array
+  | BigUint64Array
+  | Promise<unknown>;
 
 /**
  * A mask on a value whose type is unknown: any key, any depth.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export interface UntypedMask {
   readonly [key: string]: true | UntypedMask;
@@ -57,7 +80,7 @@ export interface UntypedMask {
  * The fields of a `T` a function selects: `true` for a whole field, a nested mask to walk into it; a mask on an array
  * applies to each element. Only the fields of `T` are allowed, at every depth; on `unknown`, any key is.
  * @since 0.1
- * @experimental
+ * @stable
  * @example const mask: Mask<User> = { password: true, address: { geo: true } };
  */
 export type Mask<T> = unknown extends T
@@ -70,89 +93,93 @@ export type Mask<T> = unknown extends T
         ? { readonly [K in keyof T]?: true | Mask<T[K]> }
         : never;
 
-// What a mask may be, checked key by key against `T`: a key `T` does not have becomes `never`, which the literal's
-// `true` cannot satisfy, so that a misspelt key is an error even beside a correct one (a constraint alone checks no
-// excess key once the literal is inferred as the mask's own type). The records a mask reaches are those of `T`, through
-// arrays, `null` and `undefined`, and a key of any member of a union is a key; a mask with an index signature (a wide
-// or untyped one) is left to the constraint.
+// Compare the names that JavaScript enumerates. An index can match any literal under it, in either direction.
+// Only a required property under a single name rules out absence.
+type Named<T> = { [K in keyof T as NameOf<K>]: T[K] };
+type Entry<T, K extends PropertyKey, Missing = undefined, N extends PropertyKey = NameOf<K>> = keyof T extends never
+  ? Missing
+  : IsWide<N> extends true
+    ? Named<T>[N & keyof Named<T>] | Missing
+    : Named<T> extends Record<N, infer V>
+      ? V
+      : Own<Named<T>, N & keyof Named<T>> | Missing;
+
+// Check every literal key, including a misspelling beside a correct one and a key of just one union member.
 type Fields<T> = T extends readonly (infer E)[] ? Fields<E> : T extends object ? T : never;
-type FieldKeys<T> = T extends unknown ? keyof T : never;
-type FieldValue<T, K> = T extends unknown ? (K extends keyof T ? T[K] : never) : never;
+type FieldKeys<T> = T extends unknown ? NameOf<keyof T> : never;
+type FieldValue<T, K extends PropertyKey> = T extends unknown ? Entry<T, K, never> : never;
 type Exact<M, T> = unknown extends T
   ? M
-  : string extends keyof M
-    ? M
-    : {
-        readonly [K in keyof M]: K extends FieldKeys<Fields<T>>
+  : {
+      readonly [K in keyof M]: IsWide<K> extends true
+        ? M[K]
+        : NameOf<K> extends FieldKeys<Fields<T>>
           ? M[K] extends true
             ? true
             : Exact<M[K], FieldValue<Fields<T>, K>>
           : never;
-      };
+    };
+
+type Flat<T> = { [K in keyof T]: T[K] };
+
+// A pick skips absent entries, an omission skips true, and redaction skips neither.
+type Presence<K, E, Skip> = [E] extends [Skip]
+  ? never
+  : K extends symbol
+    ? 'maybe'
+    : IsWide<K> extends true
+      ? 'maybe'
+      : Skip extends E
+        ? 'maybe'
+        : 'keep';
+type Part<T, M, Mode, R, P, Skip = Mode extends 'pick' ? undefined : Mode extends 'omit' ? true : false> = {
+  [K in keyof T as P extends Presence<K, Entry<M, K>, Skip> ? K : never]: Selected<Own<T, K>, Entry<M, K>, Mode, R>;
+};
+type Copied<T, M = {}, Mode = 'omit', R = never> = T extends unknown
+  ? Flat<Part<T, M, Mode, R, 'keep'> & Partial<Part<T, M, Mode, R, 'maybe'>>>
+  : never;
+
+type Selected<T, M, Mode, R = never> = M extends true
+  ? Mode extends 'pick'
+    ? T
+    : R
+  : M extends undefined
+    ? Mode extends 'pick'
+      ? never
+      : T
+    : T extends readonly unknown[]
+      ? { [I in keyof T]: Selected<T[I], M, Mode, R> }
+      : T extends Opaque
+        ? T
+        : T extends object
+          ? Copied<T, M, Mode, R>
+          : T;
 
 /**
- * What `pick(value, mask)` returns: the fields the mask names, walked into where it nests. Exact for a mask written
- * as a literal; a mask typed wider (`Mask<T>`) keeps every field of `T`.
+ * The fields a mask picks. A field the mask may leave out and a copied symbol are optional.
  * @since 0.1
- * @experimental
+ * @stable
  */
-export type Picked<T, M> = unknown extends T
-  ? T
-  : T extends readonly unknown[]
-    ? { [I in keyof T]: Picked<T[I], M> }
-    : T extends Opaque
-      ? T
-      : T extends object
-        ? {
-            [K in keyof T as K extends keyof M ? K : never]: K extends keyof M
-              ? M[K] extends true
-                ? T[K]
-                : Picked<T[K], M[K]>
-              : never;
-          }
-        : T;
+export type Picked<T, M> = Selected<T, M, 'pick'>;
 
 /**
- * What `omit(value, mask)` returns: every field but those the mask names `true`, walked into where it nests. Exact
- * for a mask written as a literal; a mask typed wider (`Mask<T>`) keeps every field of `T`.
+ * The fields a mask leaves after omission. A field it may drop and a copied symbol are optional.
  * @since 0.1
- * @experimental
+ * @stable
  */
-export type Omitted<T, M> = unknown extends T
-  ? T
-  : T extends readonly unknown[]
-    ? { [I in keyof T]: Omitted<T[I], M> }
-    : T extends Opaque
-      ? T
-      : T extends object
-        ? {
-            [K in keyof T as K extends keyof M ? (M[K] extends true ? never : K) : K]: K extends keyof M
-              ? Omitted<T[K], M[K]>
-              : T[K];
-          }
-        : T;
+export type Omitted<T, M> = Selected<T, M, 'omit'>;
 
 /**
- * What `redact(value, mask, { replacement })` returns: every field, those the mask names `true` holding `R` instead.
+ * The fields after redaction, including `R` wherever the mask may replace a field. Copied symbols are optional.
  * @since 0.1
- * @experimental
+ * @stable
  */
-export type Redacted<T, M, R> = unknown extends T
-  ? T
-  : T extends readonly unknown[]
-    ? { [I in keyof T]: Redacted<T[I], M, R> }
-    : T extends Opaque
-      ? T
-      : T extends object
-        ? {
-            [K in keyof T]: K extends keyof M ? (M[K] extends true ? R : Redacted<T[K], M[K], R>) : T[K];
-          }
-        : T;
+export type Redacted<T, M, R> = Selected<T, M, 'redact', R>;
 
 /**
  * The option every function of this module takes: which keys of a record count.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export interface KeyOptions {
   /** Whether own enumerable symbol keys of records count too; `false` by default, as for every object function. */
@@ -162,14 +189,14 @@ export interface KeyOptions {
 /**
  * Options of `pick` and `omit`.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export interface MaskOptions extends KeyOptions {}
 
 /**
  * Options of `redact`.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export interface RedactOptions<R> extends MaskOptions {
   /** What a redacted field holds; `'***'` by default. */
@@ -248,7 +275,7 @@ function strip(value: unknown, mask: object, symbols: boolean, redacting: boolea
  * @throws what a getter or a Proxy trap throws, unchanged
  * @throws RangeError when the mask refers to itself and the value is cyclic or deeper than the call stack
  * @since 0.1
- * @experimental
+ * @stable
  * @example pick({ id: 1, address: { city: 'Paris', zip: '75001' } }, { address: { city: true } })
  */
 export function pick<T, const M extends Mask<T>>(
@@ -271,7 +298,7 @@ export function pick<T, const M extends Mask<T>>(
  * @throws what a getter or a Proxy trap throws, unchanged
  * @throws RangeError when the mask refers to itself and the value is cyclic or deeper than the call stack
  * @since 0.1
- * @experimental
+ * @stable
  * @example omit({ name: 'Ada', password: 's3cret', lines: [{ id: 1 }] }, { password: true, lines: { id: true } })
  */
 export function omit<T, const M extends Mask<T>>(
@@ -294,33 +321,36 @@ export function omit<T, const M extends Mask<T>>(
  * @throws what a getter or a Proxy trap throws, unchanged
  * @throws RangeError when the mask refers to itself and the value is cyclic or deeper than the call stack
  * @since 0.1
- * @experimental
+ * @stable
  * @example redact({ card: { number: '4970 1012', expiry: '12/29' } }, { card: { number: true } })
  */
+export function redact<T, const M extends Mask<T>, const R>(
+  value: T,
+  mask: M & Exact<M, T>,
+  options: RedactOptions<R> & { readonly replacement: R },
+): Redacted<T, M, R>;
+export function redact<T, const M extends Mask<T>, const O extends RedactOptions<unknown> | undefined>(
+  value: T,
+  mask: M & Exact<M, T>,
+  options: O & (string extends keyof O ? unknown : Record<Exclude<keyof O, keyof RedactOptions<unknown>>, never>),
+): Redacted<T, M, O extends unknown ? Entry<O, 'replacement', '***'> : never>;
 export function redact<T, const M extends Mask<T>, const R = '***'>(
   value: T,
   mask: M & Exact<M, T>,
-  options: RedactOptions<R> = {},
-): Redacted<T, M, R> {
+  options?: RedactOptions<R>,
+): Redacted<T, M, R | '***'>;
+export function redact(value: unknown, mask: unknown, options: RedactOptions<unknown> = {}): unknown {
   const symbols = symbolsOf(options);
   const replacement = 'replacement' in options ? options.replacement : '***';
-  return strip(value, checkRecord(mask, 'mask'), symbols, true, replacement) as Redacted<T, M, R>;
+  return strip(value, checkRecord(mask, 'mask'), symbols, true, replacement);
 }
 
-// The key a callback receives for a field of `T`: a number key is a string at run time.
-type KeyName<T> = keyof T extends infer K ? (K extends number ? `${K}` : K) : never;
-
-// `T` with each optional field present: under `exactOptionalPropertyTypes`, `T[K]` of an optional field also holds
-// the `undefined` of a missing field, which `-?` removes and an `undefined` the field declares survives.
-type Present<T> = { [K in keyof T]-?: T[K] };
-
-// An intersection of mapped types, shown as one object type with the modifiers of each part.
-type Flat<T> = { [K in keyof T]: T[K] };
+type Values<T> = T extends unknown ? T[keyof T] : never;
 
 /**
  * How `merge` combines two arrays at the same place: `'replace'` takes the second whole, `'concat'` joins both.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export type ArrayStrategy = 'replace' | 'concat';
 
@@ -328,7 +358,7 @@ export type ArrayStrategy = 'replace' | 'concat';
  * Options of `merge`. The array strategy has no default: whether a list of overrides replaces or extends the base one
  * is a choice of the caller, and a silent default would make one of them a surprise.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export interface MergeOptions<S extends ArrayStrategy> extends KeyOptions {
   readonly arrays: S;
@@ -338,59 +368,51 @@ export interface MergeOptions<S extends ArrayStrategy> extends KeyOptions {
  * What `merge(base, overrides, { arrays: S })` returns: `B`, unless both are records (merged field by field) or both
  * arrays joined by `'concat'`. A field `B` declares optional may be missing, so it may hold `A`'s.
  * @since 0.1
- * @experimental
+ * @stable
  */
-export type Merged<A, B, S extends ArrayStrategy> = unknown extends A
-  ? unknown
-  : unknown extends B
-    ? unknown
-    : A extends readonly (infer EA)[]
-      ? B extends readonly (infer EB)[]
-        ? S extends 'concat'
-          ? (EA | EB)[]
-          : B
-        : B
-      : A extends Opaque
-        ? B
-        : A extends object
-          ? B extends readonly unknown[] | Opaque
-            ? B
-            : B extends object
-              ? Flat<
-                  Omit<A, keyof B> & {
-                    [K in keyof B]: K extends keyof A
-                      ? {} extends Pick<B, K>
-                        ? A[K] | Merged<A[K], Present<B>[K], S>
-                        : Merged<A[K], B[K], S>
-                      : Present<B>[K];
-                  }
-                >
-              : B
-          : B;
+export type Merged<A, B, S extends ArrayStrategy> = Combined<A, B, S>;
 
 /**
  * What `defaults(value, fallback)` returns: `D` where `T` is `undefined`, the records merged where both are records,
  * `T` anywhere else.
  * @since 0.1
- * @experimental
+ * @stable
  */
-export type Defaulted<T, D> = unknown extends T
+export type Defaulted<T, D> = Combined<D, T, 'defaults'>;
+
+// B has priority. Missing differs from an override whose value is explicitly undefined.
+declare const missing: unique symbol;
+type Shape<T> = { [K in keyof T]: unknown };
+type Pair<A, B, S, K extends PropertyKey, V = Entry<B, K, typeof missing>> = V extends typeof missing
+  ? Entry<A, K, never>
+  : Combined<Entry<A, K>, V, S>;
+type Together<A, B, S, T = Shape<A> & Shape<B>> = Copied<{ [K in keyof T]: Pair<A, B, S, K> }>;
+type Joined<A, B extends readonly unknown[]> = A extends readonly (infer E)[]
+  ? (E | B[number])[]
+  : readonly unknown[] extends A
+    ? readonly unknown[]
+    : B;
+type Combined<A, B, S> = unknown extends B
   ? unknown
-  : T extends undefined
-    ? D
-    : T extends readonly unknown[] | Opaque
-      ? T
-      : T extends object
-        ? D extends readonly unknown[] | Opaque
-          ? T
-          : D extends object
-            ? Flat<
-                { [K in keyof T as K extends keyof D ? never : K]: T[K] } & Omit<D, keyof T> & {
-                    [K in keyof T & keyof D]: Defaulted<T[K], D[K]>;
-                  }
-              >
-            : T
-        : T;
+  : B extends undefined
+    ? S extends 'defaults'
+      ? A
+      : B
+    : B extends readonly unknown[]
+      ? S extends 'concat'
+        ? Joined<A, B>
+        : B
+      : B extends Opaque
+        ? B
+        : B extends object
+          ? unknown extends A
+            ? unknown
+            : A extends readonly unknown[] | Opaque
+              ? B
+              : A extends object
+                ? Together<A, B, S>
+                : B
+          : B;
 
 function checkKey(key: unknown): PropertyKey {
   if (typeof key !== 'string' && typeof key !== 'number' && typeof key !== 'symbol') {
@@ -408,20 +430,20 @@ function checkKey(key: unknown): PropertyKey {
  * @throws TypeError when `record` is not a plain object, or `symbols` not a boolean
  * @throws what `map`, a getter or a Proxy trap throws, unchanged
  * @since 0.1
- * @experimental
+ * @stable
  * @example mapValues({ apples: 3, pears: 5 }, (count) => count * 2) // { apples: 6, pears: 10 }
  */
 export function mapValues<T extends object, U>(
   record: T,
-  map: (value: T[keyof T], key: KeyName<T>) => U,
+  map: (value: Values<T>, key: FieldKeys<T>) => U,
   options: KeyOptions = {},
-): { [K in keyof T]: U } {
+): Copied<{ [K in keyof T]: U }> {
   const source = checkRecord(record, 'record');
   const copy = blank(source);
   for (const key of keysOf(source, symbolsOf(options))) {
     Copy.put(copy, key, (map as (value: unknown, key: PropertyKey) => U)(source[key], key));
   }
-  return copy as { [K in keyof T]: U };
+  return copy as Copied<{ [K in keyof T]: U }>;
 }
 
 /**
@@ -433,21 +455,21 @@ export function mapValues<T extends object, U>(
  * @throws TypeError when `record` is not a plain object, `rename` returns no property key, or `symbols` is no boolean
  * @throws what `rename`, a getter or a Proxy trap throws, unchanged
  * @since 0.1
- * @experimental
+ * @stable
  * @example mapKeys({ first_name: 'Ada' }, (key) => key.replace('_n', 'N')) // { firstName: 'Ada' }
  */
 export function mapKeys<T extends object, K extends PropertyKey>(
   record: T,
-  rename: (key: KeyName<T>, value: T[keyof T]) => K,
+  rename: (key: FieldKeys<T>, value: Values<T>) => K,
   options: KeyOptions = {},
-): Partial<Record<K, T[keyof T]>> {
+): Partial<Record<K, Values<T>>> {
   const source = checkRecord(record, 'record');
   const copy = blank(source);
   for (const key of keysOf(source, symbolsOf(options))) {
     const value = source[key];
     Copy.put(copy, checkKey((rename as (key: PropertyKey, value: unknown) => unknown)(key, value)), value);
   }
-  return copy as Partial<Record<K, T[keyof T]>>;
+  return copy as Partial<Record<K, Values<T>>>;
 }
 
 // Both arrays are plain: the copy is built by index, so that no Symbol.isConcatSpreadable or species of the data runs.
@@ -488,7 +510,7 @@ function combine(base: unknown, overrides: unknown, concat: boolean, symbols: bo
  * @throws what a getter or a Proxy trap throws, unchanged
  * @throws RangeError when both values are cyclic along the same keys, or deeper than the call stack
  * @since 0.1
- * @experimental
+ * @stable
  * @example merge({ retry: { count: 3, delay: 100 } }, { retry: { delay: 500 } }, { arrays: 'replace' })
  */
 export function merge<A, B, S extends ArrayStrategy>(base: A, overrides: B, options: MergeOptions<S>): Merged<A, B, S> {
@@ -535,7 +557,7 @@ function fill(value: unknown, fallback: unknown, symbols: boolean): unknown {
  * @throws what a getter or a Proxy trap throws, unchanged
  * @throws RangeError when both values are cyclic along the same keys, or deeper than the call stack
  * @since 0.1
- * @experimental
+ * @stable
  * @example defaults({ retry: { count: 5 } }, { retry: { count: 3, delay: 9 } }) // { retry: { count: 5, delay: 9 } }
  */
 export function defaults<T, D>(value: T, fallback: D, options: KeyOptions = {}): Defaulted<T, D> {

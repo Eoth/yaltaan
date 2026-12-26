@@ -53,7 +53,7 @@ mapKeys({ Accept: 'a', accept: 'b' }, (key) => key.toLowerCase()); // → { acce
 
 ## Les lois qu'elles respectent
 
-Chacune vaut pour toute valeur, et les tests la vérifient sur des milliers de valeurs tirées au hasard, clés `"__proto__"` et objets sans prototype compris :
+Ces lois portent sur les objets simples dont les champs propres et énumérables ont des clés de type chaîne. Les tests les vérifient sur des milliers de valeurs tirées au hasard, y compris des objets sans prototype et des clés `"__proto__"`.
 
 - `merge(x, {}, o)` et `merge({}, x, o)` ont les champs de `x` ; `merge(x, x, { arrays: 'replace' })` aussi.
 - `merge(merge(a, b, o), c, o)` égale `merge(a, merge(b, c, o), o)` quand `a`, `b` et `c` ont des objets aux mêmes endroits.
@@ -64,6 +64,8 @@ Chacune vaut pour toute valeur, et les tests la vérifient sur des milliers de v
 ## Ce qui est parcouru, et ce qui est pris entier
 
 Comme pour [choisir des champs](object.md) : les objets simples (et ceux d'`Object.create(null)`) sont parcourus par leurs clés texte propres et énumérables, les clés symboles seulement avec `{ symbols: true }` ; les tableaux sont mis bout à bout ou remplacés, jamais parcourus ; tout le reste (`Map`, `Set`, dates, instances de classe) est une valeur prise entière. Une copie garde le prototype de son objet, une clé `"__proto__"` reste une clé, et chaque accesseur est lu une fois. `mapValues` et `mapKeys` ne prennent qu'un objet simple, et lèvent une `TypeError` pour toute autre valeur.
+
+Dans le type du résultat, les symboles copiés sont facultatifs même avec `symbols: true`. Quand `merge` ou `defaults` combine deux objets simples, un champ texte obligatoire d'un côté ou de l'autre reste obligatoire. Un dictionnaire peut ne pas avoir ce champ, donc le résultat admet aussi la valeur de l'autre côté seule. Toutes les clés du résultat de `mapKeys` sont facultatives.
 
 ## Ce que ça coûte
 

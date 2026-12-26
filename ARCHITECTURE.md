@@ -282,7 +282,7 @@ Each domain is described by its scope, its decisions, what it does not do, and i
 - `omit(omit(x, k), k)` equals `omit(x, k)`.
 - `update(x, p, v => v) === x` (the same reference when nothing changes).
 - The branches an `update` does not touch keep their reference.
-- `get(set(x, p, v), p) === v`.
+- After a successful `set(x, p, v)`, `get` at the same path reads `v`, when each `{ key }` still designates the same element.
 - No prototype pollution, whatever the keys (fuzzed).
 
 ### 7.2 `core/collection`

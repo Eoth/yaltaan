@@ -59,15 +59,19 @@ update(draft, ['visits'], (n) => (n ?? 0) + 1, { createMissing: 'object' }); // 
 
 ## Elements by identity: the { key } segment
 
-An index changes when a list is sorted or an element is removed. A `{ key }` segment designates the element whose key, read by your `keyOf`, is that key.
+An index changes when a list is sorted or an element is removed. A `{ key }` segment designates the element whose key, read by your `keyOf`, is that key. The first match wins. The walk uses the element passed to `keyOf` without reading that slot again, even if a getter supplies it.
 
 ```ts
-import { get, remove } from '@yaltaan/core/object';
+import { get, remove, set } from '@yaltaan/core/object';
 
 const cart = { lines: [{ id: 'x', qty: 2 }, { id: 'y', qty: 5 }] };
 const keyOf = (line: unknown) => (line as { id: string }).id;
 get(cart, ['lines', { key: 'y' }, 'qty'], { keyOf }); // → { ok: true, value: 5 }
 remove(cart, ['lines', { key: 'x' }], { keyOf }); // → { ok: true, value: { lines: [{ id: 'y', qty: 5 }] } }
+const path = ['lines', { key: 'y' }, 'id'] as const;
+const changed = set(cart, path, 'z', { keyOf });
+changed.ok; // → true
+changed.ok && get(changed.value, path, { keyOf }).ok; // → false
 ```
 
 ## What a segment designates
@@ -75,7 +79,7 @@ remove(cart, ['lines', { key: 'x' }], { keyOf }); // → { ok: true, value: { li
 - A string or a symbol names an own enumerable field of a plain object (`Object.create(null)` included): never an inherited one such as `toString`.
 - A number is an index of a plain array; `'0'` on an array, or `0` on an object, designates nothing. A path read by `parsePath` has one form per segment, so this only matters for a path built by hand.
 - `Map`, `Set`, dates, class instances and primitives are not walked.
-- `__proto__`, `constructor` and `prototype` are refused for a write, with the issue `path.forbidden_segment`.
+- `__proto__`, `constructor` and `prototype` are refused for a write, with the issue `path.forbidden_segment`. Each call reads the segments once in order and stops at the first failure, even when creating missing containers.
 - Removing an array element splices it out: the elements after it move down one index.
 
 ## The compiler follows the path
@@ -146,13 +150,13 @@ To take such a path in a function of your own, see [`ValidPath`](path.md#a-funct
 
 ## Laws they keep
 
-Each holds for any value and path, checked on thousands of generated ones and compared with es-toolkit's lodash-compatible functions:
+These laws assume stable inputs and a deterministic `keyOf`. The tests check generated cases against es-toolkit's lodash-compatible functions where the two agree.
 
-- `get(set(x, p, v).value, p)` is `v`; every branch the path does not follow is the same object as before.
-- `update(x, p, (v) => v)` and `set(x, p, get(x, p).value)` give `x` itself.
+- After a successful `set(x, p, v, options)`, reading the same path with the same options gives `v` if each `{ key }` still selects the same element. Changing the identifier can break that condition, as in the cart above. Every branch outside the path keeps its identity.
+- When `get(x, p)` succeeds, `update(x, p, (v) => v)` and `set(x, p, get(x, p).value)` give `x` itself on a writable path.
 - `has(x, p)` is `get(x, p).ok`; when it fails, the path up to `index` is there and the next segment is not.
 - No call changes what it is given.
 
 ## What it costs
 
-Minified and compressed with brotli: `get` alone about 570 bytes (es-toolkit's lodash-compatible `get`, 780), `set` alone about 1,320 (es-toolkit's `set`, 1,174, which changes its argument), all five about 1,430 (es-toolkit's five, 1,483).
+Minified and compressed with brotli: `get` alone about 580 bytes (es-toolkit's lodash-compatible `get`, 780), `set` alone about 1,190 (es-toolkit's `set`, 1,174, which changes its argument), all five about 1,290 (es-toolkit's five, 1,483).

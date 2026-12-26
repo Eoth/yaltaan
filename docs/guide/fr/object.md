@@ -35,7 +35,7 @@ redact(user, { password: true }, { replacement: null }); // → { ...user, passw
 Les clés d'un masque sont vérifiées contre le type de la valeur, à toute profondeur et dans les tableaux. Votre éditeur propose les vrais champs pendant la saisie, et un champ mal orthographié ou renommé est une erreur de compilation, même à côté d'un champ juste. Le résultat a le type de ce qui reste : après `omit(user, { password: true })`, lire `.password` ne compile pas.
 
 ```ts
-import { omit, type Mask } from '@yaltaan/core/object';
+import { omit, pick, type Mask } from '@yaltaan/core/object';
 
 interface User {
   readonly name: string;
@@ -50,7 +50,12 @@ void safe.password;
 // @ts-expect-error « passwrd » n'est pas un champ de User, et le compilateur le dit
 const wrong = (): unknown => omit(ada, { name: true, passwrd: true });
 const reusable: Mask<User> = { address: { city: true } };
+const chosen = pick(ada, reusable);
+chosen.address?.city; // → 'Paris'
+chosen.name; // → undefined
 ```
+
+Un masque littéral garde le type d'un champ déclaré qu'il sélectionne, même à côté d'une signature d'index. Avec une variable de type `Mask<User>`, `pick` et `omit` rendent facultatifs les champs qui peuvent manquer selon le choix. Avec `redact`, un champ qui peut être masqué peut aussi contenir la valeur de remplacement, y compris `'***'` si les options peuvent omettre `replacement`.
 
 Sur une valeur de type `unknown` (une donnée tout juste lue depuis du JSON), toute clé est permise ; les fonctions vérifient quand même à l'exécution que le masque n'est fait que de `true` et d'objets simples.
 
@@ -73,7 +78,7 @@ const copy = omit(parsed, {}); // → JSON.parse('{ "__proto__": { "isAdmin": tr
 Une clé `"__proto__"` dans les données reste une clé ordinaire de la copie : elle ne devient jamais son prototype, et rien n'atteint `Object.prototype`, quelles que soient les clés de la valeur ou du masque.
 
 - Un accesseur (getter) est lu une fois, et seulement quand son champ est gardé ; ce qu'il lève vous parvient tel quel.
-- Les clés symboles sont ignorées sauf avec `{ symbols: true }`, comme pour toutes les fonctions d'objet de Yaltaan.
+- La sélection ignore les clés symboles sauf avec `{ symbols: true }`. Un [chemin](access.md) peut nommer un symbole directement.
 - Ce que le masque ne parcourt pas est partagé avec la valeur, pas copié : `omit(user, { password: true }).address === user.address`.
 - Un masque peut se désigner lui-même, pour parcourir un arbre (`mask.children = mask`).
 
@@ -83,4 +88,15 @@ Une clé `"__proto__"` dans les données reste une clé ordinaire de la copie : 
 
 ## Ce que ça coûte
 
-`omit` seul pèse environ 530 octets minifié et compressé par brotli, `pick`, `omit` et `redact` ensemble environ 630 ; le `omit` d'es-toolkit, qui ne retire des clés que sur un niveau, pèse 90 octets, et son `omit` compatible lodash, qui suit des chemins imbriqués, 2 741. Chaque appel ne va pas plus loin que le masque, et lit une fois chaque champ gardé.
+L'import de `omit` pèse 562 octets avec esbuild et 553 avec Rollup, après minification et compression brotli. Chaque appel va aussi loin que le masque le demande.
+
+## Ce qu'il ne fait pas
+
+- Un masque ne valide pas les données. Vérifiez la forme d'une commande avant de sélectionner les champs du bon de préparation. Une instance de classe ou une valeur d'un autre environnement d'exécution peut passer en entier. Sur des données simples, énumérez avec `pick` les champs nécessaires à l'impression pour écarter tout nouveau champ privé.
+- Une copie par masque partage les branches hors de la sélection. Modifier une adresse partagée change aussi l'original. Utilisez `structuredClone` pour obtenir des copies modifiables indépendantes de données clonables.
+- Un masque récursif ne détecte pas les cycles. Bornez la profondeur et la taille des arbres reçus. Pour la [fusion](reshape.md), choisissez explicitement si les tableaux remplacent ou prolongent les anciens.
+- Les types supposent que l'objet et le masque décrivent leurs champs propres et énumérables et laissent les symboles copiés facultatifs même avec `symbols: true`. Les clés décrites par la seule signature d'index partagent la même union de valeurs possibles, si bien que même une clé intacte peut sembler contenir un remplacement.
+- Après `merge`, `defaults` ou l'application d'un masque à un dictionnaire, TypeScript peut prendre un champ propre comme `toString` pour une méthode héritée, donc vérifiez la valeur avant de l'appeler.
+- Une signature d'index peut élargir le type d'un champ même si leurs clés sont disjointes dans une fusion ou un remplissage, et laisser une valeur possible pour une clé supprimée par `omit`.
+- TypeScript compare des formes, jamais des identités. Une valeur connue seulement comme `ArrayBufferView`, après `ArrayBuffer.isView`, est typée comme si elle était parcourue, et un objet simple qui porte les membres d'un `WeakRef` comme s'il était pris entier. Précisez d'abord la classe d'une telle valeur.
+- `redact` rend le remplacement que vous donnez, `undefined` compris. Sans `exactOptionalPropertyTypes`, des options typées `RedactOptions<number>` qui contiennent `replacement: undefined` donnent un champ typé `number | '***'`. Omettez l'option, ou activez ce réglage.

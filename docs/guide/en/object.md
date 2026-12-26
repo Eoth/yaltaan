@@ -35,7 +35,7 @@ redact(user, { password: true }, { replacement: null }); // → { ...user, passw
 The keys of a mask are checked against the type of the value, at every depth and inside arrays. Your editor offers the real fields as you type, and a misspelt or renamed field is a compile error, even beside a correct one. The result has the type of what is left: after `omit(user, { password: true })`, reading `.password` does not compile.
 
 ```ts
-import { omit, type Mask } from '@yaltaan/core/object';
+import { omit, pick, type Mask } from '@yaltaan/core/object';
 
 interface User {
   readonly name: string;
@@ -50,7 +50,12 @@ void safe.password;
 // @ts-expect-error "passwrd" is no field of User, and the compiler says so
 const wrong = (): unknown => omit(ada, { name: true, passwrd: true });
 const reusable: Mask<User> = { address: { city: true } };
+const chosen = pick(ada, reusable);
+chosen.address?.city; // → 'Paris'
+chosen.name; // → undefined
 ```
+
+A literal mask keeps the type of a declared field it selects, even beside an index signature. With a variable of type `Mask<User>`, `pick` and `omit` make fields optional wherever the choice can leave them out. With `redact`, a field that might be hidden can also hold the replacement, including `'***'` if the options might omit `replacement`.
 
 On a value whose type is `unknown` (data just parsed from JSON), any key goes; the functions still check at run time that the mask is made of `true` and plain objects.
 
@@ -73,7 +78,7 @@ const copy = omit(parsed, {}); // → JSON.parse('{ "__proto__": { "isAdmin": tr
 A `"__proto__"` key in the data stays an ordinary key of the copy: it never becomes its prototype, and nothing reaches `Object.prototype`, whatever the keys of the value or of the mask.
 
 - A getter is read once, and only when its field is kept; what it throws reaches you unchanged.
-- Symbol keys are ignored unless you pass `{ symbols: true }`, as for every object function of Yaltaan.
+- Symbol keys are ignored unless you pass `{ symbols: true }`, when selecting fields. A [path](access.md) can name a symbol directly.
 - What the mask does not walk into is shared with the value, not copied: `omit(user, { password: true }).address === user.address`.
 - A mask may refer to itself, to walk a tree (`mask.children = mask`).
 
@@ -83,4 +88,15 @@ A `"__proto__"` key in the data stays an ordinary key of the copy: it never beco
 
 ## What it costs
 
-`omit` alone weighs about 530 bytes minified and compressed with brotli, `pick`, `omit` and `redact` together about 630; es-toolkit's `omit`, which only drops keys one level deep, weighs 90, and its lodash-compatible `omit`, which walks nested paths, 2,741. Each call walks only as far as the mask goes, and reads each kept field once.
+The import of `omit` costs 562 bytes with esbuild and 553 with Rollup, minified and compressed with brotli. Each call walks as far as the mask takes it.
+
+## What it does not do
+
+- A mask does not validate the input. Check the shape of an incoming order before picking fields for a packing slip. A class instance or a value from another realm can pass through whole. For plain data, list the fields the printer needs with `pick` so a new private field stays out.
+- A masked copy is shallow outside the selected branches. Mutating a shared address changes the original too. Use `structuredClone` when you need separate mutable copies of cloneable data.
+- A recursive mask has no cycle detection. Bound the depth and size of incoming trees. For [merging](reshape.md), choose explicitly whether arrays replace or extend the old ones.
+- The types assume that the record and mask describe their own enumerable fields, and keep copied symbols optional even with `symbols: true`. Keys described only by the same index signature share one union of possible values, so even an untouched key may appear to hold a replacement.
+- After `merge`, `defaults` or masking a dictionary, TypeScript can mistake an own field such as `toString` for an inherited method, so check the value before calling it.
+- An index signature can widen a field even when their keys cannot overlap in a merge or fill, and can still give a possible value for a key that `omit` removed.
+- TypeScript compares shapes, never identities. A value known only as an `ArrayBufferView`, after `ArrayBuffer.isView`, is typed as if it were walked, and a plain object with the members of a `WeakRef` as if it were taken whole. Narrow such a value to its class first.
+- `redact` returns the replacement you give, `undefined` included. Without `exactOptionalPropertyTypes`, options typed `RedactOptions<number>` that hold `replacement: undefined` give a field typed `number | '***'`. Leave the option out, or turn that setting on.

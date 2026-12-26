@@ -16,6 +16,8 @@ references/es-toolkit-map-async	esbuild	962	476	420	36de57aa971cae86
 references/es-toolkit-map-async	rollup	966	474	422	a9fbacf830f3f4d1
 references/es-toolkit-memoize	esbuild	196	164	143	509c90ccbb913641
 references/es-toolkit-memoize	rollup	202	164	146	d3820ddf81a74872
+references/es-toolkit-object	esbuild	15373	5060	4640	ce51b23280af5b96
+references/es-toolkit-object	rollup	15549	5095	4658	c69eff7f21aec0e0
 references/es-toolkit-omit	esbuild	108	116	90	45d594c53e3c6de1
 references/es-toolkit-omit	rollup	112	116	97	51ad18dd0793fec6
 references/es-toolkit-rate	esbuild	865	433	381	14bd876bd000b64b
@@ -54,6 +56,8 @@ yaltaan/core-map-concurrent	esbuild	3256	1336	1217	38cd4524485d7978
 yaltaan/core-map-concurrent	rollup	3293	1340	1231	cfad17e7c3ac4a74
 yaltaan/core-number	esbuild	5915	2640	2411	abed8b5b6e2cde57
 yaltaan/core-number	rollup	5961	2643	2416	346af803a064aa7c
+yaltaan/core-object	esbuild	5546	2094	1899	3b53c201b0a7ec19
+yaltaan/core-object	rollup	5641	2100	1907	587b3eeb3e17aac1
 yaltaan/core-omit	esbuild	1285	627	562	8391f5e298305129
 yaltaan/core-omit	rollup	1272	618	553	751ed319267ac548
 yaltaan/core-parse-path	esbuild	1260	718	639	b908885c6f439a46

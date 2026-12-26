@@ -53,7 +53,7 @@ mapKeys({ Accept: 'a', accept: 'b' }, (key) => key.toLowerCase()); // → { acce
 
 ## Laws they keep
 
-Each of these holds for any value, and the tests check it on thousands of generated ones, `"__proto__"` keys and objects without a prototype included:
+These laws concern records whose own enumerable fields all have string keys. The tests check them on thousands of generated records, including dictionaries without a prototype and keys named `"__proto__"`.
 
 - `merge(x, {}, o)` and `merge({}, x, o)` hold the fields of `x`; `merge(x, x, { arrays: 'replace' })` too.
 - `merge(merge(a, b, o), c, o)` equals `merge(a, merge(b, c, o), o)` when `a`, `b` and `c` have objects at the same places.
@@ -64,6 +64,8 @@ Each of these holds for any value, and the tests check it on thousands of genera
 ## What is walked, and what is taken whole
 
 As for [selecting fields](object.md): plain objects (and objects from `Object.create(null)`) are walked by their own enumerable string keys, symbol keys only with `{ symbols: true }`; arrays are joined or replaced, never walked; anything else (`Map`, `Set`, dates, class instances) is a value taken whole. A copy keeps the prototype of its object, a `"__proto__"` key stays a key, and each getter is read once. `mapValues` and `mapKeys` take a plain object only, and throw a `TypeError` for anything else.
+
+In the result types, copied symbols are optional even with `symbols: true`. When `merge` or `defaults` combines two records, a required string field on either side stays required. A dictionary may lack that field, so the result also allows the other side's value alone. The result of `mapKeys` makes every key optional.
 
 ## What it costs
 
