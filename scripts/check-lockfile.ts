@@ -1,9 +1,14 @@
 // Checks package-lock.json, the exact list of code that `npm ci` installs: every locked package comes from the public
 // npm registry with a SHA-512 checksum, under an allowed licence, and runs no install script unless allowed by name;
 // no two packages at the top of node_modules ship a command of the same name; the lockfile also records the same
-// development tools as package.json.
+// development tools as package.json. What a script installs outside the lockfile, in a folder of its own, is installed
+// under the .npmrc of the repository: npm reads that file in the folder where it runs, and in no folder above it.
 //
 // Usage: node scripts/check-lockfile.ts
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+
 import {
   isJsonObject,
   listWorkspacePackages,
@@ -237,6 +242,44 @@ export function checkRepositoryLockfile(root: string): LockfileVerdict {
   };
 }
 
+/**
+ * A command that takes from npm what no lockfile names, where a command can begin; `npm ci` and `npx --no-install` do
+ * not. Not seen: one that is given as a text to another program.
+ */
+const FREE_INSTALL = new RegExp(
+  '^[^#]*?(?:^|[;&|({!]|\\b(?:then|do|else|run:))\\s*(?:\\w+=\\S*\\s+)*' +
+    '(?:npm\\s+(?:install|i|add|exec|x)|npx(?!\\s+--no-install))\\b',
+);
+const TAKES_NPMRC = /^\s*cp "\$root\/\.npmrc" /;
+
+/** The scripts and workflows (name -> text) that install a package without the .npmrc of the repository. */
+export function checkFreeInstalls(scripts: ReadonlyMap<string, string>): string[] {
+  const problems: string[] = [];
+  for (const [file, text] of scripts) {
+    let protectedHere = false;
+    for (const [index, line] of text.split('\n').entries()) {
+      protectedHere ||= TAKES_NPMRC.test(line);
+      if (!protectedHere && FREE_INSTALL.test(line)) {
+        problems.push(
+          `${file}: line ${index + 1}: installs from npm without the .npmrc of the repository, so without its seven ` +
+            'days and with the scripts of the packages: cp "$root/.npmrc" first',
+        );
+      }
+    }
+  }
+  return problems;
+}
+
+/** The tracked shell scripts and workflows of a repository, by name. */
+function readScripts(root: string): Map<string, string> {
+  const listed = execFileSync('git', ['ls-files', '-z', '--', '*.sh', '*.yml', '*.yaml'], {
+    cwd: root,
+    encoding: 'utf8',
+  });
+  const files = listed.split('\0').filter((file) => file !== '' && fs.existsSync(path.join(root, file)));
+  return new Map(files.map((file) => [file, fs.readFileSync(path.join(root, file), 'utf8')]));
+}
+
 // `node_modules/a/node_modules/@scope/b` installs `@scope/b`; an entry without "node_modules/" in its location is not
 // an installed package, and its location is the best name it has.
 function nameFromLocation(location: string): string {
@@ -287,9 +330,10 @@ function compareRootDevDependencies(rootEntry: unknown, rootManifest: unknown): 
 
 if (import.meta.main) {
   const verdict = checkRepositoryLockfile(repositoryRoot);
+  const scripts = readScripts(repositoryRoot);
   report(
-    verdict.problems,
+    [...verdict.problems, ...checkFreeInstalls(scripts)],
     `${verdict.entries} lockfile entries: registry sources, sha512 checksums, allowed licences, install scripts, ` +
-      'one package per command.',
+      `one package per command; ${scripts.size} scripts and workflows install nothing without the .npmrc.`,
   );
 }

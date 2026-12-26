@@ -47,6 +47,7 @@ judge() {
   (
     cd "$project"
     npm init -y > /dev/null
+    cp "$root/.npmrc" .
     npm pkg set type=module > /dev/null
     npm install --no-audit --no-fund --silent "$out"/yaltaan-core-*.tgz "$out"/yaltaan-temporal-*.tgz
     npm install --no-audit --no-fund --silent --save-exact temporal-polyfill@1.0.8

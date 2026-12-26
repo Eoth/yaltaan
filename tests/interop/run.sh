@@ -23,6 +23,7 @@ npm pack --workspace packages/core --workspace packages/schema --workspace packa
 
 cd "$work"
 printf '{ "name": "yaltaan-interop", "version": "0.0.0", "private": true, "type": "module" }\n' >package.json
+cp "$root/.npmrc" .
 # shellcheck disable=SC2046 # one word per package, by construction
 npm install --no-audit --no-fund --ignore-scripts --save-exact --silent \
   $(node -e '

@@ -9,6 +9,7 @@ import {
   ALLOWED_LICENSES,
   INSTALL_SCRIPT_ALLOWLIST,
   REGISTRY,
+  checkFreeInstalls,
   checkLockfile,
   checkRepositoryLockfile,
   checkWorkspaceEntries,
@@ -293,4 +294,35 @@ test('the lockfile entry of a workspace package matches its package.json', () =>
   assert.match(stale[0] ?? '', /engines/);
   const missing = checkWorkspaceEntries(lock, new Map([['packages/schema', entry]]));
   assert.match(missing[0] ?? '', /packages\["packages\/schema"\] is missing/);
+});
+
+test('a script that installs outside the lockfile takes the .npmrc of the repository first', () => {
+  const check = (text: string) => checkFreeInstalls(new Map([['run.sh', text]]));
+  const free = [
+    'npm install left-pad',
+    'cd "$work" && npm i left-pad',
+    '  npm  add left-pad',
+    'npm exec left-pad',
+    'npm x left-pad',
+    'npx left-pad',
+    'npx -y left-pad',
+    '      - run: npm install left-pad',
+    'if ! CI=1 npm install left-pad; then',
+    'found=$(npx left-pad)',
+  ];
+  for (const line of free) {
+    assertOneProblem(check(line), 'run.sh: line 1: installs from npm without the .npmrc');
+    assert.deepEqual(check(`cp "$root/.npmrc" .\n${line}`), [], line);
+    // Taken after, it protects nothing.
+    assertOneProblem(check(`${line}\ncp "$root/.npmrc" .`), 'run.sh: line 1');
+  }
+  for (const line of [
+    'npm ci --ignore-scripts',
+    'npx --no-install tsc -b',
+    '# npm install',
+    'echo ok; # npx tsc',
+    'echo "npx tsc"',
+  ]) {
+    assert.deepEqual(check(line), [], line);
+  }
 });
