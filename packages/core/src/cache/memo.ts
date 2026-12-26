@@ -33,15 +33,14 @@ export interface Keyed<I, K> {
  */
 export interface MemoOptions<K, V> {
   /** An `Lru` for this function alone, which its owner reads and invalidates. */
-  readonly cache: Pick<Lru<K, V>, 'get' | 'has' | 'set'>;
+  readonly cache: Pick<Lru<K, V>, 'get' | 'has'> & Taking<K, V, boolean>;
 }
 
-/** What a function remembers its answers in. */
-interface Kept<K, V> {
-  get(key: K): V | undefined;
-  has(key: K): boolean;
-  set(key: K, value: V): unknown;
+/** Not a method, whose parameters a compiler compares both ways: a cache that does not take all of `V` is refused. */
+interface Taking<K, V, R> {
+  readonly set: (key: K, value: V) => R;
 }
+type Kept<K, V> = Pick<Lru<K, V>, 'get' | 'has'> & Taking<K, V, unknown>;
 
 export const itself = <T>(input: T): T => input;
 
@@ -52,9 +51,13 @@ function remembered<I, K, V>(fn: (input: I) => V, cache: Kept<K, V>, key: (input
   return (input) => {
     const name = key(input);
     const kept = cache.get(name);
-    // In this order: asked before `get`, `has` could tell of an entry that expires meanwhile.
-    if (kept !== undefined || cache.has(name)) {
-      return kept as V;
+    if (kept !== undefined) {
+      return kept;
+    }
+    // In this order: asked before `get`, `has` could tell of an entry that expires meanwhile. Read again: its clock,
+    // code of the caller, may have called this function for the same key.
+    if (cache.has(name)) {
+      return cache.get(name) as V;
     }
     const value = fn(input);
     cache.set(name, value);
@@ -74,11 +77,11 @@ function remembered<I, K, V>(fn: (input: I) => V, cache: Kept<K, V>, key: (input
  * @experimental
  * @example const slug = memo(slugify, { cache: createLru({ max: 1000 }) });
  */
+export function memo<I, K, V>(fn: (input: I) => V, options: MemoOptions<NoInfer<K>, V> & Keyed<I, K>): (input: I) => V;
 export function memo<V, I extends Primitive | void = void>(
   fn: (input: I) => V,
   options: MemoOptions<NoInfer<I>, V> & { readonly key?: undefined },
 ): (input: I) => V;
-export function memo<I, K, V>(fn: (input: I) => V, options: MemoOptions<K, V> & Keyed<I, K>): (input: I) => V;
 export function memo<I, V>(
   fn: (input: I) => V,
   options: MemoOptions<unknown, V> & { readonly key?: Keyed<I, unknown>['key'] | undefined },
@@ -101,7 +104,7 @@ export function memo<I, V>(
  */
 export function memoWeak<I extends object, V>(
   fn: (input: I) => V,
-  options: { readonly cache?: WeakMap<I, V> | undefined } = {},
+  options: { readonly cache?: (WeakMap<NoInfer<I>, V> & Taking<NoInfer<I>, V, unknown>) | undefined } = {},
 ): (input: I) => V {
   const { cache = new WeakMap<I, V>() } = options;
   return remembered(fn, cache, itself);

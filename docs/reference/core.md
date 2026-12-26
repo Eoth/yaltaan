@@ -888,7 +888,7 @@ Where a function keeps its answers.
 ```ts
 export interface MemoOptions<K, V> {
     /** An `Lru` for this function alone, which its owner reads and invalidates. */
-    readonly cache: Pick<Lru<K, V>, 'get' | 'has' | 'set'>;
+    readonly cache: Pick<Lru<K, V>, 'get' | 'has'> & Taking<K, V, boolean>;
 }
 ```
 
@@ -1056,10 +1056,10 @@ A function.
 `fn`, whose answers are kept in `cache` under the key of its input, and given again without calling it while they are there. What it throws is not kept. An input that is not a primitive value asks for a `key`: an object built for a call is never found again. A promise is kept as any value is, and its failure too: `memoAsync` is for those.
 
 ```ts
+export declare function memo<I, K, V>(fn: (input: I) => V, options: MemoOptions<NoInfer<K>, V> & Keyed<I, K>): (input: I) => V;
 export declare function memo<V, I extends Primitive | void = void>(fn: (input: I) => V, options: MemoOptions<NoInfer<I>, V> & {
     readonly key?: undefined;
 }): (input: I) => V;
-export declare function memo<I, K, V>(fn: (input: I) => V, options: MemoOptions<K, V> & Keyed<I, K>): (input: I) => V;
 ```
 
 | Contract | Value |
@@ -1114,7 +1114,7 @@ A function.
 
 ```ts
 export declare function memoWeak<I extends object, V>(fn: (input: I) => V, options?: {
-    readonly cache?: WeakMap<I, V> | undefined;
+    readonly cache?: (WeakMap<NoInfer<I>, V> & Taking<NoInfer<I>, V, unknown>) | undefined;
 }): (input: I) => V;
 ```
 

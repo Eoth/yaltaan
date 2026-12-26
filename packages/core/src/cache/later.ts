@@ -130,7 +130,11 @@ export function memoAsync<I, V>(
 
   /** What `task` says, kept on its way to those who wait, unless its key was invalidated or left by all before. */
   const kept = async (input: I, name: unknown, context: TaskContext): Promise<unknown> => {
-    const isCurrent = (): boolean => running.get(name)?.controller.signal === context.signal;
+    const isCurrent = (): boolean => {
+      // Asked now: a caller whose signal is aborted may not have heard it, when another listener keeps the event.
+      running.get(name)?.callers.forEach((each) => each.goesOn());
+      return running.get(name)?.controller.signal === context.signal;
+    };
     let value: V;
     try {
       value = (await start(() => task(input, context))) as V;

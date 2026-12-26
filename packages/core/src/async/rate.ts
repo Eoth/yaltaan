@@ -73,27 +73,30 @@ function rated<A extends readonly unknown[]>(
   if (!leading && !trailing) {
     throw new TypeError('leading, trailing: one of the two is true');
   }
-  /** Whether a window is open, which is whether `timer` is set: one that has run, or is cleared, may be another's. */
-  let open = false;
-  let timer: unknown;
+  /** The timer of the window that is open: once it has run, or is cleared, its number may be another's. */
+  let timer: readonly [unknown] | undefined;
   let waiting: A | undefined;
-  const stop = (): void => {
-    if (open) {
-      open = false;
-      clock.clearTimeout(timer);
+  // What is called here, the clock included, may call us back: all is as it is to be before it is.
+  const replace = (next?: readonly [unknown]): void => {
+    const over = timer;
+    timer = next;
+    signal?.[next ? 'addEventListener' : 'removeEventListener']('abort', cancel);
+    if (over) {
+      clock.clearTimeout(over[0]);
     }
   };
   const cancel = (): void => {
     waiting = undefined;
-    signal?.removeEventListener('abort', cancel);
-    stop();
+    replace();
   };
   const start = (): void => {
     const next = clock.setTimeout(end, ms);
-    stop();
-    timer = next;
-    open = true;
-    signal?.addEventListener('abort', cancel);
+    if (waiting) {
+      replace([next]);
+    } else {
+      // Let go of, or run, while the timer was set.
+      clock.clearTimeout(next);
+    }
     check();
   };
   const check = (): void => {
@@ -101,36 +104,36 @@ function rated<A extends readonly unknown[]>(
       cancel();
     }
   };
-  const run = (): void => {
-    const args = waiting;
-    waiting = undefined;
-    if (args) {
+  const run = (args: A): void => {
+    if (waiting === args) {
+      waiting = undefined;
       fn(...args);
     }
   };
   const flush = (): void => {
     check();
-    if (waiting) {
+    const args = waiting;
+    if (args) {
       if (!restarts) {
         start();
       }
-      run();
+      run(args);
     }
   };
   const end = (): void => {
-    open = false;
-    signal?.removeEventListener('abort', cancel);
+    timer = undefined;
+    replace();
     flush();
   };
   const call = (...args: A): void => {
-    const opens = !open;
+    const opens = !timer;
     waiting = args;
     check();
     if (waiting && (opens || restarts)) {
       start();
     }
     if (opens && leading) {
-      run();
+      run(args);
     } else if (!trailing) {
       waiting = undefined;
     }

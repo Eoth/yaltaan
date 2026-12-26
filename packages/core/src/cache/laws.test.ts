@@ -702,6 +702,59 @@ test('an invalidation or an abort made by any code that is called counts from th
   }
 });
 
+test('an answer is kept if somebody still waits for it, whoever has heard the abort of the others', async () => {
+  const drawn = fc.record({
+    calls: fc.array(fc.record({ signalled: fc.constantFrom(true, true, true, false), after: fc.nat(2) }), {
+      minLength: 1,
+      maxLength: 4,
+    }),
+    abortsAt: fc.nat(9),
+    fails: fc.boolean(),
+    keepsTheEvent: fc.boolean(),
+  });
+  const runs = 2000;
+  const met = new Map<string, number>();
+  await fc.assert(
+    fc.asyncProperty(fc.noBias(drawn), async ({ calls, abortsAt, fails, keepsTheEvent }) => {
+      const clock = new TestClock();
+      const controller = new AbortController();
+      const { signal } = controller;
+      signal.addEventListener('abort', (event) => keepsTheEvent && event.stopImmediatePropagation());
+      clock.setTimeout(() => controller.abort('why'), abortsAt);
+      /** For each time the task has run, when it answers. */
+      const answersAt: number[] = [];
+      const load = memoAsync(
+        () => {
+          answersAt.push(clock.now() + 4);
+          return new Promise((resolve, reject) => clock.setTimeout(() => (fails ? reject : resolve)('said'), 4));
+        },
+        { max: 1, failureTtl: 1000, clock },
+      );
+      const waited: { readonly signalled: boolean; readonly run: number }[] = [];
+      for (const { signalled, after } of calls) {
+        load(undefined, signalled ? { signal } : {}).catch(() => undefined);
+        waited.push({ signalled, run: answersAt.length - 1 });
+        await clock.advance(after);
+      }
+      await clock.advance(20);
+      // The runs whose answer is kept: one that answers before the abort, or that a call without the signal waits for.
+      const isKept = (run: number): boolean =>
+        answersAt[run]! < abortsAt || waited.some((each) => each.run === run && !each.signalled);
+      const last = answersAt.length - 1;
+      const before = answersAt.length;
+      load().catch(() => undefined);
+      await clock.advance(20);
+      if (before > 0 && answersAt[last] !== abortsAt) {
+        assert.equal(answersAt.length, before + (isKept(last) ? 0 : 1));
+        const shown = `${isKept(last) ? 'kept' : 'not kept'}, ${keepsTheEvent ? 'unheard' : 'heard'}`;
+        met.set(shown, (met.get(shown) ?? 0) + 1);
+      }
+    }),
+    { numRuns: runs },
+  );
+  judge(met, runs, { 'kept, unheard': 0.1, 'kept, heard': 0.1, 'not kept, unheard': 0.1, 'not kept, heard': 0.1 });
+});
+
 test('in any order of the calls, the answers and the invalidations, no call gets what was read before', async () => {
   const drawn = fc.record({
     steps: fc.array(

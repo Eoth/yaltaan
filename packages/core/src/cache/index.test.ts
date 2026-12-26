@@ -217,6 +217,23 @@ test('memo gives what it has found, whose time may pass while it is given', () =
   assert.equal(cache.has('ab'), false);
 });
 
+test('memo gives what its function gave, when the clock of the cache calls it for the same key meanwhile', () => {
+  for (let nth = 1; nth < 8; nth += 1) {
+    let [looks, runs] = [0, 0];
+    const now = (): number => {
+      looks += 1;
+      if (looks === nth) {
+        assert.equal(seven('key'), 7);
+      }
+      return 0;
+    };
+    const cache = createLru<string, number>({ max: 1, ttl: 1, clock: { performance: { now } } });
+    const seven = memo((_: string): number => ((runs += 1), 7), { cache });
+    assert.equal(seven('key'), 7, `the look ${nth} at the clock`);
+    assert.ok(runs <= 2);
+  }
+});
+
 test('memo gives an answer that is too heavy to be kept', () => {
   const cache = createLru({ max: 10, maxWeight: 3, weigh: (text: string) => text.length });
   let runs = 0;
@@ -566,6 +583,17 @@ test('the types: a key is asked for when the input is none, a limit on the weigh
     memo((id: string) => id, { cache: new Map<string, string>() });
     // @ts-expect-error -- the keys of the cache are not those of the function
     memo((id: string) => id, { cache: createLru<number, string>({ max: 9 }) });
+    // @ts-expect-error -- nor all of them
+    memo((id: string) => id, { cache: createLru<'a', string>({ max: 9 }) });
+    // @ts-expect-error -- the function gives values that the cache does not hold
+    memo((id: string) => id, { cache: createLru<string, 'a'>({ max: 9 }) });
+    // @ts-expect-error -- the same, with a key
+    memo((id: string) => id, { cache: createLru<number, 'a'>({ max: 9 }), key: Number });
+    // @ts-expect-error -- the same, for a `WeakMap`
+    memoWeak((user: { id: string }) => user.id, { cache: new WeakMap<{ id: string }, 'a'>() });
+    // Those that hold more.
+    memo((id: string) => id, { cache: createLru<string | number, string | null>({ max: 9 }) });
+    memoWeak((user: { id: string }) => user.id, { cache: new WeakMap<object, string | null>() });
     // @ts-expect-error -- the maximum is asked for
     createLru({});
     // @ts-expect-error -- a limit without what weighs
