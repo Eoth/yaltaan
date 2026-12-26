@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { getEventListeners } from 'node:events';
 import { test } from 'node:test';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 
 import { debounce as theirDebounce, throttle as theirThrottle } from 'es-toolkit';
 
@@ -373,6 +375,30 @@ test('an abort event that comes from no abort lets go of no call, and the abort 
     clock.tick(10);
     assert.deepEqual(ran, ['kept']);
     assert.equal(clock.waiting, 0);
+  }
+});
+
+test('without trailing, a call in a window is held neither to run nor in memory', async () => {
+  setFlagsFromString('--expose-gc');
+  const collect = runInNewContext('gc') as () => void;
+  const clock = new TestClock();
+  for (const functionOf of [debounce, throttle]) {
+    let ran = 0;
+    const fn = functionOf((_given: object) => (ran += 1), 5, { clock, leading: true, trailing: false });
+    const refs = Array.from({ length: 3 }, () => {
+      const given = {};
+      fn(given);
+      return new WeakRef(given);
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    collect();
+    assert.deepEqual(
+      refs.map((ref) => ref.deref()),
+      [undefined, undefined, undefined],
+    );
+    fn.flush();
+    clock.tick(5);
+    assert.equal(ran, 1);
   }
 });
 

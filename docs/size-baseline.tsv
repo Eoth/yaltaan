@@ -48,8 +48,8 @@ yaltaan/core-omit	esbuild	1285	627	562	8391f5e298305129
 yaltaan/core-omit	rollup	1272	618	553	751ed319267ac548
 yaltaan/core-parse-path	esbuild	1260	718	639	b908885c6f439a46
 yaltaan/core-parse-path	rollup	1272	720	637	32a8c9059a48d577
-yaltaan/core-rate	esbuild	1042	581	517	c3f8caa5957fb95d
-yaltaan/core-rate	rollup	1066	593	525	0467f5503bea304a
+yaltaan/core-rate	esbuild	1033	575	510	eac75b5bf7f9b32f
+yaltaan/core-rate	rollup	1057	584	522	60f4d1077b0cc3a7
 yaltaan/core-reactive	esbuild	2362	1088	997	7de0feccaf1c6c32
 yaltaan/core-reactive	rollup	2399	1094	998	2d88ad5dd7711eaf
 yaltaan/core-result	esbuild	209	144	122	bc01613afe908f27

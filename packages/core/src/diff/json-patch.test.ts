@@ -494,6 +494,24 @@ test('law: a value is written if, and only if, JSON gives back its equal', () =>
   });
 });
 
+test('a path that stops at what holds nothing says so, and one that enters what JSON replaces says that', () => {
+  for (const op of ['add', 'replace', 'remove'] as const) {
+    const patch = [{ op, path: ['at', 'in'], value: 1 }] as readonly Operation[];
+    for (const held of [null, undefined, 'text', 3, true]) {
+      assert.deepEqual(toJsonPatch(patch, { at: held }), {
+        ok: false,
+        error: { code: 'path.not_traversable', path: ['at', 'in'], params: { index: 1, operation: 0 } },
+      });
+    }
+    for (const held of [new Date(0), Object.assign(() => 0, { toJSON: () => 1 })]) {
+      assert.deepEqual(toJsonPatch(patch, { at: held }), {
+        ok: false,
+        error: { code: 'diff.not_json', path: [0, 'path'] },
+      });
+    }
+  }
+});
+
 test('what ours says otherwise: keys, places held, and operations that JSON Patch has not', () => {
   const [one, two, three] = [{ id: 1 }, { id: 2 }, { id: 3 }];
   const patch: readonly Operation[] = [
