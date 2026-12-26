@@ -19,15 +19,11 @@
 // those parts already pays less. Neither figure is a bound: a page added to an application is compressed with the rest
 // of it, and shares its words. They tell the pages apart, in the two applications that differ most.
 //
-// Last, Signal Forms as ADR 0051 took it for the basis of the
-// budgets, a bound from below without Angular's linker: the directives of the classic forms and of Signal Forms kept,
-// used or not, the classic module (FormGroup, Validators, the value accessors) left out.
-//
 // Usage: node bench/pilot/report.ts
 import { stop } from 'esbuild-wasm';
 import path from 'node:path';
 
-import { BUNDLERS, bundleScenario, type Bundle, type BundleRequest } from '../../scripts/lib/bundle.ts';
+import { BUNDLERS, bundleScenario, type Bundle } from '../../scripts/lib/bundle.ts';
 import { PackageIndex } from '../../scripts/lib/packages.ts';
 import { measure } from '../../scripts/size-report.ts';
 import { angularBuild } from './angular-build.ts';
@@ -36,11 +32,14 @@ import { countLines, countPageLines } from './lines.ts';
 import { countRenders } from './renders.ts';
 import { measureTypes } from './types.ts';
 
+// Like the library, the reference leaves input bindings to the page (ADR 0109).
+export const PILOT_REFERENCE = 'signal-forms';
+
 /** The forms of entries/, as the tables name them. */
 export const ENTRIES = [
   'library',
   'schema-rules',
-  'signal-forms',
+  PILOT_REFERENCE,
   'signal-forms-directive',
   'signal-forms-schema-rules',
 ] as const;
@@ -71,8 +70,9 @@ const ANGULAR_PRODUCTION = {
   ngServerMode: 'false',
 };
 
-/** The classic module of `@angular/forms`, which Signal Forms imports from: left out, Signal Forms' least. */
-const CLASSIC_FORMS = '@angular/forms';
+export function pilotLimit(reference: number): number {
+  return Math.floor(1.5 * reference);
+}
 
 /** What a form ships, in bytes minified and brotli-compressed, under each bundler of `BUNDLERS`, in that order. */
 export interface Bytes {
@@ -81,22 +81,8 @@ export interface Bytes {
   readonly whole: readonly number[];
   /** Of a page, its application whole, Angular included, over the one whose page shows nothing. */
   readonly overEmpty?: readonly number[];
-  /** The files of the repository alone, every package left out; not measured again for the basis of the budgets. */
-  readonly own?: readonly number[];
-}
-
-/** What a bundle leaves out, Angular's core when not said, and what is made of a module before it is bundled. */
-type Bundling = Partial<Pick<BundleRequest, 'external' | 'externalExact' | 'source'>>;
-
-/** One entry of entries/ bundled for production, under each bundler of `BUNDLERS`; one call at a time. */
-export function bundleEntry(
-  root: string,
-  entry: Entry,
-  packages: PackageIndex,
-  bundling: Bundling = {},
-): Promise<Bundle[]> {
-  const file = path.join(root, 'bench/pilot/entries', `${entry}.ts`);
-  return bundleScenario({ root, entry: file, external: FRAMEWORK, packages, define: ANGULAR_PRODUCTION, ...bundling });
+  /** The files of the repository alone, every package left out. */
+  readonly own: readonly number[];
 }
 
 /** An entry as Angular's build ships it; with `byHand`, a page of Signal Forms without its `[formField]`. */
@@ -106,21 +92,19 @@ export function bundleBuilt(
   packages: PackageIndex,
   { byHand = false, external = FRAMEWORK }: { readonly byHand?: boolean; readonly external?: readonly string[] } = {},
 ): Promise<Bundle[]> {
-  return bundleEntry(root, entry, packages, { external, source: angularBuild(root, byHand ? wiredByHand : undefined) });
-}
-
-/** Signal Forms at its least: an entry of Signal Forms with the classic module of `@angular/forms` left out. */
-export function bundleSignalFormsLeast(
-  root: string,
-  packages: PackageIndex,
-  form: (typeof ENTRIES)[number] = 'signal-forms',
-): Promise<Bundle[]> {
-  return bundleEntry(root, form, packages, { externalExact: [CLASSIC_FORMS] });
+  return bundleScenario({
+    root,
+    entry: path.join(root, 'bench/pilot/entries', `${entry}.ts`),
+    external,
+    packages,
+    define: ANGULAR_PRODUCTION,
+    source: angularBuild(root, byHand ? wiredByHand : undefined),
+  });
 }
 
 const brotli = (bundles: readonly Bundle[]): number[] => bundles.map((bundle) => measure(bundle.code).brotli);
 
-/** The bytes of each form and of each page, then of Signal Forms as the basis of the budgets takes it. */
+/** The bytes of each form and of each page after linking. */
 export async function measureBytes(root: string): Promise<Bytes[]> {
   const packages = new PackageIndex();
   const rows: Bytes[] = [];
@@ -150,14 +134,6 @@ export async function measureBytes(root: string): Promise<Bytes[]> {
       await weigh(entry, true);
     }
   }
-  for (const form of ['signal-forms', 'signal-forms-schema-rules'] as const) {
-    const least = await bundleSignalFormsLeast(root, packages, form);
-    const classic = least.flatMap((bundle) => bundle.modules).filter((module) => module.endsWith('/forms.mjs'));
-    if (classic.length > 0) {
-      throw new Error(`${form} at its least still holds ${classic.join(', ')}`);
-    }
-    rows.push({ form: `${form}, basis of the budgets: not linked, ${CLASSIC_FORMS} left out`, whole: brotli(least) });
-  }
   return rows;
 }
 
@@ -177,13 +153,17 @@ if (import.meta.main) {
   try {
     const cells = (bytes: readonly number[]): string =>
       bytes.map((each, at) => `${each} (${BUNDLERS[at]})`).join(' / ');
-    const rows = (await measureBytes(root)).map(({ form, whole, overEmpty, own }) => ({
+    const bytes = await measureBytes(root);
+    const rows = bytes.map(({ form, whole, overEmpty, own }) => ({
       form,
       "Angular's core left out": cells(whole),
       'its application over an empty one': overEmpty === undefined ? '' : cells(overEmpty),
-      own: own === undefined ? '' : cells(own),
+      own: cells(own),
     }));
     console.log(`## Bytes (minified, brotli)\n\n${table(rows)}\n`);
+    const reference = bytes.find(({ form }) => form === PILOT_REFERENCE)!;
+    const limits = cells(reference.whole.map(pilotLimit));
+    console.log(`Pilot limit (1.5 × ${PILOT_REFERENCE} without [formField]) = ${limits} bytes\n`);
   } finally {
     await stop();
   }

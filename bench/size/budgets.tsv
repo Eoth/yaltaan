@@ -1,8 +1,7 @@
 # Import budgets: the most bytes a scenario of bench/size/yaltaan/ may weigh, minified and brotli-compressed, under
 # every bundler of scripts/size-report.ts. A decision record sets each budget, and only a new one changes it. The
-# basis is the reference scenario a budget was calibrated against; "pilot" when the pilot form calibrated it, the
-# form of the library against the same form written with Angular Signal Forms alone (bench/pilot/report.ts, ADR
-# 0051); or "hypothesis" until one is measured.
+# basis names a reference scenario, or "hypothesis" until one is measured. For "pilot", compare the linked forms
+# without input directives and check each import separately (bench/pilot/report.ts, ADR 0109).
 scenario	brotli	basis
 yaltaan/core-async	1250	references/es-toolkit-async
 yaltaan/core-cache	1815	references/es-toolkit-memoize
