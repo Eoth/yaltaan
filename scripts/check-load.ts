@@ -13,7 +13,8 @@
 //
 // Counted once for the same bundles, versions and records: a green count is remembered. Runs after the build. Exit
 // status 0, 1 when a count is not the recorded one, 3 when valgrind is not installed. Usage:
-// node scripts/check-load.ts [--update]
+// node scripts/check-load.ts [--update [scenario...]]; a scenario named is recorded however little it moved, when the
+// change that moved it is known: it would be refused on another machine, or for the next change
 import { stop } from 'esbuild-wasm';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -88,11 +89,18 @@ export function nearestLoad(recorded: ReadonlyMap<string, Load>, counted: Readon
   return `${name}, ${part}, at ${(100 * taken).toFixed(0)} % of what is allowed`;
 }
 
-/** What to record: each count that moved, and for any other the one recorded, so that no rise is taken in by steps. */
-export function recordOf(before: ReadonlyMap<string, Load>, loads: ReadonlyMap<string, Load>): Map<string, Load> {
+/**
+ * What to record: each count that moved, those of the scenarios `named`, and for any other the one recorded, so that no
+ * rise is taken in by steps.
+ */
+export function recordOf(
+  before: ReadonlyMap<string, Load>,
+  loads: ReadonlyMap<string, Load>,
+  named: readonly string[] = [],
+): Map<string, Load> {
   return new Map(
     [...loads].map(([name, load]) => {
-      const old = before.get(name) ?? load;
+      const old = (named.includes(name) ? undefined : before.get(name)) ?? load;
       const part = (one: (typeof PARTS)[number]): number => (isMoved(load[one], old[one]) ? load[one] : old[one]);
       return [name, { compile: part('compile'), run: part('run') }];
     }),
@@ -197,7 +205,7 @@ function contentOf(bundles: ReadonlyMap<string, string>, recorded: string, valgr
   return hash.digest('hex');
 }
 
-async function main(update: boolean): Promise<void> {
+async function main(update: boolean, named: readonly string[]): Promise<void> {
   const valgrind = valgrindVersion();
   if (valgrind === undefined) {
     process.stdout.write('valgrind is not installed: the load of the import scenarios is not counted\n');
@@ -217,8 +225,15 @@ async function main(update: boolean): Promise<void> {
   const loads = await countLoads(repositoryRoot, bundles);
   const moved = movedLoads(parseBaseline(recorded), loads);
   if (update) {
-    fs.writeFileSync(baseline, formatBaseline(recordOf(parseBaseline(recorded), loads)));
-    report([], [`${moved.length} recorded in ${BASELINE_FILE}`, ...moved].join('\n  '));
+    const unknown = named.filter((name) => !loads.has(name));
+    if (unknown.length > 0) {
+      report([`no scenario is named ${unknown.join(', ')}`], '');
+      return;
+    }
+    const record = recordOf(parseBaseline(recorded), loads, named);
+    fs.writeFileSync(baseline, formatBaseline(record));
+    const again = named.map((name) => `${name}: compile ${record.get(name)!.compile.toFixed(1)}`);
+    report([], [`${moved.length + named.length} recorded in ${BASELINE_FILE}`, ...moved, ...again].join('\n  '));
     return;
   }
   const nearest = `the farthest: ${nearestLoad(parseBaseline(recorded), loads)}`;
@@ -235,7 +250,8 @@ async function main(update: boolean): Promise<void> {
 
 if (import.meta.main) {
   try {
-    await main(process.argv.includes('--update'));
+    const [flag, ...named] = process.argv.slice(2);
+    await main(flag === '--update', named);
   } catch (error) {
     report([describeError(error)], '');
   } finally {

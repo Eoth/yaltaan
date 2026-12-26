@@ -81,6 +81,8 @@ test('a count recorded again leaves the other as it was, so that no rise is take
   assert.deepEqual(record, at(30, 0.5));
   assert.deepEqual(recordOf(record, at(30, 4.4)), at(30, 4.4));
   assert.deepEqual(recordOf(new Map(), at(1, 2)), at(1, 2));
+  // Named, it is recorded however little it moved.
+  assert.deepEqual(recordOf(record, at(31, 0.6), ['yaltaan/a']), at(31, 0.6));
 });
 
 const skip = valgrindVersion() === undefined ? 'valgrind is not installed' : false;
