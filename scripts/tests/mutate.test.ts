@@ -16,6 +16,8 @@ import {
   parseEquivalents,
   type Equivalents,
   type Fault,
+  type Judged,
+  type Judging,
 } from '../mutate.ts';
 
 const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'yaltaan-mutate-'));
@@ -35,6 +37,13 @@ function write(name: string, files: Record<string, string>): string {
 }
 
 const none: Equivalents = { reasons: new Map(), problems: [] };
+
+/** What is judged, and the modules told green meanwhile. */
+async function judgeWithGreens(judging: Omit<Judging, 'green'>): Promise<Judged & { greens: readonly string[] }> {
+  const greens: string[] = [];
+  const judged = await judgeAll(root, { ...judging, green: (dir) => void greens.push(dir) });
+  return { ...judged, greens };
+}
 const INDEX = `import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { isIndex } from './index.ts';
@@ -79,9 +88,9 @@ test('an equivalent fault is written with its reason; one caught, or gone from t
       `${key('value >= «0»', '1')}\tno reason, for the test`,
     ].join('\n'),
   ]);
-  assert.deepEqual(await judgeAll(root, { packages, equivalents }), {
+  assert.deepEqual(await judgeWithGreens({ packages, equivalents }), {
     modules: ['equivalent/src/module: 4 faults, 1 caught by a test, 0 by their cost, 3 equivalent, 0 missed'],
-    green: ['equivalent/src/module'],
+    greens: ['equivalent/src/module'],
     faults: 4,
     problems: [],
   });
@@ -90,8 +99,13 @@ test('an equivalent fault is written with its reason; one caught, or gone from t
     [key('«value >= 0»', 'false'), 'a'],
     [key('«value > 0»', 'true'), 'b'],
   ]);
-  const refused = await judgeAll(root, { packages, equivalents: { reasons: wrong, problems: [] } });
-  assert.deepEqual(refused.green, []);
+  const refused = await judgeWithGreens({ packages, equivalents: { reasons: wrong, problems: [] } });
+  assert.deepEqual(refused.greens, []);
+  // A line too many is enough, though each fault is caught or excused.
+  const more = new Map([...equivalents.reasons, [key('«value > 0»', 'true'), 'b']]);
+  assert.deepEqual((await judgeWithGreens({ packages, equivalents: { reasons: more, problems: [] } })).greens, []);
+  // A part of the faults says nothing of the module.
+  assert.deepEqual((await judgeWithGreens({ packages, equivalents, wanted: /:1:/ })).greens, []);
   assert.deepEqual(refused.problems, [
     `${EQUIVALENTS} says that no test can catch it, and a law does: equivalent/${at} condition: value >= 0 → false`,
     `${EQUIVALENTS}: no longer in the code: ${key('«value > 0»', 'true').replaceAll('\t', ' | ')}`,
@@ -197,8 +211,8 @@ test('a test file that fails without a fault is refused, and only what changed i
     { changed: ['red/src/other/index.ts', 'red/package.json', 'tests/mutation/red-other.tsv'] },
     { known: (dir: string) => dir === 'red/src/module' },
   ]) {
-    const { faults, green } = await judgeAll(root, { packages: red, equivalents: none, ...over });
-    assert.deepEqual([faults, green], [0, []]);
+    const { faults, greens } = await judgeWithGreens({ packages: red, equivalents: none, ...over });
+    assert.deepEqual([faults, greens], [0, []]);
   }
   for (const file of ['red/src/module/index.test.ts', 'tests/mutation/red-module.tsv']) {
     await assert.rejects(
@@ -219,8 +233,8 @@ test('a file in a folder of the module is judged, one without a test refused, a 
   assert.match(problems[0]!, /^no test catches inner\/src\/module\/deep\/is-index\.ts:1:52 /);
 
   const alone = write('alone', { 'index.ts': isIndex });
-  const untested = await judgeAll(root, { packages: [alone], equivalents: none });
-  assert.deepEqual([untested.problems[0], untested.green], ['alone/src/module: no test beside it', []]);
+  const untested = await judgeWithGreens({ packages: [alone], equivalents: none });
+  assert.deepEqual([untested.problems[0], untested.greens], ['alone/src/module: no test beside it', []]);
 
   const reasons = new Map([['inner/src/gone/index.ts\tf\t«a»;\t', 'why']]);
   const gone = await judgeAll(root, { packages: [inner], equivalents: { reasons, problems: [] }, changed: [] });
@@ -252,11 +266,36 @@ test('a fault in a file that no test loads is refused, whatever its reason', asy
   });
   const keys: string[] = [];
   const tell = (_fault: string, _verdict: unknown, key: string): void => void keys.push(key);
-  const { problems, green } = await judgeAll(root, { packages: [unread], equivalents: none, tell });
+  const { problems, greens } = await judgeWithGreens({ packages: [unread], equivalents: none, tell });
   assert.match(problems[0]!, /^unread\/src\/module\/other\.ts:1:52 .*: no test beside it loads the file$/);
   const reasons = new Map(keys.filter((key) => key.includes('other.ts')).map((key) => [key, 'why']));
-  const excused = await judgeAll(root, { packages: [unread], equivalents: { reasons, problems: [] } });
-  assert.deepEqual([excused.problems, green, excused.green], [problems, [], []]);
+  const excused = await judgeWithGreens({ packages: [unread], equivalents: { reasons, problems: [] } });
+  assert.deepEqual([excused.problems, greens, excused.greens], [problems, [], []]);
+});
+
+test('a module is told green as soon as its last fault is judged, before those of the next', async () => {
+  const body = 'assert.deepEqual([-1, 0, 1].map(isIndex), [false, true, true]);';
+  // More faults in the second one than there are processors to judge them at once.
+  const copies = Math.ceil(os.availableParallelism() / 4) + 1;
+  const many = Array.from({ length: copies }, (_, index) => isIndex.replace('isIndex', `isIndex${index}`)).join('');
+  const packages = [
+    write('first', { 'index.ts': isIndex, 'index.test.ts': law(body) }),
+    write('second', { 'index.ts': isIndex + many, 'index.test.ts': law(body) }),
+  ];
+  const told: string[] = [];
+  await judgeAll(root, {
+    packages,
+    equivalents: none,
+    tell: (fault) => void told.push(fault.split('/')[0]!),
+    green: (dir) => void told.push(`green ${dir}`),
+  });
+  const at = told.indexOf('green first/src/module');
+  assert.deepEqual(
+    [told.slice(0, at).filter((name) => name === 'first').length, told.slice(at).includes('first')],
+    [4, false],
+  );
+  assert.ok(told.slice(at).includes('second'));
+  assert.equal(told.includes('green second/src/module'), false);
 });
 
 test('a name outside ASCII is among what changed since a commit, untracked or not', () => {
@@ -281,22 +320,54 @@ test('a name outside ASCII is among what changed since a commit, untracked or no
   assert.deepEqual(changedSince(repository, 'HEAD'), ['elsewhere/été.ts', 'été.ts']);
 });
 
-test('what a module is remembered by changes with each file its tests can read', () => {
-  const dir = `${write('read', { 'index.ts': isIndex, 'index.test.ts': law(''), 'deep/table.tsv': 'a' })}/src/module`;
-  const first = contentOf(root, dir);
-  assert.equal(contentOf(root, dir), first);
-  const seen = new Set([first]);
+test('what a module is remembered by changes with each file its tests can read, and no other', () => {
+  const name = write('read', {
+    'index.ts': "import { one } from '../step.ts';\nexport const two = one + one;\n",
+    'index.test.ts':
+      "import '@yaltaan/testing/told';\nawait import(`./deep/${'x'}.ts`);\nawait import('./deep/late.ts');\n",
+    'deep/late.ts': "export * from '../../after.ts';\n",
+    'deep/table.tsv': 'a',
+  });
+  const dir = `${name}/src/module`;
+  const elsewhere = {
+    [`${name}/src/step.ts`]: "import type { Told } from './told.ts';\nexport const one: Told = 1;\n",
+    [`${name}/src/told.ts`]: "import { one } from './step.ts';\nexport type Told = typeof one | number;\n",
+    [`${name}/src/after.ts`]: 'export {};\n',
+    [`${name}/src/beside.ts`]: 'export {};\n',
+    'packages/testing/package.json': JSON.stringify({ exports: { './told': { default: './dist/deep/told.js' } } }),
+    'packages/testing/src/deep/told.ts': "import 'node:fs';\nimport 'fast-check';\n",
+    'packages/testing/src/other.ts': 'export {};\n',
+  };
+  for (const [file, source] of Object.entries(elsewhere)) {
+    fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    fs.writeFileSync(path.join(root, file), source);
+  }
+  let last = contentOf(root, dir);
+  assert.equal(contentOf(root, dir), last);
+  const moves = (file: string): boolean => {
+    fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    fs.appendFileSync(path.join(root, file), '\n//');
+    const before = last;
+    last = contentOf(root, dir);
+    return last !== before;
+  };
   for (const file of [
     `${dir}/deep/table.tsv`,
     `${dir}/index.test.ts`,
+    `${name}/src/step.ts`,
+    `${name}/src/told.ts`,
+    `${name}/src/after.ts`,
+    'packages/testing/src/deep/told.ts',
     `${REGISTRY_DIR}/core.md`,
     `${EQUIVALENTS}/read-module.tsv`,
   ]) {
-    fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
-    fs.appendFileSync(path.join(root, file), 'more');
-    seen.add(contentOf(root, dir));
+    assert.equal(moves(file), true, file);
   }
-  assert.equal(seen.size, 5);
+  for (const file of [`${name}/src/beside.ts`, 'packages/testing/src/other.ts']) {
+    assert.equal(moves(file), false, file);
+  }
+  fs.writeFileSync(path.join(root, 'packages/testing/package.json'), '{}');
+  assert.throws(() => contentOf(root, dir), /@yaltaan\/testing\/told: no package of the workspace exports it/);
 });
 
 test('a run that says nothing of the fault is neither caught nor missed', () => {
