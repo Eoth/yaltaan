@@ -340,9 +340,9 @@ Each domain is described by its scope, its decisions, what it does not do, and i
 
 ### 7.6 `core/async`
 
-**Scope**: `delay`, `withTimeout`, `retry` (`attempts`, `backoff`, `retryIf`), `createLimiter(concurrency)`, `latest` (each call stops the previous one), `dedupe(task, key)` (one call for all those that ask the same thing while it runs), `debounce`, `throttle` (options `leading`/`trailing`, `cancel`, `flush`), and `createQueue`, not written ([ADR 0076](docs/adr/0076-a-queue-from-a-limiter.md)).
+**Scope**: `delay`, `withTimeout`, `retry` (`attempts`, `backoff`, `retryIf`), `createLimiter(concurrency)`, `latest` (each call stops the previous one), `dedupe(task, key)` (one call for all those that ask the same thing while it runs), `debounce` and `throttle` (options `leading`/`trailing`, `cancel`, `flush`).
 
-**Does not do**: a promise for each call of a debounced function, which `latest` around a `delay` gives ([ADR 0073](docs/adr/0073-how-often-a-function-runs.md)).
+**Does not do**: a queue, which a limiter, a signal, `Promise.allSettled` and `mapConcurrent` make ([ADR 0076](docs/adr/0076-a-queue-from-a-limiter.md)); a promise for each call of a debounced function, which `latest` around a `delay` gives ([ADR 0073](docs/adr/0073-how-often-a-function-runs.md)).
 
 **Decisions** ([ADR 0072](docs/adr/0072-waiting-for-what-answers-later.md))
 

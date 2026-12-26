@@ -1,7 +1,7 @@
 # ADR 0076 — A queue is written from a limiter: no `createQueue`
 
 - Date: 2026-12-25
-- Status: proposed
+- Status: accepted
 
 ## Context
 
@@ -12,7 +12,7 @@ ARCHITECTURE.md §7.6 puts `createQueue` in `core/async`, beside `createLimiter`
 1. **Do nothing**: leave the name in the scope, and write it when someone needs it. The scope then promises a function whose purpose nobody can state.
 2. **`createQueue`**, an object with `add`, `clear`, `size` and `onIdle`, on the same line of calls as the limiter. Each of its methods is one line on what exists, listed below; a second name for the same thing is what §3 of ARCHITECTURE.md leaves out.
 3. **`createQueue` with a priority and a pause**, the two things a limiter cannot be brought to do. No use of either has come up, and each needs rules of its own: what a call of low priority may wait for, what an abort does during a pause.
-4. **No `createQueue`**, the recipe in the guide. Proposed.
+4. **No `createQueue`**, the recipe in the guide. Chosen.
 
 ## Decision
 
