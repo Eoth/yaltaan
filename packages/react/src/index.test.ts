@@ -69,6 +69,39 @@ test('the path enters only own children and current items and stops at a field',
   assert.equal(at(sparse), undefined);
 });
 
+test('the selector sees even a missing first snapshot', () => {
+  const list = createForm(array(field('')));
+  assert.equal(
+    read(() => useField(list, [0], (value) => value ?? 'absent')),
+    'absent',
+  );
+});
+
+test('a numeric step cannot enter the string child of a group', () => {
+  const form = createForm(group({ '0': field('zero') }));
+  const path: Path = [0];
+  assert.equal(
+    read(() => useField(form, path)),
+    undefined,
+  );
+  assert.equal(
+    read(() => useField(form, ['0'])),
+    'zero',
+  );
+});
+
+test('a direct field reads its raw getter with no arguments', () => {
+  const node = createForm(field('Ada'));
+  const get = node.raw.get.bind(node.raw);
+  node.raw.get = function () {
+    return arguments.length ? 'wrong' : get();
+  };
+  assert.equal(
+    read(() => useField(node, [])),
+    'Ada',
+  );
+});
+
 test('a callable key segment resolves like an object with the same key', () => {
   const list = createForm(array(field(''), { initial: ['Ada'] }));
   const segment = Object.assign(() => {}, { key: list.items.get()[0]!.key });
@@ -216,3 +249,48 @@ for (const name of ['useField', 'useNode']) {
     async: { na: 'reads synchronously with no cancellation signal or concurrency option' },
   });
 }
+
+test('one read of each branch per server snapshot', () => {
+  const form = createForm(group({ steps: array(field(''), { initial: ['Pack'] }) }));
+  let children = 0;
+  let items = 0;
+  const steps = new Proxy(form.children.steps, {
+    get(target, key) {
+      if (key === 'items') items++;
+      return Reflect.get(target, key);
+    },
+  });
+  const view = new Proxy(form, {
+    get(target, key) {
+      if (key !== 'children') return Reflect.get(target, key);
+      children++;
+      return { steps };
+    },
+  });
+  assert.equal(
+    read(() => useField(view, ['steps', 0])),
+    'Pack',
+  );
+  assert.deepEqual({ children, items }, { children: 1, items: 1 });
+});
+
+test('an overloaded getter never promises the result of a different call', () => {
+  function get(): string;
+  function get(index?: number): number;
+  function get(index?: number): number | string {
+    return arguments.length ? (index ?? 0) : 'item';
+  }
+  const node = { get, subscribe: () => () => {} };
+  const actual = read(() => useNode(node));
+  assertType<Equal<typeof actual, unknown>>();
+  assert.equal(actual, 'item');
+  const select = (value: unknown) => String(value);
+  assert.equal(
+    read(() => useNode(node, select)),
+    'item',
+  );
+  if (false) {
+    // @ts-expect-error a selector cannot assume the result of the last overload
+    useNode(node, (value: number) => value);
+  }
+});

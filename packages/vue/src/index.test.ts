@@ -7,7 +7,8 @@ import type { Ref } from 'vue';
 
 // Vue's bundler build reads process.env.NODE_ENV even in the browser test bundle.
 if (!('process' in globalThis)) Object.assign(globalThis, { process: { env: {} } });
-const { computed, effectScope, isRef, reactive, shallowReactive, shallowRef, watchSyncEffect } = await import('vue');
+const { computed, effectScope, isReadonly, isRef, reactive, shallowReactive, shallowRef, watchSyncEffect } =
+  await import('vue');
 const { nodeRef } = await import('./index.ts');
 
 const number = fc.oneof(fc.integer(), fc.constantFrom(NaN, -0, 0, 1));
@@ -56,6 +57,41 @@ for (const [name, wrap] of Object.entries(wrappers)) {
     );
   });
 }
+
+test('a standalone scope needs no injection context', () => {
+  const warn = console.warn;
+  const warnings: unknown[] = [];
+  const scope = effectScope();
+  try {
+    console.warn = (...args) => warnings.push(args);
+    scope.run(() => nodeRef(createGraph().source(0)));
+    assert.deepEqual(warnings, []);
+  } finally {
+    console.warn = warn;
+    scope.stop();
+  }
+});
+
+test('a node without a setter reports the same read-only state as a computed ref', () => {
+  const scope = effectScope();
+  try {
+    const graph = createGraph();
+    const source = graph.source({ n: 1 });
+    const derived = graph.derived([source], (value) => value);
+    scope.run(() => {
+      const writable = nodeRef(source);
+      const ref = nodeRef(derived);
+      const native = computed(() => writable.value);
+      assert.equal(isReadonly(writable), false);
+      assert.equal(isReadonly(ref), isReadonly(native));
+      assert.equal(ref.value, native.value);
+      source.set({ n: 2 });
+      assert.equal(ref.value, native.value);
+    });
+  } finally {
+    scope.stop();
+  }
+});
 
 test('every assignment reaches the source comparator, including repeated values', () => {
   fc.assert(
@@ -138,7 +174,7 @@ test('a missing or already stopped scope fails before subscription', () => {
     },
   };
   const create = () => nodeRef(node);
-  assert.throws(create, TypeError);
+  assert.throws(create, { name: 'TypeError', message: 'nodeRef needs an active Vue scope' });
   const scope = effectScope();
   scope.run(() => {
     scope.stop();

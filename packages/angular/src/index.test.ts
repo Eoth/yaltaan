@@ -42,7 +42,16 @@ import type { KeySegment, Path } from '@yaltaan/core/path';
 import { createGraph, type ReadableNode } from '@yaltaan/core/reactive';
 import { array, createForm, field, group } from '@yaltaan/form';
 import { allOrNone, anyElement, checkRules, each, requiredIf, requiredPaths, unique, type Rule } from '@yaltaan/rules';
-import { CallbackError, declareAdversarial, fc, HostileError, isRefusedName, type Callback } from '@yaltaan/testing';
+import {
+  assertType,
+  CallbackError,
+  declareAdversarial,
+  fc,
+  HostileError,
+  isRefusedName,
+  type Callback,
+  type Equal,
+} from '@yaltaan/testing';
 
 import { fromNode, signalsOf, validateRules } from './index.ts';
 
@@ -209,6 +218,9 @@ const counted = <N extends object>(node: N): N =>
 test('signalsOf subscribes to a state on its first read, and every subscription ends with the injector', () => {
   const injector = child();
   const view = signalsOf(counted(createForm(statesSpec())), { injector });
+  for (const key of Object.keys(view)) {
+    assert.equal(Reflect.defineProperty(view, key, { value: null }), false, key);
+  }
   assert.equal(active, 0, 'no state subscribed before it is read');
   assert.equal(view.children.total.readonly(), true);
   assert.equal(active, 1);
@@ -622,7 +634,17 @@ test('validateRules reads through values absent, null or no object, then objects
         }
       }),
     ),
-    { numRuns: RUNS },
+    {
+      numRuns: RUNS,
+      examples: [
+        [
+          [
+            { billing: null, siren: '', items: [] },
+            Object.setPrototypeOf({ billing: { country: '', zip: '' }, siren: '', items: null }, null),
+          ],
+        ],
+      ],
+    },
   );
 });
 
@@ -904,6 +926,21 @@ test('a warning is no error, format builds the message, a hidden field shows no 
   assert.deepEqual([kinds(hiddenB.b()), hiddenB.b().required()], [[], true]);
 });
 
+test('a severity planted on Object.prototype lets no error through', () => {
+  const received: Issue[] = [];
+  const format = (issue: Issue): string => (received.push(issue), issue.code);
+  const model = signal({ name: '' });
+  Object.defineProperty(Object.prototype, 'severity', { value: 'warning', configurable: true, writable: true });
+  try {
+    const rules = [requiredIf({ reads: [['name']], when: () => true }, [['name']])];
+    const bridge = form(model, (at) => validateRules(at, rules, { format }), { injector: environment });
+    assert.deepEqual(kinds(bridge.name()), ['rules.required_if']);
+    assert.equal(Object.hasOwn(received[0]!, 'severity'), false);
+  } finally {
+    Reflect.deleteProperty(Object.prototype, 'severity');
+  }
+});
+
 test('a rule that declares a path and one below it receives the object at the first, never written into', () => {
   const contract = Object.freeze({ number: 'C-1', signedOn: '' });
   const frozen = signal(Object.freeze({ contract }));
@@ -1029,13 +1066,19 @@ test('past 1,000 errors of one rule: the first 1,000, then rules.too_many_issues
     check: (values) =>
       ((values as Values)['list'] as unknown[]).map((_, index) => ({ code: 'app.blank', path: ['list', index] })),
   };
-  const capped = form(many, (at) => validateRules(at, [blanks]), { injector: environment });
+  const seen: Issue[] = [];
+  const format = (issue: Issue) => {
+    seen.push(issue);
+    return issue.code;
+  };
+  const capped = form(many, (at) => validateRules(at, [blanks], { format }), { injector: environment });
   const summary = capped().errorSummary();
   assert.deepEqual(
     [summary.length, summary.filter((error) => error.kind === 'rules.too_many_issues').length],
     [checkRules([blanks], many()).length, 1],
   );
   assert.equal(summary.length, 1001);
+  assert.deepEqual(seen, checkRules([blanks], many()));
 });
 
 test('an inherited name is no own key, and a key naming the prototype pollutes nothing', () => {
@@ -1285,4 +1328,138 @@ declareAdversarial(SUBPATH, 'validateRules', {
       }
     }),
   async: { na: 'validateRules is synchronous: the rules of @yaltaan/rules check without waiting, and take no signal' },
+});
+
+test('a subscription that destroys its injector releases exactly once', () => {
+  const injector = child();
+  let stopped = 0;
+  fromNode(
+    {
+      get: () => 1,
+      subscribe: () => {
+        injector.destroy();
+        return () => stopped++;
+      },
+    },
+    { injector },
+  );
+  assert.equal(stopped, 1);
+});
+
+test('the receiver of check and required is the rule itself', () => {
+  class Required {
+    readonly reads = [['a']];
+    readonly targets = [['a']];
+    required() {
+      return this.targets;
+    }
+    check() {
+      return this.targets.map((path) => ({ code: 'app.missing', path }));
+    }
+  }
+  const rules = [new Required()];
+  const model = signal({ a: '' });
+  const tree = form(model, (at) => validateRules(at, rules), { injector: environment });
+  assert.equal(tree.a().required(), requiredPaths(rules, model()).length === 1);
+  assert.deepEqual(
+    kinds(tree.a()),
+    checkRules(rules, model()).map((issue) => issue.code),
+  );
+});
+
+test('the keys of a group view exclude symbols just as the form does', () => {
+  const key = Symbol();
+  const model = createForm(group({ [key]: field('x'), name: field('Ada') }));
+  const { children } = signalsOf(model, { injector: environment });
+  assertType<Equal<keyof typeof children, 'name'>>();
+  assert.deepEqual(Reflect.ownKeys(children), Reflect.ownKeys(model.children));
+  assert.equal(children.name.raw(), 'Ada');
+});
+
+test('a rule and its callbacks are captured once, even across writes', () => {
+  const model = signal({ a: '' });
+  const seen: PropertyKey[] = [];
+  const once = <T extends object>(value: T) =>
+    new Proxy(value, {
+      get(target, key) {
+        seen.push(key);
+        return Reflect.get(target, key);
+      },
+    });
+  const rule = once<Rule>({
+    reads: [['a']],
+    targets: [['a']],
+    check: () => [{ code: 'app.invalid', path: ['a'] }],
+    required: () => [['a']],
+  });
+  const rules = [rule];
+  let reads = 0;
+  Object.defineProperty(rules, 0, { get: () => (++reads, rule) });
+  const tree = form(model, (at) => validateRules(at, rules, once({})), { injector: environment });
+  for (const a of ['a', 'b']) {
+    model.set({ a });
+    assert.equal(tree.a().required(), true);
+    assert.deepEqual(kinds(tree.a()), ['app.invalid']);
+  }
+  assert.deepEqual([reads, seen.sort()], [1, ['check', 'format', 'reads', 'required', 'resolveKey', 'targets']]);
+});
+
+test('a callable key segment reaches the same item as an object key', () => {
+  const model = signal({ rows: [''] });
+  for (const key of [{ key: 'a' }, Object.assign(() => {}, { key: 'a' })]) {
+    const rule: Rule = {
+      reads: [['rows']],
+      targets: [['rows', anyElement]],
+      check: () => [{ code: 'app.missing', path: ['rows', key] }],
+      required: () => [['rows', key]],
+    };
+    const tree = form(model, (at) => validateRules(at, [rule], { resolveKey: () => 0 }), { injector: environment });
+    assert.deepEqual(kinds(tree.rows[0]!()), ['app.missing']);
+    assert.equal(tree.rows[0]!().required(), true);
+  }
+});
+
+test('validation and requiredness share one reading of each target and its steps', () => {
+  const target = ['a'];
+  const targets = [target];
+  let steps = 0;
+  let paths = 0;
+  Object.defineProperty(target, 0, { get: () => (++steps === 1 ? 'a' : 'b') });
+  Object.defineProperty(targets, 0, { get: () => (++paths === 1 ? target : ['b']) });
+  const rule: Rule = {
+    reads: [],
+    targets,
+    required: () => [['a']],
+    check: () => [{ code: 'app.missing', path: ['a'] }],
+  };
+  const tree = form(signal({ a: '', b: '' }), (at) => validateRules(at, [rule]), { injector: environment });
+  assert.equal(tree.a().required(), true);
+  assert.deepEqual(kinds(tree.a()), ['app.missing']);
+  assert.deepEqual([steps, paths], [1, 1]);
+});
+
+test('Signal Forms can address a row without a prototype, with or without a rule', () => {
+  for (const rules of [[], [allOrNone([['a'], ['b']])]]) {
+    const row = { a: 'x', b: '' };
+    Object.setPrototypeOf(row, null);
+    const tree = form(
+      signal({ rows: [row] }),
+      (at) => {
+        if (rules.length) applyEach(at.rows, (item) => validateRules(item, rules));
+      },
+      { injector: environment },
+    );
+    assert.equal(tree.rows[0]!.b().valid(), !rules.length);
+  }
+});
+
+test('a signal calls get without arguments, even with a different last signature', () => {
+  function get(): string;
+  function get(index?: number): number;
+  function get(index?: number): number | string {
+    return arguments.length ? (index ?? 0) : 'item';
+  }
+  const actual = fromNode({ get, subscribe: () => () => {} }, { injector: environment })();
+  assertType<Equal<typeof actual, unknown>>();
+  assert.equal(actual, 'item');
 });

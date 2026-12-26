@@ -5,16 +5,24 @@ import type { ReadableNode } from '@yaltaan/core/reactive';
 import type { ReadableFormNode } from '@yaltaan/form';
 import { useLayoutEffect, useMemo, useSyncExternalStore } from 'react';
 
+// Inference sees only the last overload. Even a narrower result can be wrong for the call without arguments.
+type Same<A, B> = (<U>() => U extends A ? 1 : 2) extends <U>() => U extends B ? 1 : 2 ? true : false;
+type Value<G> = G extends (...args: infer A) => infer T
+  ? Same<G, (...args: A) => T> extends true
+    ? T
+    : unknown
+  : never;
+
 // Each render can have a different selector. A ref shared with a suspended render would change what the
 // committed tree sees. Keep the last input and output together in the snapshot reader React received.
 function useSnapshot<T, R>(
-  node: ReadableNode<T> & { get(path: Path): T },
+  node: ReadableNode<T> & { get: (path: Path) => T },
   selector?: (value: T) => R,
   path?: Path,
 ): T | R {
-  const subscribe = useMemo(() => node.subscribe.bind(node), [node]);
+  const subscribe = useMemo(() => (listener: () => void) => node.subscribe(listener), [node]);
   const read = useMemo(() => {
-    if (selector === undefined) return path ? () => node.get(path) : node.get.bind(node);
+    if (selector === undefined) return () => (path ? node.get(path) : node.get());
     let known = false;
     let last: T;
     let result: R;
@@ -33,18 +41,22 @@ function useSnapshot<T, R>(
 
 /**
  * Read a reactive node in a React component. React compares the value, or what the pure selector gives for it,
- * by `Object.is`. The server and hydration read the same way. Start the client with the same data.
+ * by `Object.is`. An overloaded getter gives `unknown`. The server and hydration read the same way.
+ * Start the client with the same data.
  * @mutates node
  * @sharing structural
  * @complexity O(1) plus the node's reads and subscription and the selector
  * @throws what the node, selector or React throws
  * @since 0.3
- * @experimental
+ * @stable
  * @example const waiting = useNode(form.pending);
  */
-export function useNode<T>(node: ReadableNode<T>, selector?: undefined): T;
-export function useNode<T, R>(node: ReadableNode<T>, selector: (value: T) => R): R;
-export function useNode<T, R>(node: ReadableNode<T>, selector: ((value: T) => R) | undefined): T | R;
+export function useNode<N extends ReadableNode<unknown>>(node: N, selector?: undefined): Value<N['get']>;
+export function useNode<N extends ReadableNode<unknown>, R>(node: N, selector: (value: Value<N['get']>) => R): R;
+export function useNode<N extends ReadableNode<unknown>, R>(
+  node: N,
+  selector: ((value: Value<N['get']>) => R) | undefined,
+): Value<N['get']> | R;
 export function useNode<T, R>(node: ReadableNode<T>, selector?: (value: T) => R): T | R {
   return useSnapshot(node, selector);
 }
@@ -66,7 +78,7 @@ type RawAt<N, P extends Path> = unknown extends N
     ? RawAt<PathValue<ChildrenOf<N>, [K]>, Rest>
     : P extends readonly []
       ? N extends Node
-        ? ReturnType<N['raw']['get']>
+        ? Value<N['raw']['get']>
         : undefined
       : unknown;
 
@@ -78,13 +90,15 @@ type Shape<N> = N extends { children: infer C }
     : null;
 
 type Branch = Node & {
+  readonly kind?: string;
   readonly children?: Readonly<Record<string, Branch>>;
   readonly items?: ReadableNode<readonly (Branch & { readonly key: number })[]>;
 };
 type Stop = () => void;
 
 function child(node: Branch, key: unknown): Branch | undefined {
-  return typeof key === 'string' && node.children && Object.hasOwn(node.children, key) ? node.children[key] : undefined;
+  const { children } = node;
+  return typeof key === 'string' && children && Object.hasOwn(children, key) ? children[key] : undefined;
 }
 
 // Only an array can change which node a path reaches. Listen to the lists on the way even when a step is missing.
@@ -97,13 +111,14 @@ function throughList(start: Branch, from: number) {
   function find(path: Path, watch?: (items: ReadableNode<unknown>) => void): Branch | undefined {
     let node: Branch | undefined = start;
     for (let i = from; node && i < path.length; i++) {
-      if (!node.items) {
+      const list = node.items;
+      if (!list) {
         node = child(node, path[i]);
         continue;
       }
-      watch?.(node.items);
+      watch?.(list);
       const step = path[i];
-      const items = node.items.get();
+      const items = list.get();
       node = undefined;
       if (typeof step === 'number' && Object.hasOwn(items, step)) {
         node = items[step];
@@ -183,7 +198,7 @@ const absent: ReadableNode<undefined> = { get: () => undefined, subscribe: () =>
  *   React, the graph and the selector
  * @throws what the path, node, selector or React throws
  * @since 0.3
- * @experimental
+ * @stable
  * @example const empty = useField(form, ['email'], (value) => value === '');
  */
 export function useField<N extends Node, const P extends Path>(
@@ -204,7 +219,7 @@ export function useField<N extends Node, const P extends Path, R>(
 export function useField(form: Node, path: Path, selector?: (value: unknown) => unknown): unknown {
   let node: Branch | undefined = form;
   let i = 0;
-  while (node && i < path.length && !node.items) node = child(node, path[i++]);
+  while (node && i < path.length && node.kind !== 'array') node = child(node, path[i++]);
   const list = i < path.length ? node : undefined;
   const source = useMemo(() => list && throughList(list, i), [list, i]);
   // Only a commit may redirect the live subscription. Even an unchanged path can need a retry after a failed move.

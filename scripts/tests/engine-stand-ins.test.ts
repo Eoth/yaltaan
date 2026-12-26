@@ -275,3 +275,32 @@ console.log(JSON.stringify((await playFile()).tests.map(({ outcome }) => outcome
   const { stdout, stderr } = spawnSync(process.execPath, ['--input-type=module', '-e', program], { encoding: 'utf8' });
   assert.equal(stdout.trim(), '["failed","skipped","skipped","failed","failed"]', stderr);
 });
+
+test('a watched getter goes on, and tells its readings as Node does', () => {
+  for (const mocks of [mock, standInMock] as const) {
+    class Row {
+      held = 2;
+      get double(): number {
+        return this.held * 2;
+      }
+      set double(value: number) {
+        this.held = value / 2;
+      }
+    }
+    class Line extends Row {}
+    const watched = mocks.getter(Line.prototype, 'double' as never) as unknown as ReturnType<typeof standInMock.getter>;
+    const line = new Line();
+    assert.equal(line.double, 4);
+    line.double = 10;
+    assert.equal(line.double, 10);
+    assert.equal(new Row().double, 4);
+    assert.deepEqual(
+      watched.mock.calls.map((call) => [call.this, call.arguments, call.result]),
+      [
+        [line, [], 4],
+        [line, [], 10],
+      ],
+    );
+    assert.throws(() => mocks.getter(Line.prototype, 'held' as never));
+  }
+});

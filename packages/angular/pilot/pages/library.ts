@@ -18,16 +18,16 @@ import type { Issue } from '@yaltaan/core/issue';
 import {
   createForm,
   placeIssues,
+  type AnyFieldNode,
   type ArrayNode,
   type ArraySpec,
-  type FieldNode,
   type FieldSpec,
   type Form,
-  type FormNode,
   type GroupSpec,
   type ItemOf,
   type NodeOf,
   type RawOf,
+  type ReadableFormNode,
   type Spec,
 } from '@yaltaan/form';
 import type { InferInput } from '@yaltaan/schema';
@@ -36,8 +36,6 @@ import { derivations, type applicationSchema } from '../../../../examples/pilot/
 import { holding, liveSpec } from '../../../../examples/pilot/live.ts';
 import type { Address, Step } from '../../../../examples/pilot/model.ts';
 import { CHOICES, PILOT, STEPS, type Kind, type PilotOptions, type PilotServer } from './application.ts';
-
-type Node = FormNode<unknown, unknown>;
 
 /** What describes a form on the values `V`: the pilot builds its own as it runs, which types none of its nodes. */
 type SpecOf<V> = V extends readonly (infer E extends object)[]
@@ -51,19 +49,19 @@ type SpecsOf<V> = { readonly [K in Extract<keyof V, string>]: SpecOf<NonNullable
 type PilotSpec = SpecOf<InferInput<typeof applicationSchema>>;
 
 /** The states of the node an input of a component gives, let go with the component. */
-function statesOf<N extends Node>(node: Signal<N>): Signal<NodeSignals<N>> {
+function statesOf<N extends ReadableFormNode>(node: Signal<N>): Signal<NodeSignals<N>> {
   const injector = inject(Injector);
   return computed(() => signalsOf(node(), { injector }));
 }
 
 /** The issues of a node the user sees: once an input at or below it is touched, or its step revealed. */
-function shownOf(states: Signal<NodeSignals<Node>>): Signal<readonly Issue[]> {
+function shownOf(states: Signal<NodeSignals<ReadableFormNode>>): Signal<readonly Issue[]> {
   const step = inject(PageStep);
   return computed(() => (step.revealed() || states().touched() ? states().issues() : []));
 }
 
 /** The id of a node in the page, whatever the place of its list items. */
-const idOf = (node: Node): string =>
+const idOf = (node: ReadableFormNode): string =>
   node.path.map((segment) => (typeof segment === 'object' ? String(segment.key) : segment)).join('-');
 
 /** A step of the page, hidden while another one is on screen. */
@@ -97,7 +95,7 @@ export class NodeControl {
 })
 export class PilotField {
   readonly label = input.required<string>();
-  readonly node = input.required<FieldNode<unknown, unknown>>();
+  readonly node = input.required<AnyFieldNode>();
   readonly kind = input<Kind>('text');
   readonly options = input<readonly (string | number)[]>([]);
   protected readonly state = statesOf(this.node);
@@ -111,7 +109,7 @@ export class PilotField {
   });
 
   protected toggle(option: unknown): void {
-    this.node().set(this.offered().filter((each) => this.chosen().includes(each) !== (each === option)));
+    this.node().set(this.offered().filter((each) => this.chosen().includes(each) !== (each === option)) as never);
   }
 }
 
@@ -122,7 +120,7 @@ export class PilotField {
 })
 export class PilotGroup {
   readonly legend = input.required<string>();
-  readonly node = input.required<Node>();
+  readonly node = input.required<ReadableFormNode>();
   protected readonly shown = shownOf(statesOf(this.node));
   protected readonly id = computed(() => idOf(this.node()));
 }
@@ -226,7 +224,7 @@ export class LibraryPage {
 
   protected next(): void {
     const at = STEPS.findIndex(({ name }) => name === this.step());
-    const parts = STEPS[at]!.parts.map((part) => this.form.children[part] as Node);
+    const parts = STEPS[at]!.parts.map((part) => this.form.children[part]);
     this.checked.update((checked) => new Set([...checked, this.step()]));
     this.form.graph.batch(() => parts.forEach((part) => part.touch()));
     if (at < STEPS.length - 1 && parts.every((part) => part.parsed.get().ok)) {

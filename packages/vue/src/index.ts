@@ -7,6 +7,7 @@ import {
   onScopeDispose,
   ssrContextKey,
   toRaw,
+  toRef,
   type Ref,
 } from 'vue';
 
@@ -26,6 +27,8 @@ type NodeRef<N extends ReadableNode<unknown>, T = Value<N['get']>> = [N] extends
 /**
  * Follow the raw node in the active Vue effect scope. Reads track before calling get, even when it throws.
  * Each assignment calls the source's set, even for the same value. Only node notifications trigger the ref.
+ * Without a setter, Vue reports the ref as read-only and leaves its value untouched.
+ * The ref is writable when set accepts every value get can return. An overloaded getter gives unknown.
  * Evaluate Vue computations and effects outside graph batches. An intermediate value can stay cached if
  * the batch restores the original value and the graph sends no notification.
  * Server setup does not subscribe. Hydrate with a fresh application instance.
@@ -36,7 +39,7 @@ type NodeRef<N extends ReadableNode<unknown>, T = Value<N['get']>> = [N] extends
  *   it depends on), plus their computations
  * @throws TypeError without an active scope, or what the node or Vue throws
  * @since 0.3
- * @experimental
+ * @stable
  * @example const pending = nodeRef(form.pending);
  */
 export function nodeRef<N extends ReadableNode<unknown>>(node: N): NodeRef<N>;
@@ -44,7 +47,8 @@ export function nodeRef<T>(node: ReadableNode<T>): Ref<T> {
   const scope = getCurrentScope();
   if (!scope?.active) throw new TypeError('nodeRef needs an active Vue scope');
   node = toRaw(node);
-  return customRef<T>((track, trigger) => {
+  const writable = typeof (node as SourceNode<T>).set === 'function';
+  const ref = customRef<T>((track, trigger) => {
     if (!hasInjectionContext() || !inject(ssrContextKey, null)) {
       const stop = node.subscribe(trigger);
       if (scope.active) onScopeDispose(stop);
@@ -58,4 +62,5 @@ export function nodeRef<T>(node: ReadableNode<T>): Ref<T> {
       set: (value) => (node as SourceNode<T>).set(value),
     };
   });
+  return writable ? ref : toRef(() => ref.value);
 }

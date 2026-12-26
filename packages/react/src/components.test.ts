@@ -89,6 +89,24 @@ for (const strict of [false, true]) {
   });
 }
 
+const React = await import('react');
+if ('Activity' in React) {
+  test('hiding and revealing a list leaves no detached subscriptions', () => {
+    const list = createForm(array(field(''), { initial: ['Ada'] }));
+    const counts = [list.items, list.items.get()[0]!.raw].map(count);
+    const { root, close } = mounted();
+    const Row = () => h('b', null, useField(list, [0]));
+    for (const mode of ['visible', 'hidden', 'visible', 'hidden', 'visible'] as const) {
+      act(() => root.render(h(React.Activity, { mode, children: h(Row) })));
+    }
+    close();
+    assert.deepEqual(
+      counts.map((state) => state.active),
+      [0, 0],
+    );
+  });
+}
+
 test('hydration uses the server snapshot and leaves the server unsubscribed', async () => {
   const make = () => createForm(group({ text: field('<Ada>') }));
   function Name({ form }: { form: ReturnType<typeof make> }) {
@@ -508,4 +526,27 @@ test('after every edit the DOM follows the index and the key in an ordinary arra
       close();
     }),
   );
+});
+
+test('get and subscribe can shadow bind and still receive their node', () => {
+  const node = {
+    value: 42,
+    get() {
+      return this.value;
+    },
+    subscribe() {
+      assert.equal(this, node);
+      return () => {};
+    },
+  };
+  Object.defineProperty(node.get, 'bind', { value: null });
+  Object.defineProperty(node.subscribe, 'bind', { value: null });
+  const { root, page, close } = mounted();
+  const Value = () => h('b', null, useNode(node));
+  try {
+    act(() => root.render(h(Value)));
+    assert.equal(page.textContent, String(node.get()));
+  } finally {
+    close();
+  }
 });

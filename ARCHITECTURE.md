@@ -467,7 +467,7 @@ aggregate(arrayPath, options)  when(discriminantPath, cases)  withContext(contex
 
 - Priority target: Signal Forms, stable in Angular 22, which accepts Standard Schema through `validateStandardSchema`. Reactive Typed Forms as an interop for existing codebases, added when a pilot project needs it (ADR 0006).
 - `@yaltaan/rules` is exposed as Signal Forms validators; `@yaltaan/form` nodes are exposed as signals, and `bindField` connects a native control to a field from a directive of the application, with no markup of its own ([ADR 0116](docs/adr/0116-angular-field-binding.md)).
-- Supported versions follow the Angular support policy (active and LTS versions); decided in ADR 0006: Angular 22 and later. From Angular 22 on, a major version ships every 12 months and is supported for 24 (12 active, 12 LTS).
+- Supported versions follow the Angular support policy (active and LTS versions); decided in ADR 0006: Angular 22 and later. The bridge starts at 22.2.0, the first version whose Signal Forms read a value without a prototype, and stays within 22.x until the next major version is tried ([ADR 0130](docs/adr/0130-promote-angular.md)). From Angular 22 on, a major version ships every 12 months and is supported for 24 (12 active, 12 LTS).
 
 **React**
 

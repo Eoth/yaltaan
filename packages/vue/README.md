@@ -2,7 +2,7 @@
 
 Read a reactive node or a form state as a Vue `customRef`. A source also accepts writes. Vue 3.5.44 or later in the 3.x line is a peer. The package uses only types from `@yaltaan/core`.
 
-**Experimental and unpublished.** The API can change in a minor release.
+**Stable and unpublished.**
 
 ```ts vue
 import { computed, effectScope } from 'vue';

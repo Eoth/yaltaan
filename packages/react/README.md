@@ -2,7 +2,7 @@
 
 Read a form field or a reactive node in a React 19 component. Both hooks use `useSyncExternalStore`. Pass the form directly. No context provider or markup is required.
 
-**Experimental and unpublished.** The API can change in a minor release. [ADR 0102](../../docs/adr/0102-supplier-form-verdict.md) compares the supplier form across React and Angular.
+**Stable and unpublished.** [ADR 0102](../../docs/adr/0102-supplier-form-verdict.md) compares the supplier form across React and Angular.
 
 ```ts react
 import { createElement } from 'react';

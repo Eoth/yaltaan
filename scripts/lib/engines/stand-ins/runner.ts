@@ -108,16 +108,21 @@ interface Watched {
   };
 }
 
-/** Watches `object[name]`, which goes on doing what it did; `restore` puts it back. */
-function watch(object: object, name: PropertyKey): { readonly watched: Watched; readonly restore: () => void } {
+/** Watches the method `object[name]`, or its getter, which goes on doing what it did; `restore` puts it back. */
+function watch(
+  object: object,
+  name: PropertyKey,
+  part: 'value' | 'get' = 'value',
+): { readonly watched: Watched; readonly restore: () => void } {
   let holder: object | null = object;
   while (holder !== null && !Object.hasOwn(holder, name)) {
     holder = Object.getPrototypeOf(holder) as object | null;
   }
   const own = Object.getOwnPropertyDescriptor(object, name);
-  const original = holder === null ? undefined : (Object.getOwnPropertyDescriptor(holder, name)!.value as unknown);
-  if (typeof original !== 'function') {
-    throw new TypeError(`${String(name)} is not a method`);
+  const found = holder === null ? undefined : Object.getOwnPropertyDescriptor(holder, name)!;
+  const original = found?.[part] as unknown;
+  if (found === undefined || typeof original !== 'function') {
+    throw new TypeError(`${String(name)} is not a ${part === 'get' ? 'getter' : 'method'}`);
   }
   const calls: { this: unknown; arguments: readonly unknown[]; result: unknown }[] = [];
   const mock = {
@@ -142,8 +147,8 @@ function watch(object: object, name: PropertyKey): { readonly watched: Watched; 
       kept(undefined, args, () => Reflect.construct(target, args, newTarget) as unknown) as object,
     get: (target, key, receiver) => (key === 'mock' ? mock : (Reflect.get(target, key, receiver) as unknown)),
   }) as unknown as Watched;
-  const { enumerable = true } = Object.getOwnPropertyDescriptor(holder!, name)!;
-  Object.defineProperty(object, name, { value: watched, writable: true, configurable: true, enumerable });
+  const replaced = part === 'get' ? { get: watched as () => unknown } : { value: watched, writable: true };
+  Object.defineProperty(object, name, { ...found, ...replaced, configurable: true });
   const restore = (): void => {
     if (own === undefined) {
       Reflect.deleteProperty(object, name);
@@ -154,7 +159,7 @@ function watch(object: object, name: PropertyKey): { readonly watched: Watched; 
   return { watched, restore };
 }
 
-/** What a test is given: tests inside it, hooks for its end, methods watched until then, a word nobody reads here. */
+/** What a test is given: tests inside it, hooks for its end, what it watches until then, a word nobody reads here. */
 class Context {
   readonly #path: string;
   readonly #inside: Promise<void>[] = [];
@@ -168,12 +173,15 @@ class Context {
   }
 
   readonly mock = {
-    method: (object: object, name: PropertyKey): Watched => {
-      const { watched, restore } = watch(object, name);
-      this.#restore.push(restore);
-      return watched;
-    },
+    method: (object: object, name: PropertyKey): Watched => this.#watch(object, name, 'value'),
+    getter: (object: object, name: PropertyKey): Watched => this.#watch(object, name, 'get'),
   };
+
+  #watch(object: object, name: PropertyKey, part: 'value' | 'get'): Watched {
+    const { watched, restore } = watch(object, name, part);
+    this.#restore.push(restore);
+    return watched;
+  }
 
   diagnostic(_message: string): void {}
 
@@ -362,6 +370,7 @@ const timers = ((): object => {
 export const mock = {
   timers,
   method: (object: object, name: PropertyKey): Watched => watch(object, name).watched,
+  getter: (object: object, name: PropertyKey): Watched => watch(object, name, 'get').watched,
 };
 
 type Told = { readonly reason?: unknown; readonly error?: unknown; preventDefault?(): void };

@@ -7,13 +7,14 @@ import { getTestBed, TestBed } from '@angular/core/testing';
 import { BrowserTestingModule, platformBrowserTesting } from '@angular/platform-browser/testing';
 import type { Issue } from '@yaltaan/core/issue';
 import type { ReadableNode } from '@yaltaan/core/reactive';
-import { createForm, field, group, type FieldNode } from '@yaltaan/form';
+import { createForm, field, group, type AnyFieldNode } from '@yaltaan/form';
 import { requiredIf } from '@yaltaan/rules';
 import { string } from '@yaltaan/schema';
 import { CallbackError, declareAdversarial, fc, type Callback } from '@yaltaan/testing';
 import { JSDOM } from 'jsdom';
 
 import { checkEvents } from '../../../bench/pilot/field-events.ts';
+import { resetLaw } from '../../../bench/pilot/reset-law.ts';
 import { bindField, fromNode } from './index.ts';
 
 const { window } = new JSDOM('<!doctype html><html><body></body></html>');
@@ -25,15 +26,18 @@ TestBed.configureTestingModule({
   providers: [{ provide: ErrorHandler, useValue: { handleError: (error: unknown) => failures.push(error) } }],
 });
 
-type Node = FieldNode<unknown, unknown>;
+type Node = AnyFieldNode;
 
 class Host {
   readonly visible = signal(true);
   readonly node = signal<Node>(createForm(field<unknown>('')));
+  readNode = () => this.node();
   readonly id = signal('errors');
   readonly errors = signal<readonly Issue[]>([]);
   readonly options = signal(['', '5.5', '10']);
   readErrors: () => readonly Issue[] = this.errors;
+  readonly reads: PropertyKey[] = [];
+  shadowCall = false;
   kind = 'text';
   describe: () => string = this.id;
 }
@@ -41,31 +45,49 @@ class Host {
 class Control {
   constructor() {
     const host = inject(Host);
-    bindField(inject(ElementRef).nativeElement, host.node, {
-      describedBy: () => host.describe(),
-      errors: () => host.readErrors(),
-      numeric: host.kind === 'rate',
-    });
+    bindField(
+      inject(ElementRef).nativeElement,
+      () => host.readNode(),
+      new Proxy(
+        {
+          describedBy: () => host.describe(),
+          errors: () => host.readErrors(),
+          numeric: host.kind === 'rate',
+        },
+        {
+          get(target, key) {
+            host.reads.push(key);
+            const value = Reflect.get(target, key);
+            if (host.shadowCall && typeof value === 'function') Object.defineProperty(value, 'call', { value: null });
+            return value;
+          },
+        },
+      ),
+    );
   }
 }
 Directive({ selector: '[control]' })(Control);
 Component({
   imports: [Control],
   template: `
-    @if (!visible()) {} @else if (kind === 'choice' || kind === 'rate') {
-      <select control>
-        @for (option of options(); track $index) { <option [value]="option">{{ option }}</option> }
-      </select>
-    } @else {
-      <input control [type]="kind">
-    }
+    <form>
+      <button type="reset" (click)="node().reset()">Reset</button>
+      @if (!visible()) {} @else if (kind === 'choice' || kind === 'rate') {
+        <select control>
+          @for (option of options(); track $index) { <option [value]="option">{{ option }}</option> }
+        </select>
+      } @else {
+        <input control [type]="kind">
+      }
+    </form>
   `,
 })(Host);
 
-function render(kind = 'text') {
+function render(kind = 'text', shadowCall = false) {
   const fixture = TestBed.createComponent(Host);
   const host = fixture.componentInstance;
   host.kind = kind;
+  host.shadowCall = shadowCall;
   const draw = (): void => {
     TestBed.tick();
     if (failures.length) throw failures.shift();
@@ -108,6 +130,29 @@ checkEvents((kind) => {
   };
 });
 
+test('native reset shows the node even when a second reset sends no notification', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { host, input, draw, destroy } = render();
+  try {
+    const node = createForm(field('Ada'));
+    host.node.set(node);
+    draw();
+    input.value = 'Emmy';
+    enter(input);
+    draw();
+    const button = input.form!.querySelector('button')!;
+    for (let i = 0; i < 2; i++) {
+      button.click();
+      t.mock.timers.tick(1);
+      draw();
+      assert.equal(node.raw.get(), 'Ada');
+      assert.equal(input.value, node.raw.get());
+    }
+  } finally {
+    destroy();
+  }
+});
+
 test('only the signals read by the description and errors cause another read', () => {
   const { host, input, draw, destroy } = render();
   try {
@@ -135,6 +180,58 @@ test('only the signals read by the description and errors cause another read', (
     assert.equal(input.getAttribute('aria-describedby'), 'after');
   } finally {
     destroy();
+  }
+});
+
+resetLaw(() => {
+  const { host, input, draw, destroy } = render();
+  host.node.set(createForm(field('Ada')));
+  draw();
+  return { input, destroy };
+});
+
+test('a browser reset restores the committed presentation without touching or changing the field', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const [kind, value] of Object.entries({
+    text: 'Ada',
+    checkbox: true,
+    number: 12,
+    date: '2024-02-29',
+    choice: '10',
+    rate: 5.5,
+  })) {
+    const { host, control, draw, destroy } = render(kind);
+    const model = createForm(field<unknown>(value));
+    try {
+      host.node.set(model);
+      draw();
+      const shown = () => {
+        const element = control();
+        if ('options' in element) return element.selectedIndex;
+        return element.type === 'checkbox' ? element.checked : element.value;
+      };
+      fc.assert(
+        fc.property(fc.array(fc.boolean(), { minLength: 1, maxLength: 5 }), (steps) => {
+          for (const filled of steps) {
+            const numeric = kind === 'number' || kind === 'rate';
+            const raw = filled ? value : kind === 'checkbox' ? false : numeric ? null : '';
+            model.set(raw);
+            draw();
+            const text = String(raw ?? '');
+            const expected = 'options' in control() ? host.options().indexOf(text) : kind === 'checkbox' ? raw : text;
+            control().form!.reset();
+            t.mock.timers.tick(1);
+            draw();
+            assert.equal(shown(), expected, kind);
+            assert.equal(model.raw.get(), raw);
+            assert.equal(model.touched.get(), false);
+          }
+        }),
+        { examples: [[[true, true, false]]], numRuns: 10 },
+      );
+    } finally {
+      destroy();
+    }
   }
 });
 
@@ -225,7 +322,7 @@ test('blur and Enter read silent validity changes before touching, other keys le
 test('a select keeps string choices unless numeric, and clearing either writes empty text', () => {
   for (const kind of ['choice', 'rate']) {
     const { host, select, draw, destroy } = render(kind);
-    host.node().set(10);
+    host.node().set(10 as never);
     draw();
     assert.equal(select.value, '10');
     for (const value of ['5.5', '']) {
@@ -313,7 +410,7 @@ function checkText(text: string): void {
   try {
     const reference = window.document.createElement('input');
     reference.value = text;
-    host.node().set(text);
+    host.node().set(text as never);
     draw();
     assert.equal(input.value, reference.value);
     enter(input);
@@ -347,5 +444,42 @@ declareAdversarial('@yaltaan/angular', 'bindField', {
     }
     assert.ok(called);
   },
-  async: { na: 'DOM events write synchronously. The binding starts no asynchronous work.' },
+  async: { na: 'Reset scheduling follows the DOM. No signal or concurrency option is accepted.' },
+});
+
+test('the binding reads configuration once and calls the captured functions on changes', () => {
+  const { host, select, draw, destroy } = render('rate', true);
+  try {
+    host.id.set('tax');
+    host.node().set(10 as never);
+    draw();
+    select.value = '5.5';
+    enter(select);
+    draw();
+    assert.equal(host.node().raw.get(), 5.5);
+    assert.equal(select.getAttribute('aria-describedby'), 'tax');
+    assert.deepEqual(host.reads.sort(), ['describedBy', 'errors', 'numeric']);
+  } finally {
+    destroy();
+  }
+});
+
+test('blur and Enter write an unreadable edit and touch the same field', () => {
+  for (const event of [new window.Event('blur'), new window.KeyboardEvent('keydown', { key: 'Enter' })]) {
+    const { host, input, destroy } = render('number');
+    try {
+      const current = host.node();
+      const other = createForm(field<unknown>(''));
+      let reads = 0;
+      host.readNode = () => (++reads === 1 ? current : other);
+      Object.defineProperty(input.validity, 'badInput', { value: true });
+      input.dispatchEvent(event);
+      assert.equal(current.raw.get(), NaN);
+      assert.equal(current.touched.get(), true);
+      assert.equal(other.raw.get(), '');
+      assert.equal(reads, 1);
+    } finally {
+      destroy();
+    }
+  }
 });

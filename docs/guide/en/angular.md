@@ -12,7 +12,7 @@ Use Angular's `required` for one mandatory field. For a schema alone, `validateS
 
 The package is not published yet: [try it from the repository](README.md#try-it-before-the-first-release).
 
-Use an application with `@angular/core` and `@angular/forms` 22.x. Save the first block as `contract.ts`. Add `Contract` to the parent component's `imports` and put `<app-contract />` in its template.
+Use an application with `@angular/core` and `@angular/forms` at the same 22.x version, starting at 22.2.0. Save the first block as `contract.ts`. Add `Contract` to the parent component's `imports` and put `<app-contract />` in its template.
 
 Choose the entry point that matches your data. Signal Forms takes [rules](rules.md) directly through the bridge. A [Yaltaan form](form.md) exposes its states through `signalsOf`.
 
@@ -197,6 +197,10 @@ Call `signalsOf` once per node, in a constructor or a field initializer: its sub
 
 Call `bindField` once in your directive's constructor. Pass the native element, a function returning its field and the options. In a reusable directive, pass the field's input signal as the second argument. Subscriptions follow that signal and end with the directive. Keep one control type per element.
 
+After a reset button or `form.reset()`, the browser first restores the controls’ defaults. In a later task, each bound control displays its current field value again. To restore the initial values as well, call `account.reset()` from the form’s `reset` handler. Unbound controls keep the browser’s defaults.
+
+The binding follows the form the control belongs to when the reset starts, even after a change of the `form` attribute within the same document or shadow root. Do not move a control to another form from a `reset` handler. A reset preserves the field value and its `touched` state. The browser clears an unfinished number or date. A field that already held `NaN` keeps it. Cancel the event with `preventDefault()` to keep the edit. If you move a control to another root, mount the binding there again.
+
 Angular tracks the signals read by `describedBy` and `errors`. Use a signal for each change that should update the attributes, including whether to show errors. Reading `email.issues.get()` alone does not notify Angular. Read `states.issues()` as in the example.
 
 The binding reads `required` from the rules. Standard Schema exposes no portable input constraints through the field. Set bounds such as `min` or `maxlength` yourself. Supply the ID of your description and the errors you show, excluding warnings. The binding sets `aria-describedby` and sets `aria-invalid` to true when this list has entries. You choose the markup and the moment to show errors.
@@ -218,20 +222,26 @@ The Undo button needs just one [node](reactive.md). `fromNode` subscribes to `ac
 
 If Angular reports `NG0203`, move the call into a field initializer or constructor. Outside an injection context, pass a live `injector` captured there. This option applies to `fromNode` and `signalsOf`. Both unsubscribe when the injector is destroyed.
 
+If the node overloads `get`, the signal gives `unknown`. Wrap the zero-argument call in a single signature to retain its type.
+
 ## Stop checks on page close
 
 Register the cleanup once on the component that creates the form. In `Account`, the page checks the email after a pause. The endpoint returns 409 for an address already taken. A new address or a closed page cancels the request. Destroying a row only ends its subscriptions.
 
 ## Good to know
 
-- **Warnings are not errors.** Signal Forms has no warning: an issue of severity `warning` is left out. Read it with `checkRules`. If a rule returns more than 1,000,000 issues, Angular raises a `RangeError` when it runs the check. Otherwise it shows the first 1,000 errors and signals any overflow with `rules.too_many_issues`.
+- **Warnings are not errors.** Signal Forms has no warning: an issue of severity `warning` is left out. Read it with `checkRules`. If a rule returns more than 1,000,000 issues, Angular raises a `RangeError` when it runs the check. Otherwise it takes the first 1,000 errors per rule and signals any overflow with `rules.too_many_issues`.
 - **Hidden and disabled fields are read** by the rules, as Angular holds them; Angular does not show their errors.
 - **Only fields a rule targets are marked as required.** A field required below a target is refused all the same, without the mark.
-- **Long lists.** Each error stands on its field, so that a keystroke costs what the list has of rows, whatever their errors. Keep the elements that a change does not touch, `{ ...row, qty }` in the place of one: Angular holds in memory the fields of each element that a write replaces.
+- **Long lists.** Errors that reach their declared fields cost a lookup per field. For errors left on the tree, Angular filters the list of those errors for every field. Keep the elements that a change does not touch, `{ ...row, qty }` in the place of one: Angular holds in memory the fields of each element that a write replaces.
 - **Which error comes first.** Angular lists the errors of a field in the order the schema function adds its validators, those of `validateRules` among them, then the errors that a rule places on a parent. If you show only the first, call `required` before `validateRules`.
 - **A schema, in a form you destroy yourself**: read [how to pass it](schema.md#in-a-form-engine) without keeping the form in memory.
 
-## Limits
+## What it does not do
+
+The bridge does not validate your HTML bounds, create missing fields or collect warnings. An unresolved item key leaves its error on the list. A signal stops receiving node notifications at destruction. Do not rely on it as a frozen copy, since a pending read can still compute from the current node.
+
+The lazy properties of `signalsOf` cannot be replaced. The rule declarations and binding options are read at setup. Use signals inside the callbacks for values that change. To switch between text and numeric choices, recreate the binding.
 
 Call `validateRules` inside the schema function passed to `form`. If a message lands on a parent, check that the model has a value at the target path. Angular creates no field for `undefined`. Start a text field with `''`. The bridge provides no controls or templates and does not connect to Reactive Forms.
 

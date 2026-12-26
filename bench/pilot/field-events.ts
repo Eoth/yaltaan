@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { createForm, field, type FieldNode } from '@yaltaan/form';
+import { createForm, field, type AnyFieldNode } from '@yaltaan/form';
 import { fc } from '@yaltaan/testing';
 
 function enter(element: Element): void {
@@ -75,7 +75,7 @@ const cases: readonly [keyof typeof entries, Action[]][] = [
   ['rate', ['set', 'equivalent', 'restore']],
 ];
 
-type Node = FieldNode<unknown, unknown>;
+type Node = AnyFieldNode;
 
 interface Editor {
   node: Node;
@@ -169,19 +169,21 @@ function player(host: Editor, kind: keyof typeof entries) {
       const previous = raw;
       const seen: unknown[] = [];
       const set = current.set;
-      current.set = (value) => {
-        seen.push(value);
-        set.call(current, value);
-      };
+      Object.assign(current, {
+        set(value: never) {
+          seen.push(value);
+          set.call(current, value);
+        },
+      });
       const stop = current.raw.subscribe(() => {
-        if (seen.length === 1) current.set(previous);
+        if (seen.length === 1) current.set(previous as never);
       });
       const next = choose(select);
       enter(select);
       if (action === 'confirmAfterRender') draw();
       select.dispatchEvent(new window.Event('change'));
       stop();
-      current.set = set;
+      Object.assign(current, { set });
       assert.deepEqual(seen, [next, previous], 'input followed by change');
     }
     for (const action of steps) {
@@ -227,9 +229,9 @@ function player(host: Editor, kind: keyof typeof entries) {
           const next = action === 'zero' ? 0 : action === 'set' ? value : empty;
           if (!Object.is(raw, next)) editing = bad = false;
           raw = next;
-          if (action !== 'reset') current.set(raw);
+          if (action !== 'reset') current.set(raw as never);
           else {
-            current.reset(raw);
+            current.reset(raw as never);
             touched = false;
           }
           break;
@@ -252,7 +254,7 @@ function player(host: Editor, kind: keyof typeof entries) {
           raw = action === 'resetBeforeEnter' ? empty : value;
           if (action === 'resetBeforeEnter') {
             if (Object.is(current.raw.get(), raw)) continue;
-            current.reset(raw);
+            current.reset(raw as never);
           } else {
             host.replaceBeforeEnter(createForm(field<unknown>(raw)));
           }
@@ -276,7 +278,7 @@ function player(host: Editor, kind: keyof typeof entries) {
           const old = control;
           host.show(false);
           raw = kind === 'text' ? 'Ada' : value;
-          current.set(raw);
+          current.set(raw as never);
           editing = bad = false;
           host.show(true);
           attach();
@@ -291,10 +293,10 @@ function player(host: Editor, kind: keyof typeof entries) {
         }
         case 'revert': {
           if (!partial) continue;
-          current.reset(empty);
+          current.reset(empty as never);
           draw();
           const stop = current.raw.subscribe(() => {
-            if (Number.isNaN(current.raw.get())) current.set(empty);
+            if (Number.isNaN(current.raw.get())) current.set(empty as never);
           });
           validity.badInput = true;
           enter(input);
@@ -308,14 +310,14 @@ function player(host: Editor, kind: keyof typeof entries) {
         case 'retry':
         case 'writes':
           if (action === 'retry' && !partial) continue;
-          current.reset(empty);
+          current.reset(empty as never);
           for (const valid of writes) {
             raw = valid ? value : partial ? NaN : empty;
-            current.set(raw);
+            current.set(raw as never);
           }
           if (partial) {
             raw = NaN;
-            current.set(raw);
+            current.set(raw as never);
           }
           touched = false;
           editing = bad = action === 'retry';

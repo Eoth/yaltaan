@@ -36,7 +36,7 @@
     "@yaltaan/schema": "0.0.0"
   },
   "peerDependencies": {
-    "@angular/core": "^22.0.0",
-    "@angular/forms": "^22.0.0"
+    "@angular/core": "^22.2.0",
+    "@angular/forms": "^22.2.0"
   }
 }

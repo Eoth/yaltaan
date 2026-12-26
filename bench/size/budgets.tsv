@@ -29,7 +29,9 @@ yaltaan/rules-five	1850	pilot
 yaltaan/form-realistic	8150	pilot
 yaltaan/form-array	10100	pilot
 yaltaan/form-draft	4800	hypothesis
-yaltaan/angular-adapter	1700	pilot
+yaltaan/angular-adapter	1720	pilot
+yaltaan/angular-field	950	hypothesis
 # ADR 0099 checks this ceiling against TanStack's hooks in packages/react/bench/budget.test.ts, engines left out.
 yaltaan/react-adapter	1500	hypothesis
+yaltaan/react-input	900	hypothesis
 yaltaan/vue-adapter	400	hypothesis

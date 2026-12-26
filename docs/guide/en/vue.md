@@ -30,7 +30,7 @@ Server setup does not subscribe. A write to a source still changes it. Create a 
 
 ## Write through a source
 
-Outside a component, create an effect scope and stop it when done. Calling `nodeRef` without an active scope throws a `TypeError`. Each assignment to `.value` calls the source's `set`, even for the same value. A derived node only supports reads. For an overloaded `get`, the value type falls back to `unknown`.
+Outside a component, create an effect scope and stop it when done. Calling `nodeRef` without an active scope throws a `TypeError`. Each assignment to `.value` calls the source's `set`, even for the same value. For a node without a setter, Vue’s `isReadonly` returns `true`, as for a read-only `computed`. For an overloaded `get`, the value type falls back to `unknown`.
 
 Keep cleanup callbacks from throwing. If an earlier cleanup throws, Vue skips the unsubscribe callback. The node can then keep notifying readers in other scopes even after `stop()`.
 
@@ -58,6 +58,12 @@ amount.set(4);
 seen; // → [1, 3]
 ```
 
-With `reactive` or `shallowReactive`, the ref uses the underlying node so Vue cannot track the graph's internal writes. A direct read calls `get()` even inside a batch. It gives the same object or throws the same error. Replace an object to signal a change to the graph.
+With `reactive` or `shallowReactive`, the ref uses the underlying node so Vue cannot track the graph's internal writes. On a custom node, leave `__v_raw` to Vue. Vue uses it to find the original object. A direct read calls `get()` even inside a batch. It gives the same object or throws the same error. Replace an object to signal a change to the graph.
 
 Wait until the batch ends before first reading a `computed` or starting an effect. If a batch changes 0 to 1 and back to 0, the graph sends no notification. A computation or effect that read 1 in the meantime can keep that intermediate value.
+
+## What it does not do
+
+A ref follows one node. It does not switch when you replace the variable holding the node or turn nested objects into reactive proxies. Use a Vue ref directly for state that only Vue needs.
+
+A ref does not validate form input or turn a field's raw value into an editor. Write through the field so its rules run. If you bind an input yourself, handle the form’s `reset` event too. After disposal a direct read still reaches the node, but a view cannot rely on further notifications. A paused scope keeps its subscription until you stop it.

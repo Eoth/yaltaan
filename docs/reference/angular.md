@@ -30,7 +30,7 @@ export interface BindFieldOptions {
 | Contract | Value |
 |---|---|
 | `@since` | 0.3 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 #### `BindFieldOptions.describedBy`
 
@@ -76,22 +76,22 @@ export interface FromNodeOptions {
 | Contract | Value |
 |---|---|
 | `@since` | 0.3 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `NodeSignals`
 
 A type.
 
-Each state of a node of `@yaltaan/form` as a signal, `items` of an array included; `children` of a group, the same for each child.
+Each state of a node of `@yaltaan/form` as a signal, `items` of an array included; `children` of a group, the same for each child except symbol keys, which the form ignores.
 
 ```ts
 export type NodeSignals<N> = {
-    readonly [K in Extract<keyof N, State>]: N[K] extends ReadableNode<infer T> ? Signal<T> : never;
+    readonly [K in Extract<keyof N, State>]: N[K] extends ReadableNode<unknown> ? Signal<Value<N[K]['get']>> : never;
 } & (N extends {
     readonly children: infer C;
 } ? {
     readonly children: {
-        readonly [K in keyof C]: NodeSignals<C[K]>;
+        readonly [K in keyof C as K extends symbol ? never : K]: NodeSignals<C[K]>;
     };
 } : unknown);
 ```
@@ -99,7 +99,7 @@ export type NodeSignals<N> = {
 | Contract | Value |
 |---|---|
 | `@since` | 0.3 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `ValidateRulesOptions`
 
@@ -111,7 +111,7 @@ The options of `validateRules`.
 export interface ValidateRulesOptions {
     /**
      * Builds the message of the error of an issue; the issue's code by default, as `refine` of `@yaltaan/rules` does.
-     * Called once per issue, when Angular computes the errors.
+     * Called once per retained error, when Angular computes the errors.
      * @supplied
      */
     readonly format?: IssueFormatter;
@@ -130,13 +130,13 @@ export interface ValidateRulesOptions {
 | Contract | Value |
 |---|---|
 | `@since` | 0.3 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 #### `ValidateRulesOptions.format`
 
 A supplied member.
 
-Builds the message of the error of an issue; the issue's code by default, as `refine` of `@yaltaan/rules` does. Called once per issue, when Angular computes the errors.
+Builds the message of the error of an issue; the issue's code by default, as `refine` of `@yaltaan/rules` does. Called once per retained error, when Angular computes the errors.
 
 ```ts
 readonly format?: IssueFormatter;
@@ -164,7 +164,7 @@ readonly resolveKey?: (segment: KeySegment, parent: Path, values: unknown) => nu
 
 A function.
 
-Connects a native control to the field that `node` gives. Call once in the directive's injection context. A checkbox writes a boolean. An empty number writes null. Text, dates and single selects write strings by default. Bad input writes NaN even for a date. Choose a raw type that admits those values and a schema that rejects NaN. Blur and Enter with any modifiers recheck unreadable entries and touch the field. Selects match the exact spelling first, then the first numerically equal option in numeric mode. A replacement field never inherits a partial edit. Read Angular signals for changes to the field, description or errors. After rendering the control shows the value, required state and description, with aria-invalid true for visible errors. Destroying the directive ends the binding.
+Connects a native control to the field that `node` gives. Call once in the directive's injection context. A checkbox writes a boolean. An empty number writes null. Text, dates and single selects write strings by default. Bad input writes NaN even for a date. Choose a raw type that admits those values and a schema that rejects NaN. Blur and Enter with any modifiers recheck unreadable entries and touch the field. Selects match the exact spelling first, then the first numerically equal option in numeric mode. A replacement field never inherits a partial edit. Read Angular signals for changes to the field, description or errors. After rendering the control shows the value, required state and description, with aria-invalid true for visible errors. Destroying the directive ends the binding. A native form reset restores the current node value in a later task unless canceled.
 
 ```ts
 export declare function bindField(element: HTMLInputElement | HTMLSelectElement, node: () => AnyFieldNode, options: BindFieldOptions): void;
@@ -176,9 +176,9 @@ export declare function bindField(element: HTMLInputElement | HTMLSelectElement,
 | `@mutates` | node |
 | `@sharing` | none |
 | `@complexity` | O(n) per numeric selection (n = options), O(1) otherwise, plus DOM operations, decimal conversions, node operations and supplied functions |
-| `@throws` | Error (NG0203) outside an injection context |
+| `@throws` | Error (NG0203) outside an injection context, or what an option getter throws. Angular handles errors from effects and listeners |
 | `@since` | 0.3 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -190,21 +190,22 @@ bindField(inject(ElementRef).nativeElement, this.field, { describedBy: this.id, 
 
 A function.
 
-A signal that follows `node`: its value, computed when the signal is read, and what it throws. Subscribed to the node until the injector is destroyed, that of the current injection context or `injector`; the signal then keeps the last value it read.
+A signal that follows `node`: its value, computed when the signal is read, and what it throws. Subscribed to the node until the current or supplied injector is destroyed. Destruction stops notifications. A pending read can still compute from the current node. An overloaded getter gives `unknown`.
 
 ```ts
-export declare function fromNode<T>(node: ReadableNode<T>, options?: FromNodeOptions): Signal<T>;
+export declare function fromNode<N extends ReadableNode<unknown>>(node: N, options?: FromNodeOptions): Signal<Value<N['get']>>;
 ```
 
 | Contract | Value |
 |---|---|
 | `@mutates` | node |
 | `@sharing` | structural |
-| `@complexity` | O(1); a read costs that of `node.get()` |
+| `@complexity` | O(1) plus the subscription and the cost of the node on a read |
 | `@throws` | Error (NG0203) when called outside an injection context without `injector` |
+| `@throws` | what the subscription throws, or what the node throws on a signal read |
 | `@throws` | Error (NG0205, NG0911) when the injector, or the component, is already destroyed; nothing subscribed |
 | `@since` | 0.3 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -216,7 +217,7 @@ const total = fromNode(graph.derived([price], (value) => value * 2)); // in a co
 
 A function.
 
-Each state of `node`, a node of `@yaltaan/form`, as a signal that `fromNode` makes on its first read, shown as the form gives it: `dirty` on a read-only node too, where Angular hides it, and nothing hidden on a node left out of the submission. A group's `children` are reached the same way, each made on the first read of `children`; an array's `items` is a signal of its item nodes, whose states `signalsOf` reads in turn. Every subscription ends with the injector of the call, which is captured then, so that a template may read a state for the first time. Each call subscribes anew, until that injector is destroyed: call it once per node, in a constructor or a field initializer, an item's in the component of its row, so that a row removed takes its subscriptions with it; views made in a `computed` over `items` would pile up the subscriptions of every item ever shown.
+Each state of `node`, a node of `@yaltaan/form`, as a signal that `fromNode` makes on its first read, shown as the form gives it: `dirty` on a read-only node too, where Angular hides it, and nothing hidden on a node left out of the submission. The lazy properties cannot be replaced. A group's children are made on the first read of `children`. An array's `items` signals the item nodes. Call `signalsOf` on each in turn. Each subscription ends with the injector of the call, which is captured then, so that a template may read a state for the first time. Each call subscribes anew, until that injector is destroyed: call it once per node, in a constructor or a field initializer, an item's in the component of its row, so that a row removed takes its subscriptions with it; views made in a `computed` over `items` would pile up the subscriptions of every item ever shown.
 
 ```ts
 export declare function signalsOf<N extends ReadableFormNode>(node: N, options?: FromNodeOptions): NodeSignals<N>;
@@ -227,9 +228,10 @@ export declare function signalsOf<N extends ReadableFormNode>(node: N, options?:
 | `@mutates` | node |
 | `@sharing` | structural |
 | `@complexity` | O(1), and O(c) on the first read of `children` (c = children of the group) |
+| `@throws` | what a state subscription or signal read throws, including an injector destroyed before the first read |
 | `@throws` | Error (NG0203) when called outside an injection context without `injector` |
 | `@since` | 0.3 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -251,13 +253,13 @@ export declare function validateRules<TValue, TPathKind extends PathKind = PathK
 |---|---|
 | `@mutates` | path |
 | `@sharing` | none |
-| `@complexity` | O(r × d) to define (r = rules, d = paths they declare); a check costs that of the rule, O(d) reads and O(k) (k = segments of its issues and required paths), a call of `resolveKey` for each that is a `{ key }`, with a copy of the path before it; then a lookup per field a target names, and for each field below `path` a filter of the issues left as tree errors |
+| `@complexity` | O(r × d) to define for fixed path depth and key length (r = rules, d = paths per rule). A check costs that of the rule, a scan of its issue list through the first excess error, O(d) reads and O(k) (k = segments of its issues and required paths), a call of `resolveKey` for each that is a `{ key }`, with a copy of the path before it; then a lookup per field a target names, and for each field below `path` a filter of the issues left as tree errors |
 | `@throws` | TypeError when `rules` is not an array of rules |
-| `@throws` | RangeError for a rule returning over 1,000,000 issues |
+| `@throws` | RangeError for a rule returning an invalid issue count or over 1,000,000 issues |
 | `@throws` | Error when called outside a schema function of Signal Forms |
 | `@throws` | what a rule, `format` or `resolveKey` throws, unchanged, when Angular computes the errors or the required fields; TypeError when `resolveKey` returns something else than an index, -1 or undefined |
 | `@since` | 0.3 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 

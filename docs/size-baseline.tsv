@@ -36,8 +36,10 @@ references/temporal-polyfill	esbuild	56107	19422	17554	503d84247b12c465
 references/temporal-polyfill	rollup	56829	19450	17616	c53bdf27f483ae74
 references/valibot-login	esbuild	3472	1408	1285	bbd0d9439e42b90b
 references/valibot-login	rollup	3354	1371	1254	7e92d1ca736dfefc
-yaltaan/angular-adapter	esbuild	3803	1846	1684	c4680de769623ced
-yaltaan/angular-adapter	rollup	3889	1862	1697	c294885fe6de1d33
+yaltaan/angular-adapter	esbuild	3897	1879	1693	9ec3672e78092340
+yaltaan/angular-adapter	rollup	3987	1895	1707	ef806ca2fbf4e30e
+yaltaan/angular-field	esbuild	2081	1082	950	d1afa029c18ead9a
+yaltaan/angular-field	rollup	1877	969	866	67d6abafddab04b7
 yaltaan/core-async	esbuild	3045	1448	1327	c8f51b00b92b3173
 yaltaan/core-async	rollup	3091	1463	1345	617e245320ec7138
 yaltaan/core-cache	esbuild	4379	2036	1889	0cfc03c0665f5bff
@@ -78,8 +80,10 @@ yaltaan/form-draft	esbuild	13743	5105	4650	10300ac44fe3924e
 yaltaan/form-draft	rollup	13305	4917	4494	71c74c512f85a49b
 yaltaan/form-realistic	esbuild	23322	8873	8118	0782ee57282f8823
 yaltaan/form-realistic	rollup	23091	8728	7989	22d123a371edbf0d
-yaltaan/react-adapter	esbuild	1431	771	722	8b5245bc589498c2
-yaltaan/react-adapter	rollup	1457	782	735	a246cb4f11de1021
+yaltaan/react-adapter	esbuild	1417	773	723	c584911be3d3b9e5
+yaltaan/react-adapter	rollup	1447	785	734	140f35d98a5e78f6
+yaltaan/react-input	esbuild	2055	969	877	a3fdb07d65ae9690
+yaltaan/react-input	rollup	2097	982	894	5eaae27544638699
 yaltaan/rules-five	esbuild	4232	2021	1825	32e455e4433c5fb7
 yaltaan/rules-five	rollup	4255	2000	1809	b83ba6a028a972c3
 yaltaan/schema-login	esbuild	3616	1666	1491	de40be987d9e1488
@@ -90,5 +94,5 @@ yaltaan/temporal-layer	esbuild	3615	1672	1518	fa29d5fa940481ed
 yaltaan/temporal-layer	rollup	3639	1676	1526	91604e25c8665da7
 yaltaan/temporal-package	esbuild	8183	3217	2966	87cfa1d8d8fa17cc
 yaltaan/temporal-package	rollup	8284	3233	2979	1a6b73102016f6ea
-yaltaan/vue-adapter	esbuild	393	280	245	0e2268b749c9c9ad
-yaltaan/vue-adapter	rollup	397	282	246	ff2eeee2440cd05a
+yaltaan/vue-adapter	esbuild	456	316	280	edf8f503f97af99a
+yaltaan/vue-adapter	rollup	462	317	280	9200c3c978218b4e

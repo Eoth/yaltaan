@@ -30,7 +30,7 @@ Sur le serveur, `setup()` n'ouvre aucun abonnement. Une écriture dans une sourc
 
 ## Écrire dans une source
 
-En dehors d'un composant, créez une portée d'effets et arrêtez-la à la fin. Appeler `nodeRef` sans portée active lève une `TypeError`. Chaque affectation à `.value` appelle `set` sur la source, même si la valeur est identique. Un nœud dérivé se lit seulement. Si `get` a plusieurs signatures, le type de la valeur se replie sur `unknown`.
+En dehors d'un composant, créez une portée d'effets et arrêtez-la à la fin. Appeler `nodeRef` sans portée active lève une `TypeError`. Chaque affectation à `.value` appelle `set` sur la source, même si la valeur est identique. Pour un nœud sans méthode `set`, `isReadonly` de Vue renvoie `true`, comme pour un `computed` en lecture seule. Si `get` a plusieurs signatures, le type de la valeur se replie sur `unknown`.
 
 Traitez les erreurs dans les fonctions de nettoyage. Si l'une d'elles lève une exception avant le désabonnement, Vue saute le désabonnement. Le nœud peut alors continuer à prévenir les lecteurs d'autres portées après `stop()`.
 
@@ -58,6 +58,12 @@ amount.set(4);
 seen; // → [1, 3]
 ```
 
-Avec `reactive` ou `shallowReactive`, la ref utilise le nœud d'origine pour que Vue ne suive pas les écritures internes du graphe. Une lecture directe appelle `get()` même au milieu d'un lot d'écritures. Elle rend le même objet ou lève la même erreur. Remplacez un objet pour signaler le changement au graphe.
+Avec `reactive` ou `shallowReactive`, la ref utilise le nœud d'origine pour que Vue ne suive pas les écritures internes du graphe. Sur un nœud personnalisé, réservez `__v_raw` à Vue, qui l’utilise pour retrouver l’objet d’origine. Une lecture directe appelle `get()` même au milieu d'un lot d'écritures. Elle rend le même objet ou lève la même erreur. Remplacez un objet pour signaler le changement au graphe.
 
 Attendez la fin du lot pour lire un `computed` pour la première fois ou lancer un effet. Si le lot passe de 0 à 1 puis revient à 0, le graphe ne prévient personne. Un calcul ou un effet qui a lu 1 entre-temps peut garder cette valeur intermédiaire.
+
+## Ce qu'il ne fait pas
+
+Une ref suit un seul nœud. Elle ne suit pas le remplacement de la variable qui le contient et ne transforme pas les objets imbriqués en proxys réactifs. Si seul Vue a besoin de cet état, utilisez directement une ref de Vue.
+
+Une ref ne valide pas les saisies et ne rend pas modifiable la valeur brute d’un champ. Écrivez par le champ pour déclencher ses règles. Si vous reliez vous-même une saisie, gérez aussi l’événement `reset` du formulaire. Après la fermeture de la portée, une lecture directe atteint encore le nœud, mais la vue ne peut plus compter sur les notifications. Une portée en pause reste abonnée jusqu’à son arrêt.

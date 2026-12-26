@@ -12,7 +12,7 @@ Le `required` d'Angular suffit pour un champ obligatoire. Pour un [schéma](sche
 
 Le paquet n'est pas encore publié : [l'essayer depuis le dépôt](README.md#lessayer-avant-la-première-version).
 
-Utilisez une application avec `@angular/core` et `@angular/forms` 22.x. Enregistrez le premier bloc dans `contract.ts`. Ajoutez `Contract` aux `imports` du composant parent et placez `<app-contract />` dans son gabarit.
+Utilisez une application avec `@angular/core` et `@angular/forms` à la même version 22.x, à partir de 22.2.0. Enregistrez le premier bloc dans `contract.ts`. Ajoutez `Contract` aux `imports` du composant parent et placez `<app-contract />` dans son gabarit.
 
 Choisissez selon vos données. Le pont transmet vos [règles](rules.md) à Signal Forms. Pour un [formulaire Yaltaan](form.md), `signalsOf` donne accès aux états.
 
@@ -197,6 +197,10 @@ Appelez `signalsOf` une fois par nœud, dans un constructeur ou l'initialisation
 
 Appelez `bindField` une fois dans le constructeur de votre directive. Passez l'élément natif, une fonction qui donne son nœud et les options. Dans une directive réutilisable, passez le signal d'entrée qui donne le nœud en deuxième argument. Les abonnements suivent ce signal et prennent fin avec la directive. Gardez un seul type de saisie par élément.
 
+Après un clic sur un bouton de remise à zéro ou un appel à `form.reset()`, le navigateur rétablit les valeurs par défaut. Dans une tâche ultérieure, chaque saisie liée réaffiche la valeur de son nœud. Pour rétablir aussi les valeurs initiales, appelez `account.reset()` dans le gestionnaire de l’événement `reset` du formulaire. Les saisies sans liaison gardent les valeurs par défaut du navigateur.
+
+La liaison suit le formulaire de la saisie au moment où la remise à zéro commence, même si l’attribut `form` a changé dans le même document ou la même racine fantôme. Ne déplacez pas une saisie vers un autre formulaire depuis un gestionnaire de `reset`. La remise à zéro conserve la valeur du nœud et son état `touched`. Le navigateur efface une saisie partielle de nombre ou de date. Si le nœud contenait déjà `NaN`, il le conserve. Annulez l’événement avec `preventDefault()` pour conserver la saisie. Si vous déplacez le champ vers une autre racine, remontez la liaison dans cette racine.
+
 Angular suit les signaux lus par `describedBy` et `errors`. Utilisez un signal pour chaque changement qui doit mettre à jour les attributs, y compris la décision d'afficher les erreurs. La lecture de `email.issues.get()` seule ne prévient pas Angular. Lisez `states.issues()` comme dans l'exemple.
 
 La liaison lit le `required` des règles. Le nœud ne donne pas accès à des contraintes de saisie communes aux schémas Standard Schema. Posez vous-même les bornes comme `min` ou `maxlength`. Donnez l'identifiant de votre description et les erreurs affichées, sans les avertissements. La liaison pose `aria-describedby` et met `aria-invalid` à vrai quand cette liste contient des erreurs. Vous choisissez le balisage et le moment de les montrer.
@@ -218,20 +222,26 @@ Le bouton Undo ne lit qu'un [nœud](reactive.md). `fromNode` s'abonne à `accoun
 
 Si Angular signale `NG0203`, déplacez l'appel dans l'initialisation d'un champ ou le constructeur. Hors d'un contexte d'injection, passez un `injector` encore actif obtenu à cet endroit. Cette option s'applique à `fromNode` et à `signalsOf`. Les deux fonctions se désabonnent à sa destruction.
 
+Si le nœud surcharge `get`, le signal donne `unknown`. Pour garder le type du résultat, exposez la lecture sans argument avec une seule signature.
+
 ## Arrêter les contrôles à la fermeture
 
 Enregistrez le nettoyage une fois sur le composant qui crée le formulaire. Dans `Account`, la page vérifie l’adresse après une pause. Le serveur renvoie 409 pour une adresse déjà prise. Une nouvelle adresse ou la fermeture de la page annule la demande. Détruire le composant d’une ligne met seulement fin à ses abonnements.
 
 ## Bon à savoir
 
-- **Un avertissement n'est pas une erreur.** Signal Forms n'a pas d'avertissement : une issue de sévérité `warning` est laissée de côté. Lisez-la par `checkRules`. Si une règle renvoie plus de 1 000 000 d’issues, Angular lève une `RangeError` au moment du contrôle. Sinon, il affiche les 1 000 premières erreurs et signale tout dépassement par `rules.too_many_issues`.
+- **Un avertissement n'est pas une erreur.** Signal Forms n'a pas d'avertissement : une issue de sévérité `warning` est laissée de côté. Lisez-la par `checkRules`. Si une règle renvoie plus de 1 000 000 d’issues, Angular lève une `RangeError` au moment du contrôle. Sinon, il retient les 1 000 premières erreurs par règle et signale tout dépassement par `rules.too_many_issues`.
 - **Les champs cachés et désactivés sont lus** par les règles, tels qu'Angular les tient ; Angular ne montre pas leurs erreurs.
 - **Seuls les champs qu'une règle vise sont marqués comme requis.** Un champ exigé sous une cible est refusé quand même, sans la marque.
-- **Les longues listes.** Chaque erreur est posée sur son champ : une frappe coûte à proportion des lignes de la liste, quelles que soient leurs erreurs. Gardez les éléments qu'un changement ne touche pas, `{ ...row, qty }` à la place d'un seul : Angular garde en mémoire les champs de chaque élément qu'une écriture remplace.
+- **Les longues listes.** Les erreurs qui atteignent les champs visés coûtent une recherche par champ. Pour les erreurs restées sur l’arbre, Angular filtre leur liste pour chaque champ. Gardez les éléments qu'un changement ne touche pas, `{ ...row, qty }` à la place d'un seul : Angular garde en mémoire les champs de chaque élément qu'une écriture remplace.
 - **Quelle erreur vient en premier.** Angular liste les erreurs d'un champ dans l'ordre où la fonction de schéma ajoute ses validateurs, ceux de `validateRules` compris, puis les erreurs qu'une règle pose sur un parent. Si vous ne montrez que la première, appelez `required` avant `validateRules`.
 - **Un schéma, dans un formulaire que vous détruisez vous-même** : lisez [comment le passer](schema.md#dans-un-moteur-de-formulaire) sans garder le formulaire en mémoire.
 
-## Limites
+## Ce qu'il ne fait pas
+
+Le pont ne vérifie pas les bornes HTML, ne crée pas les champs absents et ne recueille pas les avertissements. Si une clé reste introuvable, l’erreur reste sur la liste. La destruction arrête les notifications du nœud. Le signal ne garantit pas une copie figée, car une lecture en attente peut encore calculer sa valeur à partir du nœud courant.
+
+Les propriétés créées à la demande par `signalsOf` ne peuvent pas être remplacées. Le pont lit les déclarations des règles et les options de liaison à l’installation. Lisez des signaux dans les fonctions pour les valeurs qui changent. Pour passer de choix textuels à des choix numériques, recréez la liaison.
 
 Appelez `validateRules` dans la fonction de schéma passée à `form`. Si le message arrive sur un parent, vérifiez que le modèle contient une valeur au chemin visé. Angular ne crée aucun champ pour `undefined`. Initialisez un champ texte à `''`. Le pont ne fournit ni contrôles ni gabarits et ne se branche pas sur Reactive Forms.
 
