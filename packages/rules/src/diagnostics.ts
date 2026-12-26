@@ -16,7 +16,7 @@ export type Description =
  * One required field, the leaf rule that requires it, and its inputs. Paths start at the root. Values and contexts
  * are shared with the caller and can contain sensitive data.
  * @since 0.3
- * @experimental
+ * @stable
  */
 export interface Requirement {
   readonly path: Path;
@@ -34,7 +34,9 @@ function isIndex(value: PropertyKey): boolean {
 function sameSegment(x: PathSegment, y: PathSegment): boolean {
   if (typeof x === 'object') {
     if (typeof y !== 'object') return isIndex(y);
-    return x.key === undefined || y.key === undefined || x.key === y.key || Object.is(x.key, y.key);
+    const a = x.key;
+    const b = y.key;
+    return a === undefined || b === undefined || a === b || Object.is(a, b);
   }
   if (typeof y === 'object') return isIndex(x);
   return typeof x !== 'symbol' && typeof y !== 'symbol' && String(x) === String(y);
@@ -42,13 +44,14 @@ function sameSegment(x: PathSegment, y: PathSegment): boolean {
 
 // A list declaration also reads the length to bound its walk. Enumerating keys needs the whole object.
 export function overlaps(actual: Path, declared: Path, whole = false, offset = 0): boolean {
-  if (whole && declared.length > actual.length - offset) return false;
-  for (let i = 0; i < Math.min(actual.length - offset, declared.length); i++) {
+  const length = actual.length - offset;
+  const width = declared.length;
+  if (whole && width > length) return false;
+  for (let i = 0; i < Math.min(length, width); i++) {
     const x = actual[offset + i]!;
     const y = declared[i]!;
     if (x === y) continue;
-    if (typeof x === 'string' && typeof y === 'string') return false;
-    if (x === 'length' && offset + i === actual.length - 1 && typeof y === 'object' && y.key === undefined) return true;
+    if (x === 'length' && i === length - 1 && typeof y === 'object' && y.key === undefined) return true;
     if (!sameSegment(x, y)) return false;
   }
   return true;
@@ -64,11 +67,11 @@ export function overlaps(actual: Path, declared: Path, whole = false, offset = 0
  * @complexity O(d × d) (d = rules and declared paths, each of its own length), linear space in the number of rules
  * @throws what a getter of the declarations throws, unchanged
  * @since 0.3
- * @experimental
+ * @stable
  * @example ruleCycle({ forward: ordered(['a'], ['b']), back: ordered(['b'], ['a']) }) // ['forward','back','forward']
  */
 export function ruleCycle(named: Readonly<Record<string, Rule>>): readonly string[] | undefined {
-  const entries = Object.entries(named);
+  const entries = Object.entries(named).map(([name, { reads, targets }]) => ({ name, reads, targets }));
   const done = new Set<number>();
   const stack: { index: number; next: number }[] = [];
   const active = new Map<number, number>();
@@ -89,11 +92,11 @@ export function ruleCycle(named: Readonly<Record<string, Rule>>): readonly strin
       }
       const next = current.next++;
       if (next === current.index || done.has(next)) continue;
-      const from = entries[current.index]![1];
-      const [name, to] = entries[next]!;
+      const from = entries[current.index]!;
+      const to = entries[next]!;
       if (!from.targets.some((target) => to.reads.some((read) => overlaps(target, read)))) continue;
       const back = active.get(next);
-      if (back !== undefined) return [...stack.slice(back).map(({ index }) => entries[index]![0]), name];
+      if (back !== undefined) return [...stack.slice(back).map(({ index }) => entries[index]!.name), to.name];
       enter(next);
     }
   }

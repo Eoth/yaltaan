@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { runInNewContext } from 'node:vm';
 
 import type { Issue } from '@yaltaan/core/issue';
 import { fc } from '@yaltaan/testing';
 
 import { overlaps } from './diagnostics.ts';
 import {
+  aggregate,
   allOrNone,
   anyElement,
   assertDeclaredReads,
@@ -16,6 +18,7 @@ import {
   mutuallyExclusive,
   ordered,
   refine,
+  requiredIf,
   ruleCycle,
   unique,
   when,
@@ -28,6 +31,18 @@ const select = (...rules: Rule[]): Rule => when([], new Map([[true, rules]]));
 
 test('a custom rule has no diagnostic metadata even before the first built-in rule', () => {
   const rule = Object.defineProperty(give([]), 'undefined', { get: () => assert.fail('foreign property') });
+  const observations: PropertyKey[] = [];
+  const observed = new Proxy(rule, {
+    getOwnPropertyDescriptor(target, key) {
+      observations.push(key);
+      return Reflect.getOwnPropertyDescriptor(target, key);
+    },
+  });
+  const base = { version: 1, vendor: 'test', validate: (value: unknown) => ({ value }) } as const;
+  refine({ '~standard': base }, [observed]);
+  const first = observations.splice(0);
+  refine({ '~standard': base }, [observed]);
+  assert.deepEqual(observations, first);
   assert.deepEqual(explainRequired([rule], {}), []);
   assert.deepEqual(checkRules([rule], {}), []);
   assert.deepEqual(withContext(null, () => rule).check({}), []);
@@ -118,6 +133,75 @@ test('a rule list length must be an integer in the closed interval, without coer
   assert.equal(checkRules([give(issues)], null).length, 1001);
 });
 
+test('issue count errors give the limit and the received count without coercing a proxy result', () => {
+  for (const length of [1_000_001, -1, 0.5, NaN, Object.create(null) as object]) {
+    const list = new Proxy<Issue[]>([], { get: () => length });
+    const expected = typeof length === 'number' ? length : 'object';
+    const invalid = (e: unknown) => e instanceof RangeError && e.message === `issues 0..1000000, received ${expected}`;
+    assert.throws(() => checkRules([give(list)], true), invalid);
+    assert.throws(() => each([], [select(give(list))]).check([true]), invalid);
+    const path = new Proxy<number[]>([], { get: () => length });
+    assert.throws(
+      () => each([], [give([{ code: 'e', path }])]).check([true]),
+      (e) => e instanceof RangeError && e.message === `path length 0..1000000, received ${expected}`,
+    );
+  }
+});
+
+test('each counts every retained prefix across rows, including the one that exhausts the budget', () => {
+  const first = { code: 'first', path: [0] };
+  const last = { code: 'last', path: new Array<number>(999_996) };
+  Object.defineProperty(last.path, 0, { get: () => assert.fail('copied past the budget') });
+  const rule = each(['lines'], [{ ...give([]), check: (row) => [row ? first : last] }]);
+  // Two list names, two row indexes and 999,997 supplied segments.
+  assert.throws(() => rule.check({ lines: [true, false] }), RangeError);
+});
+
+test('an exhausted path budget reports the cumulative length even when the next path is empty', () => {
+  const warning = { code: 'w', severity: 'warning', path: Array<number>(998).fill(0) } as const;
+  const full = give(Array<Issue>(1000).fill(warning));
+  const rule = each(['lines'], [full, select(give([warning])), give([{ code: 'e', path: [] }])]);
+  assert.throws(
+    () => rule.check({ lines: [true] }),
+    (e) => e instanceof RangeError && e.message === 'path segments 0..1000000, received 1000002',
+  );
+});
+
+test('a discarded warning or overflow marker never needs its relative path in a composition', () => {
+  const unused = new Proxy<number[]>([], { get: () => assert.fail('read a discarded path') });
+  fc.assert(
+    fc.property(fc.integer({ min: 0, max: 1000 }), fc.boolean(), fc.boolean(), (split, overflow, branch) => {
+      const warnings = Array.from({ length: 1000 }, (_, i): Issue => ({ code: 'w', severity: 'warning', path: [i] }));
+      const errors = Array<Issue>(overflow ? 1000 : 1).fill({ code: 'e', path: [] });
+      const tail = give([
+        ...warnings.slice(split),
+        { code: 'ignored', severity: 'warning', path: unused },
+        { code: 'last', path: overflow ? unused : ['end'] },
+      ]);
+      const inner = [give(warnings.slice(0, split)), give(errors), branch ? select(tail) : tail];
+      const rule = withContext(inner, (rules) => each(['lines'], rules));
+      const expected = [...warnings.slice(0, split), ...errors, ...warnings.slice(split)].map((issue) => ({
+        ...issue,
+        path: ['lines', 0, ...issue.path],
+      }));
+      assert.deepEqual(checkRules([rule], { lines: [true] }), [
+        ...expected,
+        overflow
+          ? { code: 'rules.too_many_issues', path: [], params: { maximum: 1000 } }
+          : { code: 'last', path: ['lines', 0, 'end'] },
+      ]);
+    }),
+    {
+      numRuns: 15,
+      examples: [
+        [0, true, true],
+        [1000, false, false],
+        [999, true, false],
+      ],
+    },
+  );
+});
+
 test('an element declaration covers exactly the indices that change an empty array length', () => {
   const item = [{ key: 'id' }];
   const index = fc.oneof(
@@ -178,6 +262,7 @@ test('construction errors identify the argument that failed', () => {
   const cases: readonly [() => unknown, string][] = [
     [() => each([], [{} as Rule]), 'function'],
     [() => each([], [null as never]), 'function'],
+    [() => each([], [{ ...give([]), required: false as never }]), 'function'],
     [() => withContext(null, () => ({ ...give([]), check: null as never })), 'function'],
     [() => each([], [{ reads: [], targets: [], check: null as never, required: () => [] }]), 'function'],
     [() => each([], [{ ...give([]), reads: null as never }]), 'reads and targets'],
@@ -197,7 +282,7 @@ test('construction errors identify the argument that failed', () => {
   }
 });
 
-test('different literal names decide overlap before asking about a list length again', () => {
+test('a path comparison asks for the length once', () => {
   let reads = 0;
   const path = new Proxy(['length'], {
     get(target, key) {
@@ -225,20 +310,27 @@ test('a cycle is found exactly when a node reaches itself, and no ordered pair i
           String(i),
           {
             ...rule,
-            get targets() {
-              from = i;
-              return rule.targets;
-            },
-            get reads() {
-              const pair = String(from) + '/' + String(i);
-              assert.ok(!visits.has(pair), pair);
-              visits.add(pair);
-              return rule.reads;
-            },
+            targets: new Proxy(rule.targets, {
+              get(target, key) {
+                if (key === 'length') from = i;
+                return Reflect.get(target, key);
+              },
+            }),
+            reads: new Proxy(rule.reads, {
+              get(target, key) {
+                if (key === 'length') {
+                  const pair = String(from) + '/' + String(i);
+                  assert.ok(!visits.has(pair), pair);
+                  visits.add(pair);
+                }
+                return Reflect.get(target, key);
+              },
+            }),
           },
         ]),
       );
       const cycle = ruleCycle(named);
+      if (edges.length > 1) assert.ok(visits.size > 0);
       for (let i = 0; i < edges.length; i++) reaches[i]![i] = false;
       for (const [via, row] of reaches.entries()) {
         for (const start of reaches) {
@@ -268,7 +360,9 @@ test('only an array can be blank by its length', () => {
 });
 
 test('context preserves the checks that already own fresh issues', () => {
-  assert.equal(withContext(null, () => give([])).required, undefined);
+  const unnamed = withContext(null, () => give([]));
+  assert.equal(unnamed.required, undefined);
+  assert.equal(Object.hasOwn(unnamed, 'name'), false);
   const branch = select(give([{ code: 'note', path: [] }]));
   const list = each([], [branch]);
   for (const rule of [branch, list]) assert.equal(withContext(rule, (child) => child).check, rule.check);
@@ -362,4 +456,337 @@ test('traced lists and records agree with the language on membership and their o
       },
       values,
     );
+});
+
+function once<T extends object>(record: T): T {
+  const seen = new Set<PropertyKey>();
+  return new Proxy(record, {
+    get(target, key, receiver) {
+      if (Object.hasOwn(target, key)) {
+        assert.ok(!seen.has(key), `second read of ${String(key)}`);
+        seen.add(key);
+      }
+      return Reflect.get(target, key, receiver);
+    },
+  });
+}
+
+test('the captured condition runs as a function and the validator as a method', () => {
+  const condition = once({
+    reads: [['sent']],
+    when(value: unknown) {
+      assert.equal(this, undefined);
+      return value === true;
+    },
+  });
+  const base = once({
+    version: 1 as const,
+    vendor: 'test',
+    validate(value: unknown) {
+      assert.equal(this, base);
+      return { value };
+    },
+  });
+  const rule = requiredIf(condition, [['tracking']]);
+  const schema = refine({ '~standard': base }, [rule]);
+  for (const sent of [true, false]) {
+    assert.deepEqual(
+      schema['~standard'].validate({ sent }),
+      sent ? { issues: [{ message: 'rules.required_if', path: ['tracking'] }] } : { value: { sent } },
+    );
+  }
+});
+
+test('each builder uses the rule members it checked, even across repeated calls', () => {
+  const make = () => {
+    const rule: Rule = once({
+      reads: [['x']],
+      targets: [['y']],
+      check() {
+        assert.equal(this, rule);
+        return [{ code: 'missing', path: ['y'] }];
+      },
+      required() {
+        assert.equal(this, rule);
+        return [['y']];
+      },
+    });
+    return rule;
+  };
+  for (const rule of [each([], [make()]), select(make()), withContext(null, make)]) {
+    const values = rule.reads[0]!.includes(anyElement) ? [true] : true;
+    for (let i = 0; i < 2; i++) {
+      assert.equal(rule.check(values)[0]?.code, 'missing');
+      assert.deepEqual(
+        rule.required!(values),
+        rule.check(values).map((issue) => issue.path),
+      );
+    }
+  }
+  const base = { version: 1, vendor: 'test', validate: (value: unknown) => ({ value }) } as const;
+  assert.ok('issues' in refine({ '~standard': base }, [make()])['~standard'].validate(true));
+});
+
+test('diagnostics use one declaration per rule and one derivation per visit', () => {
+  const rule: Rule = {
+    ...give([]),
+    name: 'custom.x',
+    reads: [['x']],
+    targets: [['x'], ['y']],
+    check(value) {
+      void (value as { x: unknown }).x;
+      return [];
+    },
+    required(values) {
+      assert.notEqual(values, undefined);
+      return [['x'], ['y']];
+    },
+  };
+  assert.deepEqual(
+    explainRequired([once(rule)], {}).map((r) => r.rule),
+    ['custom.x', 'custom.x'],
+  );
+  assertDeclaredReads(once(rule), {});
+  assert.equal(ruleCycle({ a: once(rule), b: once(give([])), c: once(give([])) })?.length, 3);
+  assert.equal(overlaps([once({ key: NaN })], [once({ key: NaN })]), true);
+  assert.equal(overlaps(once(['length']), once([anyElement])), true);
+});
+
+test('duplicate reports use the row first seen, in discovery order, including later repeats', () => {
+  assert.deepEqual(unique([], []).check([once([1])]), []);
+  fc.assert(
+    fc.property(fc.array(fc.nat({ max: 5 })), (keys) => {
+      const rows = keys.map((sku, index) => ({ sku, id: 'line-' + index }));
+      const expected = keys.flatMap((sku, i) => {
+        const first = keys.indexOf(sku);
+        if (first === i) return [];
+        return keys.indexOf(sku, first + 1) === i ? [first, i] : [i];
+      });
+      const list = once(rows);
+      assert.deepEqual(
+        unique([], ['sku'], { identity: ['id'] }).check(list),
+        expected.map((index) => ({ code: 'rules.unique', path: [{ key: rows[index]!.id, index }, 'sku'] })),
+      );
+    }),
+    { examples: [[[1, 2, 2, 1, 2]]] },
+  );
+});
+
+test('a group must yield enough paths even when an array subclass advertises more', () => {
+  class Short extends Array<string[]> {
+    override [Symbol.iterator]() {
+      return this.slice(0, 1).values();
+    }
+  }
+  assert.throws(() => allOrNone(new Short(['a'], ['b'])), /2 path/);
+});
+
+test('all option functions run as plain calls', () => {
+  const calls: [string, unknown][] = [];
+  const option = <T>(name: string, answer: T) =>
+    function (this: unknown): T {
+      calls.push([name, this]);
+      return answer;
+    };
+  const base = { version: 1, vendor: 'test', validate: (value: unknown) => ({ value }) } as const;
+  const rules = [
+    requiredIf({ reads: [[]], when: option('when', true) }, [[0]]),
+    atLeast(1, { list: [], where: option('where', true) }),
+    unique([], [], { by: option('by', 1) }),
+    ordered([0], [0], { compare: option('compare', 0) }),
+    aggregate([], { initial: 0, reduce: option('reduce', 1), check: option('check', true) }),
+    give([{ code: 'app.note', path: [{ key: 'a' }] }]),
+  ];
+  refine({ '~standard': base }, rules, {
+    format: option('format', 'note'),
+    resolveKey: option('resolveKey', 0),
+  })['~standard'].validate([1]);
+  const names = ['when', 'where', 'by', 'compare', 'reduce', 'check', 'format', 'resolveKey'];
+  assert.deepEqual(
+    calls,
+    names.map((name) => [name, undefined]),
+  );
+});
+
+test('capturing methods observes no properties of either function', () => {
+  const opaque = <T extends object>(method: T) =>
+    new Proxy(method, {
+      get: (_, key) => assert.fail('read ' + String(key)),
+      getOwnPropertyDescriptor: (_, key) => assert.fail('inspected ' + String(key)),
+      getPrototypeOf: () => assert.fail('inspected prototype'),
+    });
+  const rule: Rule = {
+    reads: [],
+    targets: [[]],
+    check: opaque(function (this: Rule) {
+      assert.equal(this, rule);
+      return [];
+    }),
+    required: opaque(function (this: Rule) {
+      assert.equal(this, rule);
+      return this.targets;
+    }),
+  };
+  const list = each([], [rule]);
+  assert.deepEqual(list.check([1]), []);
+  assert.deepEqual(list.required!([1]), [[0]]);
+});
+
+test('refine returns the very value or issues observed on the first read', () => {
+  fc.assert(
+    fc.property(fc.integer(), fc.boolean(), (x, accepted) => {
+      const value = { x };
+      const issues = [{ message: 'invalid' }];
+      const validate = () => (accepted ? once({ value }) : once({ issues }));
+      const base = { version: 1, vendor: 'test', validate } as const;
+      const result = refine({ '~standard': base }, [atLeast(1, [['x']])])['~standard'].validate(null);
+      assert.ok(!(result instanceof Promise));
+      if (accepted) {
+        assert.equal(result.issues, undefined);
+        assert.equal(result.value, value);
+      } else {
+        assert.equal(result.issues, issues);
+      }
+    }),
+  );
+});
+
+test('refine checks the accepted value for every falsy Standard Schema issues field', async () => {
+  for (const issues of [undefined, null, false, 0, -0, NaN, 0n, '']) {
+    for (const delayed of [false, true]) {
+      const validate = (value: unknown) => {
+        const answer = once({ value, issues: issues as undefined });
+        return delayed ? Promise.resolve(answer) : answer;
+      };
+      const base = { version: 1, vendor: 'test', validate } as const;
+      const schema = refine({ '~standard': base }, [atLeast(1, [['x']])]);
+      const value = { x: 1 };
+      assert.deepEqual(await schema['~standard'].validate(value), { value });
+      assert.deepEqual(await schema['~standard'].validate({}), {
+        issues: [{ message: 'rules.at_least', path: ['x'] }],
+      });
+    }
+  }
+});
+
+for (const second of ['substitutes a value', 'throws']) {
+  test(`refine checks what await gives even if a second read of then ${second}`, async () => {
+    const rule = atLeast(1, [['x']]);
+    await fc.assert(
+      fc.asyncProperty(fc.option(fc.integer()), async (x) => {
+        const value = x === null ? {} : { x };
+        let reads = 0;
+        const answer = Promise.resolve({
+          value,
+          get then(): unknown {
+            if (++reads === 1) return undefined;
+            if (second === 'throws') throw new Error('second then');
+            return (resolve: (result: unknown) => void) => resolve({ value: { x: 1 } });
+          },
+        });
+        const base = { version: 1, vendor: 'test', validate: () => answer } as const;
+        const expected = (await answer).value;
+        const result = await refine({ '~standard': base }, [rule])['~standard'].validate(null);
+        if (rule.check(expected).length) {
+          assert.deepEqual(result, { issues: [{ message: 'rules.at_least', path: ['x'] }] });
+        } else {
+          assert.equal(result.issues, undefined);
+          assert.equal(result.value, expected);
+        }
+        assert.equal(reads, 1);
+      }),
+      { examples: [[null]] },
+    );
+  });
+}
+
+test('refine reads the then of a promise subclass once, as await does', async () => {
+  class Answer extends Promise<{ value: number }> {}
+  let reads = 0;
+  const answer = Object.defineProperty(new Answer((resolve) => resolve({ value: 1 })), 'then', {
+    get() {
+      assert.equal(++reads, 1);
+      return Promise.prototype.then;
+    },
+  });
+  const base = { version: 1, vendor: 'test', validate: () => answer } as const;
+  assert.deepEqual(await refine({ '~standard': base }, [])['~standard'].validate(null), { value: 1 });
+  assert.equal(reads, 1);
+});
+
+test('a non-callable then leaves validation synchronous', () => {
+  for (const then of [undefined, null, 0, true, 'then', {}]) {
+    const validate = () => once({ __proto__: Promise.prototype, value: 1, then });
+    const base = { version: 1, vendor: 'test', validate } as const;
+    assert.deepEqual(refine({ '~standard': base }, [])['~standard'].validate(null), { value: 1 });
+  }
+});
+
+test('refine assimilates the first then as a method in a promise job', async () => {
+  let returned = false;
+  const answer = once({
+    then(resolve: (result: { value: number }) => void) {
+      assert.equal(this, answer);
+      assert.ok(returned);
+      resolve({ value: 1 });
+    },
+  });
+  const validate = () => answer as unknown as Promise<{ value: number }>;
+  const base = { version: 1, vendor: 'test', validate } as const;
+  const result = refine({ '~standard': base }, [])['~standard'].validate(null);
+  returned = true;
+  assert.deepEqual(await result, { value: 1 });
+});
+
+test('unique reads only identities retained before overflow, including a pair straddling the limit', () => {
+  const rule = unique([], ['tag'], { identity: ['id'] });
+  for (const count of [999, 1000]) {
+    const keys = [...Array<number>(count).fill(1), 2, 2];
+    let reads = 0;
+    const rows = keys.map((tag, index) => ({
+      tag,
+      get id() {
+        assert.ok(index < 1000, 'read identity past overflow');
+        return ++reads;
+      },
+    }));
+    const issues = rule.check(rows);
+    assert.equal(reads, 1000);
+    assert.equal(issues.length, 1001);
+    assert.deepEqual(issues.at(-1), { code: 'rules.too_many_issues', path: [], params: { maximum: 1000 } });
+  }
+});
+
+test('ordered compares the time stored in dates even with a different getTime or prototype', () => {
+  class Shifted extends Date {
+    override getTime(): number {
+      return 0;
+    }
+  }
+  fc.assert(
+    fc.property(fc.integer(), fc.integer(), fc.boolean(), (a, b, strict) => {
+      const rule = ordered([0], [1], { strict });
+      const first = new Shifted(a);
+      const second = new Date(b);
+      const expected = strict ? first < second : first <= second;
+      assert.equal(rule.check([first, second]).length === 0, expected);
+      Object.setPrototypeOf(second, null);
+      assert.equal(rule.check([first, second]).length === 0, expected);
+    }),
+    {
+      examples: [
+        [2, 1, false],
+        [0, 0, false],
+        [0, 0, true],
+        [0, 1, true],
+      ],
+    },
+  );
+  const impostor = Object.create(Date.prototype) as Date;
+  assert.deepEqual(ordered([0], [1]).check([impostor, new Date(0)]), [{ code: 'rules.ordered', path: [1] }]);
+});
+
+test('ordered compares dates across realms', () => {
+  const foreign = runInNewContext('new Date(0)') as Date;
+  assert.deepEqual(ordered([0], [1]).check([foreign, new Date(1)]), []);
 });

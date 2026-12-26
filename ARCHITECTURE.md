@@ -428,12 +428,13 @@ aggregate(arrayPath, options)  when(discriminantPath, cases)  withContext(contex
 **Decisions**
 
 - Each rule declares its dependencies (the paths it reads) and its targets (the paths where it places issues). This enables targeted invalidation, cycle detection and explanation ("why is this field required?"). In test mode, the actual reads are traced and compared with the declared dependencies.
-- Whether a field is required is a derived state (`requiredPaths(rules, values)`), never a mutation of other rules. No rule modifies a rule, so no loop is possible.
+- Whether a field is required is a derived state (`requiredPaths(rules, values)`), never a mutation of other rules. No rule modifies a rule, so no loop is possible. A field is required when the rule can hold with it filled and cannot with it blank, whatever becomes of the fields still blank; it stays so once filled ([ADR 0128](docs/adr/0128-promote-rules.md)).
 - A rule is also usable as a Standard Schema refinement. It therefore works in Angular Signal Forms or TanStack Form without `@yaltaan/form`.
 
-- Every rule above exists, with `each(arrayPath, rules)`, which applies rules to every element of a list, and `refine(schema, rules)`, the refinement; `atLeast` and `exactly` also count the elements of a list; a callback only meets a value that is not blank, typed `unknown`; a rule is a plain object an application can write, and `assertDeclaredReads(rule, values)` is the test mode above ([ADR 0034](docs/adr/0034-rules-package.md)).
+- Every rule above exists, with `each(arrayPath, rules)`, which applies rules to every element of a list, and `refine(schema, rules)`, the refinement; `atLeast` and `exactly` also count the elements of a list; a callback only meets a value that is not blank, typed `unknown`, but for the condition of `requiredIf`, for which absent is an answer; a rule is a plain object an application can write, and `assertDeclaredReads(rule, values)` is the test mode above ([ADR 0034](docs/adr/0034-rules-package.md)).
 - An element that `unique` or `each` names is `{ key, index }`: `key` follows it, and `index`, where it stood in the values the rule read, gives its place to a form engine without a search ([ADR 0071](docs/adr/0071-an-element-named-by-its-key-and-its-index.md)).
 - A rule declares the reads and the targets of every case of `when`, chosen when it is built, so that a form that listens to them misses none; the elements of a list are the ones it owns, never a hole ([ADR 0097](docs/adr/0097-composing-rules.md)). `explainRequired` gives the values behind each required field, and `ruleCycle` the first cycle among declarations; both are questions of the application, that no check asks ([ADR 0098](docs/adr/0098-explaining-requirements.md)).
+- A builder reads its options once, when the rule is built, and calls their functions without a receiver; the rule of an application keeps its own ([ADR 0128](docs/adr/0128-promote-rules.md)).
 
 **Invariants**: determinism; a rule reads only its declared dependencies; `atLeast(n)` is monotonic (filling one more field cannot create an error).
 

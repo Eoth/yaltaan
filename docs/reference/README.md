@@ -30,7 +30,7 @@ An export that runs (a function, a constant that can be called, a class) carries
 - [`@yaltaan/core`](core.md): 160 public export(s). Stable: [`@yaltaan/core/async`](core.md#yaltaancoreasync), [`@yaltaan/core/cache`](core.md#yaltaancorecache), [`@yaltaan/core/collection`](core.md#yaltaancorecollection), [`@yaltaan/core/diff`](core.md#yaltaancorediff), [`@yaltaan/core/equal`](core.md#yaltaancoreequal), [`@yaltaan/core/issue`](core.md#yaltaancoreissue), [`@yaltaan/core/number`](core.md#yaltaancorenumber), [`@yaltaan/core/object`](core.md#yaltaancoreobject), [`@yaltaan/core/path`](core.md#yaltaancorepath), [`@yaltaan/core/reactive`](core.md#yaltaancorereactive), [`@yaltaan/core/result`](core.md#yaltaancoreresult), [`@yaltaan/core/string`](core.md#yaltaancorestring).
 - [`@yaltaan/form`](form.md): 33 public export(s).
 - [`@yaltaan/react`](react.md): 4 public export(s).
-- [`@yaltaan/rules`](rules.md): 30 public export(s).
+- [`@yaltaan/rules`](rules.md): 30 public export(s). Stable: [`@yaltaan/rules`](rules.md#yaltaanrules).
 - [`@yaltaan/schema`](schema.md): 63 public export(s). Stable: [`@yaltaan/schema`](schema.md#yaltaanschema).
 - [`@yaltaan/temporal`](temporal.md): 33 public export(s). Stable: [`@yaltaan/temporal`](temporal.md#yaltaantemporal).
 - [`@yaltaan/vue`](vue.md): 1 public export(s).

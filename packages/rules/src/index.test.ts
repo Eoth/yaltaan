@@ -4,7 +4,16 @@ import { test } from 'node:test';
 import type { Issue } from '@yaltaan/core/issue';
 import type { Path } from '@yaltaan/core/path';
 import { number, object, optional, parse, string } from '@yaltaan/schema';
-import { assertType, declareAdversarial, fc, HostileError, type Callback, type Equal } from '@yaltaan/testing';
+import {
+  assertScales,
+  assertType,
+  crowdedNumbers,
+  declareAdversarial,
+  fc,
+  HostileError,
+  type Callback,
+  type Equal,
+} from '@yaltaan/testing';
 import { readStandard } from '@yaltaan/testing/schema-judge';
 import * as v from 'valibot';
 
@@ -28,8 +37,15 @@ import {
   unique,
   when,
   withContext,
+  type AggregateOptions,
+  type Condition,
   type ElementSegment,
+  type ListSource,
+  type OrderedOptions,
+  type RefineOptions,
   type Rule,
+  type RuleIssue,
+  type UniqueOptions,
 } from './index.ts';
 
 const SUBPATH = '@yaltaan/rules';
@@ -155,15 +171,14 @@ const subsets = (paths: readonly Path[]): (readonly Path[])[] =>
   paths.reduce<Path[][]>((all, path) => [...all, ...all.map((subset) => [...subset, path])], [[]]);
 
 // The table of ARCHITECTURE.md §7.10, written before the code: for every count of filled fields, which fields a rule
-// marks and which it requires. `filled` and `blank` partition the group.
+// marks and which it requires. `filled` and `blank` partition the group `all`.
 const TABLE = [
   {
     name: 'atLeast',
     build: (n: number, paths: readonly Path[]) => atLeast(n, paths),
     code: 'rules.at_least',
     marked: (n: number, filled: readonly Path[], blank: readonly Path[]) => (filled.length >= n ? [] : blank),
-    required: (n: number, filled: readonly Path[], blank: readonly Path[]) =>
-      filled.length < n && n - filled.length === blank.length ? blank : [],
+    required: (n: number, all: readonly Path[]) => (n === all.length ? all : []),
     params: (n: number, filled: readonly Path[]) => ({ minimum: n, count: filled.length }),
   },
   {
@@ -180,8 +195,7 @@ const TABLE = [
     code: 'rules.exactly',
     marked: (n: number, filled: readonly Path[], blank: readonly Path[]) =>
       filled.length === n ? [] : filled.length < n ? blank : filled,
-    required: (n: number, filled: readonly Path[], blank: readonly Path[]) =>
-      filled.length < n && n - filled.length === blank.length ? blank : [],
+    required: (n: number, all: readonly Path[]) => (n === all.length ? all : []),
     params: (n: number, filled: readonly Path[]) => ({ expected: n, count: filled.length }),
   },
   {
@@ -189,7 +203,8 @@ const TABLE = [
     build: (_: number, paths: readonly Path[]) => allOrNone(paths),
     code: 'rules.all_or_none',
     marked: (_: number, filled: readonly Path[], blank: readonly Path[]) => (filled.length > 0 ? blank : []),
-    required: (_: number, filled: readonly Path[], blank: readonly Path[]) => (filled.length > 0 ? blank : []),
+    required: (_: number, all: readonly Path[], filled: readonly Path[]) =>
+      filled.length > 1 ? all : filled.length === 1 ? all.filter((path) => path !== filled[0]) : [],
     params: () => undefined,
   },
   {
@@ -223,12 +238,40 @@ test('every count rule marks and requires what its table says, for every field f
                 .map((path) => (params === undefined ? { code: row.code, path } : { code: row.code, path, params })),
               `${row.name}(${n}), ${filled.length} of ${group.length} filled`,
             );
-            assert.deepStrictEqual(requiredPaths([rule], values), row.required(n, filled, blank), `${row.name}(${n})`);
+            assert.deepStrictEqual(requiredPaths([rule], values), row.required(n, group, filled), `${row.name}(${n})`);
           }
         }
       }
     }
   }
+});
+
+test('a field is required when the rule can hold with it filled, and cannot with it blank', () => {
+  // Every way to fill what is still blank, the other filled fields staying as they are.
+  const canHold = (rule: Rule, filled: readonly Path[], blank: readonly Path[]): boolean =>
+    subsets(blank).some((more) => rule.check(valuesOf([...filled, ...more].map((path) => [path, 1]))).length === 0);
+  let required = 0;
+  for (const { name, build } of TABLE) {
+    for (const group of [FIELDS.slice(0, 2), FIELDS.slice(0, 3), FIELDS.slice(1, 5)]) {
+      for (let n = 0; n <= group.length; n += 1) {
+        const rule = build(n, group);
+        for (const filled of subsets(group)) {
+          const expected = group.filter((path) => {
+            const others = filled.filter((other) => other !== path);
+            const blank = group.filter((other) => other !== path && !filled.includes(other));
+            return canHold(rule, [...others, path], blank) && !canHold(rule, others, blank);
+          });
+          required += expected.length;
+          assert.deepStrictEqual(
+            requiredPaths([rule], valuesOf(filled.map((path) => [path, 1]))),
+            expected,
+            `${name}(${n}), ${filled.length} of ${group.length} filled`,
+          );
+        }
+      }
+    }
+  }
+  assert.ok(required > 200);
 });
 
 test('requiredIf requires its fields exactly while its condition holds, and marks the blank ones', () => {
@@ -337,13 +380,30 @@ test('a count over a list reads each element once, and marks the list with what 
     { code: 'rules.exactly', path: ['list'], params: { expected: 1, count: 2 } },
   ]);
   assert.deepStrictEqual(seen, list);
-  assert.deepStrictEqual(rule.required, undefined);
+  assert.equal(rule.name, 'rules.exactly');
   for (const absent of [{}, { list: 'not a list' }, { list: null }]) {
     assert.deepStrictEqual(rule.check(absent), [
       { code: 'rules.exactly', path: ['list'], params: { expected: 1, count: 0 } },
     ]);
   }
   assert.deepStrictEqual(exactly(0, { list: ['list'], where: () => true }).check({}), []);
+  // A list no element of which is enough is required, whatever it holds already.
+  const source: ListSource = { list: ['list'] };
+  for (const [counting, required] of [
+    [atLeast(1, source), [['list']]],
+    [atLeast(0, source), []],
+    [exactly(2, source), [['list']]],
+    [exactly(0, source), []],
+    [atMost(1, source), []],
+  ] as const) {
+    for (const values of [{}, { list: [] }, { list: [1] }, { list: [1, 2, 3] }]) {
+      assert.deepStrictEqual(requiredPaths([counting], values), required);
+      assert.deepStrictEqual(
+        explainRequired([counting], values).map(({ path, rule: name }) => [path, name]),
+        required.map((path) => [path, counting.name]),
+      );
+    }
+  }
   // Only an array has elements: a string or an object with a length has none, in every rule that walks a list.
   const anything = (): boolean => true;
   for (const list of ['text', { length: 3, 0: 'a', 1: 'a' }, 3, new Set([1])]) {
@@ -408,8 +468,9 @@ test('an issue and a required path stand on a declared target, and a required bl
         allOrNone(paths),
       ]) {
         const marked = pathsOf(rule.check(values));
+        const blank = pathsOf(requiredIf({ reads: [['a']], when: () => true }, paths).check(values));
         for (const path of rule.required?.(values) ?? []) {
-          assert.ok(marked.includes(path), 'a required field left blank has no issue');
+          assert.ok(!blank.includes(path) || marked.includes(path), 'a required field left blank has no issue');
         }
       }
     }),
@@ -515,7 +576,10 @@ test('lists nest: a rule of an inner list comes back with both elements in its p
 test('unique marks every element that shares a key, once, and what an oracle of all pairs marks', () => {
   fc.assert(
     fc.property(
-      fc.array(fc.constantFrom('a', 'A', 'b', 'c', '', undefined, null, 0, -0, Number.NaN, 1), { maxLength: 12 }),
+      fc.array(
+        fc.constantFrom('a', 'A', 'b', '', undefined, null, 0, -0, Number.NaN, 1, '1', 'n1', 'NaN', 1n, 0.1, true),
+        { maxLength: 12 },
+      ),
       (keys) => {
         const list = keys.map((key) => ({ key }));
         const blank = (key: unknown): boolean => key === undefined || key === null || key === '';
@@ -573,6 +637,43 @@ test(
     assert.deepStrictEqual(unique(['list'], [], { by: (key) => [key] }).check({ list: late.slice(0, 2) }), []);
   },
 );
+
+test('numbers chosen to meet in one place of a Map cost no more than others', () => {
+  const [ids, ordinary] = [crowdedNumbers(4096), Array.from({ length: 4096 }, (_, index) => index * 7919)];
+  const rule = unique(['ids'], []);
+  assert.deepStrictEqual(rule.check({ ids }), []);
+  assert.equal(rule.check({ ids: [...ids, ids[0]] }).length, 2);
+  const work = (values: readonly unknown[]) => (): unknown => rule.check({ ids: values });
+  // Over a hundred times as much in a Map that holds the numbers themselves, where each meets all the others; and, on
+  // the engines that place a text of digits as they do a number, in a Map that holds the texts themselves.
+  assertScales('chosen numbers', work(ordinary), work(ids), { expected: 1, refused: 64 });
+  const digits = (step: number): string[] => ids.map((_, index) => String((index + 1) * step));
+  assertScales('chosen digits', work(digits(7919)), work(digits(65_536)), { expected: 1, refused: 64 });
+});
+
+test('what is planted on Object.prototype neither hides an error nor changes what a rule reads', () => {
+  const contacts = { list: [{ on: true }, { on: true }, { on: true }] };
+  const planted = { severity: 'warning', at: ['absent'] };
+  const total: AggregateOptions<number> = { initial: 0, reduce: (sum) => sum + 1, check: (sum) => sum < 3 };
+  for (const [key, value] of Object.entries(planted)) {
+    Object.defineProperty(Object.prototype, key, { value, configurable: true, writable: true });
+  }
+  try {
+    const rules = [atMost(2, { list: ['list'] }), aggregate(['list'], total), atLeast(1, [['phone'], ['email']])];
+    const codes = ['rules.at_most', 'rules.aggregate', 'rules.at_least', 'rules.at_least'];
+    const found = checkRules(rules, contacts);
+    assert.deepStrictEqual(
+      found.map(({ code }) => code),
+      codes,
+    );
+    // Not one of them is a warning of its own.
+    assert.ok(found.every((issue) => !Object.hasOwn(issue, 'severity')));
+    const base = { '~standard': { version: 1, vendor: 'x', validate: (value: unknown) => ({ value }) } } as const;
+    assert.equal(Object.hasOwn(refine(base, rules)['~standard'].validate(contacts), 'issues'), true);
+  } finally {
+    for (const key of Object.keys(planted)) Reflect.deleteProperty(Object.prototype, key);
+  }
+});
 
 test('a callback only meets what is not blank, so that a row just added cannot make a validator throw', () => {
   const noBlank = (value: unknown): unknown => {
@@ -1348,11 +1449,83 @@ test('required paths name an element as issues do', () => {
   ]);
 });
 
+test('option callbacks have no receiver', () => {
+  type Receiver<F> = ThisParameterType<NonNullable<F>>;
+  assertType<Equal<Receiver<Condition['when']>, void>>();
+  assertType<Equal<Receiver<ListSource['where']>, void>>();
+  assertType<Equal<Receiver<UniqueOptions['by']>, void>>();
+  assertType<Equal<Receiver<OrderedOptions['compare']>, void>>();
+  assertType<Equal<Receiver<AggregateOptions<number>['reduce']>, void>>();
+  assertType<Equal<Receiver<AggregateOptions<number>['check']>, void>>();
+  assertType<Equal<Receiver<RefineOptions['format']>, void>>();
+  assertType<Equal<Receiver<RefineOptions['resolveKey']>, void>>();
+
+  const reads = [['x']];
+  const targets = [['y']];
+  requiredIf({ reads, when: (x) => x === 1 }, targets);
+  requiredIf(
+    {
+      reads,
+      when(x) {
+        return x === 1;
+      },
+    },
+    targets,
+  );
+  requiredIf({ reads, when: v.isValiError }, targets);
+  requiredIf(
+    {
+      reads,
+      when() {
+        // @ts-expect-error a condition is called without the options object
+        return this.reads.length > 0;
+      },
+    },
+    targets,
+  );
+});
+
+test('an application can work with all rule issue paths before inspecting the code', () => {
+  assertType<Equal<RuleIssue['path'], Path>>();
+  const issues: readonly RuleIssue[] = [
+    { code: 'rules.required_if', path: ['contacts', 0, 'email'] },
+    { code: 'rules.too_many_issues', path: [], params: { maximum: 1000 } },
+  ];
+  assert.deepEqual(
+    issues.filter((i) => i.path.includes('email')),
+    [issues[0]],
+  );
+  assert.equal(
+    issues.find((i) => i.path.includes(0)),
+    issues[0],
+  );
+
+  const groups = new Map<Path[number] | undefined, RuleIssue[]>();
+  for (const issue of issues) {
+    const first = issue.path[0];
+    const group = groups.get(first);
+    if (group) group.push(issue);
+    else groups.set(first, [issue]);
+  }
+  assert.deepEqual(groups.get('contacts'), [issues[0]]);
+  assert.deepEqual(groups.get(undefined), [issues[1]]);
+  const prefixed: RuleIssue[] = issues.map((issue) => ({ ...issue, path: ['booking', ...issue.path] }));
+  assert.deepEqual(
+    prefixed.map((i) => i.path),
+    [['booking', 'contacts', 0, 'email'], ['booking']],
+  );
+});
+
 test('the types of what refine returns are those of the schema, and a rule takes what its callbacks say', () => {
   const read = refine(object({ age: number(), name: optional(string()) }), []);
   assertType<
     Equal<NonNullable<(typeof read)['~standard']['types']>['output'], { age: number; name?: string | undefined }>
   >();
+  // An option written with its types narrows nothing: what `refine` returns stays what the schema gives.
+  const keyed = refine(object({ age: number() }), [], {
+    resolveKey: (_, parent, value: unknown) => (value === parent ? 0 : undefined),
+  });
+  assertType<Equal<NonNullable<(typeof keyed)['~standard']['types']>['output'], { age: number }>>();
   // A callback says nothing it cannot know: a value of a form may be anything, and an annotation is refused.
   const refused = (): readonly Rule[] => [
     // @ts-expect-error what a condition reads may be absent
@@ -1515,7 +1688,7 @@ declareAdversarial(SUBPATH, 'requiredPaths', {
   structures: (value) => assert.ok(Array.isArray(requiredPaths([allOrNone([['a'], ['b']])], value))),
   hostile: (value) =>
     ownErrorOnly(() => requiredPaths([allOrNone([['a'], ['b']]), each(['list'], [oneContact])], value)),
-  unicode: (text) => assert.deepStrictEqual(requiredPaths([allOrNone([['a'], ['b']])], { a: text, b: text }), []),
+  unicode: (text) => assert.deepStrictEqual(requiredPaths([allOrNone([['a'], ['b']])], { a: `${text}x` }), [['b']]),
   callbacks: { na: 'requiredPaths takes no callback of its own: each rule does' },
   async: { na: 'requiredPaths is synchronous and takes no signal' },
 });
@@ -1588,7 +1761,18 @@ declareAdversarial(SUBPATH, 'explainRequired', {
       requiredPaths(requiredPair, { a: value, b: 1 }).length,
     ),
   hostile: (value) => ownErrorOnly(() => explainRequired(requiredPair, value)),
-  unicode: (text) => assert.deepEqual(explainRequired(requiredPair, { a: text, b: text }), []),
+  unicode: (text) =>
+    assert.deepEqual(explainRequired(requiredPair, { a: `${text}x` }), [
+      {
+        path: ['b'],
+        rule: 'rules.all_or_none',
+        values: [
+          { path: ['a'], value: `${text}x` },
+          { path: ['b'], value: undefined },
+        ],
+        contexts: [],
+      },
+    ]),
   callbacks: { na: 'the query takes no callbacks of its own' },
   async: { na: 'requirements are synchronous' },
 });

@@ -10,6 +10,7 @@ export { adversarial, type Catalogue, type CategoryValues } from './catalogue.ts
 export { CATEGORY_NAMES, type Category, type CategoryName, type Drawn, type NamedCase } from './category.ts';
 export { outcomeOfPromise, TestClock, turn, type Outcome } from './clock.ts';
 export { assertCovers } from './coverage.ts';
+export { crowdedNumbers } from './crowded.ts';
 export { declareAdversarial, type Check, type Coverage, type Declaration, type DeclareOptions } from './declare.ts';
 export { isStackOverflow, isV8 } from './engine.ts';
 export { HostileError, isRefusedName } from './hostile.ts';

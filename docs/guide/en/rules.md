@@ -4,7 +4,7 @@
 
 ## The problem
 
-A schema reads one field at a time. What a form really requires runs across fields: a SIREN for a French company, a contract number and its date together or not at all, at least one billing contact, no two products with the same reference. Written as `if` statements after the schema, these rules know nothing of the form, repeat what makes a field required, and cannot be reused by another engine.
+A contract number and its date must go together. A shipment can have many parcels, each with a different tracking number. A schema can check both conditions. A form may also need to know which field to mark, when to check again and why a field is required.
 
 ## Getting started
 
@@ -24,7 +24,7 @@ flowchart LR
 
 ## What you write
 
-Build rules with functions, and run them with `checkRules`: every issue, each on the field to mark. `requiredPaths` derives the fields these values require, which no rule ever writes.
+Pass the rules to `checkRules` in the order you want to show their issues. Ask `requiredPaths` separately which fields to mark as required.
 
 ```ts
 import { allOrNone, atLeast, checkRules, mutuallyExclusive, ordered, requiredIf, requiredPaths } from '@yaltaan/rules';
@@ -50,20 +50,23 @@ requiredPaths(rules, values); // → [['siren'], ['signedOn']]
 checkRules(rules, { country: 'DE', from: 1, to: 2, email: 'a@b' }); // → []
 ```
 
-A rule holds no state and writes nothing. `requiredPaths` names a field only when the rule cannot hold without it: `atLeast(1, [a, b])` with both blank requires neither, and `checkRules` still marks both.
+Give `requiredIf` at least one read and one target. It passes one argument per read, so keep generated conditions within the engine’s argument limit. It names every target while the condition holds, even one already filled. A group rule requires the fields it cannot hold without, filled or not. With both fields blank, `atLeast(1, [a, b])` requires neither and marks both. `atLeast(2, [a, b])` always requires both. On a list, `atLeast` and `exactly` require the list from a count of one. Repeated paths count separately. A count takes a nonnegative safe integer. A field group needs at least one path and at least as many paths as the count. Use two or more for `allOrNone` and `mutuallyExclusive`.
 
 | Rule | What gets the issue |
 |---|---|
 | `requiredIf` | each blank field, while the condition holds |
 | `allOrNone` | each blank field, when some are filled |
 | `atLeast` | each blank field, or the list |
-| `atMost` | each filled field over the count, or the list |
+| `atMost` | every filled field if the count is exceeded, or the list |
 | `exactly` | each blank field under the count, each filled one over it, or the list |
 | `mutuallyExclusive` | each filled field, when two or more are |
 | `unique` | every element sharing a key |
-| `ordered` | the end, when it comes before the start |
+| `ordered` | the end for reversed or incomparable values, also for ties in strict mode |
+| `aggregate` | the list if the final check fails |
 
-A field is blank when it is absent, `undefined`, `null`, an empty string or an empty array. `0` and `false` are values, and so is a string of spaces: trim it before the rules if it must count as blank. A value is read through own keys only: a field named `toString` is blank unless the object holds its own. `ordered` compares numbers and bigints by value, dates by time and strings by code unit, the order of ISO 8601 dates; `compare` is for what else there is, such as Temporal. Two values it cannot compare give the issue: a rule that cannot tell does not pass.
+A field is blank when absent, `undefined`, `null`, an empty string or an empty array. Spaces, `0`, `NaN` and `false` count as filled. Paths follow own properties of objects. A field named `toString` is blank unless the object has its own.
+
+`ordered` skips the comparison if either value is blank. By default it compares two numbers, two bigints, two dates or two strings. Dates compare by their stored time, even across frames. Strings compare by UTF-16 code unit. That works for fixed-width YYYY-MM-DD dates. For timestamps with offsets, compare instants instead. Mixed types, NaN and invalid dates give an issue.
 
 ## Require an end and exclude equal dates
 
@@ -87,9 +90,31 @@ issues[0]?.code === 'rules.ordered' && messages[issues[0].code]; // → 'Choose 
 checkRules(stay, { ...booking, end: '2024-12-02' }); // → []
 ```
 
+## Format a rule issue
+
+A minor release may add an issue code or an optional parameter. It cannot remove or rename an existing code or parameter or change its meaning. Give your `switch` a `default` branch for codes you do not handle. `checkRules` returns `Issue`, since a rule you write has codes of its own. When every rule comes from this package, read the list as `RuleIssue`.
+
+```ts
+import { atLeast, checkRules, type RuleIssue } from '@yaltaan/rules';
+
+function message(issue: RuleIssue): string {
+  switch (issue.code) {
+    case 'rules.at_least':
+      return `Choose at least ${issue.params.minimum}.`;
+    default:
+      return 'Check your selection.';
+  }
+}
+
+const seats = [atLeast(2, { list: ['seats'] })];
+const found = checkRules(seats, { seats: ['A1'] }) as readonly RuleIssue[];
+found.map(message); // → ['Choose at least 2.']
+message({ code: 'rules.unique', path: ['seats', 1] }); // → 'Check your selection.'
+```
+
 ## Lists
 
-All list rules skip holes, even if a prototype supplies a value at that index. An explicit `undefined` is a row for `each` and a blank for counts, `aggregate` and `unique`.
+A list rule treats anything other than an array as an empty list. List rules skip holes, even with inherited entries. An own `undefined` is a row for `each` and a blank for counts, `aggregate` and `unique`.
 
 `each` applies rules to every element, as if the element were the values, and an issue comes back with the element's path in front; lists nest. `identity` names the field that holds an element's stable key: the path then says `{ key, index }`, so that an issue follows its element by `key` when the list is reordered, and `index` is where the element stood in the values the rule read. A count over a list takes `{ list, at, where }`, and marks the list.
 
@@ -130,7 +155,9 @@ issues[2]?.path; // → ['products', { key: 'p2', index: 1 }, 'reference']
 issues[3]; // → { code: 'rules.exactly', path: ['contacts'], params: { expected: 1, count: 0 } }
 ```
 
-An element whose `identity` field is absent or blank is named by its index. A callback (`by`, `where`, `compare`) never meets a blank value, so that a row just added cannot make a validator throw, and what it receives is typed `unknown`, since a form may hold anything. `unique` compares by SameValueZero, a string on its first 16,000 code units, and a blank is not compared: a field still empty is another rule's to say.
+A blank or absent `identity` gives the index alone. Each walk visits own indexes in ascending order. `unique` keeps the row it read when it needs an identity. On the second occurrence it marks the first and second rows, then each further repeat as it arrives. For A, B, B, A the indexes are 1, 2, 0, 3. It reads the identity only for issues it keeps. It uses SameValueZero and compares strings on their first 16,000 UTF-16 code units. Two `Date` objects of the same instant are two values: return `date.getTime()` from `by`. Blanks are skipped before and after `by`.
+
+`by`, `where` and `compare` receive nonblank values of type `unknown`. Check their type before calling a method. The condition in `requiredIf` also receives blanks, including `undefined` for a missing field.
 
 ## Why is this field required?
 
@@ -191,13 +218,13 @@ checkRules([phone, email], { phone: false }).length; // → 1
 either.check({ phone: false }).length; // → 0
 ```
 
-`ruleCycle` compares declarations without running the rules. A target leads to another named rule reading that path, an ancestor or a descendant. It returns the first cycle in depth-first order with the first name repeated. It includes inactive cases and can flag shared targets. This optional diagnostic never blocks validation. Rules only read values. A read through `anyElement` includes the list's `length`.
+`ruleCycle` compares declarations without running the rules. A target leads to another named rule reading that path, an ancestor or a descendant. It returns the first cycle in depth-first order with the first name repeated. It includes inactive cases and can flag shared targets: two rules on one list form a cycle, as each reads the list the other marks. This optional diagnostic never blocks validation. Rules only read values. A read through `anyElement` includes the list's `length`.
 
 For optional strings, the pair and `atLeast` accept the same inputs. Their required paths differ. When both fields are absent, each condition requires its target and the count leaves the choice open. With other types even validity can differ. The conditions use JavaScript truthiness, while the count treats an empty array as blank and `false` as filled.
 
-## In any form engine
+## In a Standard Schema consumer
 
-`refine` puts rules behind any Standard Schema: the schema reads first, and the rules only see a value it accepted. What comes back is a Standard Schema, asynchronous when the schema is, that Angular Signal Forms, TanStack Form or any other engine takes as it is.
+`refine` runs the rules on the output of a successful Standard Schema v1 validation. A missing or falsy `issues` field indicates success. An empty array is truthy and skips the rules. On success the resulting schema returns the exact value the rules checked. Validation is asynchronous only when the underlying result has a callable `then`. Use it with consumers such as Angular Signal Forms or TanStack Form.
 
 ```ts
 import { atLeast, refine, type RefineOptions } from '@yaltaan/rules';
@@ -213,13 +240,15 @@ bad.issues?.[0]; // → { message: 'Check this field: rules.at_least', path: ['p
 bad.issues?.[1]; // → { message: 'Check this field: rules.at_least', path: ['email'] }
 ```
 
-The message of an issue is its code until `format` gives it your words. A `warning` blocks nothing, and the interface has no other kind of issue, so it stays out, for `checkRules` to show. Standard Schema paths hold property names and indexes: an element named by `{ key, index }` leaves with its index, that of the value of this read. Only a rule of your own that gives a `{ key }` alone needs `resolveKey`, or its issue stops at the list.
+Rule errors become Standard Schema issues with the code as the default message. Supply `format` to change it. Read warnings with `checkRules`. By default a keyed segment uses its index in the validated value. A bare key stops the path at the list. A supplied `resolveKey` handles every keyed segment, including one with an index. Return -1 or `undefined` to stop at the list.
 
 ## A rule of your own
 
-Build rules with dense, ordinary arrays for paths and groups of paths. The builders copy what the array iterator yields. A custom prototype can supply a segment at a missing index. Keep this configuration in application code.
+Use dense ordinary arrays of names, symbols and indexes for builder paths. Builders copy the segments yielded by iteration and check group sizes on the copy. They capture callbacks and the declarations of nested rules at construction. Keep rules and declarations immutable. Each rule, declared path and separate query can read the same data again.
 
-A rule is a plain object: what it reads, where it marks, and what it says of given values. In a path it declares, `anyElement` stands for every element of the list before it: `['contacts', anyElement, 'email']`. In your tests, `assertDeclaredReads` runs it on a view of the values that notes each read and refuses each write, and throws if it read what it did not declare.
+Functions in options run without a receiver. This includes `when` in `requiredIf`, `where`, `by`, `compare`, `reduce`, the aggregate’s `check`, `format` and `resolveKey`. Use a closure for any extra data. On a rule you write, `check` and `required` receive the rule as `this`.
+
+A rule is a plain object with `reads`, `targets`, `check` and an optional `required` function. In `['contacts', anyElement, 'email']`, the wildcard covers every contact. Use `assertDeclaredReads` in tests to detect undeclared reads and writes through its views of plain objects and arrays.
 
 ```ts
 import { assertDeclaredReads, checkRules, each, type Rule } from '@yaltaan/rules';
@@ -253,17 +282,19 @@ said; // → 'Error: the rule reads what it does not declare: b'
 
 `assertDeclaredReads` runs `check` and then `required`, each up to its own limit. Reads made while an enclosing rule copies an issue or a path count against the rule that returned it. A rule that inherits from a built-in rule is treated as a custom rule.
 
-`assertDeclaredReads` sees what one run does: a branch these values do not take is not seen, nor what a closure reads, nor the inside of a `Date`, a `Map` or a class instance, nor a decision on a value a declared path only goes through. A built-in rule only meets the values of the paths it declares, and needs no such test.
+`assertDeclaredReads` sees what one run does: a branch these values do not take is not seen, nor what a closure reads, nor the inside of a `Date`, a `Map` or a class instance, nor a decision on a value a declared path only goes through. Two paths to the same object have separate views, so identity comparisons can give a different result. Checking whether a field exists can invoke its getter under this diagnostic. Exercise both branches of a condition.
 
 ## What an input can cost
 
-A custom rule can supply issue properties through inherited getters. At the first check, `each`, `when` and `checkRules` read only `code`, `path`, `params`, `severity` and `cause`, once per issue. A warning stays a warning through every enclosing rule. Returning more than 1,000,000 issues from one check throws a `RangeError`. In `each`, the paths copied across all rows may total at most 1,000,000 segments, including prefixes.
+A custom rule can supply issue properties through inherited getters. At the first check, `each`, `when` and `checkRules` read only `code`, `path`, `params`, `severity` and `cause`, once per issue. A warning stays a warning through every enclosing rule. These consumers throw a `RangeError` if a check returns more than 1,000,000 issues. Each call to `each` can copy up to 1,000,000 path segments across all rows. For every issue it keeps, count the list path, the row index or key and the relative path. A discarded warning costs no segments and the check continues looking for errors. The overflow marker stays at the root and costs no segments.
 
-A check holds at most 1,000 errors: it then adds `rules.too_many_issues`, at the root, and stops. A warning does not count, nor end the walk, and the first 1,000 are kept; `requiredPaths` stops at 1,000 paths and says nothing, since it only says what to show and `checkRules` decides. A list over 1,000,000 elements gets `rules.too_large`, and none of its elements is read. The rest of the work is linear in the elements of a value that shares no list, as JSON cannot, and the depth is that of your rules.
+`checkRules` keeps up to 1,000 errors and 1,000 warnings in encounter order. The next **error** becomes `rules.too_many_issues` at the root and stops the check. Extra warnings are dropped. A nested check can finish its own walk before the outer limit takes effect. `requiredPaths` stops silently at 1,000 paths, including duplicates. A list longer than 1,000,000 gets `rules.too_large` without an element read. Nested rules can revisit a shared list many times. Keep the input tree small enough for the number of rules you apply.
 
-## Limits
+## What it does not do
 
-`checkRules` checks relationships only. Validate types with a schema first. Rules are synchronous and keep no form state. Run a remote check in a [form validator](form.md) or on the server. If a custom rule misses an update, check its `reads` on both sides of each condition with `assertDeclaredReads`.
+Rules run synchronously. They neither parse values nor track edits. Use a schema for type checks and a [form validator](form.md) for a remote check. Exceptions from application code propagate. Return issues for expected failures.
+
+`unique` cannot distinguish long keys that differ only after its cutoff. Check the full key separately if that distinction matters. An identity must be stable and unique for a stored issue to follow the right row. Keep the index only with the values that produced it.
 
 ## See also
 

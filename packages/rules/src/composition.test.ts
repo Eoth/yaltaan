@@ -165,6 +165,7 @@ test('a context builds once, preserves the receiver and binds its requirements a
     return rule;
   });
   assert.equal(builds, 1);
+  assert.equal(bound.name, rule.name);
   assert.deepEqual(bound.reads, []);
   assert.deepEqual(bound.targets, rule.targets);
   assert.deepEqual(bound.check({}), rule.check({}));
@@ -279,12 +280,13 @@ test('evidence uses the values that decided, in order, even for an already fille
   ];
   assert.deepEqual(
     explainRequired(group, { a: false }),
-    ['rules.all_or_none', 'rules.at_least', 'rules.exactly'].map((rule) => ({
-      path: ['b'],
-      rule,
-      values,
-      contexts: [],
-    })),
+    [
+      ['rules.all_or_none', 'b'],
+      ['rules.at_least', 'a'],
+      ['rules.at_least', 'b'],
+      ['rules.exactly', 'a'],
+      ['rules.exactly', 'b'],
+    ].map(([rule, field]) => ({ path: [field], rule, values, contexts: [] })),
   );
   assert.deepEqual(explainRequired([conditional()], { on: true, email: 'filled' })[0]?.path, ['email']);
   assert.deepEqual(explainRequired([conditional()], { on: false }), []);

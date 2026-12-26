@@ -10,6 +10,7 @@ import {
   exactly,
   explainRequired,
   mutuallyExclusive,
+  refine,
   requiredIf,
   requiredPaths,
   ruleCycle,
@@ -17,6 +18,7 @@ import {
   when,
   type Rule,
 } from '@yaltaan/rules';
+import { crowdedNumbers } from '@yaltaan/testing';
 import { names, nested, onRecord, record, type Scales, type SizedWork } from '../scale.ts';
 
 const always = { reads: [['key0']], when: () => true };
@@ -123,9 +125,11 @@ const scales: Scales = {
       const values = { list: names(e).map(() => ({ a: 1 })) };
       return () => each(['list'], [blankPair]).check(values);
     },
-    'exactly: k of O(k)': onRecord((k) => {
-      const [paths, values] = [pathsOf(k), record(k, 'filled')];
-      return () => exactly(k, paths).check(values);
+    'exactly: k of O(k): every field in excess': onFields((paths) => exactly(0, paths)),
+    'exactly: k of O(k): check a filled group again': onRecord((k) => {
+      const rule = exactly(k, pathsOf(k));
+      const values = record(k, 'filled');
+      return () => rule.check(values);
     }),
     'exactly: e of O(e)': (e) => {
       const values = { list: names(e) };
@@ -135,6 +139,11 @@ const scales: Scales = {
       const rules = [each(['list'], [requiredIf(always, [['other']])])];
       const values = { list: names(r).map((key0) => ({ key0 })) };
       return () => explainRequired(rules, values);
+    },
+    'refine: r of O(r)': (r) => {
+      const base = { '~standard': { version: 1, vendor: 'test', validate: (value: unknown) => ({ value }) } } as const;
+      const rules = Array<Rule>(r).fill(blankPair);
+      return () => refine(base, rules);
     },
     'ruleCycle: d of O(d × d)': {
       from: 24,
@@ -168,6 +177,14 @@ const scales: Scales = {
     'unique: e of O(e): every element twice': (e) => {
       const values = { list: [...names(e / 2), ...names(e / 2)] };
       return () => unique(['list'], []).check(values);
+    },
+    // Far enough that a comparison with all the elements before weighs more than the rest.
+    'unique: e of O(e): numbers chosen to meet': {
+      from: 1024,
+      at: (e) => {
+        const values = { list: crowdedNumbers(e) };
+        return () => unique(['list'], []).check(values);
+      },
     },
   },
 };

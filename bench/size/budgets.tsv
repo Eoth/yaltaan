@@ -24,7 +24,8 @@ yaltaan/schema-login	1500	references/valibot-login
 yaltaan/schema-package	8700	hypothesis
 yaltaan/temporal-layer	1790	references/temporal-polyfill
 yaltaan/temporal-package	3000	references/temporal-polyfill
-yaltaan/rules-five	1750	pilot
+# ADR 0128 keeps bounded issue reads, the fast merge of composed checks and full argument errors.
+yaltaan/rules-five	1850	pilot
 yaltaan/form-realistic	8150	pilot
 yaltaan/form-array	10100	pilot
 yaltaan/angular-adapter	1700	pilot
