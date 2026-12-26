@@ -9,14 +9,14 @@ import type { Lru } from './lru.ts';
 /**
  * What a cache finds again by its value: the inputs that are a key by themselves.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export type Primitive = string | number | bigint | boolean | symbol | null | undefined;
 
 /**
  * The key of an input that is not one by itself.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export interface Keyed<I, K> {
   /**
@@ -29,7 +29,7 @@ export interface Keyed<I, K> {
 /**
  * Where a function keeps its answers.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export interface MemoOptions<K, V> {
   /** An `Lru` for this function alone, which its owner reads and invalidates. */
@@ -70,7 +70,7 @@ function remembered<I, K, V>(fn: (input: I) => V, cache: Kept<K, V>, key: (input
  * @complexity O(1), and the time `key` and the cache take
  * @throws TypeError when `fn` or `key` is not a function, or `cache` is not a cache
  * @since 0.1
- * @experimental
+ * @stable
  * @example const slug = memo(slugify, { cache: createLru({ max: 1000 }) });
  */
 export function memo<I, K, V>(fn: (input: I) => V, options: MemoOptions<NoInfer<K>, V> & Keyed<I, K>): (input: I) => V;
@@ -95,7 +95,7 @@ export function memo<I, V>(
  * @complexity O(1), and the time `fn` takes at the first call for an object
  * @throws TypeError when `fn` is not a function, or `cache` is not a cache
  * @since 0.1
- * @experimental
+ * @stable
  * @example const columnsOf = memoWeak((rows: readonly Row[]) => measure(rows));
  */
 export function memoWeak<I extends object, V>(

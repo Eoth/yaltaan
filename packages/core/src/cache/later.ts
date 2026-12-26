@@ -13,7 +13,7 @@ import { itself, type Keyed, type Primitive } from './memo.ts';
 /**
  * How many answers are kept, and for how long.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export type MemoAsyncOptions<K, V> = Weighing<K, V> & {
   /** The most answers, a whole number from 1; and the most failures, with `failureTtl`. */
@@ -37,7 +37,7 @@ export type MemoAsyncOptions<K, V> = Weighing<K, V> & {
 /**
  * A function that remembers what its task answered.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export interface MemoizedAsync<I, K, V> {
   /** Gives the answer kept for `input`, or waits for the task; rejects as it does, or with the reason of `signal`. */
@@ -83,7 +83,7 @@ interface Answer<V> {
  * @throws RangeError when `max` or `maxWeight` is not a whole number from 1, or a time is not a number, is negative, or
  *   is 0 where nothing would then be kept
  * @since 0.1
- * @experimental
+ * @stable
  * @example const loadUser = memoAsync((id: string, { signal }) => getUser(id, signal), { max: 500, ttl: 60_000 });
  */
 export function memoAsync<T, I extends Primitive | void = void>(

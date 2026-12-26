@@ -1,2 +1,2 @@
-// A diff and the patch it gives applied, as json-diff-ts's diff and applyChangeset.
+// Find and apply a patch, as compare and applyPatch do in fast-json-patch.
 export { apply, diff } from '@yaltaan/core/diff';

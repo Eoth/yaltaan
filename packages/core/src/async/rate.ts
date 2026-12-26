@@ -25,7 +25,7 @@ import { checkSignal } from './signal.ts';
 /**
  * When a function runs, and what stops it.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export interface RateOptions extends DelayOptions {
   /** Whether it runs as a window opens, with the call that opens it: `false` for `debounce`, `true` for `throttle`. */
@@ -37,7 +37,7 @@ export interface RateOptions extends DelayOptions {
 /**
  * A function that runs less often than it is called.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export interface Rated<A extends readonly unknown[]> {
   (...args: A): void;
@@ -152,7 +152,7 @@ function rated<A extends readonly unknown[]>(
  * @throws TypeError when `fn` is not a function, `signal` is not an `AbortSignal`, or neither edge is asked for
  * @throws RangeError when `ms` is not a number from 0 to 2³¹ − 1, the longest wait of a timer
  * @since 0.1
- * @experimental
+ * @stable
  * @example const save = debounce((draft: Draft) => store(draft), 500);
  */
 export function debounce<A extends readonly unknown[]>(
@@ -173,7 +173,7 @@ export function debounce<A extends readonly unknown[]>(
  * @throws TypeError when `fn` is not a function, `signal` is not an `AbortSignal`, or neither edge is asked for
  * @throws RangeError when `ms` is not a number from 0 to 2³¹ − 1, the longest wait of a timer
  * @since 0.1
- * @experimental
+ * @stable
  * @example const follow = throttle(() => draw(scrollY), 100);
  */
 export function throttle<A extends readonly unknown[]>(

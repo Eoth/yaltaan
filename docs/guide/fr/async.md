@@ -210,3 +210,10 @@ await call.catch((error: Error) => error.message); // → 'no answer in 60000 ms
 - Une annulation s'entend par un écouteur. Si un autre, posé avant sur le même signal, appelle `stopImmediatePropagation()`, le nôtre ne s'exécute pas, et l'attente ne finit qu'à son prochain événement. Le `fetch` de la plateforme n'en dépend pas ; `AbortSignal.any([signal])` donne un signal qui n'en dépend pas non plus, au prix d'un objet par attente.
 - Une attente est un nombre de millisecondes de 0 à 2³¹ − 1, environ 24 jours. La plateforme changerait une attente plus longue en 1 ms sans un mot ; ici, c'est une `RangeError`.
 - Ces échecs sont des exceptions, comme avec `fetch`. Pour un [`Result`](result.md), changez-les au bord : `withTimeout(load, 5000).then(ok, err)`.
+
+## Ce qu'il ne fait pas
+
+- Une annulation ne défait pas une écriture déjà envoyée. Réservez `latest` aux lectures comme la prévisualisation d'un fichier. Pour des sauvegardes qui doivent arriver dans l'ordre, utilisez un seul limiteur à une place.
+- Un limiteur ne borne que les tâches en cours. Une tâche qui attend une autre place dans son propre limiteur plein peut rester bloquée. Pour une longue entrée, `mapConcurrent` évite de tout mettre en attente.
+- `dedupe` ne garde aucun résultat pour plus tard. Pour le réutiliser après la requête, voyez [`memoAsync`](cache.md).
+- `debounce` ne fixe aucun délai maximal. Choisissez `throttle` si le travail doit continuer pendant un geste. Un `flush()` explicite peut avancer un appel en attente. Il relance l'intervalle de `throttle` et laisse le minuteur de `debounce` en place. Aucun des deux ne transmet le `this` de l'appel à la fonction.

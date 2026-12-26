@@ -20,7 +20,7 @@ export interface AttemptContext extends TaskContext {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `CallOptions`
 
@@ -42,7 +42,7 @@ export interface CallOptions {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `Clock`
 
@@ -68,7 +68,7 @@ export interface Clock {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 #### `Clock.clearTimeout`
 
@@ -114,7 +114,7 @@ export interface DelayOptions extends CallOptions {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `FailedAttempt`
 
@@ -134,7 +134,7 @@ export interface FailedAttempt {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `Limiter`
 
@@ -149,7 +149,7 @@ export type Limiter = <T>(task: (context: TaskContext) => T, options?: CallOptio
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `RateOptions`
 
@@ -169,7 +169,7 @@ export interface RateOptions extends DelayOptions {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `Rated`
 
@@ -203,7 +203,7 @@ export interface Rated<A extends readonly unknown[]> {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 #### `Rated.cancel`
 
@@ -266,7 +266,7 @@ export interface RetryOptions extends DelayOptions {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 #### `RetryOptions.backoff`
 
@@ -312,7 +312,7 @@ export interface TaskContext {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `createLimiter`
 
@@ -331,7 +331,7 @@ export declare function createLimiter(concurrency: number): Limiter;
 | `@complexity` | O(1) to build, and to call whatever the number of calls that wait |
 | `@throws` | RangeError when `concurrency` is not a whole number from 1 |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -357,7 +357,7 @@ export declare function debounce<A extends readonly unknown[]>(fn: (...args: A) 
 | `@throws` | TypeError when `fn` is not a function, `signal` is not an `AbortSignal`, or neither edge is asked for |
 | `@throws` | RangeError when `ms` is not a number from 0 to 2³¹ − 1, the longest wait of a timer |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -382,7 +382,7 @@ export declare function dedupe<T, I = void>(task: (input: I, context: TaskContex
 | `@complexity` | O(1), and the time `key` takes |
 | `@throws` | TypeError when `task` or `key` is not a function |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -409,7 +409,7 @@ export declare function delay(ms: number, options?: DelayOptions): Promise<void>
 | `@throws` | TypeError (a rejection) when `signal` is not an `AbortSignal` |
 | `@throws` | the reason of `signal` (a rejection), once it is aborted |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -434,7 +434,7 @@ export declare function latest<T, I = void>(task: (input: I, context: TaskContex
 | `@complexity` | O(1) |
 | `@throws` | TypeError when `task` is not a function |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -462,7 +462,7 @@ export declare function retry<T>(task: (context: AttemptContext) => T, options: 
 | `@throws` | the last failure of `task`, or what `backoff` or `retryIf` throws, unchanged (a rejection) |
 | `@throws` | the reason of `signal` (a rejection), once it is aborted |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -488,7 +488,7 @@ export declare function throttle<A extends readonly unknown[]>(fn: (...args: A) 
 | `@throws` | TypeError when `fn` is not a function, `signal` is not an `AbortSignal`, or neither edge is asked for |
 | `@throws` | RangeError when `ms` is not a number from 0 to 2³¹ − 1, the longest wait of a timer |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -516,7 +516,7 @@ export declare function withTimeout<T>(task: (context: TaskContext) => T, ms: nu
 | `@throws` | DOMException (a rejection) named `TimeoutError`, once the time has passed |
 | `@throws` | what `task` throws or rejects with, unchanged (a rejection), or the reason of `signal`, once it is aborted |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -547,7 +547,7 @@ export interface CacheClock {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 #### `CacheClock.performance.now`
 
@@ -582,7 +582,7 @@ export interface Keyed<I, K> {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 #### `Keyed.key`
 
@@ -677,7 +677,7 @@ export interface Lru<K, V> {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 #### `Lru.clear`
 
@@ -819,7 +819,7 @@ export type LruOptions<K, V> = Weighing<K, V> & {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 #### `LruOptions.weigh`
 
@@ -866,7 +866,7 @@ export type MemoAsyncOptions<K, V> = Weighing<K, V> & {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 #### `MemoAsyncOptions.weigh`
 
@@ -899,7 +899,7 @@ export interface MemoOptions<K, V> {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `MemoizedAsync`
 
@@ -934,7 +934,7 @@ export interface MemoizedAsync<I, K, V> {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 #### `MemoizedAsync.clear`
 
@@ -983,7 +983,7 @@ export type Primitive = string | number | bigint | boolean | symbol | null | und
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `Weighing`
 
@@ -1010,7 +1010,7 @@ export type Weighing<K, V> = {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 #### `Weighing.weigh`
 
@@ -1045,7 +1045,7 @@ export declare function createLru<K, V>(options: LruOptions<K, V>): Lru<K, V>;
 | `@throws` | RangeError when `max` or `maxWeight` is not a whole number from 1, or `ttl` is not a number above 0 |
 | `@throws` | TypeError when `maxWeight` is given and `weigh` is not a function |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -1073,7 +1073,7 @@ export declare function memo<V, I extends Primitive | void = void>(fn: (input: I
 | `@complexity` | O(1), and the time `key` and the cache take |
 | `@throws` | TypeError when `fn` or `key` is not a function, or `cache` is not a cache |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -1102,7 +1102,7 @@ export declare function memoAsync<T, I, K>(task: (input: I, context: TaskContext
 | `@throws` | TypeError when `task` or `key` is not a function, or `maxWeight` is given and `weigh` is not one |
 | `@throws` | RangeError when `max` or `maxWeight` is not a whole number from 1, or a time is not a number, is negative, or is 0 where nothing would then be kept |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -1129,7 +1129,7 @@ export declare function memoWeak<I extends object, V>(fn: (input: I) => V, optio
 | `@complexity` | O(1), and the time `fn` takes at the first call for an object |
 | `@throws` | TypeError when `fn` is not a function, or `cache` is not a cache |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -2195,15 +2195,18 @@ A type.
 The fields of records `equal` compares, by a mask checked against `T`, the type of the first value. One of the two at most.
 
 ```ts
-export interface EqualMasks<T> {
+export type EqualMasks<T> = {
     /**
-     * The only fields compared: `true` compares a field whole, a nested mask walks into it, a mask on an array applies
-     * to each element. A field that both values lack is equal; one that only one value has differs.
+     * Compare only these fields. A nested mask walks into a field or each element of an array. A field that both
+     * values lack is equal, one that only one has differs.
      */
     readonly pick?: Mask<T>;
-    /** The fields never compared, named `true`; a nested mask walks into its field. */
+    readonly omit?: never;
+} | {
+    /** Skip the fields named `true`. A nested mask walks into its field. */
     readonly omit?: Mask<T>;
-}
+    readonly pick?: never;
+};
 ```
 
 | Contract | Value |

@@ -9,7 +9,7 @@ import { checkCount, checkFunction } from '../collection/check.ts';
  * What tells the time of a cache: `globalThis` is one, and the clock of every cache that is given no other; so is any
  * object with a `performance.now()`, whose time a test moves.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export interface CacheClock {
   readonly performance: {
@@ -24,7 +24,7 @@ export interface CacheClock {
 /**
  * The limit on the weight of a cache: both options, or neither.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export type Weighing<K, V> =
   | {
@@ -42,7 +42,7 @@ export type Weighing<K, V> =
 /**
  * How much a cache holds, and for how long.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export type LruOptions<K, V> = Weighing<K, V> & {
   /** The most entries, a whole number from 1. */
@@ -57,7 +57,7 @@ export type LruOptions<K, V> = Weighing<K, V> & {
  * A cache of the entries used last. Keys are compared as a `Map` compares them. An entry that has expired is gone, for
  * every method and for the size: each call first lets go of those.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export interface Lru<K, V> {
   /** How many entries there are, `max` at most. */
@@ -158,7 +158,7 @@ export function checkTime(name: string, ms: unknown, least: number): void {
  * @throws RangeError when `max` or `maxWeight` is not a whole number from 1, or `ttl` is not a number above 0
  * @throws TypeError when `maxWeight` is given and `weigh` is not a function
  * @since 0.1
- * @experimental
+ * @stable
  * @example const pages = createLru<string, string>({ max: 500, maxWeight: 5e6, weigh: (html) => html.length });
  */
 export function createLru<K, V>(options: LruOptions<K, V>): Lru<K, V> {

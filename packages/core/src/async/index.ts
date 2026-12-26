@@ -37,7 +37,7 @@ export type { TaskContext } from './wait.ts';
  * @throws TypeError (a rejection) when `signal` is not an `AbortSignal`
  * @throws the reason of `signal` (a rejection), once it is aborted
  * @since 0.1
- * @experimental
+ * @stable
  * @example await delay(300, { signal });
  */
 export function delay(ms: number, options?: DelayOptions): Promise<void> {
@@ -56,7 +56,7 @@ export function delay(ms: number, options?: DelayOptions): Promise<void> {
  * @throws DOMException (a rejection) named `TimeoutError`, once the time has passed
  * @throws what `task` throws or rejects with, unchanged (a rejection), or the reason of `signal`, once it is aborted
  * @since 0.1
- * @experimental
+ * @stable
  * @example await withTimeout(({ signal }) => fetch(url, { signal }).then((response) => response.json()), 5000);
  */
 export function withTimeout<T>(
@@ -75,7 +75,7 @@ export function withTimeout<T>(
 /**
  * What an attempt is given.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export interface AttemptContext extends TaskContext {
   /** Which attempt it is, from 1. */
@@ -85,7 +85,7 @@ export interface AttemptContext extends TaskContext {
 /**
  * An attempt that failed.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export interface FailedAttempt {
   /** Which attempt it was, from 1. */
@@ -97,7 +97,7 @@ export interface FailedAttempt {
 /**
  * How many attempts, when, and what stops them.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export interface RetryOptions extends DelayOptions {
   /** The most attempts, the first one included, a whole number from 1. */
@@ -126,7 +126,7 @@ export interface RetryOptions extends DelayOptions {
  * @throws the last failure of `task`, or what `backoff` or `retryIf` throws, unchanged (a rejection)
  * @throws the reason of `signal` (a rejection), once it is aborted
  * @since 0.1
- * @experimental
+ * @stable
  * @example await retry(load, { attempts: 4, backoff: ({ attempt }) => 250 * 2 ** attempt });
  */
 export async function retry<T>(task: (context: AttemptContext) => T, options: RetryOptions): Promise<Awaited<T>> {
@@ -162,7 +162,7 @@ export async function retry<T>(task: (context: AttemptContext) => T, options: Re
 /**
  * Calls a task as soon as fewer run than the limit, the calls that wait in their order.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export type Limiter = <T>(task: (context: TaskContext) => T, options?: CallOptions) => Promise<Awaited<T>>;
 
@@ -181,7 +181,7 @@ interface Turn extends Place<Turn> {
  * @complexity O(1) to build, and to call whatever the number of calls that wait
  * @throws RangeError when `concurrency` is not a whole number from 1
  * @since 0.1
- * @experimental
+ * @stable
  * @example const limit = createLimiter(4); await Promise.all(urls.map((url) => limit(() => fetch(url))));
  */
 export function createLimiter(concurrency: number): Limiter {
@@ -215,7 +215,7 @@ export function createLimiter(concurrency: number): Limiter {
  * @complexity O(1)
  * @throws TypeError when `task` is not a function
  * @since 0.1
- * @experimental
+ * @stable
  * @example const search = latest((text: string, { signal }) => fetch(`/search?q=${text}`, { signal }));
  */
 export function latest<T, I = void>(
@@ -248,7 +248,7 @@ export function latest<T, I = void>(
  * @complexity O(1), and the time `key` takes
  * @throws TypeError when `task` or `key` is not a function
  * @since 0.1
- * @experimental
+ * @stable
  * @example const loadUser = dedupe((id: string, { signal }) => fetch(`/users/${id}`, { signal }), (id) => id);
  */
 export function dedupe<T, I = void>(

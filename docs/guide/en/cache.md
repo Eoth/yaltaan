@@ -6,7 +6,7 @@
 
 A `Map` in a module is the cache everyone writes first. It grows as long as the page is open or the server runs, and the leak shows weeks later. The version with a maximum often deletes the first key of the `Map` when it is full, which gets slower as the cache gets larger. The version that keeps promises also keeps the one that failed. And after a save, the answer to a request sent before it comes back into the cache.
 
-Here a cache is always an object you create, always with a maximum. Two rules hold everywhere: **an entry whose time has passed is gone**, as if it had been deleted at that moment, and **an answer asked for before an invalidation is never kept after it**.
+Choose a maximum for `createLru` and `memoAsync`. Expired entries no longer count, even for eviction. With `memoAsync`, invalidation also prevents an outstanding request from putting its answer back.
 
 ## A cache
 
@@ -22,7 +22,7 @@ colours.has('grass'); // → false
 [...colours]; // → [['sky', 'blue'], ['sun', 'yellow']]
 ```
 
-When it is full, the entry used least recently leaves. `get` and `set` count as a use; `peek`, `has` and going over the entries do not. The entries come in the order in which they would leave.
+When it is full, the entry used least recently leaves. `get` and `set` count as a use; `peek`, `has` and going over the entries do not. An iterator takes a snapshot in eviction order when you create it. Subsequent changes leave that snapshot intact.
 
 `ttl` gives each entry a time to live, in milliseconds since it was set. Reading it does not make it live longer: a value that is read often would otherwise never be asked for again.
 
@@ -40,7 +40,7 @@ pages.set('/c', 'far too long'); // → false
 pages.weight; // → 8
 ```
 
-An entry heavier than the whole limit is not kept, and `set` says so; the others stay.
+If an entry exceeds the weight limit, `set` returns false and removes the previous value for that key. Other keys stay.
 
 `get` gives `undefined` for a missing key, and for a value that is `undefined`. To tell them apart, ask `has` after `get`, not before: between the two, the entry may expire.
 
@@ -113,11 +113,11 @@ await loadUser('ada');
 requests; // → 2
 ```
 
-The calls of one key made while the request runs share it. Pass the `signal` that the task is given on to `fetch`: it is aborted when the last of those who wait has left, with their own `signal`.
+Calls with the same key share the first request. Include everything that changes the answer in the key, including the account if several accounts share the cache. Pass the `signal` that the task is given on to `fetch`: it is aborted when the last of those who wait has left, with their own `signal`.
 
 `loadUser(id, { signal })`
 
-A failure goes to those who wait, and the next call tries again.
+By default a failure goes to those who wait, and the next call tries again.
 
 **After a save, call `delete(key)`**, or `clear()`. A request that was sent before no longer counts: those who wait for it get its answer, which is not kept, and the next call sends another one.
 
@@ -127,7 +127,7 @@ A failure goes to those who wait, and the next call tries again.
 
 `memoAsync(loadRates, { max: 50, ttl: 60_000, staleWhileRevalidate: 600_000 })`
 
-If the task fails then, the old answer stays until the end of its time, and the next call tries again. Nobody waits for this failure, so nobody hears of it: log it in the task if you want to know.
+If the refresh fails, the old answer stays usable until its stale window ends. By default the next call tries again. Callers who already received the old answer never see the failure. Log it in the task if you need to know.
 
 ### Keep a failure for a while
 
@@ -135,7 +135,7 @@ If the task fails then, the old answer stays until the end of its time, and the 
 
 ## Test without waiting
 
-A cache reads the time from `performance.now()`, at each call, and sets no timer. To move it by hand, pass a `clock`:
+A cache with expiry reads `performance.now()` on demand and sets no timer. To move it by hand, pass a `clock`:
 
 ```ts
 import { createLru } from '@yaltaan/core/cache';
@@ -152,8 +152,14 @@ cache.get('a'); // → undefined
 
 ## Good to know
 
-- Without a timer, what has expired leaves memory at the next call of the cache, whatever its key. Never more than `max` entries stay meanwhile.
-- `performance.now()` never goes back, and may stand still while a computer sleeps. For a time by the clock on the wall, pass `{ performance: { now: Date.now } }`.
+- A `createLru` cache removes expired entries on its next access, whatever the key. It holds at most `max` entries even between calls.
+- `performance.now()` never goes back, and may stand still while a computer sleeps. A replacement clock must never go backwards or call the memoized function while it reads the cache. A wall clock can jump when adjusted.
 - Keys are compared as a `Map` does: `NaN` is found, `1` and `'1'` are two keys.
 - Everyone gets the same object: whoever changes it changes it for the others.
-- What a cache holds is not saved, nor shared between tabs or servers. For HTTP answers, the browser has a cache already: `Cache-Control` may be enough.
+- Give an explicit `ttl` with a positive `staleWhileRevalidate`. A TTL of zero then refreshes on the next read. While a failure is kept, a usable stale answer still wins and no refresh starts.
+
+## What it does not do
+
+- `max` limits stored answers. With `failureTtl` there is room for as many failures again. It puts no limit on requests for different keys in flight. Use [a limiter](async.md) for that.
+- `memo` cannot invalidate a calculation that is still running. When the function returns, it writes its answer even if it deleted the key itself. Use `memoAsync` for requests.
+- Reading does not extend the lifetime of an entry. Expiry has no timer or notification. For HTTP responses shared across pages, check the browser's cache policy first.

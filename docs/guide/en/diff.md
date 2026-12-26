@@ -36,7 +36,7 @@ flowchart LR
   p -->|"Result"| r["b, sharing what did not change"]
 ```
 
-- A patch is plain data: `JSON.stringify` writes it if the values in it are JSON.
+- To store the patch as JSON, its values, keys and path segments must all survive a JSON round trip.
 - Operations are done one after the other, each on what those before it have left.
 - Nothing is changed in place. What no operation goes through keeps its reference: a component that compares references draws again only what changed.
 - `apply` is strict: `add` wants the place free, `remove` and `replace` want something there. A patch made for another value stops at the first contradiction.
@@ -50,7 +50,7 @@ Two objects are compared field by field, two arrays element by element. Whatever
 | Case | What `diff` does |
 |---|---|
 | A field that holds `undefined`, against no field | They differ: `remove` or `add`. |
-| A value that contains itself | A `TypeError`, as `JSON.stringify` throws. |
+| A cycle encountered while walking the first value | A `TypeError`. Identical references and values taken whole are not searched for cycles. |
 | An object with a field named `__proto__`, `constructor` or `prototype` | Replaced whole: no path writes to these names. |
 | An array with a hole | Replaced whole. |
 | Beyond 64 levels | Replaced whole, so that no path is longer than those `parsePath` reads. |
@@ -88,7 +88,7 @@ apply(patch, before, { keyOf }); // → { ok: true, value: after }
 ```
 
 - `apply` needs the same `keyOf`, the one [`get` and `set`](access.md) take.
-- As few rows as possible are moved. The patch then applies to another copy of the list, whose rows have moved meanwhile.
+- As few rows as possible are moved. A key can still find a row after a reorder, but a destination index may now mean a different place.
 - A list where a row has no key, or two rows the same, is compared by index: `keyOf` is asked about every list of the value, and answers `undefined` for the elements that have no key. An object or a function is no key either: it is the same as itself only, and a copy of the row would have another one.
 - The issue `diff.conflict` says that a key is there already, that two rows have it, or that the list is too short for the index asked.
 
@@ -144,4 +144,10 @@ The other way, a symbol in a path (`path.not_textual`) and a value that JSON doe
 
 ## What it costs
 
-`diff` and `apply` together weigh about 4 kB minified and compressed with brotli, the deep equality included. `diff` reads each value once; with `keyOf` it adds a sort's worth of work. `apply` copies each object and list on its way once, however many fields change; an operation that puts an element into a list, takes one out or moves one shifts those after it, as `splice` does.
+`diff` and `apply` together weigh about 4 kB minified and compressed with brotli, the deep equality included. `diff` counts a shared value at each place it visits. With more than 10,000 repeated visits it switches to whole comparisons for those branches. With `keyOf` it adds a sort's worth of work. `apply` copies each object and list on its way once, however many fields change; an operation that puts an element into a list, takes one out or moves one shifts those after it, as `splice` does.
+
+## What it does not do
+
+- It does not merge concurrent edits. A replacement can succeed on a different revision and overwrite a later edit. Check the revision before applying the patch. A JSON Patch `test` runs during conversion only.
+- It does not freeze the old values in a reversible patch. Treat both snapshots as immutable until you have finished undoing changes.
+- It sets no limit on the number of operations. Bound the document size and the operation count at the boundary. Repeated moves in one long list can take quadratic work. `maxCopied` only bounds the values brought in by copies and moves between places.

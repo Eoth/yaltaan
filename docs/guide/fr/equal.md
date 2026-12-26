@@ -4,7 +4,7 @@
 
 ## Le problème
 
-`===` dit si deux objets sont le même objet, pas s'ils contiennent les mêmes données : les valeurs initiales d'un formulaire et ses valeurs courantes sont deux objets, même quand l'utilisateur n'a rien changé. `JSON.stringify(a) === JSON.stringify(b)` dépend de l'ordre des clés, perd les dates, les `Map`, les `Set`, `undefined` et `NaN`, et ne finit jamais sur une structure qui se contient elle-même. `util.isDeepStrictEqual` de Node n'existe pas dans le navigateur.
+`===` dit si deux objets sont le même objet, pas s'ils contiennent les mêmes données : les valeurs initiales d'un formulaire et ses valeurs courantes sont deux objets, même quand l'utilisateur n'a rien changé. `JSON.stringify(a) === JSON.stringify(b)` dépend de l'ordre des clés, perd les dates, les `Map`, les `Set`, `undefined` et `NaN`, et lève une exception sur un cycle. `util.isDeepStrictEqual` de Node n'existe pas dans le navigateur.
 
 ## Comparer deux valeurs
 
@@ -18,7 +18,7 @@ equal(saved, { ...current, tags: ['admin', 'audit'] }); // → false
 equal({ total: Number.NaN }, { total: Number.NaN }); // → true
 ```
 
-L'ordre des clés ne compte jamais ; l'ordre des éléments d'un tableau, si.
+Les clés d'un objet simple peuvent se présenter dans n'importe quel ordre. Les éléments d'un tableau doivent se présenter dans le même ordre.
 
 ## Ce qui est comparé, et comment
 
@@ -51,7 +51,7 @@ equal(new Set([{ id: 1 }]), new Set([{ id: 1 }])); // → false
 equal({ draft: undefined }, {}); // → false
 ```
 
-Une instance de classe se compare par identité, parce que seule sa classe sait ce qui rend deux instances identiques : appelez sa propre méthode, ou comparez les données qu'elle contient. La classe de vos propres erreurs en est une : `class NotFound extends Error {}` donne des objets qui ne sont égaux qu'à eux-mêmes.
+Une instance de classe ordinaire se compare par identité, parce que seule sa classe sait ce qui rend deux instances identiques : appelez sa propre méthode, ou comparez les données qu'elle contient. La classe de vos propres erreurs en est une : `class NotFound extends Error {}` donne des objets qui ne sont égaux qu'à eux-mêmes.
 
 ```ts
 import { equal } from '@yaltaan/core/equal';
@@ -65,7 +65,7 @@ equal(new Uint8Array([1, 2]).buffer, new Uint8Array([1, 2]).buffer); // → true
 
 Un objet natif n'est égal qu'à lui-même quand son contenu ne se lit pas sur-le-champ (`Promise`, `Blob`, `File`, `Response`), quand il ne peut pas être énuméré (`WeakMap`, `WeakRef`), quand l'objet fait quelque chose plutôt que de contenir quelque chose (`AbortController`, `Intl.NumberFormat`, un flux), ou quand des navigateurs ne l'ont pas encore (`URLPattern`, `SuppressedError`).
 
-Un objet se lit par les méthodes de son type : un `toString` ou un `valueOf` écrit sur l'un d'eux ne change aucune réponse. Une `Map` ou un `Set` fait exception : ils se lisent par leurs propres `has`, `get` et leur propre parcours, comme votre code les lit. Un objet qui emprunte seulement le prototype d'un type natif, sans être de ce type, est refusé par une `TypeError`, et de même une `DataView` que la plateforme ne laisse plus lire, parce que son tampon a été transféré ou raccourci. Emprunter le prototype d'une erreur suffit pour en être une : une erreur est ce que disent ses champs.
+Un objet se lit par les méthodes de son type : un `toString` ou un `valueOf` écrit sur l'un d'eux ne change aucune réponse. Les `Map` et les `Set` se lisent par leur propre taille, leurs méthodes et leur parcours. Les tableaux typés se lisent par leur propre longueur. Redéfinir cette longueur peut masquer des éléments ou empêcher la comparaison de finir. Emprunter un prototype natif peut provoquer une `TypeError`. Un objet qui emprunte le prototype d'un tableau, typé ou non, diffère d'un vrai tableau de ce type. Lire une `DataView` dont le tampon a été transféré ou trop raccourci lève une `TypeError`. Emprunter le prototype d'une erreur suffit pour en être une : une erreur est ce que disent ses champs.
 
 ```ts
 import { equal } from '@yaltaan/core/equal';
@@ -105,11 +105,11 @@ equal(saved, current, { omit: { updatedAt: true, lines: { id: true } } }); // �
 equal(saved, current, { pick: { name: true, lines: { sku: true } } }); // → true
 ```
 
-Le compilateur vérifie chaque champ du masque contre le type de la première valeur, à toute profondeur : `{ omit: { updatedat: true } }` ne compile pas, et votre éditeur propose les vrais champs pendant la saisie. Avec `pick`, un champ absent des deux valeurs est égal, et un champ présent d'un seul côté diffère. Passez l'une des deux options, jamais les deux. Un masque n'entre que dans les objets simples et les tableaux : sous une `Map`, une date ou une instance de classe, il compare la valeur entière.
+Le compilateur vérifie chaque champ du masque contre le type de la première valeur, à toute profondeur : `{ omit: { updatedat: true } }` ne compile pas, et votre éditeur propose les vrais champs pendant la saisie. Avec `pick`, un champ absent des deux valeurs est égal, et un champ présent d'un seul côté diffère. Le type accepte au plus un masque. En JavaScript, passer les deux lève une `TypeError`, même pour deux valeurs identiques. Un masque n'entre que dans les objets simples et les tableaux : sous une `Map`, une date ou une instance de classe, il compare la valeur entière.
 
 ## Les structures qui se contiennent elles-mêmes
 
-Deux valeurs sont égales quand les parcourir côte à côte ne trouve jamais de différence. Une structure qui se désigne elle-même se compare donc sans boucler à l'infini, et une branche partagée par plusieurs endroits n'est comparée qu'une fois.
+Deux valeurs sont égales quand les parcourir côte à côte ne trouve jamais de différence. Une structure qui se désigne elle-même se compare donc sans boucler à l'infini, et le parcours mémorise les paires après les 64 premières, séparément pour chaque masque.
 
 ```mermaid
 flowchart LR
@@ -132,3 +132,10 @@ Les structures très profondes (des dizaines de milliers de niveaux) se comparen
 ## Ce que ça coûte
 
 `equal` seul pèse environ 1,6 Ko minifié et compressé par brotli, masques compris. Comparer deux petites valeurs (les données d'un formulaire) n'alloue aucune table en mémoire ; une table des paires déjà comparées n'apparaît qu'au-delà de quelques dizaines d'objets, là où elle commence à faire gagner du temps.
+
+## Ce qu'il ne fait pas
+
+- Il ne détecte pas une modification sur place si les deux arguments désignent toujours le même objet. Gardez une copie séparée avant de modifier les données.
+- Il ne vérifie pas la forme des données. Avec `pick: {}`, deux objets simples quelconques sont égaux. Validez les données reçues avant de les utiliser.
+- Il compare les positions des tableaux, y compris pour deux instances de la même sous-classe de tableau. Il ignore les champs supplémentaires. Pour une liste sans ordre, comparez les ensembles des identifiants uniques si seule la présence des éléments compte.
+- Il n'isole pas la comparaison du code des accesseurs ou des proxys. Une lecture peut lever une exception et un accesseur qui fabrique un objet à chaque étape peut empêcher la détection des cycles.

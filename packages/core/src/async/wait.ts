@@ -5,7 +5,7 @@ import { checkSignal, type CallOptions, type Signal } from './signal.ts';
 /**
  * What a task is given.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export interface TaskContext {
   /** An `AbortSignal` for this call alone, aborted when it is stopped before the task has answered, with the reason. */

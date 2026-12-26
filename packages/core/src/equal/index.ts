@@ -79,15 +79,20 @@ export interface EqualOptions {
  * @since 0.1
  * @experimental
  */
-export interface EqualMasks<T> {
-  /**
-   * The only fields compared: `true` compares a field whole, a nested mask walks into it, a mask on an array applies
-   * to each element. A field that both values lack is equal; one that only one value has differs.
-   */
-  readonly pick?: Mask<T>;
-  /** The fields never compared, named `true`; a nested mask walks into its field. */
-  readonly omit?: Mask<T>;
-}
+export type EqualMasks<T> =
+  | {
+      /**
+       * Compare only these fields. A nested mask walks into a field or each element of an array. A field that both
+       * values lack is equal, one that only one has differs.
+       */
+      readonly pick?: Mask<T>;
+      readonly omit?: never;
+    }
+  | {
+      /** Skip the fields named `true`. A nested mask walks into its field. */
+      readonly omit?: Mask<T>;
+      readonly pick?: never;
+    };
 
 // A cycle is unrolled at most this many object pairs before pairs are remembered; below it, comparing a value of a
 // form allocates no memory table.

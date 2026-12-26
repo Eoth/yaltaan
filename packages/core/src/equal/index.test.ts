@@ -214,6 +214,10 @@ test('typed arrays compare element by element, of the same type only', () => {
   assert.equal(equal(new Uint8Array([1, 2]), new Uint8Array([1, 3])), false);
   assert.equal(equal(new Uint8Array([1]), new Uint8Array([1, 0])), false);
   assert.equal(equal(new Uint8Array([1]), new Int8Array([1])), false);
+  // An array that says it is shorter than it is: nothing is read past the length it gives.
+  const shorter = (last: number): Uint8Array =>
+    Object.defineProperty(new Uint8Array([1, last]), 'length', { value: 1 });
+  assert.equal(equal(shorter(2), shorter(3)), true);
   assert.equal(equal(new Float64Array([Number.NaN, 0]), new Float64Array([Number.NaN, -0])), true);
   assert.equal(equal(new Float64Array([0]), new Float64Array([-0]), SAME_VALUE), false);
   assert.equal(equal(new BigInt64Array([1n]), new BigInt64Array([1n])), true);
@@ -626,7 +630,10 @@ test('the memory of pairs is kept per mask: a pair equal under one mask is compa
 });
 
 test('masks: both at once, or one that is not a mask, is a TypeError', () => {
-  assert.throws(() => equal({ a: 1 }, { a: 1 }, { pick: { a: true }, omit: { a: true } }), TypeError);
+  const both = { pick: { a: true }, omit: { a: true } } as const;
+  const refusal = { name: 'TypeError', message: 'pick and omit exclude each other' };
+  // @ts-expect-error a comparison takes at most one mask, even through a variable
+  assert.throws(() => equal({ a: 1 }, { a: 1 }, both), refusal);
   for (const mask of [null, 1, 'a', [], new Map()]) {
     assert.throws(() => equal({ a: 1 }, { a: 2 }, { omit: mask as never }), TypeError, String(mask));
   }

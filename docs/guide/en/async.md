@@ -210,3 +210,10 @@ await call.catch((error: Error) => error.message); // → 'no answer in 60000 ms
 - An abort is heard by a listener. If another one, added before on the same signal, calls `stopImmediatePropagation()`, ours never runs, and the wait ends at its next event only. The platform's own `fetch` does not depend on it; `AbortSignal.any([signal])` gives a signal that does not either, at the cost of one object per wait.
 - A wait is a number of milliseconds from 0 to 2³¹ − 1, about 24 days. The platform would turn a longer one into 1 ms without a word; here it is a `RangeError`.
 - These failures are exceptions, as with `fetch`. For a [`Result`](result.md), turn them at the edge: `withTimeout(load, 5000).then(ok, err)`.
+
+## What it does not do
+
+- An abort cannot undo a write already sent. Use `latest` for reads such as a file preview. For saves that must reach the server in order, use one limiter with one slot.
+- A limiter bounds running tasks only. A task that waits for another place on its own full limiter can block forever. For a long input, use `mapConcurrent` to avoid queuing every item.
+- `dedupe` keeps no result for later. For reuse after a request finishes, see [`memoAsync`](cache.md).
+- There is no maximum wait for `debounce`. Choose `throttle` if work must continue during a gesture. An explicit `flush()` can run a pending call early. It restarts the throttle interval and leaves the debounce timer alone. Neither wrapper passes a receiver to the function.

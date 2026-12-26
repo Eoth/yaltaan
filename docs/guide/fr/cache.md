@@ -6,7 +6,7 @@
 
 Une `Map` dans un module, c'est le premier cache que tout le monde écrit. Elle grossit tant que la page est ouverte ou que le serveur tourne, et la fuite se voit des semaines plus tard. La version avec un maximum supprime souvent la première clé de la `Map` quand elle est pleine, ce qui devient plus lent à mesure que le cache grandit. La version qui garde des promesses garde aussi celle qui a échoué. Et après un enregistrement, la réponse à une requête partie avant lui revient dans le cache.
 
-Ici, un cache est toujours un objet que vous créez, toujours avec un maximum. Deux règles valent partout : **une entrée dont le temps est passé n'est plus là**, comme si elle avait été supprimée à cet instant, et **une réponse demandée avant une invalidation n'est jamais gardée après elle**.
+Choisissez un maximum pour `createLru` et `memoAsync`. Les entrées expirées ne comptent plus, même pour l'éviction. Avec `memoAsync`, invalider une clé empêche aussi une requête en cours de remettre sa réponse en cache.
 
 ## Un cache
 
@@ -22,7 +22,7 @@ colours.has('grass'); // → false
 [...colours]; // → [['sky', 'blue'], ['sun', 'yellow']]
 ```
 
-Quand il est plein, l'entrée utilisée il y a le plus longtemps s'en va. `get` et `set` comptent comme une utilisation ; `peek`, `has` et le parcours des entrées, non. Les entrées viennent dans l'ordre où elles partiraient.
+Quand il est plein, l'entrée utilisée il y a le plus longtemps s'en va. `get` et `set` comptent comme une utilisation ; `peek`, `has` et le parcours des entrées, non. Un itérateur prend à sa création un instantané des entrées dans leur ordre d'éviction. Les changements ultérieurs laissent cet instantané intact.
 
 `ttl` donne à chaque entrée une durée de vie, en millisecondes depuis son écriture. La lire ne la prolonge pas : une valeur lue souvent ne serait sinon jamais redemandée.
 
@@ -40,7 +40,7 @@ pages.set('/c', 'far too long'); // → false
 pages.weight; // → 8
 ```
 
-Une entrée plus lourde que toute la limite n'est pas gardée, et `set` le dit ; les autres restent.
+Si une entrée dépasse la limite de poids, `set` renvoie `false` et retire la valeur précédente de cette clé. Les autres clés restent.
 
 `get` donne `undefined` pour une clé absente, et pour une valeur qui est `undefined`. Pour les distinguer, demandez `has` après `get`, pas avant : entre les deux, l'entrée peut expirer.
 
@@ -113,11 +113,11 @@ await loadUser('ada');
 requests; // → 2
 ```
 
-Les appels d'une même clé faits pendant que la requête tourne la partagent. Transmettez à `fetch` le `signal` que la tâche reçoit : il est annulé quand le dernier de ceux qui attendent est parti, chacun par son propre `signal`.
+Les appels de même clé partagent la première requête. Incluez dans la clé tout ce qui change la réponse, y compris le compte si plusieurs comptes partagent le cache. Transmettez à `fetch` le `signal` que la tâche reçoit : il est annulé quand le dernier de ceux qui attendent est parti, chacun par son propre `signal`.
 
 `loadUser(id, { signal })`
 
-Un échec va à ceux qui attendent, et l'appel suivant réessaie.
+Par défaut, un échec va à ceux qui attendent et l'appel suivant réessaie.
 
 **Après un enregistrement, appelez `delete(key)`**, ou `clear()`. Une requête partie avant ne compte plus : ceux qui l'attendent reçoivent sa réponse, qui n'est pas gardée, et l'appel suivant en envoie une autre.
 
@@ -127,7 +127,7 @@ Un échec va à ceux qui attendent, et l'appel suivant réessaie.
 
 `memoAsync(loadRates, { max: 50, ttl: 60_000, staleWhileRevalidate: 600_000 })`
 
-Si la tâche échoue alors, l'ancienne réponse reste jusqu'à la fin de son temps, et l'appel suivant réessaie. Personne n'attend cet échec, donc personne ne l'apprend : journalisez-le dans la tâche si vous voulez le savoir.
+Si le rafraîchissement échoue, l'ancienne réponse reste utilisable jusqu'à la fin du délai de grâce. Par défaut, l'appel suivant réessaie. Ceux qui ont déjà reçu l'ancienne réponse ne voient pas l'échec. Journalisez-le dans la tâche si vous voulez le savoir.
 
 ### Garder un échec un moment
 
@@ -135,7 +135,7 @@ Si la tâche échoue alors, l'ancienne réponse reste jusqu'à la fin de son tem
 
 ## Tester sans attendre
 
-Un cache lit l'heure dans `performance.now()`, à chaque appel, et ne pose aucun minuteur. Pour la déplacer à la main, passez une `clock` :
+Un cache avec expiration lit `performance.now()` à la demande et ne pose aucun minuteur. Pour faire avancer le temps à la main, passez une `clock` :
 
 ```ts
 import { createLru } from '@yaltaan/core/cache';
@@ -152,8 +152,14 @@ cache.get('a'); // → undefined
 
 ## Bon à savoir
 
-- Sans minuteur, ce qui a expiré quitte la mémoire au prochain appel du cache, quelle que soit la clé. Il ne reste jamais plus de `max` entrées d'ici là.
-- `performance.now()` ne recule jamais, et peut s'arrêter pendant la veille d'un ordinateur. Pour un temps à l'heure de l'horloge murale, passez `{ performance: { now: Date.now } }`.
+- Un cache créé par `createLru` retire les entrées expirées au prochain accès, quelle que soit la clé. Il garde au plus `max` entrées, même entre deux appels.
+- `performance.now()` ne recule jamais, et peut s'arrêter pendant la veille d'un ordinateur. Une horloge de remplacement ne doit jamais reculer ni rappeler la fonction mémorisée pendant sa lecture du cache. Une horloge murale le peut lors d'une remise à l'heure.
 - Les clés sont comparées comme dans une `Map` : `NaN` est retrouvé, `1` et `'1'` sont deux clés.
 - Tout le monde reçoit le même objet : qui le modifie le modifie pour les autres.
-- Ce qu'un cache contient n'est ni enregistré, ni partagé entre onglets ou serveurs. Pour des réponses HTTP, le navigateur a déjà un cache : `Cache-Control` suffit peut-être.
+- Avec un délai `staleWhileRevalidate` positif, donnez un `ttl` explicite. Zéro demande alors un rafraîchissement dès la lecture suivante. Tant qu'un échec est gardé, une ancienne réponse encore utilisable reste prioritaire et aucun rafraîchissement ne démarre.
+
+## Ce qu'il ne fait pas
+
+- `max` limite les réponses gardées. Avec `failureTtl`, le cache peut garder autant d'échecs en plus. Le nombre de requêtes en cours pour des clés différentes reste libre. Utilisez [un limiteur](async.md) pour le borner.
+- `memo` ne peut pas invalider un calcul en cours. Au retour, la fonction écrit sa réponse même si elle a elle-même supprimé la clé. Pour les requêtes, utilisez `memoAsync`.
+- Une lecture ne prolonge pas la vie d'une entrée. Aucun minuteur ni aucune notification ne marque l'expiration. Pour les réponses HTTP partagées entre pages, vérifiez d'abord les règles du cache du navigateur.

@@ -5,7 +5,7 @@ import type { CallOptions } from './signal.ts';
  * What calls a function later: the timers of the platform, under their names and their rules. `globalThis` is one, and
  * the clock of every function that is given no other; so is any object with the two methods, whose time a test moves.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export interface Clock {
   /**
@@ -23,7 +23,7 @@ export interface Clock {
 /**
  * What stops a call that waits for a time, and what tells this time.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export interface DelayOptions extends CallOptions {
   /** `globalThis` by default, whose timers are read at each call. */

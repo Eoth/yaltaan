@@ -12,7 +12,7 @@ export type Signal = typeof globalThis extends { readonly AbortSignal: { readonl
 /**
  * What stops a call.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export interface CallOptions {
   /**

@@ -36,7 +36,7 @@ flowchart LR
   p -->|"Result"| r["b, qui partage ce qui n'a pas changé"]
 ```
 
-- Un patch est fait de données : `JSON.stringify` l'écrit si les valeurs qu'il contient sont du JSON.
+- Pour stocker un patch en JSON, ses valeurs, ses clés et les segments de ses chemins doivent tous supporter un aller-retour en JSON.
 - Les opérations se font l'une après l'autre, chacune sur ce que les précédentes ont laissé.
 - Rien n'est modifié sur place. Ce qu'aucune opération ne traverse garde sa référence : un composant qui compare les références ne redessine que ce qui a changé.
 - `apply` est strict : `add` veut une place libre, `remove` et `replace` veulent quelque chose à cette place. Un patch fait pour une autre valeur s'arrête à la première contradiction.
@@ -50,7 +50,7 @@ Deux objets sont comparés champ par champ, deux tableaux élément par élémen
 | Cas | Ce que fait `diff` |
 |---|---|
 | Un champ qui contient `undefined`, face à un champ absent | Ils diffèrent : `remove` ou `add`. |
-| Une valeur qui se contient elle-même | Une `TypeError`, comme `JSON.stringify`. |
+| Un cycle rencontré en parcourant la première valeur | Une `TypeError`. Les références identiques et les valeurs prises en entier ne sont pas inspectées à la recherche de cycles. |
 | Un objet qui a un champ `__proto__`, `constructor` ou `prototype` | Remplacé en entier : aucun chemin n'écrit à ces noms. |
 | Un tableau à trou | Remplacé en entier. |
 | Au-delà de 64 niveaux | Remplacé en entier, pour qu'aucun chemin ne soit plus long que ceux que lit `parsePath`. |
@@ -88,7 +88,7 @@ apply(patch, before, { keyOf }); // → { ok: true, value: after }
 ```
 
 - `apply` a besoin du même `keyOf`, celui que prennent [`get` et `set`](access.md).
-- Aussi peu de lignes que possible sont déplacées. Le patch s'applique alors à une autre copie de la liste, dont les lignes ont bougé entre-temps.
+- Aussi peu de lignes que possible sont déplacées. Une clé peut encore retrouver une ligne après un tri, mais un index de destination peut alors désigner une autre place.
 - Une liste où une ligne n'a pas de clé, ou dont deux lignes ont la même, est comparée par index : `keyOf` est interrogée pour chaque liste de la valeur, et répond `undefined` pour les éléments sans clé. Un objet ou une fonction n'est pas une clé non plus : il n'est égal qu'à lui-même, et une copie de la ligne en aurait une autre.
 - L'issue `diff.conflict` dit qu'une clé est déjà là, que deux lignes l'ont, ou que la liste est trop courte pour l'index demandé.
 
@@ -144,4 +144,10 @@ Dans l'autre sens, un symbole dans un chemin (`path.not_textual`) et une valeur 
 
 ## Ce que ça coûte
 
-`diff` et `apply` pèsent ensemble environ 4 ko minifiés et compressés en brotli, égalité profonde comprise. `diff` lit chaque valeur une fois ; avec `keyOf`, il y ajoute le travail d'un tri. `apply` copie une seule fois chaque objet et chaque liste sur son passage, quel que soit le nombre de champs qui changent ; une opération qui met un élément dans une liste, en enlève un ou en déplace un décale ceux qui suivent, comme `splice`.
+`diff` et `apply` pèsent ensemble environ 4 ko minifiés et compressés en brotli, égalité profonde comprise. `diff` compte une valeur partagée à chaque endroit visité. Après 10 000 visites répétées, il compare ces branches en entier. Avec `keyOf`, il y ajoute le travail d'un tri. `apply` copie une seule fois chaque objet et chaque liste sur son passage, quel que soit le nombre de champs qui changent ; une opération qui met un élément dans une liste, en enlève un ou en déplace un décale ceux qui suivent, comme `splice`.
+
+## Ce qu'il ne fait pas
+
+- Il ne fusionne pas les modifications concurrentes. Un remplacement peut réussir sur une autre version et écraser une modification plus récente. Vérifiez la version avant d'appliquer le patch. Un `test` de JSON Patch ne s'exécute qu'à la conversion.
+- Il ne fige pas les anciennes valeurs d'un patch réversible. Laissez les deux versions intactes tant que vous pouvez avoir besoin d'annuler les changements.
+- Il ne limite pas le nombre d'opérations. Bornez la taille du document et le nombre d'opérations à l'entrée. Des déplacements répétés dans une longue liste peuvent avoir un coût quadratique. `maxCopied` borne seulement les valeurs apportées par les copies et les déplacements entre emplacements.

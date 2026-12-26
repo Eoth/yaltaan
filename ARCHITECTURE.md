@@ -326,7 +326,7 @@ Each domain is described by its scope, its decisions, what it does not do, and i
 - Array diff by index or by key (a key function), producing `move` operations, as few as can be, inside one array ([ADR 0075](docs/adr/0075-arrays-by-key-and-moves.md)).
 - Invertible patches are opt-in (`reversible: true` records the old values).
 - Both conversions read the value the patch is for; a `test` of RFC 6902 is done when it is read, and what `copy` brings is bounded.
-- `diff` rejects cycles explicitly.
+- `diff` rejects a cycle when its walk enters a record or an array of the first input again. It never searches a value taken whole.
 
 **Invariants**
 
