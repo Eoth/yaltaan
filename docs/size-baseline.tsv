@@ -28,8 +28,8 @@ references/temporal-polyfill	esbuild	56107	19422	17554	503d84247b12c465
 references/temporal-polyfill	rollup	56829	19450	17616	c53bdf27f483ae74
 references/valibot-login	esbuild	3472	1408	1285	bbd0d9439e42b90b
 references/valibot-login	rollup	3354	1371	1254	7e92d1ca736dfefc
-yaltaan/angular-adapter	esbuild	3803	1841	1673	a814c95226cf37d9
-yaltaan/angular-adapter	rollup	3889	1852	1682	ba75e11ad1786fe9
+yaltaan/angular-adapter	esbuild	3816	1843	1672	e979303eefc87899
+yaltaan/angular-adapter	rollup	3904	1854	1680	355775c5ea9bf9f8
 yaltaan/core-async	esbuild	2833	1337	1232	b2f4e08eb4918572
 yaltaan/core-async	rollup	2875	1353	1249	3e4be75d329a7655
 yaltaan/core-cache	esbuild	4167	1938	1797	012aef54088af10c
@@ -60,8 +60,8 @@ yaltaan/form-array	esbuild	29924	10957	9999	60851acfc9b70601
 yaltaan/form-array	rollup	30377	11023	10072	619ac39e2ea15d1e
 yaltaan/form-realistic	esbuild	23323	8750	7983	3766c269ab0a6861
 yaltaan/form-realistic	rollup	23665	8810	8033	eb14e95c0f063854
-yaltaan/rules-five	esbuild	3578	1696	1537	c23dd46a66d660d8
-yaltaan/rules-five	rollup	3642	1708	1547	a82809edce8e1d14
+yaltaan/rules-five	esbuild	3612	1744	1580	1200eb24184fdbd6
+yaltaan/rules-five	rollup	3667	1749	1584	59990e4db4757f8e
 yaltaan/schema-login	esbuild	3365	1579	1403	c826a03019683e4a
 yaltaan/schema-login	rollup	3407	1590	1410	9b4d978b622e94af
 yaltaan/temporal-layer	esbuild	3563	1642	1486	f5f49abb54c6e4c8

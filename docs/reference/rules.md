@@ -4,6 +4,62 @@ Written by `node scripts/check-contract-tags.ts --update` from the contract tags
 
 ## `@yaltaan/rules`
 
+### `AggregateOptions`
+
+A type.
+
+How to fold the nonblank values at a path in a list. The element itself is the default.
+
+```ts
+export interface AggregateOptions<T> {
+    readonly at?: Path;
+    readonly initial: T;
+    /**
+     * Called in index order for each nonblank value. Leave both arguments unchanged.
+     * @supplied
+     */
+    readonly reduce: (accumulator: T, value: unknown) => T;
+    /**
+     * Called once, with the initial value if nothing contributed.
+     * @supplied
+     */
+    readonly check: (result: T) => boolean;
+}
+```
+
+| Contract | Value |
+|---|---|
+| `@since` | 0.3 |
+| `@experimental` | yes |
+
+#### `AggregateOptions.check`
+
+A supplied member.
+
+Called once, with the initial value if nothing contributed.
+
+```ts
+readonly check: (result: T) => boolean;
+```
+
+| Contract | Value |
+|---|---|
+| `@supplied` | yes |
+
+#### `AggregateOptions.reduce`
+
+A supplied member.
+
+Called in index order for each nonblank value. Leave both arguments unchanged.
+
+```ts
+readonly reduce: (accumulator: T, value: unknown) => T;
+```
+
+| Contract | Value |
+|---|---|
+| `@supplied` | yes |
+
 ### `Condition`
 
 A type.
@@ -206,6 +262,26 @@ readonly resolveKey?: (segment: KeySegment, parent: Path, value: O) => number | 
 |---|---|
 | `@supplied` | yes |
 
+### `Requirement`
+
+A type.
+
+One required field, the leaf rule that requires it, and its inputs. Paths start at the root. Values and contexts are shared with the caller and can contain sensitive data.
+
+```ts
+export interface Requirement {
+    readonly path: Path;
+    readonly rule: string;
+    readonly values: readonly Evidence[];
+    readonly contexts: readonly unknown[];
+}
+```
+
+| Contract | Value |
+|---|---|
+| `@since` | 0.3 |
+| `@experimental` | yes |
+
 ### `Rule`
 
 A type.
@@ -214,6 +290,8 @@ A rule across values: what it reads, where it can mark, and what it says of give
 
 ```ts
 export interface Rule {
+    /** Identifier for `explainRequired`. A built-in that can require a field uses its issue code. */
+    readonly name?: string;
     /** What the rule reads. A path covers what is under it; `anyElement` stands for every element of a list. */
     readonly reads: readonly Path[];
     /** Where the rule can place an issue, `rules.too_many_issues` aside; `anyElement` as in `reads`. */
@@ -281,7 +359,7 @@ readonly required?: (values: unknown) => readonly Path[];
 
 A type.
 
-An expected failure of a rule. The first seven name the rule; `rules.too_large` and `rules.too_many_issues` are the limits of a check: - `rules.required_if`: the condition holds, and this field is blank; - `rules.all_or_none`: another field of the group is filled, and this one is blank; - `rules.at_least`, `rules.exactly`: `count` of the fields or elements count, under `minimum` or not `expected`; - `rules.mutually_exclusive`: another field of the group is filled, and so is this one; - `rules.unique`: another element of the list has the same key; - `rules.ordered`: this value comes before the value it must follow, or cannot be compared with it; - `rules.too_large`: the list has more than `maximum` elements, none of them read; - `rules.too_many_issues`: the check stopped at `maximum` errors, the last in the list, at the root.
+An expected failure of a rule. The codes name the rule; `rules.too_large` and `rules.too_many_issues` are the limits of a check: - `rules.required_if`: the condition holds, and this field is blank; - `rules.all_or_none`: another field of the group is filled, and this one is blank; - `rules.at_least`, `rules.exactly`: `count` of the fields or elements count, under `minimum` or not `expected`; - `rules.at_most`: more fields or elements count than the maximum; - `rules.aggregate`: the folded value fails its check; - `rules.mutually_exclusive`: another field of the group is filled, and so is this one; - `rules.unique`: another element of the list has the same key; - `rules.ordered`: this value comes before the value it must follow, or cannot be compared with it; - `rules.too_large`: the list has more than `maximum` elements, none of them read; - `rules.too_many_issues`: the check stopped at `maximum` errors, the last in the list, at the root.
 
 ```ts
 export type RuleIssue = {
@@ -290,6 +368,16 @@ export type RuleIssue = {
 } | {
     readonly code: 'rules.all_or_none';
     readonly path: Path;
+} | {
+    readonly code: 'rules.aggregate';
+    readonly path: Path;
+} | {
+    readonly code: 'rules.at_most';
+    readonly path: Path;
+    readonly params: {
+        readonly maximum: number;
+        readonly count: number;
+    };
 } | {
     readonly code: 'rules.at_least';
     readonly path: Path;
@@ -369,6 +457,32 @@ readonly by?: (value: unknown) => unknown;
 |---|---|
 | `@supplied` | yes |
 
+### `aggregate`
+
+A function.
+
+Fold a list from left to right. A failed check gives the list one `rules.aggregate`. A missing list is empty.
+
+```ts
+export declare function aggregate<T>(list: Path, options: AggregateOptions<T>): Rule;
+```
+
+| Contract | Value |
+|---|---|
+| `@pure` | yes |
+| `@sharing` | structural |
+| `@complexity` | O(e) (e = elements, each read by its own path), times the cost of the reducer, plus the final check |
+| `@throws` | TypeError for an invalid path, reducer or check |
+| `@throws` | what a getter or callback throws, unchanged, when checking |
+| `@since` | 0.3 |
+| `@experimental` | yes |
+
+**Example**
+
+```ts
+aggregate(['parts'], { initial: 0, reduce: (n, x) => typeof x === 'number' ? n + x : NaN, check: n => n === 100 })
+```
+
 ### `allOrNone`
 
 A function.
@@ -414,7 +528,7 @@ export declare const anyElement: KeySegment;
 
 A function.
 
-The test of a rule: runs it on these values, notes each read, and throws if it read a value its `reads` does not declare, or wrote to them. Built-in rules hold by construction; this is for the ones an application writes, on the values of its tests. Not seen: a branch these values do not take, what a closure reads, the inside of a Date, a Map or a class instance, and a decision on a value a declared path only goes through (`values.a === 5` where `['a', 'b']` is declared). Two paths to one object are two views, so that they compare as different here.
+The test of a rule: runs it on these values, notes each read, and throws if it read a value its `reads` does not declare, or wrote to them. Built-in rules hold by construction; this is for the ones an application writes, on the values of its tests. It checks both walks up to their respective limits, including reads of returned issues and paths by an enclosing rule. Not seen: a branch these values do not take, what a closure reads, the inside of a Date, a Map or a class instance, and a decision on a value a declared path only goes through (`values.a === 5` where `['a', 'b']` is declared). Two paths to one object are two views, so that they compare as different here.
 
 ```ts
 export declare function assertDeclaredReads(rule: Rule, values: unknown): void;
@@ -424,7 +538,7 @@ export declare function assertDeclaredReads(rule: Rule, values: unknown): void;
 |---|---|
 | `@pure` | yes |
 | `@sharing` | none |
-| `@complexity` | O(r × d × l) (r = reads of the rule, d = declared paths, l = segments of the longest path read) |
+| `@complexity` | O(r × d × l) (r = reads and visits, d = declarations along the active branch, l = longest path length) |
 | `@throws` | Error when the rule reads a value it does not declare, or writes to the values |
 | `@throws` | what the rule or a getter of the values throws, unchanged |
 | `@since` | 0.2 |
@@ -462,6 +576,32 @@ export declare function atLeast(n: number, source: readonly Path[] | ListSource)
 atLeast(1, [['phone'], ['email']]).check({}) // an issue at ['phone'] and one at ['email']
 ```
 
+### `atMost`
+
+A function.
+
+At most `n` fields or list elements count. Over the limit every filled field or the list gets `rules.at_most`.
+
+```ts
+export declare function atMost(n: number, source: readonly Path[] | ListSource): Rule;
+```
+
+| Contract | Value |
+|---|---|
+| `@pure` | yes |
+| `@sharing` | structural |
+| `@complexity` | O(k) (k = paths, each of its own length), or O(e) (e = elements) times the cost of the path and predicate |
+| `@throws` | TypeError for an invalid count, path or predicate |
+| `@throws` | what a getter or predicate throws, unchanged, when checking |
+| `@since` | 0.3 |
+| `@experimental` | yes |
+
+**Example**
+
+```ts
+atMost(1, [['phone'], ['email']]).check({ phone: '1', email: 'a' })
+```
+
 ### `checkRules`
 
 A function.
@@ -491,7 +631,7 @@ checkRules([atLeast(1, [['a']])], { a: 1 }) // []
 
 A function.
 
-Applies `rules` to every element of a list, as if each element were the values: their paths are relative to it, and an issue or a required path comes back with the path of the element in front. A path that holds no array has no element. Lists nest.
+Applies `rules` to every element of a list, as if each element were the values: their paths are relative to it, and an issue or a required path comes back with the path of the element in front. A path that holds no array has no element. Holes are skipped. An own `undefined` is an element. Lists nest.
 
 ```ts
 export declare function each(list: Path, rules: readonly Rule[], options?: EachOptions): Rule;
@@ -540,6 +680,31 @@ export declare function exactly(n: number, source: readonly Path[] | ListSource)
 exactly(1, { list: ['contacts'], at: ['primary'], where: (primary) => primary === true })
 ```
 
+### `explainRequired`
+
+A function.
+
+The same fields as `requiredPaths`, including duplicates, with the rule, the inputs that decided and any bound contexts. A custom rule contributes its name (or "custom") and the enclosing conditions. No issue is needed.
+
+```ts
+export declare function explainRequired(rules: readonly Rule[], values: unknown): readonly Requirement[];
+```
+
+| Contract | Value |
+|---|---|
+| `@pure` | yes |
+| `@sharing` | structural |
+| `@complexity` | O(r) (r = work of deriving the requirements and copying their evidence, including path prefixes) |
+| `@throws` | what a rule or getter throws, unchanged |
+| `@since` | 0.3 |
+| `@experimental` | yes |
+
+**Example**
+
+```ts
+explainRequired([allOrNone([['a'], ['b']])], { a: 1 })
+```
+
 ### `mutuallyExclusive`
 
 A function.
@@ -573,7 +738,7 @@ A function.
 `start` does not come after `end`: `end` gets `rules.ordered`, and so it does when the two cannot be compared, since a rule that cannot tell must not pass. Numbers and bigints compare by value, dates by time, strings by code unit, the order of ISO 8601 dates; `compare` is for what else there is, such as Temporal. A blank value is another rule's.
 
 ```ts
-export declare function ordered(start: Path, end: Path, options?: OrderedOptions): Rule;
+export declare function ordered(start: Path, end: Path, { strict, compare }?: OrderedOptions): Rule;
 ```
 
 | Contract | Value |
@@ -670,6 +835,31 @@ export declare function requiredPaths(rules: readonly Rule[], values: unknown): 
 requiredPaths([allOrNone([['a'], ['b']])], { a: 1 }) // [['b']]
 ```
 
+### `ruleCycle`
+
+A function.
+
+The first closed walk of distinct named rules, first name repeated at the end, or undefined. A target leads to any other rule reading it, an ancestor or a descendant. Indexes can name keyed elements. A wildcard read includes the length of the list. All cases participate, even mutually exclusive ones. This diagnostic on declarations runs no check and never blocks validation.
+
+```ts
+export declare function ruleCycle(named: Readonly<Record<string, Rule>>): readonly string[] | undefined;
+```
+
+| Contract | Value |
+|---|---|
+| `@pure` | yes |
+| `@sharing` | none |
+| `@complexity` | O(d × d) (d = rules and declared paths, each of its own length), linear space in the number of rules |
+| `@throws` | what a getter of the declarations throws, unchanged |
+| `@since` | 0.3 |
+| `@experimental` | yes |
+
+**Example**
+
+```ts
+ruleCycle({ forward: ordered(['a'], ['b']), back: ordered(['b'], ['a']) }) // ['forward','back','forward']
+```
+
 ### `unique`
 
 A function.
@@ -677,7 +867,7 @@ A function.
 No two elements of a list have the same value at `at`, the element itself when it is empty, compared by SameValueZero and, for a string, on its first 16,000 code units: every element sharing one gets `rules.unique` at `at`. A blank is not compared, before or after `by`: a field still empty is another rule's.
 
 ```ts
-export declare function unique(list: Path, at: Path, options?: UniqueOptions): Rule;
+export declare function unique(list: Path, at: Path, { by, identity: given }?: UniqueOptions): Rule;
 ```
 
 | Contract | Value |
@@ -694,4 +884,56 @@ export declare function unique(list: Path, at: Path, options?: UniqueOptions): R
 
 ```ts
 unique(['tags'], []).check({ tags: ['a', 'a'] }) // an issue at ['tags', 0] and one at ['tags', 1]
+```
+
+### `when`
+
+A function.
+
+Check just the case matching the discriminant by SameValueZero, none if absent from the map. All cases declare their reads and targets up front. An absent field selects the undefined key.
+
+```ts
+export declare function when(discriminant: Path, cases: ReadonlyMap<CaseKey, readonly Rule[]>): Rule;
+```
+
+| Contract | Value |
+|---|---|
+| `@pure` | yes |
+| `@sharing` | structural |
+| `@complexity` | O(k) (k = cases, rules and their declarations) to build, plus the path and selected rules on a check |
+| `@throws` | TypeError for an invalid path, nonprimitive case key or invalid list of rules |
+| `@throws` | what a getter or rule throws, unchanged |
+| `@since` | 0.3 |
+| `@experimental` | yes |
+
+**Example**
+
+```ts
+when(['country'], new Map([['FR', [atLeast(1, [['siren']])]]]))
+```
+
+### `withContext`
+
+A function.
+
+Bind immutable application context at construction. Build again for a new context. The result declares exactly what the built rule reads and targets.
+
+```ts
+export declare function withContext<T>(context: T, build: (context: T) => Rule): Rule;
+```
+
+| Contract | Value |
+|---|---|
+| `@pure` | yes |
+| `@sharing` | structural |
+| `@complexity` | O(1) plus the cost of the builder and, on a check, the built rule |
+| `@throws` | TypeError for an invalid rule |
+| `@throws` | what the builder or rule throws, unchanged |
+| `@since` | 0.3 |
+| `@experimental` | yes |
+
+**Example**
+
+```ts
+withContext({ limit: 3 }, ({ limit }) => atMost(limit, { list: ['contacts'] }))
 ```

@@ -9,19 +9,25 @@ import { readStandard } from '@yaltaan/testing/schema-judge';
 import * as v from 'valibot';
 
 import {
+  aggregate,
   allOrNone,
   anyElement,
   assertDeclaredReads,
   atLeast,
+  atMost,
   checkRules,
   each,
   exactly,
+  explainRequired,
   mutuallyExclusive,
   ordered,
   refine,
   requiredIf,
   requiredPaths,
+  ruleCycle,
   unique,
+  when,
+  withContext,
   type ElementSegment,
   type Rule,
 } from './index.ts';
@@ -84,6 +90,14 @@ const listValues = fc.record({ list: fc.array(element, { maxLength: 6 }), a: fc.
 // Every built-in rule, on the fields or the list the values below may hold.
 const ruleCases: fc.Arbitrary<Rule> = fc.oneof(
   groups.map((paths) => allOrNone(paths)),
+  fc.tuple(groups, fc.nat({ max: 2 })).map(([paths, n]) => atMost(n, paths)),
+  fc.nat({ max: 2 }).map((n) => atMost(n, { list: ['list'], at: ['name'] })),
+  fc
+    .nat({ max: 2 })
+    .map((n) => aggregate(['list'], { at: ['name'], initial: 0, reduce: (sum) => sum + 1, check: (sum) => sum <= n })),
+  groups.map((paths) =>
+    withContext(1, (n) => when(['a'], new Map([[undefined, [atMost(n, paths), allOrNone(paths)]]]))),
+  ),
   groups.map((paths) => mutuallyExclusive(paths)),
   fc.tuple(groups, fc.nat({ max: 2 })).map(([paths, n]) => atLeast(n, paths)),
   fc.tuple(groups, fc.nat({ max: 2 })).map(([paths, n]) => exactly(n, paths)),
@@ -151,6 +165,14 @@ const TABLE = [
     required: (n: number, filled: readonly Path[], blank: readonly Path[]) =>
       filled.length < n && n - filled.length === blank.length ? blank : [],
     params: (n: number, filled: readonly Path[]) => ({ minimum: n, count: filled.length }),
+  },
+  {
+    name: 'atMost',
+    build: (n: number, paths: readonly Path[]) => atMost(n, paths),
+    code: 'rules.at_most',
+    marked: (n: number, filled: readonly Path[]) => (filled.length > n ? filled : []),
+    required: () => [],
+    params: (n: number, filled: readonly Path[]) => ({ maximum: n, count: filled.length }),
   },
   {
     name: 'exactly',
@@ -341,6 +363,12 @@ test('a check is deterministic, and a rule writes nothing', () => {
       const first = checkRules([rule], values);
       assert.deepStrictEqual(checkRules([rule], values), first);
       assert.deepStrictEqual(requiredPaths([rule], values), requiredPaths([rule], values));
+      const reasons = explainRequired([rule], values);
+      assert.deepStrictEqual(reasons, explainRequired([rule], values));
+      assert.deepStrictEqual(
+        reasons.map(({ path }) => path),
+        requiredPaths([rule], values),
+      );
     }),
     { numRuns: 500 },
   );
@@ -1419,6 +1447,33 @@ callsBack(
 callsBack('atLeast', (callback) => atLeast(1, { list: ['list'], where: (item) => callback(item) === true }), {
   list: [1, 2, 3],
 });
+callsBack('atMost', (callback) => atMost(1, { list: ['list'], where: (value) => callback(value) === true }), {
+  list: [1, 2, 3],
+});
+callsBack(
+  'aggregate',
+  (callback) =>
+    aggregate(['list'], {
+      initial: 0,
+      reduce: (n, x) => {
+        callback(x);
+        return n + 1;
+      },
+      check: Boolean,
+    }),
+  { list: [1, 2, 3] },
+);
+callsBack(
+  'when',
+  (callback) =>
+    when(['a'], new Map([[1, [requiredIf({ reads: [['b']], when: (x) => callback(x) === true }, [['c']])]]])),
+  { a: 1, b: [1, 2, 3] },
+);
+callsBack(
+  'withContext',
+  (callback) => withContext(1, (n) => atMost(n, { list: ['list'], where: (x) => callback(x) === true })),
+  { list: [1, 2, 3] },
+);
 callsBack('exactly', (callback) => exactly(1, { list: ['list'], where: (item) => callback(item) === true }), {
   list: [1, 2, 3],
 });
@@ -1518,4 +1573,41 @@ declareAdversarial(SUBPATH, 'assertDeclaredReads', {
     }
   },
   async: { na: 'assertDeclaredReads is synchronous and takes no signal' },
+});
+
+const requiredPair = [allOrNone([['a'], ['b']])];
+declareAdversarial(SUBPATH, 'explainRequired', {
+  boundary: (value) =>
+    assert.deepEqual(
+      explainRequired(requiredPair, { a: value }).map((r) => r.path),
+      requiredPaths(requiredPair, { a: value }),
+    ),
+  structures: (value) =>
+    assert.equal(
+      explainRequired(requiredPair, { a: value, b: 1 }).length,
+      requiredPaths(requiredPair, { a: value, b: 1 }).length,
+    ),
+  hostile: (value) => ownErrorOnly(() => explainRequired(requiredPair, value)),
+  unicode: (text) => assert.deepEqual(explainRequired(requiredPair, { a: text, b: text }), []),
+  callbacks: { na: 'the query takes no callbacks of its own' },
+  async: { na: 'requirements are synchronous' },
+});
+
+declareAdversarial(SUBPATH, 'ruleCycle', {
+  boundary: (value) =>
+    assert.equal(ruleCycle({ a: { reads: [[{ key: value }]], targets: [], check: () => [] } }), undefined),
+  structures: (value) =>
+    assert.equal(ruleCycle({ a: { reads: [], targets: [[{ key: value }]], check: () => [] } }), undefined),
+  hostile: (value) =>
+    assert.deepEqual(
+      ruleCycle({
+        a: { reads: [[]], targets: [[{ key: value }]], check: () => [] },
+        b: { reads: [[]], targets: [[]], check: () => [] },
+      }),
+      ['a', 'b', 'a'],
+    ),
+  unicode: (text) =>
+    assert.deepEqual(ruleCycle({ [text]: requiredPair[0]!, [text + '!']: requiredPair[0]! }), [text, text + '!', text]),
+  callbacks: { na: 'a diagnostic of declarations never runs a rule' },
+  async: { na: 'the diagnostic is synchronous' },
 });

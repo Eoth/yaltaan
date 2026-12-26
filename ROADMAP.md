@@ -29,7 +29,7 @@ Outillage de développement (empreinte installée, à ne laisser croître que pa
 
 Une version utilisable d'abord (décision du 2026-10-23, §3) : la 0.1.0 livre `@yaltaan/core`, les utilitaires que les équipes recodent, sur les contrats de §5 d'`ARCHITECTURE.md` ; la 0.2.0 ajoute schéma et règles, validés sur le formulaire pilote ; la 0.3.0 le formulaire et Angular. L'outillage qui reste attend d'être utile. Ces versions sont des jalons de travail : **rien n'est publié avant la v1** (décision du 2026-11-02, §3). Les contrats sont gelés depuis le pilote (T2.7 a, ADR 0052). Une itération peut prendre deux tickets S ou M d'un même domaine.
 
-**Avancement** : 114 étapes closes sur 138 ; prochaine : T0.35 ; premiers tickets que rien ne retient : T5.1 a, T5.6, T6.4.
+**Avancement** : 115 étapes closes sur 138 ; prochaine : T0.35 ; premiers tickets que rien ne retient : T5.1 a, T6.4, T6.1.
 
 | # | Lot | Tickets, dans l'ordre | Avancement | Sortie |
 |---|---|---|---|---|
@@ -41,7 +41,7 @@ Une version utilisable d'abord (décision du 2026-10-23, §3) : la 0.1.0 livre `
 | 6 | Outillage reporté | T1.7, T0.18 a, b, T0.19, T0.21, T0.22, T0.24, T0.25, T0.26 a, b, T0.27, T0.28, T0.29, T0.30, T0.31, T0.32, T0.33, T0.34, T0.35, T0.36, T0.8, T0.9, T0.13, T0.15, T0.37, T0.38, T0.39, T0.40 | 27 / 28 clos ; prochain : T0.35 | Selon le besoin réel des versions précédentes. |
 | 7 | 3 — Données (suite) | T3.13, T3.3 c, T3.10, T3.11, T3.12 a, b, T3.14, T3.6 a, b, c, T3.7 a, b, c, T3.8, T3.9 | 14 / 15 clos ; prochain : T3.7 c | Modules `@experimental`. |
 | 8 | 4 — Temporal (suite) | T4.4, T4.8 | 1 / 2 clos ; prochain : T4.4 | Codecs des types Temporal, après T5.2 ; second polyfill. |
-| 9 | 5 — Schéma et règles complets | T5.1 a, b, T5.2, T5.3, T5.4, T5.5, T5.6, T5.7, T5.8, T5.9 | 2 / 10 clos ; prochain : T5.1 a | Interopérabilité Standard Schema vérifiée avec au moins deux moteurs tiers. |
+| 9 | 5 — Schéma et règles complets | T5.1 a, b, T5.2, T5.3, T5.4, T5.5, T5.6, T5.7, T5.8, T5.9 | 3 / 10 clos ; prochain : T5.1 a | Interopérabilité Standard Schema vérifiée avec au moins deux moteurs tiers. |
 | 10 | 6 — Formulaire complet (si `cross-framework.ts` le garde, ADR 0053) | T6.4, T6.5 a, b, T6.1, T6.2, T6.3, T6.6, T6.7, T6.8, T6.9 | 0 / 10 clos ; prochain : T6.4 | Second projet pilote. |
 | 11 | 7 — Durcissement | T0.11, T0.12, T7.1, T7.2, T7.3, T7.6, T1.8, T7.4, T7.5, T0.23 | 7 / 10 clos ; prochain : T7.4 | 1.0 = uniquement des modules `@stable`. |
 
@@ -199,13 +199,6 @@ Une décision de produit (nom, licence, API publique, contrat transverse, exclus
 - **Où** : `packages/schema/`.
 - **Accepté si** : chaque limite atteinte donne une issue à code stable, sans exception ni temps non borné.
 - **Taille** S · **Prio** P1 · **Dépend de** T5.1
-
-#### T5.6 — Toutes les règles
-- **Pourquoi** : compléter le différenciateur.
-- **Faire** : le reste de `ARCHITECTURE.md` §7.10 (`aggregate`, `when`, `withContext`, et les règles non faites en T2.3) ; explication « pourquoi ce champ est-il requis ? ».
-- **Où** : `packages/rules/`.
-- **Accepté si** : invariants de §7.10 en propriétés ; détection de cycles entre règles.
-- **Taille** M · **Prio** P1 · **Dépend de** T2.7 a
 
 #### T5.7 — Interopérabilité Standard Schema vérifiée
 - **Pourquoi** : « pas de verrouillage » se prouve dans les deux sens.
@@ -436,3 +429,4 @@ Une ligne par ticket : `identifiant — commit — résultat mesuré — itérat
 | T2.10 | `feat(angular): place the errors of rules by a validator of their field` | ADR 0049 accepté : chaque erreur d'une règle est posée par un validateur du champ que nomme sa cible, qui lit une table faite une fois par contrôle ; à 4 000 lignes dont une sur dix en erreur, une frappe passe de 115,8 à 47,2 ms (validateurs écrits à la main : 931 ms). Un test de croissance refuse le retour aux erreurs d'arbre et la table par cible, une loi tire valeurs, cibles et chemins et retrouve chaque erreur une fois, sur son champ. 1 494 → 1 682 octets brotli sous Rollup, budget 1 700. Angular 22.3 garde en mémoire les champs des éléments remplacés : le guide dit de garder les autres. | 0,3 (S) |
 | T2.16 | `test: enforce the frozen contracts and public argument conventions` | ADR 0052 : 18 déclarations gelées sous TypeScript 7 et 6, 262 ruptures détectées et 39 variantes compatibles admises par chacun. 159 signatures contrôlées. Guide des issues dans les deux langues. Octets inchangés. | 0,5 (S) |
 | T0.36 | `test(pilot): calibrate import budgets against linked Signal Forms without input directives` | ADR 0109 remplace 0051. Signal Forms relié sans directive 12 954 / 12 592 o, plafond 19 431 / 18 888 o, formulaire 16 281 / 16 130 o. Six budgets conservés et jugés séparément, huit fautes détectées. | 1 (S) |
+| T5.6 | `feat(rules): compose relational rules and explain required fields` | ADR 0097 et 0098. `atMost`, `aggregate`, `when`, `withContext`, `explainRequired`, `ruleCycle`. 25 croissances conformes, 17 fautes de relecture détectées. `rules-five` 1 547 → 1 584 octets brotli sous Rollup, budget porté de 1 550 à 1 600 pour des erreurs de construction en toutes lettres. | 2 (M) |

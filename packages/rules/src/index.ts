@@ -15,6 +15,9 @@
 import { toStandardIssue, type Issue, type IssueFormatter, type ToStandardIssueOptions } from '@yaltaan/core/issue';
 import type { KeySegment, Path } from '@yaltaan/core/path';
 import type { StandardResult, StandardSchema } from '@yaltaan/schema';
+import { type Description, type Requirement, overlaps } from './diagnostics.ts';
+
+export { ruleCycle, type Requirement } from './diagnostics.ts';
 
 /**
  * In a path a rule declares, every element of the list before it: `['contacts', anyElement, 'email']`.
@@ -35,11 +38,13 @@ export interface ElementSegment extends KeySegment {
 }
 
 /**
- * An expected failure of a rule. The first seven name the rule; `rules.too_large` and `rules.too_many_issues` are the
+ * An expected failure of a rule. The codes name the rule; `rules.too_large` and `rules.too_many_issues` are the
  * limits of a check:
  * - `rules.required_if`: the condition holds, and this field is blank;
  * - `rules.all_or_none`: another field of the group is filled, and this one is blank;
  * - `rules.at_least`, `rules.exactly`: `count` of the fields or elements count, under `minimum` or not `expected`;
+ * - `rules.at_most`: more fields or elements count than the maximum;
+ * - `rules.aggregate`: the folded value fails its check;
  * - `rules.mutually_exclusive`: another field of the group is filled, and so is this one;
  * - `rules.unique`: another element of the list has the same key;
  * - `rules.ordered`: this value comes before the value it must follow, or cannot be compared with it;
@@ -51,6 +56,12 @@ export interface ElementSegment extends KeySegment {
 export type RuleIssue =
   | { readonly code: 'rules.required_if'; readonly path: Path }
   | { readonly code: 'rules.all_or_none'; readonly path: Path }
+  | { readonly code: 'rules.aggregate'; readonly path: Path }
+  | {
+      readonly code: 'rules.at_most';
+      readonly path: Path;
+      readonly params: { readonly maximum: number; readonly count: number };
+    }
   | {
       readonly code: 'rules.at_least';
       readonly path: Path;
@@ -74,6 +85,8 @@ export type RuleIssue =
  * @experimental
  */
 export interface Rule {
+  /** Identifier for `explainRequired`. A built-in that can require a field uses its issue code. */
+  readonly name?: string;
   /** What the rule reads. A path covers what is under it; `anyElement` stands for every element of a list. */
   readonly reads: readonly Path[];
   /** Where the rule can place an issue, `rules.too_many_issues` aside; `anyElement` as in `reads`. */
@@ -117,44 +130,43 @@ function checkFunction(value: unknown): void {
 
 // A path of names and indexes, kept whole: a later write to the array given changes nothing, and an issue can share it.
 function checkPath(path: Path): Path {
-  if (
-    !Array.isArray(path) ||
-    path.some((segment) => typeof segment !== 'string' && typeof segment !== 'number' && typeof segment !== 'symbol')
-  ) {
-    refuse('a path of names and indexes: each() walks a list');
+  const copy: unknown[] = Array.isArray(path) ? [...path] : [undefined];
+  if (copy.some((key) => typeof key !== 'number' && typeof key !== 'symbol' && typeof key !== 'string')) {
+    refuse('a path of names and indexes');
   }
-  return Object.freeze([...path]);
+  return Object.freeze(copy as Path);
 }
 
 function checkPaths(paths: readonly Path[], fewest: number): readonly Path[] {
-  if (!Array.isArray(paths) || paths.length < fewest) {
-    refuse(`${fewest} path(s) or more`);
-  }
-  return Object.freeze(paths.map(checkPath));
+  if (!Array.isArray(paths) || paths.length < fewest) refuse(`${fewest} path(s) or more`);
+  return Object.freeze(Array.from(paths, checkPath));
+}
+
+function checkRule(rule: Rule): void {
+  const { check, required = check, reads, targets } = (rule ?? {}) as Partial<Rule>;
+  checkFunction(check);
+  checkFunction(required);
+  if (!Array.isArray(reads) || !Array.isArray(targets)) refuse('a rule, with its reads and targets');
 }
 
 function checkRuleList(rules: readonly Rule[]): readonly Rule[] {
   if (!Array.isArray(rules)) {
     refuse('an array of rules');
   }
-  for (const rule of rules) {
-    const { check, required = check } = (rule ?? {}) as Partial<Rule>;
-    checkFunction(check);
-    checkFunction(required);
-  }
-  return [...rules];
+  const copy = [...rules];
+  for (const rule of copy) checkRule(rule);
+  return copy;
+}
+
+function own(value: unknown, key: PropertyKey): unknown {
+  return typeof value === 'object' && value && Object.hasOwn(value, key)
+    ? (value as Record<PropertyKey, unknown>)[key]
+    : undefined;
 }
 
 function readPath(values: unknown, path: Path): unknown {
-  let current = values;
-  for (let index = 0; index < path.length; index += 1) {
-    const segment = path[index] as PropertyKey;
-    if (typeof current !== 'object' || current === null || !Object.hasOwn(current, segment)) {
-      return undefined;
-    }
-    current = (current as Record<PropertyKey, unknown>)[segment];
-  }
-  return current;
+  for (let i = 0; i < path.length; i++) values = own(values, path[i] as PropertyKey);
+  return values;
 }
 
 function isBlank(value: unknown): boolean {
@@ -186,7 +198,7 @@ function add(found: Found, issue: Issue): boolean {
   return false;
 }
 
-// The elements of a list: none when the path holds no array.
+// A non-array has no elements. Each walk takes the numeric length once, even if a proxy gives a coercible object.
 function elementsAt(values: unknown, path: Path): readonly unknown[] {
   const list = readPath(values, path);
   return Array.isArray(list) ? list : [];
@@ -198,38 +210,67 @@ function tooLarge(path: Path): readonly RuleIssue[] {
 
 // The segment of an element in a path: its stable key when it has one, so that an issue follows it when the list is
 // reordered, with its index, and otherwise its index alone.
-function segmentOf(element: unknown, index: number, identity: Path | undefined): number | ElementSegment {
-  const key = identity && readPath(element, identity);
+function segmentOf(key: unknown, index: number): number | ElementSegment {
   return isBlank(key) ? index : { key, index };
+}
+
+let detail: symbol | undefined;
+
+function metadata<T>(value: { readonly [key: symbol]: T | undefined }): T | undefined {
+  return detail && Object.hasOwn(value, detail) ? value[detail] : undefined;
+}
+
+function description(rule: Rule): Description | undefined {
+  return metadata(rule as Rule & { readonly [key: symbol]: Description });
+}
+
+type Derivation = ((values: unknown) => readonly Path[]) & {
+  [key: symbol]: ((values: unknown, read: typeof readPath) => readonly Path[]) | undefined;
+};
+
+// A copy with a different check must not inherit the original walk through a spread.
+function described(rule: Rule, value: Description): Rule {
+  return Object.defineProperty(rule, (detail ??= Symbol()), { value });
+}
+
+// Attach the derivation to the function it explains. Only the diagnostic supplies a reader that records evidence.
+function leaf(
+  name: string,
+  reads: readonly Path[],
+  targets: readonly Path[],
+  check: Rule['check'],
+  derive: (values: unknown, read: typeof readPath) => readonly Path[],
+): Rule {
+  const required = (values: unknown): readonly Path[] => derive(values, readPath);
+  (required as Derivation)[(detail ??= Symbol())] = derive;
+  return { name, reads, targets, check, required };
 }
 
 // A rule over a group of fields: `marked` says which get an issue, and `required` which the values require.
 function overFields(
   paths: readonly Path[],
+  code: RuleIssue['code'],
   issueAt: (path: Path, count: number) => RuleIssue,
   marked: (filled: readonly Path[], blank: readonly Path[]) => readonly Path[],
   required: (filled: readonly Path[], blank: readonly Path[]) => readonly Path[],
 ): Rule {
-  const split = (values: unknown): readonly [Path[], Path[]] => {
+  const split = <T>(values: unknown, read: typeof readPath, decide: (filled: Path[], blank: Path[]) => T): T => {
     const filled: Path[] = [];
     const blank: Path[] = [];
     for (const path of paths) {
-      (isBlank(readPath(values, path)) ? blank : filled).push(path);
+      (isBlank(read(values, path)) ? blank : filled).push(path);
     }
-    return [filled, blank];
+    return decide(filled, blank);
   };
-  return {
-    reads: paths,
-    targets: paths,
-    check: (values) => {
-      const [filled, blank] = split(values);
-      return marked(filled, blank).map((path) => issueAt(path, filled.length));
-    },
-    required: (values) => {
-      const [filled, blank] = split(values);
-      return required(filled, blank);
-    },
-  };
+  const issues = (filled: Path[], blank: Path[]): RuleIssue[] =>
+    marked(filled, blank).map((path) => issueAt(path, filled.length));
+  return leaf(
+    code,
+    paths,
+    paths,
+    (values) => split(values, readPath, issues),
+    (values, read) => split(values, read, required),
+  );
 }
 
 /**
@@ -265,17 +306,18 @@ export function requiredIf(condition: Condition, paths: readonly Path[]): Rule {
   const from = checkPaths(condition.reads, 1);
   const targets = checkPaths(paths, 1);
   checkFunction(condition.when);
-  const required = (values: unknown): readonly Path[] =>
-    condition.when(...from.map((path) => readPath(values, path))) ? targets : [];
-  return {
-    reads: [...from, ...targets],
+  const required = (values: unknown, read = readPath): readonly Path[] =>
+    condition.when(...from.map((path) => read(values, path))) ? targets : [];
+  return leaf(
+    'rules.required_if',
+    [...from, ...targets],
     targets,
-    check: (values) =>
+    (values) =>
       required(values)
         .filter((path) => isBlank(readPath(values, path)))
         .map((path) => ({ code: 'rules.required_if', path }) satisfies RuleIssue),
     required,
-  };
+  );
 }
 
 /**
@@ -291,7 +333,13 @@ export function requiredIf(condition: Condition, paths: readonly Path[]): Rule {
  */
 export function allOrNone(paths: readonly Path[]): Rule {
   const needed = (filled: readonly Path[], blank: readonly Path[]): readonly Path[] => (filled.length > 0 ? blank : []);
-  return overFields(checkPaths(paths, 2), (path) => ({ code: 'rules.all_or_none', path }), needed, needed);
+  return overFields(
+    checkPaths(paths, 2),
+    'rules.all_or_none',
+    (path) => ({ code: 'rules.all_or_none', path }),
+    needed,
+    needed,
+  );
 }
 
 /**
@@ -308,6 +356,7 @@ export function allOrNone(paths: readonly Path[]): Rule {
 export function mutuallyExclusive(paths: readonly Path[]): Rule {
   return overFields(
     checkPaths(paths, 2),
+    'rules.mutually_exclusive',
     (path) => ({ code: 'rules.mutually_exclusive', path }),
     (filled) => (filled.length > 1 ? filled : []),
     () => [],
@@ -331,30 +380,28 @@ export interface ListSource {
   readonly where?: (value: unknown) => boolean;
 }
 
-// What a count rule says at a path: `minimum` or `expected`, and what it counted.
+// A count reports the bound and what it counted.
 function counted(
   n: number,
   source: readonly Path[] | ListSource,
-  code: 'rules.at_least' | 'rules.exactly',
-  param: 'minimum' | 'expected',
+  code: 'rules.at_least' | 'rules.exactly' | 'rules.at_most',
+  param: 'minimum' | 'expected' | 'maximum',
   holds: (count: number) => boolean,
 ): Rule {
   if (!Number.isSafeInteger(n) || n < 0) {
-    refuse('a count');
+    refuse('a whole number from 0');
   }
   const issueAt = (path: Path, count: number): RuleIssue =>
     ({ code, path, params: { [param]: n, count } }) as RuleIssue;
   if (Array.isArray(source)) {
-    const paths = checkPaths(source as readonly Path[], 1);
-    if (n > paths.length) {
-      refuse('a count these fields can reach');
-    }
+    const paths = checkPaths(source as readonly Path[], n || 1);
     return overFields(
       paths,
+      code,
       issueAt,
       (filled, blank) => (holds(filled.length) ? [] : filled.length < n ? blank : filled),
       // A field is required only when the rule cannot hold without it: every blank one is needed.
-      (filled, blank) => (n - filled.length === blank.length ? blank : []),
+      (_, blank) => (n === paths.length && !holds(n - 1) ? blank : []),
     );
   }
   const { list, at = [], where } = source as ListSource;
@@ -368,14 +415,15 @@ function counted(
     targets: [path],
     check: (values) => {
       const elements = elementsAt(values, path);
-      const { length } = elements;
+      const length = +elements.length;
       if (length > MAX_ELEMENTS) {
         return tooLarge(path);
       }
       let count = 0;
       for (let index = 0; index < length; index += 1) {
-        const value = readPath(elements[index], field);
-        if (!isBlank(value) && (where === undefined || where(value))) {
+        let value = own(elements, index);
+        if (field.length) value = readPath(value, field);
+        if (!isBlank(value) && (!where || where(value))) {
           count += 1;
         }
       }
@@ -401,6 +449,148 @@ function counted(
  */
 export function atLeast(n: number, source: readonly Path[] | ListSource): Rule {
   return counted(n, source, 'rules.at_least', 'minimum', (count) => count >= n);
+}
+
+/**
+ * At most `n` fields or list elements count. Over the limit every filled field or the list gets `rules.at_most`.
+ * @pure
+ * @sharing structural
+ * @complexity O(k) (k = paths, each of its own length), or O(e) (e = elements) times the cost of the path and predicate
+ * @throws TypeError for an invalid count, path or predicate
+ * @throws what a getter or predicate throws, unchanged, when checking
+ * @since 0.3
+ * @experimental
+ * @example atMost(1, [['phone'], ['email']]).check({ phone: '1', email: 'a' })
+ */
+export function atMost(n: number, source: readonly Path[] | ListSource): Rule {
+  return counted(n, source, 'rules.at_most', 'maximum', (count) => count <= n);
+}
+
+/**
+ * How to fold the nonblank values at a path in a list. The element itself is the default.
+ * @since 0.3
+ * @experimental
+ */
+export interface AggregateOptions<T> {
+  readonly at?: Path;
+  readonly initial: T;
+  /**
+   * Called in index order for each nonblank value. Leave both arguments unchanged.
+   * @supplied
+   */
+  readonly reduce: (accumulator: T, value: unknown) => T;
+  /**
+   * Called once, with the initial value if nothing contributed.
+   * @supplied
+   */
+  readonly check: (result: T) => boolean;
+}
+
+/**
+ * Fold a list from left to right. A failed check gives the list one `rules.aggregate`. A missing list is empty.
+ * @pure
+ * @sharing structural
+ * @complexity O(e) (e = elements, each read by its own path), times the cost of the reducer, plus the final check
+ * @throws TypeError for an invalid path, reducer or check
+ * @throws what a getter or callback throws, unchanged, when checking
+ * @since 0.3
+ * @experimental
+ * @example
+ * aggregate(['parts'], { initial: 0, reduce: (n, x) => typeof x === 'number' ? n + x : NaN, check: n => n === 100 })
+ */
+export function aggregate<T>(list: Path, options: AggregateOptions<T>): Rule {
+  const path = checkPath(list);
+  const { at = [], initial, reduce, check } = options;
+  const field = checkPath(at);
+  checkFunction(reduce);
+  checkFunction(check);
+  return {
+    reads: [[...path, anyElement, ...field]],
+    targets: [path],
+    check: (values) => {
+      const elements = elementsAt(values, path);
+      const length = +elements.length;
+      if (length > MAX_ELEMENTS) return tooLarge(path);
+      let result = initial;
+      for (let index = 0; index < length; index++) {
+        let value = own(elements, index);
+        if (field.length) value = readPath(value, field);
+        if (!isBlank(value)) result = reduce(result, value);
+      }
+      return check(result) ? [] : [{ code: 'rules.aggregate', path } satisfies RuleIssue];
+    },
+  };
+}
+
+type CaseKey = string | number | boolean | bigint | symbol | null | undefined;
+
+/**
+ * Check just the case matching the discriminant by SameValueZero, none if absent from the map. All cases declare
+ * their reads and targets up front. An absent field selects the undefined key.
+ * @pure
+ * @sharing structural
+ * @complexity O(k) (k = cases, rules and their declarations) to build, plus the path and selected rules on a check
+ * @throws TypeError for an invalid path, nonprimitive case key or invalid list of rules
+ * @throws what a getter or rule throws, unchanged
+ * @since 0.3
+ * @experimental
+ * @example when(['country'], new Map([['FR', [atLeast(1, [['siren']])]]]))
+ */
+export function when(discriminant: Path, cases: ReadonlyMap<CaseKey, readonly Rule[]>): Rule {
+  const path = checkPath(discriminant);
+  const branches = new Map<unknown, readonly Rule[]>();
+  const reads = [path];
+  const targets: Path[] = [];
+  for (const [key, rules] of cases) {
+    if ((typeof key === 'object' && key !== null) || typeof key === 'function') refuse('a primitive key');
+    const branch = checkRuleList(rules);
+    branches.set(key, branch);
+    for (const rule of branch) {
+      for (const read of rule.reads) reads.push(read);
+      for (const target of rule.targets) targets.push(target);
+    }
+  }
+  return described(
+    {
+      reads,
+      targets,
+      check: (values) => {
+        const branch = branches.get(readPath(values, path));
+        return branch ? checkRules(branch, values) : [];
+      },
+      required: (values) => {
+        const branch = branches.get(readPath(values, path));
+        return branch ? requiredPaths(branch, values) : [];
+      },
+    },
+    { path, cases: branches },
+  );
+}
+
+/**
+ * Bind immutable application context at construction. Build again for a new context. The result declares exactly
+ * what the built rule reads and targets.
+ * @pure
+ * @sharing structural
+ * @complexity O(1) plus the cost of the builder and, on a check, the built rule
+ * @throws TypeError for an invalid rule
+ * @throws what the builder or rule throws, unchanged
+ * @since 0.3
+ * @experimental
+ * @example withContext({ limit: 3 }, ({ limit }) => atMost(limit, { list: ['contacts'] }))
+ */
+export function withContext<T>(context: T, build: (context: T) => Rule): Rule {
+  const rule = build(context);
+  checkRule(rule);
+  return described(
+    {
+      reads: rule.reads,
+      targets: rule.targets,
+      check: (values) => rule.check(values),
+      ...(rule.required && { required: (values: unknown) => rule.required!(values) }),
+    },
+    { context, rule },
+  );
 }
 
 /**
@@ -458,21 +648,21 @@ export interface UniqueOptions extends EachOptions {
  * @experimental
  * @example unique(['tags'], []).check({ tags: ['a', 'a'] }) // an issue at ['tags', 0] and one at ['tags', 1]
  */
-export function unique(list: Path, at: Path, options: UniqueOptions = {}): Rule {
+export function unique(list: Path, at: Path, { by, identity: given }: UniqueOptions = {}): Rule {
   const path = checkPath(list);
   const field = checkPath(at);
-  const { by, identity: given } = options;
   const identity = given === undefined ? undefined : checkPath(given);
   if (by !== undefined) {
     checkFunction(by);
   }
   const element = [...path, anyElement];
+  const target = [...element, ...field];
   return {
-    reads: [[...element, ...field], ...(identity === undefined ? [] : [[...element, ...identity]])],
-    targets: [path, [...element, ...field]],
+    reads: identity ? [target, [...element, ...identity]] : [target],
+    targets: [path, target],
     check: (values) => {
       const elements = elementsAt(values, path);
-      const { length } = elements;
+      const length = +elements.length;
       if (length > MAX_ELEMENTS) {
         return tooLarge(path);
       }
@@ -480,16 +670,15 @@ export function unique(list: Path, at: Path, options: UniqueOptions = {}): Rule 
       const mark = (index: number): boolean =>
         add(found, {
           code: 'rules.unique',
-          path: [...path, segmentOf(elements[index], index, identity), ...field],
+          path: [...path, segmentOf(identity && readPath(own(elements, index), identity), index), ...field],
         } satisfies RuleIssue);
       // The first element of each key, until a second one marks it: -1 from then on.
       const first = new Map<unknown, number>();
       for (let index = 0; index < length; index += 1) {
-        const value = readPath(elements[index], field);
-        if (isBlank(value)) {
-          continue;
-        }
-        const read = by === undefined ? value : by(value);
+        let value = own(elements, index);
+        if (field.length) value = readPath(value, field);
+        if (isBlank(value)) continue;
+        const read = by ? by(value) : value;
         if (isBlank(read)) {
           continue;
         }
@@ -525,20 +714,14 @@ export interface OrderedOptions {
   readonly compare?: (start: unknown, end: unknown) => number;
 }
 
-function naturalOrder(start: unknown, end: unknown): number {
-  const [first, second] =
-    start instanceof Date && end instanceof Date ? [start.getTime(), end.getTime()] : [start, end];
-  const kind = typeof first;
-  if (kind !== typeof second || (kind !== 'number' && kind !== 'string' && kind !== 'bigint')) {
-    return Number.NaN;
+function naturalOrder(first: unknown, second: unknown): number {
+  if (first instanceof Date && second instanceof Date) {
+    first = first.getTime();
+    second = second.getTime();
   }
-  return (first as number) < (second as number)
-    ? -1
-    : first === second
-      ? 0
-      : (first as number) > (second as number)
-        ? 1
-        : Number.NaN;
+  const kind = typeof first;
+  if (kind !== typeof second || (kind !== 'number' && kind !== 'string' && kind !== 'bigint')) return NaN;
+  return first === second ? 0 : (first as number) < (second as number) ? -1 : 1;
 }
 
 /**
@@ -554,10 +737,9 @@ function naturalOrder(start: unknown, end: unknown): number {
  * @experimental
  * @example ordered(['from'], ['to']).check({ from: 2, to: 1 }) // [{ code: 'rules.ordered', path: ['to'] }]
  */
-export function ordered(start: Path, end: Path, options: OrderedOptions = {}): Rule {
+export function ordered(start: Path, end: Path, { strict = false, compare = naturalOrder }: OrderedOptions = {}): Rule {
   const from = checkPath(start);
   const to = checkPath(end);
-  const { strict = false, compare = naturalOrder } = options;
   checkFunction(compare);
   return {
     reads: [from, to],
@@ -577,7 +759,7 @@ export function ordered(start: Path, end: Path, options: OrderedOptions = {}): R
 /**
  * Applies `rules` to every element of a list, as if each element were the values: their paths are relative to it, and
  * an issue or a required path comes back with the path of the element in front. A path that holds no array has no
- * element. Lists nest.
+ * element. Holes are skipped. An own `undefined` is an element. Lists nest.
  * @pure
  * @sharing structural
  * @complexity O(e × r) (e = number of elements, r = cost of the rules on one, and the length of its path)
@@ -592,61 +774,66 @@ export function ordered(start: Path, end: Path, options: OrderedOptions = {}): R
 export function each(list: Path, rules: readonly Rule[], options: EachOptions = {}): Rule {
   const path = checkPath(list);
   const inner = checkRuleList(rules);
-  const identity = options.identity === undefined ? undefined : checkPath(options.identity);
+  const { identity: given } = options;
+  const identity = given === undefined ? undefined : checkPath(given);
   const element = [...path, anyElement];
   const under = (paths: readonly Path[]): Path[] => paths.map((relative) => [...element, ...relative]);
-  // Walks the elements of one read of the list, until `visit` says the list it fills is full.
-  const walk = (
-    elements: readonly unknown[],
-    length: number,
-    visit: (item: unknown, prefix: Path) => boolean,
-  ): void => {
+  const walk = (values: unknown, visit: (item: unknown, segment: number | ElementSegment) => boolean): boolean => {
+    const elements = elementsAt(values, path);
+    const length = +elements.length;
+    if (length > MAX_ELEMENTS) return false;
     for (let index = 0; index < length; index += 1) {
+      if (!Object.hasOwn(elements, index)) continue;
       const item = elements[index];
-      if (!visit(item, [...path, segmentOf(item, index, identity)])) {
-        return;
-      }
+      if (!visit(item, segmentOf(identity && readPath(item, identity), index))) break;
     }
+    return true;
   };
   const reads = under(inner.flatMap((rule) => rule.reads));
   if (identity !== undefined) {
     reads.unshift([...element, ...identity]);
   }
-  return {
-    // Walking the list reads its elements, even for rules that declare nothing.
-    reads: reads.length === 0 ? [element] : reads,
-    targets: [path, ...under(inner.flatMap((rule) => rule.targets))],
-    check: (values) => {
-      const elements = elementsAt(values, path);
-      const { length } = elements;
-      if (length > MAX_ELEMENTS) {
-        return tooLarge(path);
-      }
-      const found: Found = { issues: [], errors: 0 };
-      walk(elements, length, (item, prefix) =>
-        inner.every((rule) =>
-          rule.check(item).every((issue) => add(found, { ...issue, path: [...prefix, ...issue.path] })),
-        ),
-      );
-      return found.issues;
+  const info = { path, rules: inner, walk };
+  return described(
+    {
+      // Walking the list reads its elements, even for rules that declare nothing.
+      reads: reads.length === 0 ? [element] : reads,
+      targets: [path, ...under(inner.flatMap((rule) => rule.targets))],
+      check: (values) => checkEach(info, inner, values),
+      required: (values) => requireEach(info, inner, values),
     },
-    required: (values) => {
-      const elements = elementsAt(values, path);
-      const { length } = elements;
-      const required: Path[] = [];
-      if (length <= MAX_ELEMENTS) {
-        walk(elements, length, (item, prefix) =>
-          inner.every((rule) =>
-            (rule.required?.(item) ?? []).every((relative) => {
-              required.push([...prefix, ...relative]);
-              return required.length < MAX_ISSUES;
-            }),
-          ),
-        );
+    info,
+  );
+}
+
+type ListWalk = Extract<Description, { walk: unknown }>;
+
+function checkEach({ walk, path }: ListWalk, inner: readonly Rule[], values: unknown): readonly Issue[] {
+  const found: Found = { issues: [], errors: 0 };
+  const withinLimit = walk(values, (item, segment) => {
+    for (const rule of inner) {
+      for (const issue of rule.check(item)) {
+        if (!add(found, { ...issue, path: [...path, segment, ...issue.path] })) return false;
       }
-      return required;
-    },
-  };
+    }
+    return true;
+  });
+  return withinLimit ? found.issues : tooLarge(path);
+}
+
+function requireEach({ walk, path }: ListWalk, inner: readonly Rule[], values: unknown): readonly Path[] {
+  const required: Path[] = [];
+  walk(values, (item, segment) => {
+    for (const rule of inner) {
+      if (!rule.required) continue;
+      for (const relative of rule.required(item)) {
+        required.push([...path, segment, ...relative]);
+        if (required.length === MAX_ISSUES) return false;
+      }
+    }
+    return true;
+  });
+  return required;
 }
 
 /**
@@ -664,8 +851,8 @@ export function each(list: Path, rules: readonly Rule[], options: EachOptions = 
 export function checkRules(rules: readonly Rule[], values: unknown): readonly Issue[] {
   const found: Found = { issues: [], errors: 0 };
   for (const rule of rules) {
-    if (!rule.check(values).every((issue) => add(found, issue))) {
-      break;
+    for (const issue of rule.check(values)) {
+      if (!add(found, issue)) return found.issues;
     }
   }
   return found.issues;
@@ -693,6 +880,63 @@ export function requiredPaths(rules: readonly Rule[], values: unknown): readonly
     }
   }
   return required;
+}
+
+/**
+ * The same fields as `requiredPaths`, including duplicates, with the rule, the inputs that decided and any bound
+ * contexts. A custom rule contributes its name (or "custom") and the enclosing conditions. No issue is needed.
+ * @pure
+ * @sharing structural
+ * @complexity O(r) (r = work of deriving the requirements and copying their evidence, including path prefixes)
+ * @throws what a rule or getter throws, unchanged
+ * @since 0.3
+ * @experimental
+ * @example explainRequired([allOrNone([['a'], ['b']])], { a: 1 })
+ */
+export function explainRequired(rules: readonly Rule[], values: unknown): readonly Requirement[] {
+  const result: Requirement[] = [];
+  const visit = (
+    inner: readonly Rule[],
+    item: unknown,
+    prefix: Path,
+    inputs: Requirement['values'],
+    contexts: readonly unknown[],
+  ): boolean => {
+    for (const rule of inner) {
+      const info = description(rule);
+      if (info) {
+        if ('walk' in info) {
+          info.walk(item, (child, segment) =>
+            visit(info.rules, child, [...prefix, ...info.path, segment], inputs, contexts),
+          );
+        } else if ('cases' in info) {
+          const value = readPath(item, info.path);
+          const branch = info.cases.get(value);
+          if (branch) visit(branch, item, prefix, [...inputs, { path: [...prefix, ...info.path], value }], contexts);
+        } else {
+          visit([info.rule], item, prefix, inputs, [...contexts, info.context]);
+        }
+        if (result.length === MAX_ISSUES) return false;
+      } else if (rule.required) {
+        const evidence = [...inputs];
+        // Collect the actual condition arguments, including a getter's first answer. Never read a target to explain it.
+        const read = (from: unknown, path: Path): unknown => {
+          const value = readPath(from, path);
+          evidence.push({ path: [...prefix, ...path], value });
+          return value;
+        };
+        const derive = metadata(rule.required as Derivation);
+        const paths = derive ? derive(item, read) : rule.required(item);
+        for (const path of paths) {
+          result.push({ path: [...prefix, ...path], rule: rule.name ?? 'custom', values: evidence, contexts });
+          if (result.length === MAX_ISSUES) return false;
+        }
+      }
+    }
+    return true;
+  };
+  visit(rules, values, [], [], []);
+  return result;
 }
 
 /**
@@ -770,45 +1014,19 @@ export function refine<I, O>(
   };
 }
 
-// Whether a read of `path` is declared: it goes through a declared path on its way, or stands under one. A read of all
-// the keys of an object must stand at or under one, since it sees the keys no declared path names.
-function isDeclared(reads: readonly Path[], path: readonly PropertyKey[], wholeObject: boolean): boolean {
-  return reads.some((declared) => {
-    if (wholeObject && declared.length > path.length) {
-      return false;
-    }
-    for (let index = 0; index < Math.min(declared.length, path.length); index += 1) {
-      const expected = declared[index];
-      const read = path[index];
-      if (typeof expected !== 'object') {
-        if (String(expected) !== String(read)) {
-          return false;
-        }
-      } else if (
-        !(typeof read === 'string' && /^[0-9]+$/.test(read)) &&
-        !(read === 'length' && index === path.length - 1)
-      ) {
-        return false;
-      }
-    }
-    return true;
-  });
-}
-
 // A plain assignment reaches `defineProperty` too.
 function refuseWrite(): never {
   throw new Error('a rule wrote to the values it reads');
 }
 
+type Note = (path: readonly PropertyKey[], whole: boolean) => void;
+type Origins = WeakMap<object, { value: object; path: readonly PropertyKey[]; note: Note }>;
+
 // A view of `value` that notes every read: on a blank object, so that a frozen value can still hand out views of what
 // it holds, which the invariants of a Proxy refuse on a frozen target. A read gives the same view twice, so that a rule
 // comparing what it reads takes the branch it takes on the real values. A Date, a Map or a class instance is handed out
 // as it is, its methods needing the real `this`: what it holds is not traced.
-function traced(
-  value: unknown,
-  path: readonly PropertyKey[],
-  note: (path: readonly PropertyKey[], whole: boolean) => void,
-): unknown {
+function traced(value: unknown, path: readonly PropertyKey[], note: Note, origins: Origins): unknown {
   if (typeof value !== 'object' || value === null) {
     return value;
   }
@@ -821,14 +1039,14 @@ function traced(
   const views = new Map<PropertyKey, unknown>();
   const viewOf = (key: PropertyKey): unknown => {
     if (!views.has(key)) {
-      views.set(key, traced(real[key], [...path, key], note));
+      views.set(key, traced(real[key], [...path, key], note, origins));
     }
     return views.get(key);
   };
-  return new Proxy(isList ? [] : {}, {
+  const view = new Proxy(isList ? [] : {}, {
     get: (_, key) => {
       // A method of the array itself, or a symbol such as its iterator, is no data of the values.
-      if (!Object.hasOwn(real, key) && (typeof key === 'symbol' || (isList && key in Array.prototype))) {
+      if (isList && key in Array.prototype && !Object.hasOwn(real, key)) {
         return real[key];
       }
       note([...path, key], false);
@@ -859,17 +1077,20 @@ function traced(
     setPrototypeOf: refuseWrite,
     preventExtensions: refuseWrite,
   });
+  origins.set(view, { value, path, note });
+  return view;
 }
 
 /**
  * The test of a rule: runs it on these values, notes each read, and throws if it read a value its `reads` does not
  * declare, or wrote to them. Built-in rules hold by construction; this is for the ones an application writes, on the
- * values of its tests. Not seen: a branch these values do not take, what a closure reads, the inside of a Date, a Map
- * or a class instance, and a decision on a value a declared path only goes through (`values.a === 5` where
+ * values of its tests. It checks both walks up to their respective limits, including reads of returned issues and
+ * paths by an enclosing rule. Not seen: a branch these values do not take, what a closure reads, the inside of a
+ * Date, a Map or a class instance, and a decision on a value a declared path only goes through (`values.a === 5` where
  * `['a', 'b']` is declared). Two paths to one object are two views, so that they compare as different here.
  * @pure
  * @sharing none
- * @complexity O(r × d × l) (r = reads of the rule, d = declared paths, l = segments of the longest path read)
+ * @complexity O(r × d × l) (r = reads and visits, d = declarations along the active branch, l = longest path length)
  * @throws Error when the rule reads a value it does not declare, or writes to the values
  * @throws what the rule or a getter of the values throws, unchanged
  * @since 0.2
@@ -878,13 +1099,53 @@ function traced(
  */
 export function assertDeclaredReads(rule: Rule, values: unknown): void {
   const undeclared = new Set<string>();
-  const view = traced(values, [], (path, whole) => {
-    if (!isDeclared(rule.reads, path, whole)) {
-      undeclared.add(path.map(String).join('.'));
+  const origins: Origins = new WeakMap();
+  // A returned issue or path can still read its row when the enclosing rule consumes it. Keep the declaration
+  // on the view itself, even after the call returns. Reuse the ordinary walks, including their separate limits.
+  const observe = (current: Rule): Rule => {
+    const view = (item: unknown) => {
+      // Stacking proxies would record the outer proxy's checks for own properties as reads.
+      const parent = origins.get(item as object);
+      const prefix = parent?.path ?? [];
+      return traced(
+        parent?.value ?? item,
+        prefix,
+        (path, whole) => {
+          parent?.note(path, whole);
+          if (!current.reads.some((read) => overlaps(path, read, whole, prefix.length))) {
+            undeclared.add(path.map(String).join('.'));
+          }
+        },
+        origins,
+      );
+    };
+    const info = description(current);
+    let run: Pick<Rule, 'check' | 'required'> = current;
+    if (info && 'walk' in info) {
+      const inner = info.rules.map(observe);
+      run = {
+        check: (item) => checkEach(info, inner, item),
+        required: (item) => requireEach(info, inner, item),
+      };
+    } else if (info && 'cases' in info) {
+      const branch = (item: unknown) => info.cases.get(readPath(item, info.path))?.map(observe) ?? [];
+      run = {
+        check: (item) => checkRules(branch(item), item),
+        required: (item) => requiredPaths(branch(item), item),
+      };
+    } else if (info) {
+      run = observe(info.rule);
     }
-  });
-  rule.check(view);
-  rule.required?.(view);
+    return {
+      reads: current.reads,
+      targets: current.targets,
+      check: (item) => run.check(view(item)),
+      required: (item) => run.required?.(view(item)) ?? [],
+    };
+  };
+  const observed = observe(rule);
+  observed.check(values);
+  observed.required?.(values);
   if (undeclared.size > 0) {
     throw new Error(`the rule reads what it does not declare: ${[...undeclared].join(', ')}`);
   }

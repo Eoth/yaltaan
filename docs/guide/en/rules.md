@@ -1,6 +1,6 @@
 # Rules: what holds across fields
 
-`import { allOrNone, anyElement, assertDeclaredReads, atLeast, checkRules, each, exactly, mutuallyExclusive, ordered, refine, requiredIf, requiredPaths, unique } from '@yaltaan/rules';`
+`import { aggregate, allOrNone, anyElement, assertDeclaredReads, atLeast, atMost, checkRules, each, exactly, explainRequired, mutuallyExclusive, ordered, refine, requiredIf, requiredPaths, ruleCycle, unique, when, withContext } from '@yaltaan/rules';`
 
 ## The problem
 
@@ -57,6 +57,7 @@ A rule holds no state and writes nothing. `requiredPaths` names a field only whe
 | `requiredIf` | each blank field, while the condition holds |
 | `allOrNone` | each blank field, when some are filled |
 | `atLeast` | each blank field, or the list |
+| `atMost` | each filled field over the count, or the list |
 | `exactly` | each blank field under the count, each filled one over it, or the list |
 | `mutuallyExclusive` | each filled field, when two or more are |
 | `unique` | every element sharing a key |
@@ -87,6 +88,8 @@ checkRules(stay, { ...booking, end: '2024-12-02' }); // → []
 ```
 
 ## Lists
+
+All list rules skip holes, even if a prototype supplies a value at that index. An explicit `undefined` is a row for `each` and a blank for counts, `aggregate` and `unique`.
 
 `each` applies rules to every element, as if the element were the values, and an issue comes back with the element's path in front; lists nest. `identity` names the field that holds an element's stable key: the path then says `{ key, index }`, so that an issue follows its element by `key` when the list is reordered, and `index` is where the element stood in the values the rule read. A count over a list takes `{ list, at, where }`, and marks the list.
 
@@ -129,6 +132,69 @@ issues[3]; // → { code: 'rules.exactly', path: ['contacts'], params: { expecte
 
 An element whose `identity` field is absent or blank is named by its index. A callback (`by`, `where`, `compare`) never meets a blank value, so that a row just added cannot make a validator throw, and what it receives is typed `unknown`, since a form may hold anything. `unique` compares by SameValueZero, a string on its first 16,000 code units, and a blank is not compared: a field still empty is another rule's to say.
 
+## Why is this field required?
+
+An invoice needs a VAT number when taxable, even after the number has been entered. The same form also limits the sum of the lines. Bind the limit once with `withContext` and build the rule again if it changes. Treat the context and the initial accumulator as immutable.
+
+```ts
+import {
+  aggregate, atMost, checkRules, explainRequired, requiredIf, when, withContext,
+  type AggregateOptions, type Requirement,
+} from '@yaltaan/rules';
+
+const total = (limit: number): AggregateOptions<number> => ({
+  at: ['amount'],
+  initial: 0,
+  reduce: (sum, amount) => sum + (typeof amount === 'number' ? amount : 0),
+  check: (sum) => sum <= limit,
+});
+
+const invoice = withContext(100, (limit) =>
+  when(['kind'], new Map([['invoice', [
+    requiredIf({ reads: [['taxable']], when: (x) => x === true }, [['vat']]),
+    atMost(1, [['card'], ['transfer']]),
+    aggregate(['lines'], total(limit)),
+  ]]])),
+);
+
+const data = { kind: 'invoice', taxable: true, vat: 'A', card: '42', lines: [{ amount: 80 }, { amount: 30 }] };
+
+checkRules([invoice], data); // → [{ code: 'rules.aggregate', path: ['lines'] }]
+const reasons: readonly Requirement[] = explainRequired([invoice], data);
+reasons; // → [{ path: ['vat'], rule: 'rules.required_if', values: [{ path: ['kind'], value: 'invoice' }, { path: ['taxable'], value: true }], contexts: [100] }]
+explainRequired([invoice], { ...data, kind: 'quote' }); // → []
+```
+
+`aggregate` folds nonblank values in index order and checks the result once. Omit `at` to take the elements themselves. A missing or empty list gives the initial value to `check`. The example adds only numbers. Use a schema to reject other types.
+
+`when` takes a snapshot of a map from primitive keys to lists of rules. A missing field selects the `undefined` key. No match means no issues or requirements. Only the matching case runs, with the equality of a JavaScript Map. The form watches the discriminant and the declared paths of every case.
+
+`explainRequired` gives one entry per path of `requiredPaths`, in the same order, up to 1,000. Each carries the rule code, the discriminants and condition arguments or the fields of the group, and the bound contexts from outside in. Inside `each`, all paths start at the root and keep the same keys and indexes as the issues. A custom rule contributes its `name` (default `custom`) and the enclosing cases and contexts only. Display selected values with care. They may contain private data.
+
+## Checking for cycles
+
+```ts
+import { atLeast, checkRules, requiredIf, requiredPaths, ruleCycle } from '@yaltaan/rules';
+
+const phone = requiredIf({ reads: [['email']], when: (x) => !x }, [['phone']]);
+const email = requiredIf({ reads: [['phone']], when: (x) => !x }, [['email']]);
+
+ruleCycle({ phone, email }); // → ['phone', 'email', 'phone']
+ruleCycle({ phone }); // → undefined
+
+const either = atLeast(1, [['phone'], ['email']]);
+requiredPaths([phone, email], {}); // → [['phone'], ['email']]
+requiredPaths([either], {}); // → []
+checkRules([phone, email], { phone: [], email: [] }).length; // → 0
+either.check({ phone: [], email: [] }).length; // → 2
+checkRules([phone, email], { phone: false }).length; // → 1
+either.check({ phone: false }).length; // → 0
+```
+
+`ruleCycle` compares declarations without running the rules. A target leads to another named rule reading that path, an ancestor or a descendant. It returns the first cycle in depth-first order with the first name repeated. It includes inactive cases and can flag shared targets. This optional diagnostic never blocks validation. Rules only read values. A read through `anyElement` includes the list's `length`.
+
+For optional strings, the pair and `atLeast` accept the same inputs. Their required paths differ. When both fields are absent, each condition requires its target and the count leaves the choice open. With other types even validity can differ. The conditions use JavaScript truthiness, while the count treats an empty array as blank and `false` as filled.
+
 ## In any form engine
 
 `refine` puts rules behind any Standard Schema: the schema reads first, and the rules only see a value it accepted. What comes back is a Standard Schema, asynchronous when the schema is, that Angular Signal Forms, TanStack Form or any other engine takes as it is.
@@ -150,6 +216,8 @@ bad.issues?.[1]; // → { message: 'Check this field: rules.at_least', path: ['e
 The message of an issue is its code until `format` gives it your words. A `warning` blocks nothing, and the interface has no other kind of issue, so it stays out, for `checkRules` to show. Standard Schema paths hold property names and indexes: an element named by `{ key, index }` leaves with its index, that of the value of this read. Only a rule of your own that gives a `{ key }` alone needs `resolveKey`, or its issue stops at the list.
 
 ## A rule of your own
+
+Build rules with dense, ordinary arrays for paths and groups of paths. The builders copy what the array iterator yields. A custom prototype can supply a segment at a missing index. Keep this configuration in application code.
 
 A rule is a plain object: what it reads, where it marks, and what it says of given values. In a path it declares, `anyElement` stands for every element of the list before it: `['contacts', anyElement, 'email']`. In your tests, `assertDeclaredReads` runs it on a view of the values that notes each read and refuses each write, and throws if it read what it did not declare.
 
@@ -182,6 +250,8 @@ try {
 }
 said; // → 'Error: the rule reads what it does not declare: b'
 ```
+
+`assertDeclaredReads` runs `check` and then `required`, each up to its own limit. Reads made while an enclosing rule copies an issue or a path count against the rule that returned it. A rule that inherits from a built-in rule is treated as a custom rule.
 
 `assertDeclaredReads` sees what one run does: a branch these values do not take is not seen, nor what a closure reads, nor the inside of a `Date`, a `Map` or a class instance, nor a decision on a value a declared path only goes through. A built-in rule only meets the values of the paths it declares, and needs no such test.
 

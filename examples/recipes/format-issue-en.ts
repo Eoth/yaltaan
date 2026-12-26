@@ -67,6 +67,8 @@ const MESSAGES: Readonly<Record<string, (params: Params) => string>> = {
   'rules.all_or_none': () => 'This goes with the fields around it: fill it in too, or empty them.',
   'rules.at_least': (params) =>
     `At least ${String(params['minimum'])} needed here, and only ${String(params['count'])} given.`,
+  'rules.at_most': (params) => `Too many: at most ${String(params['maximum'])} of these.`,
+  'rules.aggregate': () => 'The total of this list is not what it must be.',
   'rules.exactly': (params) =>
     `Exactly ${String(params['expected'])} needed here, and ${String(params['count'])} given.`,
   'rules.mutually_exclusive': () => 'Give this or the field beside it, not both.',

@@ -1,6 +1,6 @@
 # @yaltaan/rules
 
-Check related fields, find duplicates in a list and derive which fields are required. Each rule declares the paths it reads and where it can report errors. Use `checkRules` on its own or `refine` to apply the rules after a Standard Schema accepts the data.
+Check related fields, find duplicates in a list and derive which fields are required. Each rule declares the paths it reads and where it can report errors. Use `checkRules` on its own or `refine` to apply the rules after a Standard Schema accepts the data. `when` chooses rules by the value of a field, `withContext` builds one from application data, `explainRequired` says why a field is required and `ruleCycle` finds cycles in declarations.
 
 **Not published yet**, and every export is `@experimental`. The guide, in [English](../../docs/guide/en/rules.md) and in [French](../../docs/guide/fr/rules.md), says how to try it from the repository.
 

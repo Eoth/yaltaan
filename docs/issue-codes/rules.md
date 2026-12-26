@@ -9,6 +9,8 @@ A row is never deleted: a removed code keeps its row, with the version that remo
 | `rules.required_if` | | The condition of the rule holds, and this field is blank. | 0.2 | |
 | `rules.all_or_none` | | Another field of the group is filled, and this one is blank. | 0.2 | |
 | `rules.at_least` | `minimum`, `count` | `count` fields or elements count, under `minimum`: on each blank field, or on the list. | 0.2 | |
+| `rules.at_most` | `maximum`, `count` | More than `maximum` fields or elements count. Each filled field or the list gets the issue. | 0.3 | |
+| `rules.aggregate` | | The result of folding the list fails its check. | 0.3 | |
 | `rules.exactly` | `expected`, `count` | `count` fields or elements count, not `expected`: on each blank field under it, each filled one over it, or on the list. | 0.2 | |
 | `rules.mutually_exclusive` | | Another field of the group is filled, and so is this one. | 0.2 | |
 | `rules.unique` | | Another element of the list has the same key. | 0.2 | |

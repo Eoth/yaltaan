@@ -22,6 +22,7 @@ import {
   requiredIf,
   requiredPaths,
   unique,
+  when,
   type Rule,
 } from './index.ts';
 
@@ -77,18 +78,10 @@ const firstTierAboveMinimum: Rule = {
   },
 };
 
-// `when` of a later version: a rule of the French case only.
-const kbisForFrance: Rule = (() => {
-  const inner = atLeast(1, { list: ['documents'], at: ['kind'], where: isValue('kbis') });
-  return {
-    reads: [['company', 'country'], ...inner.reads],
-    targets: inner.targets,
-    check: (values) =>
-      (values as { company?: { country?: unknown } } | null | undefined)?.company?.country === 'FR'
-        ? inner.check(values)
-        : [],
-  };
-})();
+const kbisForFrance = when(
+  ['company', 'country'],
+  new Map([['FR', [atLeast(1, { list: ['documents'], at: ['kind'], where: isValue('kbis') })]]]),
+);
 
 const rules: readonly Rule[] = [
   requiredIf({ reads: [['company', 'country']], when: isValue('FR') }, [['company', 'siren']]),

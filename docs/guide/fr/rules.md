@@ -1,6 +1,6 @@
 # Règles : ce qui vaut entre les champs
 
-`import { allOrNone, anyElement, assertDeclaredReads, atLeast, checkRules, each, exactly, mutuallyExclusive, ordered, refine, requiredIf, requiredPaths, unique } from '@yaltaan/rules';`
+`import { aggregate, allOrNone, anyElement, assertDeclaredReads, atLeast, atMost, checkRules, each, exactly, explainRequired, mutuallyExclusive, ordered, refine, requiredIf, requiredPaths, ruleCycle, unique, when, withContext } from '@yaltaan/rules';`
 
 ## Le problème
 
@@ -57,6 +57,7 @@ Une règle ne garde aucun état et n'écrit rien. `requiredPaths` ne nomme un ch
 | `requiredIf` | chaque champ vide, tant que la condition tient |
 | `allOrNone` | chaque champ vide, quand certains sont remplis |
 | `atLeast` | chaque champ vide, ou la liste |
+| `atMost` | chaque champ rempli au-dessus du plafond, ou la liste |
 | `exactly` | chaque champ vide sous le compte, chaque champ rempli au-dessus, ou la liste |
 | `mutuallyExclusive` | chaque champ rempli, quand il y en a deux ou plus |
 | `unique` | tout élément qui partage une clé |
@@ -87,6 +88,8 @@ checkRules(stay, { ...booking, end: '2024-12-02' }); // → []
 ```
 
 ## Les listes
+
+Toutes les règles de liste sautent les trous, même si le prototype fournit une valeur à cet indice. Un élément explicite `undefined` est une ligne pour `each` et une valeur vide pour les comptes, `aggregate` et `unique`.
 
 `each` applique des règles à chaque élément, comme si l'élément était les valeurs, et une issue revient avec le chemin de l'élément devant ; les listes s'imbriquent. `identity` nomme le champ qui porte la clé stable d'un élément : le chemin dit alors `{ key, index }` : une issue suit son élément par `key` quand la liste est réordonnée, et `index` dit où il était dans les valeurs que la règle a lues. Un compte sur une liste prend `{ list, at, where }`, et marque la liste.
 
@@ -129,6 +132,69 @@ issues[3]; // → { code: 'rules.exactly', path: ['contacts'], params: { expecte
 
 Un élément dont le champ `identity` est absent ou vide est nommé par son indice. Un rappel (`by`, `where`, `compare`) ne rencontre jamais une valeur vide, pour qu'une ligne tout juste ajoutée ne fasse pas planter un validateur, et ce qu'il reçoit est typé `unknown`, puisqu'un formulaire peut tout contenir. `unique` compare par SameValueZero, une chaîne sur ses 16 000 premières unités de code, et une valeur vide n'est pas comparée : un champ encore vide relève d'une autre règle.
 
+## Pourquoi ce champ est-il requis ?
+
+Une facture taxable exige un numéro de TVA, même une fois le numéro saisi. Le formulaire plafonne aussi le total des lignes. Fixez le plafond à la construction avec `withContext` et reconstruisez la règle s'il change. Gardez le contexte et la valeur initiale de l'accumulateur immuables.
+
+```ts
+import {
+  aggregate, atMost, checkRules, explainRequired, requiredIf, when, withContext,
+  type AggregateOptions, type Requirement,
+} from '@yaltaan/rules';
+
+const total = (limit: number): AggregateOptions<number> => ({
+  at: ['amount'],
+  initial: 0,
+  reduce: (sum, amount) => sum + (typeof amount === 'number' ? amount : 0),
+  check: (sum) => sum <= limit,
+});
+
+const invoice = withContext(100, (limit) =>
+  when(['kind'], new Map([['invoice', [
+    requiredIf({ reads: [['taxable']], when: (x) => x === true }, [['vat']]),
+    atMost(1, [['card'], ['transfer']]),
+    aggregate(['lines'], total(limit)),
+  ]]])),
+);
+
+const data = { kind: 'invoice', taxable: true, vat: 'A', card: '42', lines: [{ amount: 80 }, { amount: 30 }] };
+
+checkRules([invoice], data); // → [{ code: 'rules.aggregate', path: ['lines'] }]
+const reasons: readonly Requirement[] = explainRequired([invoice], data);
+reasons; // → [{ path: ['vat'], rule: 'rules.required_if', values: [{ path: ['kind'], value: 'invoice' }, { path: ['taxable'], value: true }], contexts: [100] }]
+explainRequired([invoice], { ...data, kind: 'quote' }); // → []
+```
+
+`aggregate` parcourt les valeurs non vides dans l'ordre des indices et vérifie le résultat une fois. Omettez `at` pour prendre les éléments eux-mêmes. Une liste absente ou vide donne la valeur initiale à `check`. L'exemple additionne seulement les nombres. Pour refuser les autres types, utilisez un schéma.
+
+`when` copie une table qui associe à chaque clé primitive une liste de règles. Un champ absent sélectionne la clé `undefined`. Sans correspondance, aucune issue et aucun champ requis. Seul le cas retenu s'exécute, selon l'égalité de `Map` en JavaScript. Le formulaire suit le discriminant et les chemins déclarés par tous les cas.
+
+`explainRequired` donne une entrée par chemin de `requiredPaths`, dans le même ordre, jusqu'à 1 000. Chacune donne le code de la règle, les discriminants et les arguments de la condition ou les champs du groupe, et les contextes de l'extérieur vers l'intérieur. Dans `each`, tous les chemins partent de la racine et gardent les clés et indices des issues. Une règle personnalisée donne son `name` (`custom` par défaut) et seulement les cas et contextes qui l'entourent. Choisissez avec soin les valeurs à afficher. Elles peuvent contenir des données privées.
+
+## Repérer les cycles
+
+```ts
+import { atLeast, checkRules, requiredIf, requiredPaths, ruleCycle } from '@yaltaan/rules';
+
+const phone = requiredIf({ reads: [['email']], when: (x) => !x }, [['phone']]);
+const email = requiredIf({ reads: [['phone']], when: (x) => !x }, [['email']]);
+
+ruleCycle({ phone, email }); // → ['phone', 'email', 'phone']
+ruleCycle({ phone }); // → undefined
+
+const either = atLeast(1, [['phone'], ['email']]);
+requiredPaths([phone, email], {}); // → [['phone'], ['email']]
+requiredPaths([either], {}); // → []
+checkRules([phone, email], { phone: [], email: [] }).length; // → 0
+either.check({ phone: [], email: [] }).length; // → 2
+checkRules([phone, email], { phone: false }).length; // → 1
+either.check({ phone: false }).length; // → 0
+```
+
+`ruleCycle` compare les déclarations sans exécuter les règles. Une cible mène à une autre règle nommée qui lit ce chemin, un ancêtre ou un descendant. Le premier cycle trouvé en profondeur revient avec son premier nom répété à la fin. La recherche inclut les cas inactifs et peut signaler des cibles communes. Ce diagnostic facultatif ne bloque jamais la validation. Les règles ne font que lire les valeurs. Une lecture par `anyElement` inclut la propriété `length` de la liste.
+
+Pour des chaînes facultatives, les deux conditions et `atLeast` acceptent les mêmes entrées. Les chemins requis diffèrent. Si les deux champs manquent, chaque condition exige sa cible et le compte laisse le choix. Pour d'autres types, même la validité peut différer. Les conditions utilisent la conversion en booléen de JavaScript, tandis que le compte considère un tableau vide comme vide et `false` comme une valeur remplie.
+
 ## Dans n'importe quel moteur de formulaire
 
 `refine` place des règles derrière n'importe quel Standard Schema : le schéma lit d'abord, et les règles ne voient qu'une valeur qu'il a acceptée. Le résultat est un Standard Schema, asynchrone si le schéma l'est, qu'Angular Signal Forms, TanStack Form ou tout autre moteur prend tel quel.
@@ -150,6 +216,8 @@ bad.issues?.[1]; // → { message: 'Check this field: rules.at_least', path: ['e
 Le message d'une issue est son code tant que `format` ne lui donne pas vos mots. Un `warning` ne bloque rien, et l'interface ne connaît aucune autre sorte d'issue : il reste dehors, pour que `checkRules` le montre. Un chemin Standard Schema contient des noms de propriété et des indices : un élément nommé par `{ key, index }` y part avec son indice, celui de la valeur de cette lecture. Seule une règle à vous qui donne un `{ key }` seul a besoin de `resolveKey`, sinon son issue s'arrête à la liste.
 
 ## Une règle à vous
+
+Pour les chemins et les groupes de chemins, utilisez des tableaux ordinaires sans trous. Les fonctions de construction copient ce que produit l'itérateur du tableau. Un prototype personnalisé peut fournir un segment à un indice absent. Gardez cette configuration dans le code de l'application.
 
 Une règle est un objet simple : ce qu'elle lit, où elle marque, et ce qu'elle dit de valeurs données. Dans un chemin qu'elle déclare, `anyElement` vaut pour chaque élément de la liste qui le précède : `['contacts', anyElement, 'email']`. Dans vos tests, `assertDeclaredReads` la lance sur une vue des valeurs qui note chaque lecture et refuse chaque écriture, et lève une erreur si elle a lu ce qu'elle n'a pas déclaré.
 
@@ -182,6 +250,8 @@ try {
 }
 said; // → 'Error: the rule reads what it does not declare: b'
 ```
+
+`assertDeclaredReads` lance `check` puis `required`, chacun jusqu'à son propre plafond. Les lectures faites quand une règle englobante copie une issue ou un chemin comptent pour la règle qui l'a renvoyé. Une règle qui hérite d'une règle fournie est traitée comme une règle personnalisée.
 
 `assertDeclaredReads` voit ce que fait une exécution : ni une branche que ces valeurs ne prennent pas, ni ce que lit une fermeture, ni l'intérieur d'une `Date`, d'une `Map` ou d'une instance de classe, ni une décision sur une valeur qu'un chemin déclaré ne fait que traverser. Une règle fournie ne rencontre que les valeurs des chemins qu'elle déclare, et n'a pas besoin de ce test.
 

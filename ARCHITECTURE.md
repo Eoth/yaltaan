@@ -420,7 +420,7 @@ Declarative relational rules over a set of values. Pure and stateless, they retu
 requiredIf(cond, paths)        allOrNone(paths)
 atLeast(n, paths)              atMost(n, paths)          exactly(n, paths)
 mutuallyExclusive(paths)       unique(arrayPath, atPath) ordered(startPath, endPath)
-aggregate(arrayPath, fn, check)  when(discriminantPath, cases)  withContext(ctx => rule)
+aggregate(arrayPath, options)  when(discriminantPath, cases)  withContext(context, build)
 ```
 
 **Decisions**
@@ -429,8 +429,9 @@ aggregate(arrayPath, fn, check)  when(discriminantPath, cases)  withContext(ctx 
 - Whether a field is required is a derived state (`requiredPaths(rules, values)`), never a mutation of other rules. No rule modifies a rule, so no loop is possible.
 - A rule is also usable as a Standard Schema refinement. It therefore works in Angular Signal Forms or TanStack Form without `@yaltaan/form`.
 
-- Seven rules exist so far, those the pilot form uses, with `each(arrayPath, rules)`, which applies rules to every element of a list, and `refine(schema, rules)`, the refinement; `atLeast` and `exactly` also count the elements of a list; a callback only meets a value that is not blank, typed `unknown`; a rule is a plain object an application can write, and `assertDeclaredReads(rule, values)` is the test mode above ([ADR 0034](docs/adr/0034-rules-package.md)).
+- Every rule above exists, with `each(arrayPath, rules)`, which applies rules to every element of a list, and `refine(schema, rules)`, the refinement; `atLeast` and `exactly` also count the elements of a list; a callback only meets a value that is not blank, typed `unknown`; a rule is a plain object an application can write, and `assertDeclaredReads(rule, values)` is the test mode above ([ADR 0034](docs/adr/0034-rules-package.md)).
 - An element that `unique` or `each` names is `{ key, index }`: `key` follows it, and `index`, where it stood in the values the rule read, gives its place to a form engine without a search ([ADR 0071](docs/adr/0071-an-element-named-by-its-key-and-its-index.md)).
+- A rule declares the reads and the targets of every case of `when`, chosen when it is built, so that a form that listens to them misses none; the elements of a list are the ones it owns, never a hole ([ADR 0097](docs/adr/0097-composing-rules.md)). `explainRequired` gives the values behind each required field, and `ruleCycle` the first cycle among declarations; both are questions of the application, that no check asks ([ADR 0098](docs/adr/0098-explaining-requirements.md)).
 
 **Invariants**: determinism; a rule reads only its declared dependencies; `atLeast(n)` is monotonic (filling one more field cannot create an error).
 
