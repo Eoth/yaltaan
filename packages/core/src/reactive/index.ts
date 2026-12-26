@@ -90,7 +90,8 @@ export interface ReadableNode<T> {
 }
 
 /**
- * A node whose value is written by the caller.
+ * A node whose value is written by the caller. `set` is called on its node as `get` is: pass
+ * `(value) => node.set(value)` where a function is expected.
  * @since 0.3
  * @stable
  */
