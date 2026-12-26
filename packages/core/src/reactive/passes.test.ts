@@ -730,6 +730,20 @@ function runShort(program: Program, count: number, room: number): 'done' | 'ran 
   assert.ok(endless(after) || !watches.some(isBehind), 'a listener is behind once its source is written again');
   assert.equal(behind.length + repeated, lost, 'a listener called on what it had seen');
   assert.deepEqual(broken, []);
+
+  // Each node made from the next one, the last from the first source: an observation left by the stack that ran out
+  // would close a circle, which no write could mark.
+  const turned = possible[0]!.map((named, id) => (id < sources.length ? named : [id + 1 < nodes.length ? id + 1 : 0]));
+  const turning = turned
+    .flatMap((named, id) => (id < sources.length ? [] : [() => rewire(nodes[id]!, [nodes[named[0]!]!])]))
+    .reverse()
+    .flatMap(thrownBy);
+  possible = [turned];
+  // The first of them watched, and by it all of the others.
+  turning.push(...thrownBy(() => nodes[sources.length]!.subscribe(() => {})));
+  const last = sources.flatMap((source) => thrownBy(() => source.set(source.get() + 7)));
+  assert.ok(![...turning, ...last].some(lacksRoom), 'the whole stack is enough for a graph turned round');
+  check('turned round');
   return short > 0 ? 'ran out' : 'done';
 }
 

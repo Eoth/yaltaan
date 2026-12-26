@@ -537,15 +537,15 @@ export function rewire(node: ReadableNode<unknown>, deps: readonly ReadableNode<
   const old = target.deps;
   Object.assign(target, { deps: next, args: undefined, epoch: STALE });
   graph.epoch++;
+  // Even when nothing watches the node: a stack that ran out as it was to be watched may have left it observed.
+  for (const dep of old) {
+    dep.observers?.delete(target);
+  }
   if (held) {
     for (const dep of kept) {
       (dep.observers ??= new Set()).add(target);
     }
-    for (const dep of old) {
-      if (!kept.has(dep) && dep.observers!.delete(target)) {
-        unobserve(dep);
-      }
-    }
+    old.forEach(unobserve);
   }
   if (!graph.depth) {
     flush(graph);
