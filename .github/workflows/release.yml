@@ -53,7 +53,7 @@ jobs:
           # The rehearsal clones the history, and a release tag must be reachable from main.
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           package-manager-cache: false
@@ -81,7 +81,7 @@ jobs:
         run: |
           bash scripts/release-verdict.sh "$RUNNER_TEMP/release" >> "$GITHUB_OUTPUT"
           grep '^publish=' "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release
           path: ${{ runner.temp }}/release/
@@ -128,7 +128,7 @@ jobs:
             if [[ $file != SHA512SUMS ]]; then printf '%s\n' "$file"; fi
           done | diff -u <(cut -c131- SHA512SUMS) -
           sha512sum --check --strict SHA512SUMS
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           package-manager-cache: false
