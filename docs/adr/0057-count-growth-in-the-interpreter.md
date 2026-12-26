@@ -1,7 +1,7 @@
 # ADR 0057 — Count the growth of a cost in the interpreter
 
 - Date: 2026-12-22
-- Status: accepted (technical choice; no dependency)
+- Status: accepted (technical choice; no dependency); the works of the bridge to Angular are counted as well since [ADR 0134](0134-count-the-bridge-to-angular.md)
 - Replaces: [ADR 0056](0056-published-costs-held-to-a-count.md), of which it keeps the works, the names and valgrind, and changes how a work is counted
 
 ## Context

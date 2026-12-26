@@ -3,9 +3,9 @@
 // Callgrind, grow as the expression says. A quadratic cost hidden in a function said to be linear shows here, whatever
 // the machine is doing meanwhile; so does a work that is refused at once, and proves nothing.
 //
-// The works of the bridge to Angular (packages/angular/bench/scales.ts) are matched with its tags, and judged by the
-// time they take in packages/angular/src/scales.test.ts: nearly all they cost is Angular's, too much to count at each
-// run.
+// The works of the bridge to Angular (packages/angular/bench/scales.ts) are counted with what Angular does, nearly all
+// of their cost: a growth of ours shows once it weighs beside Angular's, a scan of the declared paths at each of them
+// does.
 //
 // The works are found from the tags, not from a list: a new export, or a tag that changes, asks for its work; a work
 // whose tag is gone is refused.
@@ -70,8 +70,11 @@ const INTERPRETED = [
   '--no-flush-bytecode',
 ];
 /** The works, and the modules they import by a path of their own. */
-const SOURCES = ['bench/perf/scale.ts', 'bench/perf/scenario.ts', 'bench/perf/scales/*.ts'];
-const APART = 'packages/angular/bench/scales.ts';
+const BRIDGE = 'packages/angular/bench/scales.ts';
+const SOURCES = [
+  ...['bench/perf/scale.ts', 'bench/perf/scenario.ts', 'bench/perf/scales/*.ts'],
+  ...[BRIDGE, 'packages/angular/src/select.ts'],
+];
 const RUNNER = 'scripts/lib/scale-runner.ts';
 const MARKED = 'scripts/lib/marked-count.ts';
 const REMEMBERED = 'node_modules/.cache/yaltaan-scales.json';
@@ -207,7 +210,7 @@ function wrongIn(counted: readonly Counted[]): string[] {
   );
 }
 
-function summaryOf(counted: readonly Counted[], apart: number): string {
+function summaryOf(counted: readonly Counted[]): string {
   const off = ({ ratio, expected }: Counted): number => Math.abs(Math.log(ratio / expected));
   const furthest = counted.toSorted((a, b) => off(b) - off(a))[0];
   const last =
@@ -215,10 +218,7 @@ function summaryOf(counted: readonly Counted[], apart: number): string {
       ? ''
       : `; the furthest, ${furthest.specifier} ${furthest.key}, ${furthest.ratio.toFixed(2)} for ` +
         furthest.expected.toFixed(2);
-  return (
-    `${counted.length} growths counted as their @complexity says, ` +
-    `${apart} of the bridge judged by its tests${last}`
-  );
+  return `${counted.length} growths counted as their @complexity says${last}`;
 }
 
 async function main(args: readonly string[]): Promise<void> {
@@ -227,28 +227,24 @@ async function main(args: readonly string[]): Promise<void> {
   const written: { specifier: string; key: string; source: string }[] = [];
   const works = new Map<string, readonly string[]>();
   const impure: string[] = [];
-  let apart = 0;
-  for (const file of [...fs.globSync('bench/perf/scales/*.ts', { cwd: repositoryRoot }).sort(), APART]) {
+  for (const file of [...fs.globSync('bench/perf/scales/*.ts', { cwd: repositoryRoot }).sort(), BRIDGE]) {
     const { default: scales } = (await import(pathToFileURL(path.join(repositoryRoot, file)).href)) as {
       default: Scales;
     };
     const keys = Object.keys(scales.works);
-    if (file !== APART) {
-      for (const [key, work] of Object.entries(scales.works)) {
-        const { from, at } = typeof work === 'function' ? { from: FROM, at: work } : work;
-        const made = at(from);
-        const beside = besideCall(String(typeof made === 'function' ? made : made.call));
-        if (beside !== undefined) {
-          impure.push(`${scales.specifier} ${key}: the work counted ${beside}`);
-        }
+    for (const [key, work] of Object.entries(scales.works)) {
+      const { from, at } = typeof work === 'function' ? { from: FROM, at: work } : work;
+      const made = at(from);
+      // A form of Angular is written and read by several calls.
+      const beside = file === BRIDGE ? undefined : besideCall(String(typeof made === 'function' ? made : made.call));
+      if (beside !== undefined) {
+        impure.push(`${scales.specifier} ${key}: the work counted ${beside}`);
       }
-      works.set(
-        file,
-        keys.map((key) => `${scales.specifier} ${key}`),
-      );
-    } else {
-      apart = keys.length;
     }
+    works.set(
+      file,
+      keys.map((key) => `${scales.specifier} ${key}`),
+    );
     written.push(
       ...Object.entries(scales.works).map(([key, work]) => ({
         specifier: scales.specifier,
@@ -285,7 +281,7 @@ async function main(args: readonly string[]): Promise<void> {
     if (args.includes('--table')) {
       process.stdout.write(table(counted));
     }
-    const summary = summaryOf(counted, apart);
+    const summary = summaryOf(counted);
     report(problems, summary);
     if (whole && problems.length === 0) {
       fs.writeFileSync(memory, JSON.stringify({ content, said: summary }));
