@@ -1,5 +1,5 @@
 import { createElement as h, memo, useId, useState } from 'react';
-import { array, createForm, field, group, type FieldNode } from '@yaltaan/form';
+import { array, createForm, field, group, type AnyFieldNode } from '@yaltaan/form';
 import { useNode } from '@yaltaan/react';
 import { useInput } from '@yaltaan/react/input';
 import { anyElement } from '@yaltaan/rules';
@@ -15,7 +15,7 @@ const row = group({
 });
 
 interface Props {
-  node: FieldNode<unknown, unknown>;
+  node: AnyFieldNode;
   name: Field;
   label: string;
   reveal: boolean;

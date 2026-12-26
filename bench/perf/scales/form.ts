@@ -212,10 +212,10 @@ function crossed(items: number, rules: number, options: { readonly identity?: Pa
   });
 }
 
-/** A list of eight items, each `count` nodes one in the other, and a rule that reads the last node of each. */
+// A move or removal reconnects one projection per rule and remaining row, whatever the depth of the path.
 function deep(count: number): Spec {
-  const { spec, value } = chain(count + 1);
-  const rules = readers(1, names(count).fill('x'));
+  const { spec, value } = chain(9);
+  const rules = readers(count, names(8).fill('x'));
   return array(spec, { initial: names(8).map(() => value) as never[], rules });
 }
 
@@ -294,7 +294,7 @@ const scales: Scales = {
       removed({ deep: chain(n).spec, last }, 1, { deep: chain(n).value }),
     'ArrayNode.remove: r of O(m + n + r)': (r) => removed({ last }, 8, {}, readers(r, ['last'])),
     'ArrayNode.remove: r of O(m + n + r): a chain': (r) =>
-      removed({ last: chain(r).spec }, 8, { last: chain(r).value }, readers(1, ['last', ...names(r - 1).fill('x')])),
+      removed({ last: chain(8).spec }, 8, { last: chain(8).value }, readers(r, ['last', ...names(7).fill('x')])),
     'ArrayNode.remove: m, n of O(m + n + r)': (size) => removed({ ...fields(size), last }, size),
     'ArrayNode.remove: m, r of O(m + n + r)': (size) => removed({ last }, size, {}, readers(8, ['last'])),
     'ArrayNode.remove: n, r of O(m + n + r)': (size) =>

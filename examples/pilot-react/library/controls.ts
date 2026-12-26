@@ -2,33 +2,31 @@ import { createElement as h, memo, useContext, createContext, useId, type ReactE
 import { useNode } from '@yaltaan/react';
 import { useInput } from '@yaltaan/react/input';
 import type { Issue } from '@yaltaan/core/issue';
-import type { ArrayNode, FieldNode, FormNode, ItemOf, RawOf, Spec } from '@yaltaan/form';
+import type { AnyFieldNode, ArrayNode, ItemOf, RawOf, ReadableFormNode, Spec } from '@yaltaan/form';
 
 import { blocks, button, messages, renderField, type Options } from '../inputs.ts';
 import type { Kind } from '../application.ts';
 
-type Node = FormNode<unknown, unknown>;
 export const Revealed = createContext(false);
 const none: readonly Issue[] = [];
 
-function useShown(node: Node, touched: boolean): readonly Issue[] {
+function useShown(node: ReadableFormNode, touched: boolean): readonly Issue[] {
   const revealed = useContext(Revealed);
   const issues = useNode(node.issues);
   return revealed || touched ? issues : none;
 }
 
-export function trimName(node: Node): void {
-  node.set((node.raw.get() as string).trim());
+export function trimName(node: AnyFieldNode): void {
+  node.set((node.raw.get() as string).trim() as never);
 }
 
 const noOptions: Options = [];
-type Leaf = FieldNode<unknown, unknown>;
 interface FieldProps {
-  node: Leaf;
+  node: AnyFieldNode;
   label: string;
   kind?: Kind;
   options?: Options;
-  onLeave?: (node: Node) => void;
+  onLeave?: (node: AnyFieldNode) => void;
 }
 
 export const Field = memo(function Field({
@@ -53,17 +51,17 @@ export const Field = memo(function Field({
     { label, kind, options, value, inputId, issues, touched, dirty, pending },
     props,
     () => node.raw.get(),
-    (value) => node.set(value),
+    (value) => node.set(value as never),
     kind === 'choices' ? () => node.touch() : onLeave && (() => onLeave(node)),
   );
 });
 
-export function field(node: Leaf, label: string, kind: Kind = 'text', options = noOptions): ReactElement {
+export function field(node: AnyFieldNode, label: string, kind: Kind = 'text', options = noOptions): ReactElement {
   return h(Field, { node, label, kind, options });
 }
 
 interface GroupProps {
-  node: Node;
+  node: ReadableFormNode;
   legend: string;
   children?: ReactNode;
 }
@@ -74,7 +72,7 @@ function Group({ node, legend, children }: GroupProps): ReactElement {
   return h('fieldset', { 'aria-describedby': id }, h('legend', null, legend), messages(id, issues), children);
 }
 
-export function group(node: Node, legend: string, ...children: ReactNode[]): ReactElement {
+export function group(node: ReadableFormNode, legend: string, ...children: ReactNode[]): ReactElement {
   return h(Group, { node, legend }, ...children);
 }
 

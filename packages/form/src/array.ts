@@ -40,6 +40,8 @@ import type {
   FieldOptions,
   OutputOf,
   RawOf,
+  Configured,
+  Sent,
   Spec,
   Staying,
 } from './types.ts';
@@ -58,44 +60,49 @@ const sameKey = (a: unknown, b: unknown): boolean => bounded(a) === bounded(b) |
 let indexes: WeakMap<object, readonly [Map<unknown, number>, unknown[]]> | undefined;
 
 /**
- * An array of items, each built from `element`: its raw value is the list of theirs. Each item holds a key for as long
- * as it lives, its business key at `identity` or one the form gives it, so that its states and its issues follow it
+ * An array of items, each built from `element`: its raw value is the list of theirs. Each item keeps a generated key. A
+ * business key at `identity` lets a write find the item again. Its states and issues follow it
  * when it moves; `initial` items are read and checked when a form is built. With a `disabled` or a `hidden` condition,
  * or options of a wider type, its read value may be `undefined` in its group's.
  * @pure
  * @sharing structural
- * @complexity O(r) (r = rules of the options).
- *   With `identity`, numeric keys chosen to collide in a `Map` can make key checks quadratic.
+ * @complexity O(r) (r = rules of the options)
+ * @throws what reading the options throws
  * @throws TypeError when `element` is not a spec, or an option is not of its kind: `schema` a Standard Schema,
  *   `disabled`, `hidden` and `readonly` conditions, `validate` a function, `rules` rules, `initial` an array,
  *   `identity` a path, `maxLength` a whole number from 0; when given `optional`
  * @since 0.3
- * @experimental
+ * @stable
  * @example array(group({ sku: field(''), qty: field(1) }), { identity: ['sku'], initial: [{ sku: 'A', qty: 2 }] })
  */
+export function array<
+  const E extends Spec,
+  const O extends ArrayOptions<RawOf<NoInfer<E>>, unknown, Sent<NoInfer<E>>> | undefined,
+>(element: E, options: O): ArraySpec<E, Configured<O, OutputOf<E>[]>>;
 export function array<const E extends Spec, Disabled, Hidden, Output = OutputOf<E>[]>(
   element: E,
-  options: ArrayOptionsGiven<RawOf<NoInfer<E>>, Output, Disabled, Hidden>,
+  options: ArrayOptionsGiven<RawOf<NoInfer<E>>, Output, Disabled, Hidden, Sent<NoInfer<E>>>,
 ): ArraySpec<E, NoInfer<Output> | (unknown extends Disabled & Hidden ? never : undefined)>;
 export function array<const E extends Spec, Output = OutputOf<E>[]>(
   element: E,
-  options?: ArrayOptions<RawOf<NoInfer<E>>, Output> & Staying,
+  options?: ArrayOptions<RawOf<NoInfer<E>>, Output, Sent<NoInfer<E>>> & Staying,
 ): ArraySpec<E, NoInfer<Output>>;
 export function array<const E extends Spec, Output = OutputOf<E>[]>(
   element: E,
-  options?: ArrayOptions<RawOf<NoInfer<E>>, Output>,
+  options?: ArrayOptions<RawOf<NoInfer<E>>, Output, Sent<NoInfer<E>>>,
 ): ArraySpec<E, NoInfer<Output> | undefined>;
 export function array<const E extends Spec, Output = OutputOf<E>[]>(
   element: E,
-  options: ArrayOptions<RawOf<NoInfer<E>>, Output> = {},
+  options: ArrayOptions<RawOf<NoInfer<E>>, Output, Sent<NoInfer<E>>> = {},
 ): ArraySpec<E, NoInfer<Output>> {
   check(isSpec(element), 'element: not a spec');
-  checkOptions(options, 'array');
+  const saved = checkOptions(options);
   const { initial, identity, maxLength } = options as { readonly [K in keyof ArrayOptions<unknown>]?: unknown };
   check(initial === undefined || Array.isArray(initial), 'initial: not a list');
   check(identity === undefined || Array.isArray(identity), 'identity: not a path');
   check(maxLength === undefined || natural(maxLength), 'maxLength: not an integer >= 0');
-  return { kind: 'array', element, options, type: List } as ArraySpec<E, NoInfer<Output>>;
+  Object.assign(saved, { initial, identity, maxLength });
+  return { kind: 'array', element, options: saved, type: List } as ArraySpec<E, NoInfer<Output>>;
 }
 
 // Save the identity path when the write will need the same values again.
@@ -152,38 +159,18 @@ export class List extends Node {
     return gone ? ABSENT : values.filter((value) => value !== ABSENT);
   }
 
-  // What it submits: what its items submit, those left out dropped, each named in `rows`; `ABSENT` when it is left out.
-  ship(): void {
-    this.sent = this.graph.derived(
-      [this.off, this.items, ...states(this.items.get(), 'sent')],
-      (off, items, ...values) => (off ? ABSENT : listed(this, items as readonly Node[], values)),
+  // The list submitted and each projection of it for a rule follow the same rows.
+  view(reads?: Reads): ReadableNode<unknown> {
+    const deps = () => [
+      reads ? this.gone : this.off,
+      this.items,
+      ...this.items.get().map((item) => (reads ? resolve(item, reads) : item.sent)),
+    ];
+    const node = this.graph.derived(deps(), (gone, items, ...values) =>
+      gone ? ABSENT : listed(this, items as readonly Node[], values),
     );
-  }
-
-  // What a rule reads of every item submitted, a list, its items named in `rows`: one node for each `reads`, rewired by
-  // `relist`.
-  view(reads: Reads): ReadableNode<unknown> {
-    const views = (this.late.views ??= new Map());
-    let made = views.get(reads);
-    if (!made) {
-      let make: (values: unknown[]) => unknown;
-      const node = this.graph.derived(NONE, (...values) => make(values));
-      const refresh = (): void => {
-        const deps: ReadableNode<unknown>[] = [];
-        const items = this.items.get();
-        const parts = items.map((item) => resolve(item, reads, deps));
-        make = (values) =>
-          listed(
-            this,
-            items,
-            parts.map((part) => part(values)),
-          );
-        rewire(node, deps);
-      };
-      views.set(reads, (made = [node, refresh]));
-      refresh();
-    }
-    return made[0];
+    (this.late.views ??= []).push(() => rewire(node, deps()));
+    return node;
   }
 
   insert(index: number, raw?: unknown): Node {
@@ -300,7 +287,7 @@ export class List extends Node {
     }
     // A nested list can use the same path for its own identity. Replay its already read prefix.
     const path = identity && Array<unknown>();
-    let at = 0;
+    let at: number;
     const cached: typeof own = identity
       ? (row, key) =>
           row === path![at] && at < identity.length && String(identity[at]) === String(key)
@@ -380,9 +367,6 @@ function relist(array: Node, items: readonly Node[]): void {
   list!.set(items);
   rewire(array.raw, [list!, ...states(items, 'raw')]);
   rewire(array.touched, states(items, 'touched'));
-  if (array.sent !== array.raw) {
-    rewire(array.sent, [array.off, list!, ...states(items, 'sent')]);
-  }
   const below: ReadableNode<unknown>[] = states(items, 'below');
   if (answer) below.unshift(answer);
   rewire(array.below, below);
@@ -395,7 +379,7 @@ function relist(array: Node, items: readonly Node[]): void {
   if (array.doubt) {
     rewire(array.doubt, doubtsOf(array));
   }
-  late.views?.forEach(([, refresh]) => refresh());
+  late.views?.forEach((refresh) => refresh());
   for (const item of before) {
     item.late.out = true;
   }

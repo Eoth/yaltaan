@@ -693,6 +693,47 @@ test('a member declared by a hidden type is judged with the export that reaches 
   ]);
 });
 
+test('a member picked from another type is left to that type once it is exported', async () => {
+  const contract = [' * @since 0.2', ' * @stable', ' */'];
+  const declared = (exported: boolean): string =>
+    [
+      '/**',
+      ' * Runs.',
+      ...contract,
+      `${exported ? 'export ' : ''}interface Motor {`,
+      '    /**',
+      '     * Stops.',
+      '     * @pure',
+      '     * @sharing none',
+      '     * @complexity O(1)',
+      '     * @throws never',
+      '     */',
+      '    stop(): void;',
+      '}',
+      '/**',
+      ' * Only stops.',
+      ...contract,
+      "export type Brake = Pick<Motor, 'stop'>;",
+      'export {};',
+      '',
+    ].join('\n');
+  for (const [exported, members] of [
+    [true, []],
+    [false, ['.stop']],
+  ] as const) {
+    const root = await editedCopy((copy) => {
+      fs.appendFileSync(path.join(copy, `${PACKAGE}/dist/extra.d.ts`), declared(exported));
+    });
+    const verdict = await checkContractTags(root, { update: true });
+    assert.deepEqual(verdict.problems, []);
+    const brake = verdict.surface.flatMap((subpath) => subpath.exports).find((entry) => entry.name === 'Brake');
+    assert.deepEqual(
+      brake?.members.map((member) => member.name),
+      members,
+    );
+  }
+});
+
 test('a member of a type alias is judged with the alias, not with a constant of that type', async () => {
   const declared = [
     '/**',

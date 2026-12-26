@@ -9,7 +9,11 @@ import type { Result } from '@yaltaan/core/result';
 import { rewire } from '@yaltaan/core/reactive';
 
 import { ABSENT, check, locate, Node, now, readIssues, sourcesOf, under } from './node.ts';
-import type { Form, OutputOf, Spec } from './types.ts';
+import type { Form, Spec } from './types.ts';
+
+type Root<Output> = Pick<Form<Spec>, 'graph' | 'path'> & {
+  readonly submit: () => Result<Output, readonly Issue[]>;
+};
 
 function save(node: Node, inputs = new Map<Node, unknown>()): Map<Node, unknown> {
   inputs.set(node, now(node));
@@ -28,12 +32,12 @@ function save(node: Node, inputs = new Map<Node, unknown>()): Map<Node, unknown>
  * @throws TypeError unless `form` is the root of a form
  * @throws what submitting or reading the inputs throws
  * @since 0.3
- * @experimental
+ * @stable
  * @example
  * const form = createForm(field('Ada'));
  * submitWithSnapshot(form) // { ok: true, value: 'Ada' }
  */
-export function submitWithSnapshot<S extends Spec>(form: Form<S>): Result<OutputOf<S>, readonly Issue[]> {
+export function submitWithSnapshot<Output>(form: Root<Output>): Result<Output, readonly Issue[]> {
   const root = form as unknown as Node;
   check(root instanceof Node && !root.parent, 'form is the root of a form');
   const result = form.submit();
@@ -106,14 +110,14 @@ function follow(placed: Map<Node, Issue[]>, inputs: Map<Node, unknown>): (node?:
  * @throws what the graph's `batch` throws: the errors of listeners, or a `TypeError` when called by a computation of
  *   the form's graph
  * @since 0.3
- * @experimental
+ * @stable
  * @example
  * const form = createForm(group({ email: field('ada@example.org') }));
  * submitWithSnapshot(form);
  * placeIssues(form, [{ code: 'app.email_taken', path: ['email'] }]);
  * form.children.email.issues.get() // [{ code: 'app.email_taken', path: ['email'] }]
  */
-export function placeIssues<S extends Spec>(form: Form<S>, issues: readonly Issue[]): void {
+export function placeIssues(form: Root<unknown>, issues: readonly Issue[]): void {
   const root = form as unknown as Node;
   check(root instanceof Node && !root.parent, 'form is the root of a form');
   const { shared, graph } = root;

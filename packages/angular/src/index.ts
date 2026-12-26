@@ -26,7 +26,7 @@ import {
 import type { Issue, IssueFormatter } from '@yaltaan/core/issue';
 import type { KeySegment, Path } from '@yaltaan/core/path';
 import type { ReadableNode } from '@yaltaan/core/reactive';
-import type { FormNode } from '@yaltaan/form';
+import type { ReadableFormNode } from '@yaltaan/form';
 import type { ElementSegment, Rule } from '@yaltaan/rules';
 
 /**
@@ -111,10 +111,7 @@ export type NodeSignals<N> = {
  * @experimental
  * @example const email = signalsOf(form.children.email); // email.issues(), email.dirty() in the template
  */
-export function signalsOf<N extends FormNode<unknown, unknown>>(
-  node: N,
-  options: FromNodeOptions = {},
-): NodeSignals<N> {
+export function signalsOf<N extends ReadableFormNode>(node: N, options: FromNodeOptions = {}): NodeSignals<N> {
   const context = { injector: options.injector ?? inject(Injector) };
   const view = {};
   const lazy = (name: string, make: () => unknown): void => {
@@ -127,7 +124,7 @@ export function signalsOf<N extends FormNode<unknown, unknown>>(
     }
   }
   if ('children' in node) {
-    const children = node.children as Readonly<Record<string, FormNode<unknown, unknown>>>;
+    const children = node.children as Readonly<Record<string, ReadableFormNode>>;
     lazy('children', () =>
       Object.fromEntries(Object.entries(children).map(([key, child]) => [key, signalsOf(child, context)])),
     );

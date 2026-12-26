@@ -2,7 +2,7 @@
 
 Build a form from fields, groups and arrays. Read values and states with `get()` or watch them with `subscribe()`. A row keeps its errors when it moves. Put a Standard Schema in `schema`, checks across fields in `rules` and remote checks in `validate`. Read `submit()` before sending data and put server errors back with `placeIssues`.
 
-**Not published yet**, and every export is `@experimental`. The guide, in [English](../../docs/guide/en/form.md) and in [French](../../docs/guide/fr/form.md), says how to try it from the repository. It passed its trial, the same supplier form written for Angular and for React, and stays experimental ([ADR 0102](../../docs/adr/0102-supplier-form-verdict.md)).
+The [form and draft reader](../../docs/adr/0129-promote-form.md) are stable. Neither has been published yet. See the [English](../../docs/guide/en/form.md) or [French](../../docs/guide/fr/form.md) instructions for trying them from the repository.
 
 ```ts
 import { createForm, field, group } from '@yaltaan/form';

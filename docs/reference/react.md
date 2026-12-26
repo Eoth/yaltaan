@@ -89,7 +89,7 @@ A function.
 Spread the props on one uncontrolled input or single select. Keep its type fixed. React attaches the control on commit. Text and dates write strings, checkboxes booleans, numbers their value or null. Bad input writes NaN even for dates. Choose a raw type admitting those entries and a schema rejecting NaN. Blur and Enter recheck silent edits before touching. Render options with the hook. A numeric select prefers an exact spelling, then the first numerically equal nonempty choice. Supply HTML bounds separately. Rules supply requiredness.
 
 ```ts
-export declare function useInput(node: Field, { numeric, describedBy, invalid }?: InputOptions): Props;
+export declare function useInput(node: AnyFieldNode, { numeric, describedBy, invalid }?: InputOptions): Props;
 ```
 
 | Contract | Value |

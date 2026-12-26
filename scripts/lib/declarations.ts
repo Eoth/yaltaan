@@ -245,16 +245,15 @@ function readMembers(project: Project, owner: CompilerSymbol, exported: Readonly
   // An array iterator reads the length at each step: what the loop pushes is visited after what was there.
   for (const { prefix, type } of queue) {
     for (const property of type === undefined ? [] : checker.getPropertiesOfType(type)) {
-      const parent = property.getParent();
-      if (
-        read.has(property.id) ||
-        !property.declarations.some((handle) => !isLibrary(handle)) ||
-        (parent !== undefined && !own.has(parent.id) && exported.has(parent.id))
-      ) {
+      if (read.has(property.id) || !property.declarations.some((handle) => !isLibrary(handle))) {
+        continue;
+      }
+      const nodes = property.declarations.flatMap((handle) => handle.resolve(project) ?? []);
+      const parent = property.getParent() ?? declarerOf(checker, nodes[0]);
+      if (parent !== undefined && !own.has(parent.id) && exported.has(parent.id)) {
         continue;
       }
       read.add(property.id);
-      const nodes = property.declarations.flatMap((handle) => handle.resolve(project) ?? []);
       const name = `${prefix}${memberName(property, nodes[0])}`;
       const propertyType = checker.getTypeOfSymbol(property);
       const value = propertyType === undefined ? undefined : checker.getNonNullableType(propertyType);
@@ -276,6 +275,13 @@ function readMembers(project: Project, owner: CompilerSymbol, exported: Readonly
     }
   }
   return members.sort(byName);
+}
+
+// The interface or the class that declares a member which `Pick`, or another mapped type, takes from it: the compiler
+// makes a new property, without a parent, of the declaration it copies.
+function declarerOf(checker: Checker, member: Node | undefined): CompilerSymbol | undefined {
+  const { name } = (member?.parent ?? {}) as { readonly name?: Node };
+  return name && checker.getSymbolAtLocation(name);
 }
 
 function isLibrary(handle: NodeHandle): boolean {

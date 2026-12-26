@@ -34,7 +34,7 @@ import { PLANTED, secondsOf, verdictOf, type Ending, type Planted, type Verdict 
 import { describeError, repositoryRoot, report } from './lib/workspace.ts';
 
 /** The packages whose modules are judged: the folders of their `src`, or `src` itself where none divides it. */
-const PACKAGES = ['packages/core', 'packages/temporal', 'packages/rules', 'packages/schema'];
+const PACKAGES = ['packages/core', 'packages/temporal', 'packages/rules', 'packages/schema', 'packages/form'];
 export const EQUIVALENTS = 'tests/mutation';
 /** What a run may take: this many times the processor of the same file without a fault, and some seconds. */
 const TIMES = 5;

@@ -1,6 +1,6 @@
 import { afterEveryRender, afterRenderEffect, ChangeDetectorRef, effect, inject, Renderer2 } from '@angular/core';
 import type { Issue } from '@yaltaan/core/issue';
-import type { FieldNode } from '@yaltaan/form';
+import type { AnyFieldNode } from '@yaltaan/form';
 
 import { numericChoice } from './select.ts';
 
@@ -44,7 +44,7 @@ export interface BindFieldOptions {
  */
 export function bindField(
   element: HTMLInputElement | HTMLSelectElement,
-  node: () => FieldNode<unknown, unknown>,
+  node: () => AnyFieldNode,
   options: BindFieldOptions,
 ): void {
   const renderer = inject(Renderer2);
@@ -72,7 +72,7 @@ export function bindField(
     const field = node();
     editing = badInput() ? field : undefined;
     if (select) choice = element.selectedIndex;
-    field.set(editing ? NaN : read());
+    field.set((editing ? NaN : read()) as never);
     // Even when a batch or a listener restored the old value before the render.
     refresh();
   };

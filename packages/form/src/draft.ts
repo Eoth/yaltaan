@@ -23,7 +23,7 @@ const MAX_DEPTH = 64;
  *   With `identity`, numeric keys chosen to collide in a `Map` can make key checks quadratic.
  * @throws TypeError unless `form` is a form root and `schema` is a synchronous schema from `@yaltaan/schema`
  * @since 0.3
- * @experimental
+ * @stable
  */
 export function parseDraft<Raw>(
   form: FormNode<Raw, unknown> & { readonly graph: Graph },

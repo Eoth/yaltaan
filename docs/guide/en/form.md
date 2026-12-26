@@ -91,8 +91,8 @@ if (result.ok) {
 | `parsed` | The read value: `{ ok: true, value }`, or `{ ok: false, error }` with the issues of the node and of everything below, while one is not a warning, the node is pending, or it is left out of what the form submits. | The same, over its children. |
 | `issues` | The issues placed on it, the outermost node first, a node's schema before its rules. | Only those placed on the group itself. |
 | `required` | A rule of its own or of an ancestor requires it. | The same. |
-| `dirty` | Its raw value differs from its initial value, compared by `equal` (a list, a date by content), and it is not disabled or hidden. | A field below is dirty. |
-| `touched` | `touch()` was called since its last reset, and it is not disabled, hidden or read only. | A field below is touched. |
+| `dirty` | Its raw value differs from its initial value, compared by `equal` (a list, a date by content), and it is not disabled or hidden. | A direct child is dirty. A list compares rows by position, including hidden values. |
+| `touched` | It was touched directly, through an ancestor or on submission since its last reset, and it is not disabled, hidden or read only. | A field below is touched. |
 | `pending` | A schema or a validator that may place issues on it, its own, an ancestor's or a descendant's, has not answered yet. | The same. |
 | `submitted` | `submit()` was called on the form since its last reset. | The same, one node for the whole form. |
 | `disabled` | Its `disabled` condition holds, or its parent is disabled. | The same. |
@@ -520,6 +520,8 @@ A rule reads what the form submits as `checkRules` would, so that the form and a
 
 `validate` gives a field, a group or an array a check of your application's own, a server's answer for instance. It receives what the node submits, its raw value less what is left out, and `{ signal, path }`, and returns the issues it found, their paths from the node, or a promise of them; an empty list when there is none. A run starts only once the schemas and the rules have nothing against the value: no schema of the node, of a node below it or of an ancestor is still to answer, nor has a schema or a rule placed an issue on the node or below, a warning aside. So the server is not asked about a SIREN the step's schema rejects.
 
+When you validate a group, handle `undefined` for any child that can be omitted. This also applies inside rows. For example, a hidden email can still be present in `raw.get()` while the validator sees `undefined`. A schema that converts an input to a number leaves the validator's input unchanged.
+
 ```ts
 import type { Issue } from '@yaltaan/core/issue';
 import { createForm, field, group, type Validation } from '@yaltaan/form';
@@ -638,13 +640,13 @@ The form reads only `code`, `path`, `params`, `severity` and `cause` from each i
 Show a field's issues once it was touched or the form submitted, through your formatter. The markup is yours; keep the message tied to its input and announced, never carried by colour alone: `aria-invalid="true"` on the input while there is an error, `aria-describedby` pointing at the message, and the message in a live region.
 
 ```ts
-import { createForm, field, group, type FormNode } from '@yaltaan/form';
+import { createForm, field, group, type ReadableFormNode } from '@yaltaan/form';
 import type { Issue } from '@yaltaan/core/issue';
 import { string } from '@yaltaan/schema';
 
 const words = (issue: Issue): string => (issue.code === 'schema.too_short' ? 'Too short' : issue.code);
 
-function shown(node: FormNode<unknown, unknown>): string[] {
+function shown(node: ReadableFormNode): string[] {
   return node.touched.get() || node.submitted.get() ? node.issues.get().map(words) : [];
 }
 
@@ -654,7 +656,36 @@ form.children.name.touch();
 shown(form.children.name); // → ['Too short']
 ```
 
-## Limits
+## Recipe: write a component for any field
+
+A node says what it takes: a component for texts asks for a `FormNode<string, unknown>`, and the compiler refuses the field of a number there. Two types are for a component that takes any node. `ReadableFormNode` shows the values, the issues and the states, and writes nothing. `AnyFieldNode` adds `set`, `touch` and `reset` for a component that binds an input: the input alone knows what it gives, so you assert the value it writes. `useInput` of the [React bridge](react.md) and `bindField` of the [Angular bridge](angular.md) take one.
+
+```ts
+import { createForm, field, group, type AnyFieldNode, type FormNode } from '@yaltaan/form';
+
+function leave(node: AnyFieldNode, typed: string): void {
+  node.set(typed as never);
+  node.touch();
+}
+
+function clear(node: FormNode<string, unknown>): void {
+  node.set('');
+}
+
+const person = createForm(group({ name: field('Ada'), age: field<number | null>(null) }));
+leave(person.children.name, 'Grace');
+person.children.name.raw.get(); // → 'Grace'
+clear(person.children.name);
+person.children.name.raw.get(); // → ''
+```
+
+## What it does not do
+
+For a fixed form that the browser can validate and submit, start with HTML. Use a framework's bindings if only that framework needs the editor and handles its states.
+
+Descriptions are for reuse. Set the options before calling `field`, `group` or `array`. Each reads its named options once, including inherited ones. A group takes its own enumerable string keys from the children. Changing the original options or replacing a child afterwards has no effect. This is a shallow copy. Keep raw values, rules, conditions, schemas and paths immutable.
+
+A draft is a separate format. You choose the fields, version, storage and migration. Check that reading succeeded before resetting the form. A snapshot identifies rows for one successful submission. If requests overlap, reject stale replies in the application before calling `placeIssues`.
 
 A form builds no HTML and sends no request. `submit()` returns immediately, even during validation. An error on a hidden field can still block submission if a rule on its parent requires it. Give the rule the same condition as the field.
 

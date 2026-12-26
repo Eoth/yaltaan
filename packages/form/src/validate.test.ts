@@ -11,11 +11,11 @@ import { fileURLToPath } from 'node:url';
 import type { Issue } from '@yaltaan/core/issue';
 import { array as list, object, string, type StandardResult, type StandardSchema } from '@yaltaan/schema';
 
-import { array, createForm, field, group, type FormNode, type Validation } from './index.ts';
+import { array, createForm, field, group, type ReadableFormNode, type Validation } from './index.ts';
 
 const tick = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 
-const codes = (node: FormNode<unknown, unknown>): string[] => node.issues.get().map((issue) => issue.code);
+const codes = (node: ReadableFormNode): string[] => node.issues.get().map((issue) => issue.code);
 
 const issue = (code: string, path: Issue['path'] = []): Issue => ({ code, path });
 

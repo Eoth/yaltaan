@@ -24,7 +24,7 @@ import {
 import { string } from '@yaltaan/schema';
 import { assertScales } from '@yaltaan/testing';
 
-import { array, createForm, field, group, type FormNode, type Validation } from './index.ts';
+import { array, createForm, field, group, type ReadableFormNode, type Validation } from './index.ts';
 
 const tick = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 
@@ -32,10 +32,10 @@ const tick = (): Promise<void> => new Promise((resolve) => setImmediate(resolve)
 const written = (path: Issue['path']): string =>
   JSON.stringify(path.map((segment) => (typeof segment === 'object' ? { key: segment.key } : segment)));
 
-const issues = (node: FormNode<unknown, unknown>): string[] =>
+const issues = (node: ReadableFormNode): string[] =>
   node.issues.get().map((issue) => `${issue.code} ${written(issue.path)}`);
 
-const every = (form: FormNode<unknown, unknown>): string[] => {
+const every = (form: ReadableFormNode): string[] => {
   const parsed = form.parsed.get();
   return parsed.ok ? [] : parsed.error.map((issue) => `${issue.code} ${written(issue.path)}`);
 };

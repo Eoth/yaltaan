@@ -167,7 +167,7 @@ A function.
 Connects a native control to the field that `node` gives. Call once in the directive's injection context. A checkbox writes a boolean. An empty number writes null. Text, dates and single selects write strings by default. Bad input writes NaN even for a date. Choose a raw type that admits those values and a schema that rejects NaN. Blur and Enter with any modifiers recheck unreadable entries and touch the field. Selects match the exact spelling first, then the first numerically equal option in numeric mode. A replacement field never inherits a partial edit. Read Angular signals for changes to the field, description or errors. After rendering the control shows the value, required state and description, with aria-invalid true for visible errors. Destroying the directive ends the binding.
 
 ```ts
-export declare function bindField(element: HTMLInputElement | HTMLSelectElement, node: () => FieldNode<unknown, unknown>, options: BindFieldOptions): void;
+export declare function bindField(element: HTMLInputElement | HTMLSelectElement, node: () => AnyFieldNode, options: BindFieldOptions): void;
 ```
 
 | Contract | Value |
@@ -219,7 +219,7 @@ A function.
 Each state of `node`, a node of `@yaltaan/form`, as a signal that `fromNode` makes on its first read, shown as the form gives it: `dirty` on a read-only node too, where Angular hides it, and nothing hidden on a node left out of the submission. A group's `children` are reached the same way, each made on the first read of `children`; an array's `items` is a signal of its item nodes, whose states `signalsOf` reads in turn. Every subscription ends with the injector of the call, which is captured then, so that a template may read a state for the first time. Each call subscribes anew, until that injector is destroyed: call it once per node, in a constructor or a field initializer, an item's in the component of its row, so that a row removed takes its subscriptions with it; views made in a `computed` over `items` would pile up the subscriptions of every item ever shown.
 
 ```ts
-export declare function signalsOf<N extends FormNode<unknown, unknown>>(node: N, options?: FromNodeOptions): NodeSignals<N>;
+export declare function signalsOf<N extends ReadableFormNode>(node: N, options?: FromNodeOptions): NodeSignals<N>;
 ```
 
 | Contract | Value |

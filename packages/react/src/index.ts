@@ -2,7 +2,7 @@
 
 import type { Path, PathSegment, PathValue, ValidPath } from '@yaltaan/core/path';
 import type { ReadableNode } from '@yaltaan/core/reactive';
-import type { FormNode } from '@yaltaan/form';
+import type { ReadableFormNode } from '@yaltaan/form';
 import { useLayoutEffect, useMemo, useSyncExternalStore } from 'react';
 
 // Each render can have a different selector. A ref shared with a suspended render would change what the
@@ -49,9 +49,9 @@ export function useNode<T, R>(node: ReadableNode<T>, selector?: (value: T) => R)
   return useSnapshot(node, selector);
 }
 
-type Node = FormNode<unknown, unknown>;
+type Node = ReadableFormNode;
 
-// A field ends the walk. A FormNode whose concrete kind was erased may still have children.
+// A field ends the walk. A node whose concrete kind was erased may still have children.
 type ChildrenOf<N> = N extends { children: infer C }
   ? C
   : N extends { items: ReadableNode<infer Items> }

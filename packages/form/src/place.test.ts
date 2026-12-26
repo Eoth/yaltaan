@@ -11,9 +11,9 @@ import { assertScales, declareAdversarial, fc, HostileError } from '@yaltaan/tes
 import { each, requiredIf, when } from '@yaltaan/rules';
 import { object, string } from '@yaltaan/schema';
 
-import { array, createForm, field, group, placeIssues, submitWithSnapshot, type FormNode } from './index.ts';
+import { array, createForm, field, group, placeIssues, submitWithSnapshot, type ReadableFormNode } from './index.ts';
 
-const codes = (node: FormNode<unknown, unknown>): string[] => node.issues.get().map((issue) => issue.code);
+const codes = (node: ReadableFormNode): string[] => node.issues.get().map((issue) => issue.code);
 
 const taken = (path: Issue['path']): Issue => ({ code: 'app.taken', path });
 

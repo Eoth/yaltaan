@@ -18,17 +18,17 @@ import {
   type ArraySpec,
   type FieldOptions,
   type FieldSpec,
-  type FormNode,
+  type ReadableFormNode,
   type GroupOptions,
   type OutputOf,
   type RawOf,
 } from './index.ts';
 
-const codes = (node: FormNode<unknown, unknown>): string[] => node.issues.get().map((issue) => issue.code);
+const codes = (node: ReadableFormNode): string[] => node.issues.get().map((issue) => issue.code);
 
 const whenTrue = (path: string) => ({ reads: [[path]], when: (value: unknown) => value === true });
 
-test('a condition given to the options of an item before the form starts counts, in a list in a list too', () => {
+test('a condition given after describing an item cannot change the description, in a list in a list too', () => {
   // A schema that gives back what it is given: what the list submits.
   const received = {
     schema: { '~standard': { version: 1, vendor: 'test', validate: (value: unknown) => ({ value }) } },
@@ -40,7 +40,7 @@ test('a condition given to the options of an item before the form starts counts,
     options.hidden = { reads: [], when: () => true };
     const form = createForm(list as ArraySpec);
     form.set(deep ? [['x']] : ['x']);
-    assert.deepEqual(form.submit(), { ok: true, value: deep ? [[]] : [] });
+    assert.deepEqual(form.submit(), { ok: true, value: deep ? [['x']] : ['x'] });
   }
 });
 

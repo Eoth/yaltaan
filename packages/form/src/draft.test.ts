@@ -451,12 +451,12 @@ test('check the final tree even when a short input expands inside a conversion',
   });
   let spec: Spec = field(0);
   let raw: unknown = 0;
-  for (let depth = 1; depth <= 64; depth++) {
+  for (let depth = 1; depth < 64; depth++) {
     spec = array(spec);
     raw = [raw];
   }
-  const deep = transform(number(), () => ({ version: 1, raw }));
-  assert.deepEqual(parseDraft(createForm(spec), deep, 1), {
+  const deep = transform(number(), () => ({ version: 1, raw: [raw] }));
+  assert.deepEqual(parseDraft(createForm(array(spec)), deep, 1), {
     ok: false,
     error: [{ code: 'schema.too_deep', path: ['raw', ...Array<number>(63).fill(0)], params: { maximum: 64 } }],
   });

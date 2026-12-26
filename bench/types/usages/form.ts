@@ -3,7 +3,7 @@
 // reads text into a number, and a disabled condition, the schema taking the field it disables as optional; the raw and
 // parsed types read back; a node of the tree reached
 // through `children`; what an adapter declares, a generic function over any field and any node; and the submission.
-import { createForm, field, group, type FieldNode, type FormNode, type RawOf } from '@yaltaan/form';
+import { createForm, field, group, type FieldNode, type ReadableFormNode, type RawOf } from '@yaltaan/form';
 import { array, nullable, number, object, optional, string } from '@yaltaan/schema';
 
 import type { Model } from '../model.ts';
@@ -52,7 +52,7 @@ export function bind<R>(node: FieldNode<R, unknown>, write: (raw: R) => void): (
   return node.raw.subscribe(() => write(node.raw.get()));
 }
 
-export function errorsOf(node: FormNode<unknown, unknown>): readonly string[] {
+export function errorsOf(node: ReadableFormNode): readonly string[] {
   return node.touched.get() || node.submitted.get() ? node.issues.get().map((issue) => issue.code) : [];
 }
 

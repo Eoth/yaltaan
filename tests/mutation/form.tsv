@@ -1,0 +1,4 @@
+file	function	line	planted	reason
+packages/form/src/array.ts	List.plan	const path = «identity && Array<unknown>()»;	Array<unknown>()	With identity the allocation is identical. Without it cached is read and kept is absent, so the extra empty intrinsic array never escapes and no accessor or subclass supplied by the caller is consulted.
+packages/form/src/draft.ts	parseDraft.report	} else if (issues.length «<» MAX_ISSUES) issues.push(issue);	<=	An ordinary private array has a numeric length. The preceding strict equality branch handles exactly the only value distinguishing these comparisons. No code runs between the two length reads.
+packages/form/src/draft.ts	parseDraft.checkKey	first.set(key, -«1»);	2	The private map holds nonnegative row indices and one negative sentinel. The only consumers test for undefined and a nonnegative index. Neither negative value reaches an issue or any input getter.

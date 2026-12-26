@@ -19,7 +19,7 @@ import {
 } from '@yaltaan/testing';
 import * as v from 'valibot';
 
-import { createForm, field, group, type FormNode } from './index.ts';
+import { createForm, field, group, type ReadableFormNode } from './index.ts';
 
 const SUBPATH = '@yaltaan/form';
 
@@ -50,7 +50,7 @@ function deferred(answer: (value: unknown) => StandardResult<unknown>): {
   return { schema, asked, settle };
 }
 
-const codes = (node: FormNode<unknown, unknown>): string[] => node.issues.get().map((issue) => issue.code);
+const codes = (node: ReadableFormNode): string[] => node.issues.get().map((issue) => issue.code);
 
 test('a schema of @yaltaan/schema gives issues with their code and data, each on its field', () => {
   const form = createForm(
@@ -135,8 +135,7 @@ test('an issue goes to the deepest node its path names, and stays on a field who
     },
   };
   const form = createForm(group({ roles: field(['a']), address: group({ city: field('') }) }, { schema: everywhere }));
-  const messages = (node: FormNode<unknown, unknown>): unknown[] =>
-    node.issues.get().map((issue) => issue.params?.['message']);
+  const messages = (node: ReadableFormNode): unknown[] => node.issues.get().map((issue) => issue.params?.['message']);
   assert.deepEqual(messages(form), ['root', 'unknown', 'a symbol', 'an index']);
   assert.deepEqual(messages(form.children.roles), ['into a list']);
   assert.deepEqual(messages(form.children.address), ['below a missing key']);

@@ -24,7 +24,8 @@ import type {
   NodeSpecOptions,
   Staying,
   OutputOf,
-  RawOf,
+  Configured,
+  SentChildren,
   Spec,
 } from './types.ts';
 
@@ -38,7 +39,7 @@ interface Answer {
   readonly read?: unknown;
 }
 
-export const NONE: readonly never[] = [];
+export const NONE: readonly [] = [];
 const PENDING: Answer = { issues: NONE };
 // What a validator that found nothing, or was not asked, answers.
 const CLEAR: Answer = { issues: NONE };
@@ -50,6 +51,8 @@ const CONDITIONS = ['disabled', 'hidden', 'readonly'] as const;
 const DANGEROUS = ['__proto__', 'constructor', 'prototype'];
 export const MAX_ITEMS = 10_000;
 export const INITIAL = {};
+// What an issue inherits: a severity planted on `Object.prototype` must not turn every error into a warning.
+const PLAIN: Partial<Issue> = {};
 
 export function check(holds: unknown, message: string): asserts holds {
   if (!holds) throw new TypeError(message);
@@ -60,10 +63,6 @@ export function isObject(value: unknown): value is Record<string, unknown> {
 }
 
 const callable = (value: unknown): boolean => typeof value === 'function';
-
-function isThenable(value: unknown): value is PromiseLike<unknown> {
-  return isObject(value) && !Array.isArray(value) && callable(value['then']);
-}
 
 // An array's spec carries the class of its node, so that a form without an array ships no code of arrays.
 export const isSpec = (spec: unknown): spec is Spec => {
@@ -88,31 +87,34 @@ const empty = (spec: Spec, value: unknown): boolean =>
   isBlank(value) ||
   (spec.kind === 'group' && Object.keys(spec.children).every((key) => empty(spec.children[key]!, own(value, key))));
 
-export function checkOptions(options: unknown, kind?: Spec['kind']): void {
+export function checkOptions<T>(options: T, group = false): T {
   check(isObject(options), 'options: not an object');
   const { schema, equals, validate, rules, optional } = options as NodeSpecOptions<unknown> & {
     optional?: unknown;
     equals?: unknown;
   };
+  const saved = { schema, equals, validate, rules, optional } as Record<string, unknown>;
   if (schema !== undefined) check(callable(schema?.['~standard']?.validate), 'expected Standard Schema');
   for (const name of CONDITIONS) {
     const condition = options[name] as Partial<Condition> | null | undefined;
+    saved[name] = condition;
     if (condition !== undefined)
       check(Array.isArray(condition?.reads) && callable(condition.when), `${name}: not a condition`);
   }
-  if (optional !== undefined)
-    check(kind === 'group' && typeof optional === 'boolean', 'optional: not a boolean of a group');
+  if (optional !== undefined) check(group && typeof optional === 'boolean', 'optional: not a boolean of a group');
   if (equals !== undefined) check(callable(equals), 'equals: not a function');
   if (validate !== undefined) check(callable(validate), 'validate: not a function');
   if (rules !== undefined) {
     check(Array.isArray(rules), 'rules: not a list');
     for (const rule of rules) {
+      const { reads, check: run, required } = rule ?? {};
       check(
-        Array.isArray(rule?.reads) && callable(rule.check) && (rule.required === undefined || callable(rule.required)),
+        Array.isArray(reads) && callable(run) && (required === undefined || callable(required)),
         'rules: not a rule',
       );
     }
   }
+  return saved as T;
 }
 
 /**
@@ -121,12 +123,17 @@ export function checkOptions(options: unknown, kind?: Spec['kind']): void {
  * @pure
  * @sharing structural
  * @complexity O(r) (r = rules of the options)
+ * @throws what reading the options throws
  * @throws TypeError when an option is not of its kind: `schema` a Standard Schema, `disabled`, `hidden` and
  *   `readonly` conditions, `equals` and `validate` functions, `rules` rules; when given `optional`
  * @since 0.3
- * @experimental
+ * @stable
  * @example field('', { schema: string({ minLength: 1 }) })
  */
+export function field<Raw, const O extends FieldOptions<NoInfer<Raw>, unknown> | undefined>(
+  initial: Raw,
+  options: O,
+): FieldSpec<Raw, Configured<O, Raw>>;
 export function field<Raw, Disabled, Hidden, Output = Raw>(
   initial: Raw,
   options: FieldOptionsGiven<NoInfer<Raw>, Output, Disabled, Hidden>,
@@ -143,8 +150,7 @@ export function field<Raw, Output = Raw>(
   initial: Raw,
   options: FieldOptions<NoInfer<Raw>, Output> = {},
 ): FieldSpec<Raw, NoInfer<Output>> {
-  checkOptions(options);
-  return { kind: 'field', initial, options };
+  return { kind: 'field', initial, options: checkOptions(options) };
 }
 
 /**
@@ -153,15 +159,20 @@ export function field<Raw, Output = Raw>(
  * @pure
  * @sharing structural
  * @complexity O(c + r) (c = number of children, r = rules of the options)
+ * @throws what reading the children or options throws
  * @throws TypeError when `children` is not an object of specs, a key is `__proto__`, `constructor` or `prototype`, or
  *   an option is not of its kind
  * @since 0.3
- * @experimental
+ * @stable
  * @example group({ email: field(''), password: field('') })
  */
+export function group<const C extends Children, const O extends GroupOptions<unknown, SentChildren<C>> | undefined>(
+  children: C,
+  options: O,
+): GroupSpec<C, Configured<O, OutputOf<C>>>;
 export function group<const C extends Children, Disabled, Hidden, Optional, Output = OutputOf<C>>(
   children: C,
-  options: GroupOptionsGiven<Output, RawOf<C>, Disabled, Hidden, Optional>,
+  options: GroupOptionsGiven<Output, SentChildren<C>, Disabled, Hidden, Optional>,
 ): GroupSpec<
   C,
   | NoInfer<Output>
@@ -175,23 +186,25 @@ export function group<const C extends Children, Disabled, Hidden, Optional, Outp
 >;
 export function group<const C extends Children, Output = OutputOf<C>>(
   children: C,
-  options?: GroupOptions<Output, RawOf<C>> & Staying & { readonly optional?: false },
+  options?: GroupOptions<Output, SentChildren<C>> & Staying & { readonly optional?: false },
 ): GroupSpec<C, NoInfer<Output>>;
 export function group<const C extends Children, Output = OutputOf<C>>(
   children: C,
-  options?: GroupOptions<Output, RawOf<C>>,
+  options?: GroupOptions<Output, SentChildren<C>>,
 ): GroupSpec<C, NoInfer<Output> | undefined>;
 export function group<const C extends Children, Output = OutputOf<C>>(
   children: C,
-  options: GroupOptions<Output, RawOf<C>> = {},
+  options: GroupOptions<Output, SentChildren<C>> = {},
 ): GroupSpec<C, NoInfer<Output>> {
   check(isObject(children), 'children: not an object');
+  const copy: Record<string, Spec> = {};
   for (const key of Object.keys(children)) {
-    check(isSpec(children[key]), `${key}: not a spec`);
+    const child = children[key];
+    check(isSpec(child), `${key}: not a spec`);
     check(!DANGEROUS.includes(key), `${key} cannot name a child`);
+    copy[key] = child;
   }
-  checkOptions(options, 'group');
-  return { kind: 'group', children, options };
+  return { kind: 'group', children: copy as C, options: checkOptions(options, true) };
 }
 
 export function natural(value: unknown): boolean {
@@ -252,7 +265,7 @@ export function readIssues(
       if (typeof code !== 'string') return;
       const issue: Writable<Issue> = { code, path: full };
       if (params !== undefined) issue.params = params;
-      if (severity !== undefined) issue.severity = severity;
+      if (severity && severity !== PLAIN.severity) issue.severity = severity;
       if (cause !== undefined) issue.cause = cause;
       issues.push(issue);
     }
@@ -276,8 +289,10 @@ function judge(schema: StandardSchema, value: unknown): Answer | Promise<Answer>
 }
 
 function answer(result: unknown, value: unknown, standard = false): Answer | Promise<Answer> {
-  if (!isThenable(result)) return heard(result, value, standard);
-  return Promise.resolve(result)
+  // Assimilate a foreign thenable without a second lookup. Internal answers use native promises.
+  const then = isObject(result) && !Array.isArray(result) && result['then'];
+  if (typeof then !== 'function') return heard(result, value, standard);
+  return Promise.resolve({ then: (...args: unknown[]) => Reflect.apply(then, result, args) } as PromiseLike<unknown>)
     .then((list) => heard(list, value, standard))
     .catch(failed);
 }
@@ -306,7 +321,7 @@ export const compose = (keys: readonly string[], values: readonly unknown[]): un
 export const some = (...values: unknown[]): boolean => values.some((value) => value === true || value === PENDING);
 
 // Whether an issue blocks: any but a warning, which is shown and holds nothing back.
-const blocks = (issue: Issue): boolean => issue.severity !== 'warning';
+const blocks = ({ severity }: Issue): boolean => severity !== 'warning' || severity === PLAIN.severity;
 
 // Identity first, so equal stops at every cause without inspecting it.
 function sameIssues(a: readonly Issue[], b: readonly Issue[]): boolean {
@@ -333,10 +348,10 @@ interface Late {
   parsed?: ReadableNode<Result<unknown, readonly Issue[]>>;
   /** The items of an array's last reset, which `reset()` gives back. */
   first?: readonly Node[];
-  /** For a node that may be left out, what each rule that reads it reads of it, by what it reads: built once. */
+  /** The part of this node that a rule reads, reused across moves. */
   reading?: Map<Reads, ReadableNode<unknown>>;
-  /** What rules read of every item of an array, by what each reads, and what rewires it to the items. */
-  views?: Map<Reads, readonly [ReadableNode<unknown>, () => void]>;
+  /** Reconnect the submitted list and the projections a rule reads when rows change. */
+  views?: (() => void)[];
   /** Whether an item was taken out of its array, and is not back. */
   out?: boolean;
   /** While a validator sits at or below an item: a new object each time it enters the form, null out. */
@@ -542,7 +557,7 @@ export function plan(
     const result: Record<string, unknown> = {};
     for (const key of node?.names ?? Object.keys(spec.children)) {
       const value = raw === INITIAL ? raw : read(raw, key);
-      result[key] = plan(spec.children[key]!, node?.children?.[key], value, mode, writes, read);
+      result[key] = plan(spec.children[key]!, node?.children![key], value, mode, writes, read);
     }
     return result;
   }
@@ -621,7 +636,7 @@ export function build(
 // that a condition or a rule of an item fails when the form is built, not when an item is. An array holds the condition
 // when the path has followed `place` so far: one description may be used at two places.
 function checkReads(spec: Spec, root: Spec, place: readonly (string | undefined)[], shared: Shared): boolean {
-  const options = spec.options as GroupOptions<unknown>;
+  const options = spec.options as GroupOptions<unknown, never>;
   for (const read of CONDITIONS.flatMap((name) => options[name]?.reads ?? NONE)) {
     check(Array.isArray(read), 'reads: not a path');
     let at = root;
@@ -695,46 +710,23 @@ function readsOf(spec: Spec, paths: readonly Path[]): Reads {
   return top.get('') ?? top;
 }
 
-/**
- * Notes in `deps` the nodes whose submitted values `reads` names at and below `node`, and returns what builds, from
- * their values, the values a rule reads: what it does not read left out, through an array the list of what it reads of
- * each item submitted, a node the array rewires with its items, nothing for a rule that reads nothing, and `ABSENT`
- * once `node` is left out of the submission. What a node that may be left out gives is a node of its own, which keeps
- * `ABSENT` while it is out, so that nothing below it reaches the rule then.
- */
-export function resolve(node: Node, reads: Reads, deps: ReadableNode<unknown>[]): (values: unknown[]) => unknown {
-  if (reads === true) return depend(deps, node.judged);
-  if (node.gone === node.shared.no) return partsOf(node, reads, deps);
+// A rule depends only on the submitted parts it names. Keep the projection when a list changes its order.
+export function resolve(node: Node, reads: Reads): ReadableNode<unknown> {
+  if (reads === true) return node.judged;
   const cache = (node.late.reading ??= new Map());
   let read = cache.get(reads);
   if (!read) {
-    const inner: ReadableNode<unknown>[] = [];
-    const make = partsOf(node, reads, inner);
-    read = node.graph.derived([node.gone, ...inner], (gone, ...values) => (gone ? ABSENT : make(values)));
+    if (node.items && reads.size) read = (node as List).view(reads.get(0)!);
+    else {
+      const keys = [...reads.keys()] as string[];
+      const parts = keys.map((key) => resolve(node.children![key]!, reads.get(key)!));
+      read = node.graph.derived([node.gone, ...parts], (gone, ...values) =>
+        gone ? ABSENT : keys.length ? compose(keys, values) : undefined,
+      );
+    }
     cache.set(reads, read);
   }
-  return depend(deps, read);
-}
-
-function depend(deps: ReadableNode<unknown>[], node: ReadableNode<unknown>): (values: unknown[]) => unknown {
-  const at = deps.push(node) - 1;
-  return (values) => values[at];
-}
-
-function partsOf(
-  node: Node,
-  reads: Map<unknown, Reads>,
-  deps: ReadableNode<unknown>[],
-): (values: unknown[]) => unknown {
-  if (!reads.size) return () => undefined;
-  if (node.items) return depend(deps, (node as List).view(reads.get(0)!));
-  const keys = [...reads.keys()] as string[];
-  const parts = keys.map((key) => resolve(node.children![key]!, reads.get(key)!, deps));
-  return (values) =>
-    compose(
-      keys,
-      parts.map((part) => part(values)),
-    );
+  return read;
 }
 
 // The node `path` names from the root, as `checkReads` checked it: through group keys and, for an array, the item
@@ -764,7 +756,7 @@ function answerOf(
   let result = PENDING;
   const asked = graph.derived(deps, (...values) => {
     const answer = call(...values);
-    if (isThenable(answer) && answer !== current) {
+    if (answer instanceof Promise && answer !== current) {
       current = answer;
       result = PENDING;
       void answer.then((settled) => {
@@ -776,7 +768,7 @@ function answerOf(
     }
     return answer;
   });
-  return graph.derived([asked, last], (answer) => (isThenable(answer) ? result : answer));
+  return graph.derived([asked, last], (answer) => (answer instanceof Promise ? result : answer));
 }
 
 // Each of `issues`, its path from this node, put on the deepest node its path names below `node`, read in `value`, the
@@ -891,7 +883,7 @@ const either = (shared: Shared, a: ReadableNode<boolean>, b: ReadableNode<boolea
 function prepare(node: Node): void {
   const { spec, parent, shared } = node;
   const { graph, no } = shared;
-  const options = spec.options as GroupOptions<unknown>;
+  const options = spec.options as GroupOptions<unknown, never>;
   let above: Node[] | undefined;
   for (const name of CONDITIONS) {
     const condition = options[name];
@@ -931,7 +923,7 @@ function prepare(node: Node): void {
       return options.optional && empty(spec, value) ? ABSENT : value;
     });
   } else {
-    (node as List).ship();
+    node.sent = (node as List).view();
   }
 }
 
@@ -941,9 +933,9 @@ function prepare(node: Node): void {
 function settle(node: Node): void {
   const { spec, parent, shared } = node;
   const { graph, no } = shared;
-  const self = (spec.options as GroupOptions<unknown>).optional
+  const self = (spec.options as GroupOptions<unknown, never>).optional
     ? graph.derived([node.sent], (sent) => sent === ABSENT)
-    : node.off === (parent?.off ?? no)
+    : node.off === parent?.off
       ? no
       : node.off;
   node.gone = either(shared, parent?.gone ?? no, self);
@@ -971,13 +963,9 @@ function ask(node: Node): void {
     const said: ReadableNode<Answer>[] = [];
     const needed: ReadableNode<Answer>[] = [];
     for (const { reads, check, required } of rules) {
-      const deps: ReadableNode<unknown>[] = [];
-      const make = resolve(node, readsOf(spec, reads), deps);
+      const input = resolve(node, readsOf(spec, reads));
       const run = (check: Rule['check']) =>
-        graph.derived(deps, (...values) => {
-          const read = make(values);
-          return read === ABSENT ? CLEAR : heard(check(read), read);
-        });
+        graph.derived([input], (read) => (read === ABSENT ? CLEAR : heard(check(read), read)));
       said.push(run(check));
       if (required) needed.push(run((read) => required(read).map((path) => ({ code: '', path }))));
     }
@@ -1028,7 +1016,7 @@ function ask(node: Node): void {
       if (!run && shut === 0 && raw !== ABSENT && !alive.includes(null)) {
         const controller = new AbortController();
         let result = answer(validate(raw, { signal: controller.signal, path }), raw);
-        if (isThenable(result)) {
+        if (result instanceof Promise) {
           flight = controller;
           result = result.then((value) => {
             if (flight === controller) flight = undefined;
@@ -1075,6 +1063,8 @@ function connect(node: Node): void {
  * @complexity O(n × d + r) (n = fields, groups, arrays, items, their rules, the paths that rules and conditions read,
  *   and the segments of `identity` read in each item, d = depth of the tree, each node holding its path, r = nodes that
  *   the rules read, through every item of a list, those of each rule counted)
+ *   With `identity`, numeric keys chosen to collide in a `Map` can make key checks quadratic.
+ * @throws what reading the description, initial values or options throws
  * @throws TypeError when `spec` is not a spec of `field`, `group` or `array`, an initial item does not fit its
  *   element, two initial items of an array with `identity` hold the same key or a blank one, or a condition reads a
  *   path that names no node of the form
@@ -1082,7 +1072,7 @@ function connect(node: Node): void {
  * @throws TypeError when `graph` is not a graph, or `maxItems` not a whole number from 0
  * @throws RangeError when groups are nested deeper than the call stack allows
  * @since 0.3
- * @experimental
+ * @stable
  * @example
  * const form = createForm(group({ email: field('', { schema: string({ minLength: 3 }) }) }));
  * form.children.email.set('ada@example.org');

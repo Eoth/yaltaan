@@ -10,7 +10,7 @@ import { fc } from '@yaltaan/testing';
 
 import { array, createForm, field, group, placeIssues, submitWithSnapshot, type FormNode } from './index.ts';
 
-type Part = FormNode<unknown, unknown>;
+type Part = Pick<FormNode<unknown, unknown>, 'parsed' | 'pending' | 'touch'>;
 
 const ready = (parts: readonly Part[]) => parts.every((part) => part.parsed.get().ok);
 

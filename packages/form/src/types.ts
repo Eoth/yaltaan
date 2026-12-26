@@ -7,6 +7,38 @@ import type { Result } from '@yaltaan/core/result';
 import type { Condition, Rule } from '@yaltaan/rules';
 import type { StandardSchema } from '@yaltaan/schema';
 
+// A validator sees the submitted input before parsing. Groups keep an omitted key, arrays drop an omitted row.
+export type Sent<S> = Spec extends S
+  ? unknown
+  : S extends { readonly kind: 'field'; readonly initial: infer R }
+    ? R
+    : S extends { readonly kind: 'group'; readonly children: infer C extends Children }
+      ? SentChildren<C>
+      : S extends { readonly kind: 'array'; readonly element: infer E extends Spec }
+        ? Sent<E>[]
+        : never;
+
+export type SentChildren<C extends Children> = {
+  -readonly [K in keyof C]: Sent<C[K]> | (undefined extends OutputOf<C[K]> ? undefined : never);
+};
+
+// Distribute over the alternatives before inferring the schema of each one.
+type Parsed<O, Default> = 'schema' extends keyof O
+  ? [NonNullable<O['schema']>] extends [never]
+    ? Default
+    : NonNullable<O['schema']> extends StandardSchema<unknown, infer Output>
+      ? Output
+      : Default
+  : Default;
+
+type Missing<O> = O extends { readonly disabled?: undefined; readonly hidden?: undefined; readonly optional?: false }
+  ? never
+  : keyof O & ('disabled' | 'hidden' | 'optional') extends never
+    ? never
+    : undefined;
+
+export type Configured<O, Default> = O extends undefined ? Default : Parsed<O, Default> | Missing<O>;
+
 declare global {
   // The signal of the platform, which browsers and Node both give, named empty so that the declarations of the form
   // compile in an application that reads neither the DOM's library nor Node's; either library merges in whole.
@@ -16,87 +48,84 @@ declare global {
 /**
  * What `createForm` builds a field from: its initial raw value and its options.
  * @since 0.3
- * @experimental
+ * @stable
  */
 export interface FieldSpec<Raw = unknown, Output = Raw> {
   readonly kind: 'field';
   readonly initial: Raw;
-  readonly options: FieldOptions<Raw, Output>;
+  readonly options: FieldOptions<unknown extends Raw ? never : Raw, Output>;
 }
 
 /**
  * What `createForm` builds a group from: its children by key, and its options.
  * @since 0.3
- * @experimental
+ * @stable
  */
 export interface GroupSpec<C extends Children = Children, Output = OutputOf<C>> {
   readonly kind: 'group';
   readonly children: C;
-  readonly options: GroupOptions<Output>;
+  readonly options: GroupOptions<Output, Children extends C ? never : SentChildren<C>>;
 }
 
 /**
  * What `createForm` builds an array from: the spec of each item, and its options.
  * @since 0.3
- * @experimental
+ * @stable
  */
 export interface ArraySpec<E extends Spec = Spec, Output = OutputOf<E>[]> {
   readonly kind: 'array';
   readonly element: E;
-  readonly options: ArrayOptions<unknown, Output>;
+  readonly options: ArrayOptions<unknown, Output, Spec extends E ? never : Sent<E>>;
 }
 
 /**
  * A field, a group or an array, as `field`, `group` and `array` describe it.
  * @since 0.3
- * @experimental
+ * @stable
  */
 export type Spec = FieldSpec<unknown, unknown> | GroupSpec<Children, unknown> | ArraySpec<Spec, unknown>;
 
 /**
  * The children of a group, by key.
  * @since 0.3
- * @experimental
+ * @stable
  */
 export type Children = Readonly<Record<string, Spec>>;
 
 /**
  * The raw value of a spec: a field's own, an object of its children's for a group, a list of its items' for an array.
  * @since 0.3
- * @experimental
+ * @stable
  */
-export type RawOf<S> =
-  S extends FieldSpec<infer R, unknown>
-    ? R
-    : S extends GroupSpec<infer C, unknown>
-      ? { -readonly [K in keyof C]: RawOf<C[K]> }
-      : S extends ArraySpec<infer E, unknown>
-        ? RawOf<E>[]
-        : S extends Children
-          ? { -readonly [K in keyof S]: RawOf<S[K]> }
-          : never;
+export type RawOf<S> = S extends { readonly kind: 'field'; readonly initial: infer R }
+  ? R
+  : S extends { readonly kind: 'group'; readonly children: infer C extends Children }
+    ? { -readonly [K in keyof C]: RawOf<C[K]> }
+    : S extends { readonly kind: 'array'; readonly element: infer E extends Spec }
+      ? RawOf<E>[]
+      : S extends Children
+        ? { -readonly [K in keyof S]: RawOf<S[K]> }
+        : never;
 
 /**
  * The parsed value of a spec, or of the children of a group: what its schema gives, or with none, a field's raw value,
  * an object of its children's parsed values and a list of its items'.
  * @since 0.3
- * @experimental
+ * @stable
  */
-export type OutputOf<S> =
-  S extends FieldSpec<unknown, infer O>
-    ? O
-    : S extends GroupSpec<Children, infer O>
-      ? O
-      : S extends ArraySpec<Spec, infer O>
-        ? O
-        : S extends Children
-          ? { -readonly [K in keyof S]: OutputOf<S[K]> }
-          : never;
+export type OutputOf<S> = S extends {
+  readonly kind: Spec['kind'];
+  readonly options: { readonly schema?: StandardSchema<unknown, infer O> };
+}
+  ? O
+  : S extends Children
+    ? { -readonly [K in keyof S]: OutputOf<S[K]> }
+    : never;
 
 /**
  * The node `createForm` builds from a spec.
  * @since 0.3
- * @experimental
+ * @stable
  */
 export type NodeOf<S> =
   S extends FieldSpec<infer R, infer O>
@@ -110,7 +139,7 @@ export type NodeOf<S> =
 /**
  * An item of an array: the node of its element, and the key it holds for as long as it lives.
  * @since 0.3
- * @experimental
+ * @stable
  */
 export type ItemOf<E> = NodeOf<E> & {
   /** The key the form gave it, at the end of its path: the next integer from 0 in the order the form builds items. */
@@ -120,7 +149,7 @@ export type ItemOf<E> = NodeOf<E> & {
 /**
  * What a validator of the application is handed beside the raw value it checks.
  * @since 0.3
- * @experimental
+ * @stable
  */
 export interface Validation {
   /**
@@ -137,7 +166,7 @@ export interface Validation {
 /**
  * The options a field, a group and an array share.
  * @since 0.3
- * @experimental
+ * @stable
  */
 export interface NodeSpecOptions<Output, Raw = unknown> {
   /**
@@ -186,7 +215,7 @@ export interface NodeSpecOptions<Output, Raw = unknown> {
    * of `form.validation_failed`. A validator must neither read nor write the form's graph.
    * @supplied
    */
-  validate?(raw: Raw, validation: Validation): readonly Issue[] | PromiseLike<readonly Issue[]>;
+  readonly validate?: (raw: Raw, validation: Validation) => readonly Issue[] | PromiseLike<readonly Issue[]>;
   /**
    * Rules across the fields of the node, as `@yaltaan/rules` writes them, their paths from this node, each checked
    * against the description when the form is built: a group's segment names a child, any segment of an array stands
@@ -204,7 +233,7 @@ export interface NodeSpecOptions<Output, Raw = unknown> {
 /**
  * The options of a field.
  * @since 0.3
- * @experimental
+ * @stable
  */
 export interface FieldOptions<Raw, Output = Raw> extends NodeSpecOptions<Output, Raw> {
   /**
@@ -213,13 +242,13 @@ export interface FieldOptions<Raw, Output = Raw> extends NodeSpecOptions<Output,
    * pure, and what it throws is thrown by `dirty`.
    * @supplied
    */
-  equals?(initial: Raw, raw: Raw): boolean;
+  readonly equals?: (initial: Raw, raw: Raw) => boolean;
 }
 
 /**
  * The options of a group.
  * @since 0.3
- * @experimental
+ * @stable
  */
 export interface GroupOptions<Output, Raw = unknown> extends NodeSpecOptions<Output, Raw> {
   /**
@@ -238,7 +267,7 @@ export interface GroupOptions<Output, Raw = unknown> extends NodeSpecOptions<Out
  * make the node's read value `Output` in its group's, and any other options, those holding one of them or a variable
  * of a wider type, `Output | undefined`.
  * @since 0.3
- * @experimental
+ * @stable
  */
 export interface Staying {
   readonly disabled?: undefined;
@@ -250,7 +279,7 @@ export interface Staying {
  * `when`, tells them that it was given, so that the node, which may be left out of the submission, reads
  * `Output | undefined` in its group's.
  * @since 0.3
- * @experimental
+ * @stable
  */
 export interface ConditionGiven<When> {
   /** The paths whose values `when` is given. */
@@ -266,7 +295,7 @@ export interface ConditionGiven<When> {
  * The options of a field as `field` reads them when it infers its type arguments: `Disabled` and `Hidden` are the
  * types of the `when` of the conditions given, `unknown` for none.
  * @since 0.3
- * @experimental
+ * @stable
  */
 export interface FieldOptionsGiven<Raw, Output, Disabled, Hidden> extends FieldOptions<Raw, Output> {
   /** As `disabled` of `NodeSpecOptions`. */
@@ -280,7 +309,7 @@ export interface FieldOptionsGiven<Raw, Output, Disabled, Hidden> extends FieldO
  * types of the `when` of the conditions given, `unknown` for none; `Optional` the type of `optional`, `unknown` when
  * absent.
  * @since 0.3
- * @experimental
+ * @stable
  */
 export interface GroupOptionsGiven<Output, Raw, Disabled, Hidden, Optional> extends GroupOptions<Output, Raw> {
   /** As `disabled` of `NodeSpecOptions`. */
@@ -294,9 +323,9 @@ export interface GroupOptionsGiven<Output, Raw, Disabled, Hidden, Optional> exte
 /**
  * The options of an array.
  * @since 0.3
- * @experimental
+ * @stable
  */
-export interface ArrayOptions<Item, Output = Item[]> extends NodeSpecOptions<Output, Item[]> {
+export interface ArrayOptions<Item, Output = Item[], Submitted = Item> extends NodeSpecOptions<Output, Submitted[]> {
   /** The items the array starts with, and gives back on `reset()`, each read as `set` reads one; none by default. */
   readonly initial?: readonly Item[];
   /**
@@ -317,9 +346,13 @@ export interface ArrayOptions<Item, Output = Item[]> extends NodeSpecOptions<Out
  * The options of an array as `array` reads them when it infers its type arguments: `Disabled` and `Hidden` are the
  * types of the `when` of the conditions given, `unknown` for none.
  * @since 0.3
- * @experimental
+ * @stable
  */
-export interface ArrayOptionsGiven<Item, Output, Disabled, Hidden> extends ArrayOptions<Item, Output> {
+export interface ArrayOptionsGiven<Item, Output, Disabled, Hidden, Submitted = Item> extends ArrayOptions<
+  Item,
+  Output,
+  Submitted
+> {
   /** As `disabled` of `NodeSpecOptions`. */
   readonly disabled?: Condition | ConditionGiven<Disabled>;
   /** As `hidden` of `NodeSpecOptions`. */
@@ -327,11 +360,12 @@ export interface ArrayOptionsGiven<Item, Output, Disabled, Hidden> extends Array
 }
 
 /**
- * What every node of a form holds: its path, its values and its states, each a node of the form's graph.
+ * What every node of a form shows: its path, its values and its states, each a node of the form's graph. It writes
+ * nothing, so that a node of a text is one of `unknown`: what a component asks for to show any node.
  * @since 0.3
- * @experimental
+ * @stable
  */
-export interface FormNode<Raw, Output> {
+export interface ReadableFormNode<Raw = unknown, Output = unknown> {
   /** The keys from the root of the form to this node, `{ key }` for an item; empty for the root. */
   readonly path: Path;
   /**
@@ -364,8 +398,7 @@ export interface FormNode<Raw, Output> {
    */
   readonly touched: ReadableNode<boolean>;
   /**
-   * Whether a schema that places issues on this node or below, its own, an ancestor's or a descendant's, has not yet
-   * answered for the raw value it reads.
+   * Whether a schema or validator of this node, an ancestor or a descendant still has to answer.
    */
   readonly pending: ReadableNode<boolean>;
   /** Whether the form was submitted since its last reset: one node, shared by every node of the form. */
@@ -376,6 +409,15 @@ export interface FormNode<Raw, Output> {
   readonly hidden: ReadableNode<boolean>;
   /** Whether the `readonly` condition of this node or of an ancestor holds. */
   readonly readonly: ReadableNode<boolean>;
+}
+
+/**
+ * What every node of a form holds: what it shows, and the writes. A write takes the raw values of its own node, so
+ * that a node of a text is no node of `unknown`, which a number could be written to.
+ * @since 0.3
+ * @stable
+ */
+export interface FormNode<Raw, Output> extends ReadableFormNode<Raw, Output> {
   /**
    * Writes `raw`: a field's raw value; for a group, the own property of `raw` of each child's key, `undefined` when
    * absent; for an array, the elements of `raw`, each to the item that holds its key with `identity`, or by position
@@ -387,15 +429,16 @@ export interface FormNode<Raw, Output> {
    *   each item, r = nodes that the conditions of an item and the rules above it read, those of each rule counted,
    *   walked to refuse a cycle, b = nodes of the items a value builds, d = depth of the tree, each node built holding
    *   its path and following the checks above it), plus the notifications of the graph, in which each ancestor read or
-   *   watched composes its raw value again, O(c) each (c = its children)
+   *   watched composes its raw value again, O(c) each (c = its children).
+   *   With `identity`, numeric keys chosen to collide in a `Map` can make key checks quadratic.
    * @throws TypeError when a group, this node or one below, is given anything else than an object, or an array
    *   anything else than an array, or with `identity`, two values the same key or a blank one; nothing written
-   * @throws RangeError when an array is given more values than its `maxLength`; nothing written
+   * @throws RangeError above an array's `maxLength` or the form's `maxItems` in one input, nothing written
    * @throws what a getter of `raw` throws, nothing written
    * @throws what the graph's `set` throws: the errors of listeners, or a `TypeError` when called by a computation of
    *   the form's graph
    */
-  set(raw: Raw): void;
+  readonly set: (raw: Raw) => void;
   /**
    * Marks every field at or below this node as touched, in one batch.
    * @mutates this
@@ -404,7 +447,7 @@ export interface FormNode<Raw, Output> {
    * @throws what the graph's `set` throws: the errors of listeners, or a `TypeError` when called by a computation of
    *   the form's graph
    */
-  touch(): void;
+  readonly touch: () => void;
   /**
    * Gives every field at or below this node its initial raw value back and marks it untouched, and every array the
    * items of its last reset, in their order, each given back its own initial value likewise, their raw values then
@@ -420,27 +463,35 @@ export interface FormNode<Raw, Output> {
    *   With `identity`, numeric keys chosen to collide in a `Map` can make key checks quadratic.
    * @throws TypeError when a group, this node or one below, is given anything else than an object, or an array
    *   anything else than an array, or with `identity`, two values the same key or a blank one; nothing written
-   * @throws RangeError when an array is given more values than its `maxLength`; nothing written
+   * @throws RangeError above an array's `maxLength` or the form's `maxItems` in one input, nothing written
    * @throws what a getter of `raw` throws, nothing written
    * @throws what the graph's `set` throws: the errors of listeners, or a `TypeError` when called by a computation of
    *   the form's graph
    */
-  reset(raw?: Raw): void;
+  readonly reset: (raw?: Raw) => void;
 }
 
 /**
  * A field of a form.
  * @since 0.3
- * @experimental
+ * @stable
  */
 export interface FieldNode<Raw, Output = Raw> extends FormNode<Raw, Output> {
   readonly kind: 'field';
 }
 
 /**
+ * A field whatever it holds: what a component that binds an input asks for. The type of the input alone says what it
+ * gives, so what it writes is asserted, `as never`, where a `FieldNode` of a known type checks it.
+ * @since 0.3
+ * @stable
+ */
+export type AnyFieldNode = ReadableFormNode & Pick<FieldNode<never, unknown>, 'kind' | 'set' | 'touch' | 'reset'>;
+
+/**
  * A group of a form, and its children by key.
  * @since 0.3
- * @experimental
+ * @stable
  */
 export interface GroupNode<C extends Children, Output = OutputOf<C>> extends FormNode<RawOf<C>, Output> {
   readonly kind: 'group';
@@ -450,7 +501,7 @@ export interface GroupNode<C extends Children, Output = OutputOf<C>> extends For
 /**
  * An array of a form, and its items.
  * @since 0.3
- * @experimental
+ * @stable
  */
 export interface ArrayNode<E extends Spec, Output = OutputOf<E>[]> extends FormNode<RawOf<E>[], Output> {
   readonly kind: 'array';
@@ -474,38 +525,39 @@ export interface ArrayNode<E extends Spec, Output = OutputOf<E>[]> extends FormN
    * @throws what the graph's `set` throws: the errors of listeners, or a `TypeError` when called by a computation of
    *   the form's graph
    */
-  insert(index: number, raw?: RawOf<E>): ItemOf<E>;
+  readonly insert: (index: number, raw?: RawOf<E>) => ItemOf<E>;
   /**
    * Removes `item` from the items, in one batch, and returns whether it was one of them; nothing happens otherwise. The
    * node removed keeps its own states, but no state of the form reads it any longer.
    * @mutates this
    * @sharing structural
-   * @complexity O(m + n + r) (m = items, n = nodes the item holds, whose validators stop, r = nodes that the rules
-   *   read in the items, those of each rule counted), plus the notifications of the graph
+   * @complexity O(m + n + r) (m = items, n = nodes the item holds, whose validators stop, r = row projections
+   *   reconnected for all rules that read the list), plus the notifications of the graph
    * @throws what the graph's `set` throws: the errors of listeners, or a `TypeError` when called by a computation of
    *   the form's graph
    */
-  remove(item: ItemOf<E>): boolean;
+  readonly remove: (item: ItemOf<E>) => boolean;
   /**
    * Moves `item` to `index` among the items, in one batch, and returns whether it was one of them; nothing happens
    * otherwise. Its states, and the issues placed on it, follow it.
    * @mutates this
    * @sharing structural
-   * @complexity O(m + r) (m = items, r = nodes that the rules read in them, those of each rule counted), plus the
+   * @complexity O(m + r) (m = items, r = row projections reconnected for all rules that read the list), plus the
    *   notifications of the graph
    * @throws RangeError when `index` is not a whole number from 0 to the number of items minus one; nothing written
    * @throws what the graph's `set` throws: the errors of listeners, or a `TypeError` when called by a computation of
    *   the form's graph
    */
-  move(item: ItemOf<E>, index: number): boolean;
+  readonly move: (item: ItemOf<E>, index: number) => boolean;
 }
 
 /**
  * The root of a form, its graph, and its submission.
  * @since 0.3
- * @experimental
+ * @stable
  */
 export type Form<S extends Spec> = NodeOf<S> & {
+  readonly path: readonly [];
   /** The graph of every node of the form: batch writes to it, or build nodes beside them. */
   readonly graph: Graph;
   /**
@@ -519,13 +571,13 @@ export type Form<S extends Spec> = NodeOf<S> & {
    * @throws what the graph's `set` throws: the errors of listeners, or a `TypeError` when called by a computation of
    *   the form's graph
    */
-  submit(): Result<OutputOf<S>, readonly Issue[]>;
+  readonly submit: () => Result<OutputOf<S>, readonly Issue[]>;
 };
 
 /**
  * The options of `createForm`.
  * @since 0.3
- * @experimental
+ * @stable
  */
 export interface FormOptions {
   /** The graph to build the nodes in, so that a batch holds writes to them and to other nodes; a new one by default. */
@@ -539,12 +591,12 @@ export interface FormOptions {
 }
 
 /**
- * An issue of the form itself:
- * - `form.validation_failed`: a schema gave nothing to show for the raw value of this node: its promise rejected, the
- *   reason as `cause`, or it failed without an issue.
+ * A failed check before placement. A rejected or unreadable answer carries its reason as `cause`.
+ * The relative path is empty. Once placed, the issue has the path of the node that ran the check.
  * @since 0.3
- * @experimental
+ * @stable
  */
 export interface FormIssue extends Issue {
+  readonly path: readonly [];
   readonly code: 'form.validation_failed';
 }

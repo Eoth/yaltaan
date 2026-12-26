@@ -91,8 +91,8 @@ if (result.ok) {
 | `parsed` | La valeur lue : `{ ok: true, value }`, ou `{ ok: false, error }` avec les issues du nœud et de tout ce qui est en dessous, tant que l'une n'est pas un avertissement, que le nœud est en attente, ou qu'il est laissé hors de ce que le formulaire envoie. | La même chose, sur ses enfants. |
 | `issues` | Les issues placées sur lui, le nœud le plus extérieur d'abord, le schéma d'un nœud avant ses règles. | Seulement celles placées sur le groupe lui-même. |
 | `required` | Une règle à lui ou d'un ancêtre l'exige. | La même chose. |
-| `dirty` | Sa valeur brute diffère de sa valeur initiale, comparée par `equal` (une liste, une date par leur contenu), et il n'est ni désactivé ni caché. | Un champ en dessous est modifié. |
-| `touched` | `touch()` a été appelé depuis sa dernière remise à zéro, et il n'est ni désactivé, ni caché, ni en lecture seule. | Un champ en dessous est touché. |
+| `dirty` | Sa valeur brute diffère de sa valeur initiale, comparée par `equal` (une liste, une date par leur contenu), et il n'est ni désactivé ni caché. | Un enfant direct est modifié. Une liste compare les lignes par position, valeurs cachées comprises. |
+| `touched` | Il a été touché directement, par un parent ou à l’envoi depuis sa dernière remise à zéro, et il n'est ni désactivé, ni caché, ni en lecture seule. | Un champ en dessous est touché. |
 | `pending` | Un schéma ou une vérification qui peut placer des issues sur lui, le sien, celui d'un ancêtre ou d'un descendant, n'a pas encore répondu. | La même chose. |
 | `submitted` | `submit()` a été appelé sur le formulaire depuis sa dernière remise à zéro. | La même chose, un seul nœud pour tout le formulaire. |
 | `disabled` | Sa condition `disabled` tient, ou son parent est désactivé. | La même chose. |
@@ -520,6 +520,8 @@ Une règle lit ce que le formulaire envoie comme `checkRules` le lirait, si bien
 
 `validate` donne à un champ, un groupe ou une liste une vérification propre à votre application, la réponse d'un serveur par exemple. Elle reçoit ce que le nœud envoie, sa valeur brute moins ce qui est laissé de côté, et `{ signal, path }`, et rend les issues trouvées, leurs chemins depuis le nœud, ou une promesse de celles-ci ; une liste vide s'il n'y en a pas. Une exécution ne démarre qu'une fois que les schémas et les règles n'ont rien contre la valeur : aucun schéma du nœud, d'un nœud en dessous ou d'un ancêtre n'a encore à répondre, ni aucun schéma ou règle n'a placé d'issue sur le nœud ou en dessous, un avertissement mis à part. Le serveur n'est donc pas interrogé sur un SIREN que le schéma de l'étape refuse.
 
+Dans la vérification d’un groupe, prévoyez `undefined` pour tout enfant que le formulaire peut omettre, même dans une ligne. Une adresse électronique cachée peut rester dans `raw.get()` alors que la vérification reçoit `undefined` à sa place. Un schéma qui convertit une saisie en nombre laisse inchangée l’entrée de `validate`.
+
 ```ts
 import type { Issue } from '@yaltaan/core/issue';
 import { createForm, field, group, type Validation } from '@yaltaan/form';
@@ -638,13 +640,13 @@ Le formulaire lit uniquement `code`, `path`, `params`, `severity` et `cause` sur
 Montrez les issues d'un champ une fois qu'il a été touché ou le formulaire envoyé, par votre formateur. Le balisage vous appartient ; gardez le message lié à sa saisie et annoncé, jamais porté par la seule couleur : `aria-invalid="true"` sur la saisie tant qu'il y a une erreur, `aria-describedby` qui désigne le message, et le message dans une zone annoncée (`aria-live`).
 
 ```ts
-import { createForm, field, group, type FormNode } from '@yaltaan/form';
+import { createForm, field, group, type ReadableFormNode } from '@yaltaan/form';
 import type { Issue } from '@yaltaan/core/issue';
 import { string } from '@yaltaan/schema';
 
 const words = (issue: Issue): string => (issue.code === 'schema.too_short' ? 'Too short' : issue.code);
 
-function shown(node: FormNode<unknown, unknown>): string[] {
+function shown(node: ReadableFormNode): string[] {
   return node.touched.get() || node.submitted.get() ? node.issues.get().map(words) : [];
 }
 
@@ -654,7 +656,36 @@ form.children.name.touch();
 shown(form.children.name); // → ['Too short']
 ```
 
-## Limites
+## Recette : écrire un composant pour n'importe quel champ
+
+Un nœud dit ce qu'il accepte : un composant de texte demande un `FormNode<string, unknown>`, et le compilateur y refuse le champ d'un nombre. Pour un composant qui prend n'importe quel nœud, il y a deux types. `ReadableFormNode` montre les valeurs, les issues et les états, et n'écrit rien. `AnyFieldNode` ajoute `set`, `touch` et `reset`, pour un composant qui relie une saisie : elle seule sait ce qu'elle donne, donc vous affirmez le type de la valeur écrite. `useInput` du [pont React](react.md) et `bindField` du [pont Angular](angular.md) en prennent un.
+
+```ts
+import { createForm, field, group, type AnyFieldNode, type FormNode } from '@yaltaan/form';
+
+function leave(node: AnyFieldNode, typed: string): void {
+  node.set(typed as never);
+  node.touch();
+}
+
+function clear(node: FormNode<string, unknown>): void {
+  node.set('');
+}
+
+const person = createForm(group({ name: field('Ada'), age: field<number | null>(null) }));
+leave(person.children.name, 'Grace');
+person.children.name.raw.get(); // → 'Grace'
+clear(person.children.name);
+person.children.name.raw.get(); // → ''
+```
+
+## Ce qu'il ne fait pas
+
+Pour un formulaire fixe que le navigateur sait valider et envoyer, commencez par le HTML. Si l’éditeur ne sert que dans un seul cadriciel et que celui-ci gère ses états, utilisez ses liaisons.
+
+Les descriptions sont réutilisables. Préparez les options avant d’appeler `field`, `group` ou `array`. Chacune de ces fonctions lit une fois les options qu’elle connaît, même héritées. Un groupe prend les clés propres énumérables de type chaîne de ses enfants. Modifier ensuite les options d’origine ou remplacer un enfant reste sans effet. La copie est superficielle. Gardez immuables les valeurs brutes, les règles, les conditions, les schémas et les chemins.
+
+Le brouillon a son propre format. Vous choisissez les champs, la version, le stockage et la migration. Vérifiez que la lecture a réussi avant de réinitialiser le formulaire. Un instantané identifie les lignes pour un seul envoi réussi. Si les requêtes se chevauchent, écartez les réponses périmées dans l’application avant d’appeler `placeIssues`.
 
 Le formulaire ne produit aucun HTML et n'envoie aucune requête. `submit()` répond immédiatement, même pendant la validation. Une erreur sur un champ caché peut bloquer l'envoi si une règle du parent l'exige. Donnez à la règle la même condition qu'au champ.
 

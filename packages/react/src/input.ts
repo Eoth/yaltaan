@@ -1,13 +1,12 @@
 'use client';
 
-import type { FieldNode } from '@yaltaan/form';
+import type { AnyFieldNode } from '@yaltaan/form';
 import { useLayoutEffect, useMemo, useReducer, type RefCallback } from 'react';
 
 import { useNode } from './index.ts';
 import { numericChoice } from './select.ts';
 
 type Control = HTMLInputElement | HTMLSelectElement;
-type Field = FieldNode<unknown, unknown>;
 
 /**
  * Presentation of a single native control.
@@ -32,7 +31,7 @@ interface Props {
 
 const toggle = (turn: boolean) => !turn;
 
-function binding(node: Field, numeric: boolean, draw: () => void) {
+function binding(node: AnyFieldNode, numeric: boolean, draw: () => void) {
   let render: (() => void) | undefined;
 
   const ref: RefCallback<Control> = (element) => {
@@ -59,7 +58,7 @@ function binding(node: Field, numeric: boolean, draw: () => void) {
     const enter = (): void => {
       editing = element.validity.badInput;
       choice = select?.selectedIndex;
-      node.set(editing ? NaN : read());
+      node.set((editing ? NaN : read()) as never);
       // A batch may have restored the old value without any notification.
       refresh();
     };
@@ -128,7 +127,10 @@ function binding(node: Field, numeric: boolean, draw: () => void) {
  * @experimental
  * @example const props = useInput(form.children.email, { describedBy: id, invalid: errors.length > 0 });
  */
-export function useInput(node: Field, { numeric = false, describedBy, invalid = false }: InputOptions = {}): Props {
+export function useInput(
+  node: AnyFieldNode,
+  { numeric = false, describedBy, invalid = false }: InputOptions = {},
+): Props {
   const [, draw] = useReducer(toggle, false);
   const control = useMemo(() => binding(node, numeric, draw), [node, numeric]);
   useLayoutEffect(control.write);
