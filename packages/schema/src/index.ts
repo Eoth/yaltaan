@@ -5,7 +5,7 @@
 // Only an issue copies the path stack. Lazy calls count even at the same path. Discarded trials spend work
 // (ADR 0091). Patterns require maxLength and the application must still avoid exponential backtracking.
 //
-// Differences from valibot 1.5.0, each checked by the judge of this package:
+// Differences from valibot 1.6.0, each checked by the judge of this package:
 //   - parse: number takes finite numbers only; valibot also takes an infinite one
 //   - parse: object and discriminatedUnion take a plain object only, whose prototype is Object.prototype or null;
 //     valibot also takes an array, a Date, a Map or a class instance, and reads their keys
