@@ -40,6 +40,32 @@ Use `temporal-polyfill` 1.0.8. Earlier versions miss short daylight saving perio
 
 An application that already has `@js-temporal/polyfill` can keep it: [what to set, and what it cannot do](../../../packages/temporal/README.md#with-js-temporalpolyfill).
 
+## Saving a form
+
+Keep a Temporal value while editing and a string in storage. Install Temporal before building the field. Pass the four builders from your schema package so the main Temporal import stays independent.
+
+```ts
+import 'temporal-polyfill/global';
+import { codec, decode, encode, object, refine, string, transform } from '@yaltaan/schema';
+import type { Codec } from '@yaltaan/schema';
+import { temporalCodec, type TemporalField } from '@yaltaan/temporal/schema';
+
+const day: TemporalField<Codec, Temporal.PlainDate> = temporalCodec('PlainDate', { string, transform, refine, codec });
+const booking = object({ arrival: day });
+const read = decode(booking, { arrival: '2024-02-29' });
+
+if (read.ok) {
+  const arrival = read.value.arrival.add({ days: 1 });
+  encode(booking, { arrival }); // → { ok: true, value: { arrival: '2024-03-01' } }
+}
+
+decode(booking, { arrival: '2023-02-29' }).ok; // → false
+```
+
+Use the class name as the first argument. For `PlainDate`, `PlainTime`, `PlainDateTime` and `Instant`, the string is the one Temporal writes as JSON. For `PlainYearMonth` and `PlainMonthDay`, it includes the full reference date and calendar. A `ZonedDateTime` keeps the UTC instant, zone and calendar, even when the clock shows the same time twice. A `Duration` keeps all ten numbers in constructor order, separated by commas. For example, the millisecond field can hold 1,000 without carrying a second.
+
+Use the same Temporal implementation, calendars and zone data on both sides. A field accepts exactly the strings it writes, up to 256 UTF-16 code units. On a read, a wrong type gives `schema.invalid_type`, a longer string gives `schema.too_long`, and another spelling or an invalid value gives `schema.refinement` at the field. Writing a value of the wrong class gives `schema.unreadable`. To read a date someone typed, use a [declared format](#reading-a-date).
+
 ## Intervals
 
 An interval holds its start and not its end: January ends where February starts, and two touching intervals do not overlap. A closed end is the next value. `interval` returns a `Result`, as bounds often come from data: an inverted one is an issue, equal bounds give `emptyInterval`.
@@ -246,7 +272,6 @@ Two dates typed in a form, each issue on its own field, a room that may already 
 
 - Time zones, daylight saving, calendars: Temporal does them.
 - Formatting: `Intl.DateTimeFormat` does it, and its output follows a locale, not a pattern.
-- No schema conversion. Check the returned `Result` before using the date.
 - Other time zones than the platform's data: a difference in time zone data is a difference in the answer.
 
 Moving from dayjs, with what each one answers: [the comparison](../../comparisons/dayjs.md) and [what each costs](../../comparisons/dayjs-measures.md). Every function: [the reference](../../reference/temporal.md); every issue: [the codes](../../issue-codes/temporal.md).

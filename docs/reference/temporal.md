@@ -738,3 +738,41 @@ export declare function union<T extends IntervalBound>(one: Interval<T>, other: 
 ```ts
 union(january, february) // one span, from January to the end of February
 ```
+
+## `@yaltaan/temporal/schema`
+
+### `TemporalField`
+
+A type.
+
+A string field with the inverse and leaf markers of the supplied codec and the Temporal output selected by kind.
+
+```ts
+export type TemporalField<C, V extends Value> = {
+    [K in keyof C]: K extends '~run' ? C[K] extends (...args: infer P) => unknown ? (...args: P) => V : never : K extends '~standard' ? Standard<C[K], V> : C[K];
+};
+```
+
+| Contract | Value |
+|---|---|
+| `@since` | 0.3 |
+| `@experimental` | yes |
+
+### `temporalCodec`
+
+A function.
+
+A reversible Temporal field. Pass the string, transform, refine and codec functions of the schema package. Reads only the exact strings it writes, up to 256 code units. Partial dates include the reference date, zoned values use UTC with zone and calendar, and durations list their ten fields in constructor order (ADR 0106).
+
+```ts
+export declare function temporalCodec<K extends Kind, S, A, C>(kind: K, schema: Builders<S, A, C>): TemporalField<C, InstanceType<(typeof Temporal)[K]>>;
+```
+
+| Contract | Value |
+|---|---|
+| `@pure` | yes |
+| `@sharing` | none |
+| `@complexity` | O(1) to build and to convert a bounded string, plus platform and schema costs |
+| `@throws` | TypeError for a missing Temporal or an unknown class, and whatever the supplied builders throw |
+| `@since` | 0.3 |
+| `@experimental` | yes |

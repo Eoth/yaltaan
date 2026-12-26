@@ -40,6 +40,32 @@ Utilisez `temporal-polyfill` 1.0.8. Des versions antérieures manquent de courte
 
 Une application qui a déjà `@js-temporal/polyfill` peut le garder : [ce qu'il faut régler, et ce qu'il ne sait pas faire](../../../packages/temporal/README.md#with-js-temporalpolyfill) (en anglais).
 
+## Enregistrer un formulaire
+
+Gardez une valeur Temporal pendant la saisie et une chaîne pour le stockage. Installez Temporal avant de construire le champ. Passez les quatre fonctions de votre paquet de schémas pour que l’import principal de Temporal reste indépendant.
+
+```ts
+import 'temporal-polyfill/global';
+import { codec, decode, encode, object, refine, string, transform } from '@yaltaan/schema';
+import type { Codec } from '@yaltaan/schema';
+import { temporalCodec, type TemporalField } from '@yaltaan/temporal/schema';
+
+const day: TemporalField<Codec, Temporal.PlainDate> = temporalCodec('PlainDate', { string, transform, refine, codec });
+const booking = object({ arrival: day });
+const read = decode(booking, { arrival: '2024-02-29' });
+
+if (read.ok) {
+  const arrival = read.value.arrival.add({ days: 1 });
+  encode(booking, { arrival }); // → { ok: true, value: { arrival: '2024-03-01' } }
+}
+
+decode(booking, { arrival: '2023-02-29' }).ok; // → false
+```
+
+Passez le nom de la classe en premier argument. Pour `PlainDate`, `PlainTime`, `PlainDateTime` et `Instant`, la chaîne est celle que Temporal écrit en JSON. Pour `PlainYearMonth` et `PlainMonthDay`, elle comprend la date de référence entière et le calendrier. Un `ZonedDateTime` conserve l’instant UTC, le fuseau et le calendrier, même quand l’horloge indique deux fois la même heure. Une `Duration` conserve les dix nombres dans l’ordre du constructeur, séparés par des virgules. Par exemple, 1 000 millisecondes restent dans le champ des millisecondes.
+
+Utilisez la même implémentation de Temporal, les mêmes calendriers et les mêmes données de fuseaux des deux côtés. Le champ accepte exactement les chaînes qu’il écrit, jusqu’à 256 unités de code UTF-16. À la lecture, un type incorrect donne `schema.invalid_type`, une chaîne plus longue donne `schema.too_long`, et une autre écriture ou une valeur invalide donne `schema.refinement` au chemin du champ. Écrire une valeur de la mauvaise classe donne `schema.unreadable`. Pour lire une date saisie, utilisez un [format déclaré](#lire-une-date).
+
 ## Les intervalles
 
 Un intervalle contient son début et pas sa fin : janvier finit où février commence, et deux intervalles qui se touchent ne se recouvrent pas. Une fin fermée, c'est la valeur suivante. `interval` rend un `Result`, car les bornes viennent souvent des données : une borne inversée donne une issue, des bornes égales donnent `emptyInterval`.
@@ -246,7 +272,6 @@ Deux dates saisies dans un formulaire, chaque issue sur son champ, une chambre p
 
 - Les fuseaux, l'heure d'été, les calendriers : Temporal les fait.
 - Le formatage : `Intl.DateTimeFormat` le fait, et sa sortie suit une locale, pas un motif.
-- Aucune conversion par schéma. Vérifiez le `Result` avant d'utiliser la date.
 - D'autres fuseaux que les données de la plateforme : une différence de données de fuseau est une différence de réponse.
 
 Pour quitter dayjs, avec ce que chacun répond : [la comparaison](../../comparisons/dayjs.md) et [ce que chacun coûte](../../comparisons/dayjs-measures.md). Chaque fonction : [la référence](../../reference/temporal.md) ; chaque issue : [les codes](../../issue-codes/temporal.md).

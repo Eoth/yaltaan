@@ -2,7 +2,7 @@
 
 Read dates in a declared format, work with intervals and business days, find the limits of a week or convert a `Date` in a named time zone. Use the platform's Temporal or install a polyfill in the application. This package includes none.
 
-**Not published yet**; every export is `@stable` ([why](../../docs/adr/0086-promote-temporal.md)). The guide, in [English](../../docs/guide/en/temporal.md) and in [French](../../docs/guide/fr/temporal.md), says how to try it from the repository.
+**Not published yet**; the main entry is `@stable` ([why](../../docs/adr/0086-promote-temporal.md)). The `@yaltaan/temporal/schema` subpath is `@experimental` ([why](../../docs/adr/0106-temporal-codecs.md)). The guide, in [English](../../docs/guide/en/temporal.md) and in [French](../../docs/guide/fr/temporal.md), says how to try it from the repository.
 
 ```ts
 import 'temporal-polyfill/global';
@@ -14,6 +14,19 @@ const january = interval(start, end);
 
 january.ok && contains(january.value, Temporal.PlainDate.from('2024-01-31')); // → true
 january.ok && contains(january.value, end); // → false
+```
+
+## Saving a form
+
+`temporalCodec` from `@yaltaan/temporal/schema` builds a reversible field for any of the eight Temporal value classes. Give it the class name and four functions from your schema package. The main entry stays independent of that package. See [ADR 0106](../../docs/adr/0106-temporal-codecs.md) for the exact strings.
+
+```ts
+import 'temporal-polyfill/global';
+import { codec, encode, refine, string, transform } from '@yaltaan/schema';
+import { temporalCodec } from '@yaltaan/temporal/schema';
+
+const instant = temporalCodec('Instant', { string, transform, refine, codec });
+encode(instant, Temporal.Instant.fromEpochNanoseconds(1n)); // → { ok: true, value: '1970-01-01T00:00:00.000000001Z' }
 ```
 
 ## With `@js-temporal/polyfill`
