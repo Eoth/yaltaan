@@ -39,8 +39,11 @@ export type Verdict =
   | { readonly kind: 'missed' | 'outside' }
   | { readonly kind: 'broken'; readonly why: string };
 
-/** The status Node ends with when its heap is full, by a signal or by the shell's number for it. */
-const ABORTED = 134;
+/**
+ * How Node ends when its heap is full or the system has no more to give, by a signal or by its number: it aborts, or
+ * V8 stops on a trap where it cannot even say which heap.
+ */
+const ABORTED: readonly unknown[] = ['SIGABRT', 134, 'SIGTRAP', 133];
 
 export function verdictOf(ending: Ending, passing: number): Verdict {
   const { status, signal, stdout, stderr } = ending;
@@ -51,7 +54,12 @@ export function verdictOf(ending: Ending, passing: number): Verdict {
   if (status === OUTSIDE) {
     return { kind: 'outside' };
   }
-  if ((signal === 'SIGABRT' || status === ABORTED) && stderr.includes('heap')) {
+  // Native code that is refused memory may fall over instead of saying so. A crash of the engine itself would show on
+  // the run without a fault, which comes first.
+  if (
+    signal === 'SIGSEGV' ||
+    (ABORTED.includes(signal ?? status) && /heap limit|out of memory|bad_alloc/.test(stderr))
+  ) {
     return { kind: 'slow', by: 'the memory' };
   }
   if (!stderr.includes(LOADED) || status === null) {

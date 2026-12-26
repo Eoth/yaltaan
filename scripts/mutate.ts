@@ -39,6 +39,11 @@ export const EQUIVALENTS = 'tests/mutation';
 /** What a run may take: this many times the processor of the same file without a fault, and some seconds. */
 const TIMES = 5;
 const SECONDS = 3;
+/**
+ * The memory a run may ask for, in kibibytes. The limit of the heap leaves out the buffers and the long texts, by which
+ * a fault that never ends filled the memory of the machine well before its time was over.
+ */
+const MEMORY = 2_500_000;
 const HEAP = 512;
 /** The folder of this script, as a module specifier. */
 const TOOLS = pathToFileURL(import.meta.dirname).href;
@@ -162,7 +167,13 @@ function runTest(root: string, test: string, planted: Planted, seconds: number):
   return new Promise((resolve, reject) => {
     const child = spawn(
       'sh',
-      ['-c', 'ulimit -c 0; ulimit -S -t "$0"; exec "$@"', `${seconds}`, process.execPath, ...node],
+      [
+        '-c',
+        `ulimit -c 0; ulimit -S -d ${MEMORY}; ulimit -S -t "$0"; exec "$@"`,
+        `${seconds}`,
+        process.execPath,
+        ...node,
+      ],
       {
         cwd: root,
         env,

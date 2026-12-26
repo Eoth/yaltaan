@@ -151,6 +151,37 @@ test('nothing', () => {});
   });
 });
 
+test('a fault that fills the memory is stopped before the machine has none left', async () => {
+  const packages = [
+    write('memory', {
+      'index.ts': `export function blocks(count: number): number {
+  const kept: Uint8Array[] = [];
+  for (let left = count; left > 0; left -= 1) {
+    kept.push(new Uint8Array(2 ** 25).fill(1));
+  }
+  return kept.length;
+}
+`,
+      // Long enough for the memory to run out before the time a run may take.
+      'index.test.ts': `import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { blocks } from './index.ts';
+let turns = 0;
+while (process.cpuUsage().user < 1.5e6) turns += 1;
+test('blocks', () => assert.equal(blocks(turns > 0 ? 3 : 0), 3));
+`,
+    }),
+  ];
+  const verdicts: string[] = [];
+  await judgeAll(root, {
+    packages,
+    equivalents: none,
+    wanted: /:3$/,
+    tell: (fault, verdict) => fault.includes('→ true') && verdicts.push(JSON.stringify(verdict)),
+  });
+  assert.deepEqual(verdicts, ['{"kind":"caught","by":"blocks"}']);
+});
+
 // The runner of Node 22 ends such a test itself, once nothing holds the process. The faults are judged on Node 24.
 const waits =
   Number.parseInt(process.versions.node, 10) >= 24 ? {} : { skip: 'n/a: the runner of Node 22 never waits' };
@@ -386,6 +417,12 @@ test('a run that says nothing of the fault is neither caught nor missed', () => 
       { status: null, signal: 'SIGKILL', stderr: loaded },
       { status: null, signal: 'SIGSEGV', stderr: loaded },
       { status: null, signal: 'SIGABRT', stderr: 'FATAL ERROR: Reached heap limit' },
+      { status: null, signal: 'SIGABRT', stderr: "terminate called after throwing an instance of 'std::bad_alloc'" },
+      { status: null, signal: 'SIGTRAP', stderr: '# Fatal process out of memory: Worklist::Segment::Create' },
+      { status: 134, stderr: 'FATAL ERROR: Reached heap limit' },
+      { status: 133, stderr: '# Fatal process out of memory: Zone' },
+      { status: null, signal: 'SIGABRT', stderr: 'free(): invalid pointer' },
+      { status: null, signal: 'SIGTRAP', stderr: '# Check failed: heap->Contains(object)' },
     ] satisfies Partial<Ending>[]
   ).map((ending) => verdictOf(ended(ending), 3).kind);
   assert.deepEqual(kinds, [
@@ -398,8 +435,14 @@ test('a run that says nothing of the fault is neither caught nor missed', () => 
     'outside',
     'slow',
     'broken',
-    'broken',
     'slow',
+    'slow',
+    'slow',
+    'slow',
+    'slow',
+    'slow',
+    'broken',
+    'broken',
   ]);
   assert.equal(secondsOf(`a\n${loaded}`), 0.5);
   assert.ok(Number.isNaN(secondsOf('a')));
