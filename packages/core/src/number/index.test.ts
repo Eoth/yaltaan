@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { declareAdversarial, fc, HostileError } from '@yaltaan/testing';
+import { declareAdversarial, fc, HostileError, isStackOverflow } from '@yaltaan/testing';
 
 import { liveCodes } from '../../../../scripts/check-issue-codes.ts';
 import {
@@ -421,10 +421,7 @@ function survives(run: () => unknown): void {
   try {
     run();
   } catch (error) {
-    assert.ok(
-      error instanceof HostileError || error instanceof TypeError || error instanceof RangeError,
-      String(error),
-    );
+    assert.ok(error instanceof HostileError || error instanceof TypeError || isStackOverflow(error), String(error));
   }
 }
 

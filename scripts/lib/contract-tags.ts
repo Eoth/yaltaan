@@ -135,7 +135,9 @@ export const TAG_DEFINITIONS: readonly TagDefinition[] = [
     presence: 'required',
     repeat: true,
     value: { type: 'text', alone: 'never' },
-    meaning: '`never`, or one tag per condition under which it throws (a violated precondition: a bug of the caller).',
+    meaning:
+      '`never`, or one tag per condition under which it throws (a violated precondition: a bug of the caller). ' +
+      'When the call stack runs out, the engine throws its own error: a `RangeError`, an `InternalError` in Firefox.',
   },
   {
     name: 'since',

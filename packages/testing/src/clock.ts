@@ -77,14 +77,19 @@ export class TestClock {
     const { now } = Date;
     Object.assign(globalThis, { setTimeout: this.setTimeout, clearTimeout: this.clearTimeout });
     Date.now = this.now;
-    // A field of its own, in front of the method of its prototype.
-    globalThis.performance.now = this.now;
+    const { performance } = globalThis;
+    // In front of the method of its prototype, which Bun holds in the object itself.
+    const own = Object.getOwnPropertyDescriptor(performance, 'now');
+    performance.now = this.now;
     try {
       return await run();
     } finally {
       Object.assign(globalThis, { setTimeout, clearTimeout });
       Date.now = now;
-      Reflect.deleteProperty(globalThis.performance, 'now');
+      Reflect.deleteProperty(performance, 'now');
+      if (own !== undefined) {
+        Object.defineProperty(performance, 'now', own);
+      }
     }
   }
 

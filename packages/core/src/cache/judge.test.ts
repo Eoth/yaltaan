@@ -138,7 +138,7 @@ const upsert = (Map.prototype as { getOrInsertComputed?: Upsert }).getOrInsertCo
 
 test(
   'memo gives and keeps what Map.prototype.getOrInsertComputed does, when the function changes the cache',
-  { skip: upsert === undefined && 'this runtime has no Map.prototype.getOrInsertComputed' },
+  { skip: upsert === undefined && 'no Map.prototype.getOrInsertComputed here' },
   () => {
     const inside = fc.record({ does: fc.constantFrom('set', 'delete', 'clear', 'throw', 'nothing'), key: fc.nat(2) });
     fc.assert(

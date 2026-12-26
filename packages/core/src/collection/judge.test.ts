@@ -64,6 +64,23 @@ const short = fc.array(element, { maxLength: 4 });
 const long = fc.array(element, { maxLength: 12 });
 const keyOf = (item: Element): unknown => item.key;
 
+// Deno writes a property where the specification (Annex B) sets the prototype: es-toolkit is judged on what the other
+// engines run.
+const written: Record<string, unknown> = {};
+written['__proto__'] = null;
+if (Object.hasOwn(written, '__proto__')) {
+  Object.defineProperty(Object.prototype, '__proto__', {
+    get(this: object) {
+      return Object.getPrototypeOf(this) as unknown;
+    },
+    set(this: object, prototype: unknown) {
+      if (typeof prototype === 'object') {
+        Object.setPrototypeOf(this, prototype);
+      }
+    },
+  });
+}
+
 function asRecord(map: ReadonlyMap<unknown, unknown>): Record<string, unknown> {
   const record: Record<string, unknown> = {};
   for (const [key, value] of map) {
@@ -95,11 +112,15 @@ judge.compare('partition', {
 
 judge.compare('indexBy', {
   input: short,
+  // The count of keys too: of two that a record merges, both sides write the last element.
   ours: (items) => {
     const index = indexBy(items, keyOf);
-    return index.ok ? asRecord(index.value) : index;
+    return index.ok ? { count: index.value.size, record: asRecord(index.value) } : index;
   },
-  theirs: (items) => keyBy(items, (item) => item.key as PropertyKey),
+  theirs: (items) => {
+    const record = keyBy(items, (item) => item.key as PropertyKey);
+    return { count: Object.keys(record).length, record };
+  },
   differences: [
     {
       text: 'a key met twice is an error with the position of both elements; es-toolkit keeps the last element',

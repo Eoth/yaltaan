@@ -203,7 +203,7 @@ testOnEach('two kinds never mix, though compare would answer', (T) => {
 
 test(
   'the native Temporal and the polyfill never mix, whichever kind, though compare answers for some',
-  { skip: OTHER_IMPLEMENTATION === undefined },
+  { skip: OTHER_IMPLEMENTATION === undefined && 'no Temporal here' },
   () => {
     const [Native, Other] = OTHER_IMPLEMENTATION as readonly [typeof Temporal, typeof Temporal];
     const pairs = [

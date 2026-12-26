@@ -7,6 +7,7 @@ import {
   declareAdversarial,
   fc,
   HostileError,
+  isStackOverflow,
   type Callback,
   type Equal,
 } from '@yaltaan/testing';
@@ -575,10 +576,7 @@ function survives(run: () => unknown): void {
   try {
     run();
   } catch (error) {
-    assert.ok(
-      error instanceof HostileError || error instanceof TypeError || error instanceof RangeError,
-      String(error),
-    );
+    assert.ok(error instanceof HostileError || error instanceof TypeError || isStackOverflow(error), String(error));
   }
 }
 

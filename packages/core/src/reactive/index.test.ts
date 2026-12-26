@@ -11,6 +11,7 @@ import {
   declareAdversarial,
   type Equal,
   HostileError,
+  isStackOverflow,
 } from '@yaltaan/testing';
 
 import { createGraph, rewire, type Graph, type NodeValues, type ReadableNode, type SourceNode } from './index.ts';
@@ -986,7 +987,8 @@ test('60,000 dependencies compute; past what the stack holds as arguments, the n
   assert.equal(count.get(), 60_000);
   rewire(count, all);
   const refused = seenOrThrown(count);
-  assert.ok(refused instanceof RangeError);
+  // Firefox and Bun hold these as well.
+  assert.ok(refused === all.length || isStackOverflow(refused));
   assert.equal(seenOrThrown(count), refused);
   rewire(count, all.slice(0, 3));
   assert.equal(count.get(), 3, 'until its dependencies change');
@@ -998,13 +1000,13 @@ test('a write that reaches watched nodes nested deeper than the stack is refused
   let calls = 0;
   let end: ReadableNode<number> = source;
   // Subscribed one after the other, each finds the one below computed: no call goes deep before the write.
-  for (let level = 0; level < 30_000; level++) {
+  for (let level = 0; level < 100_000; level++) {
     end = graph.derived([end], (value) => value + 1);
     end.subscribe(() => (calls += 1));
   }
-  assert.throws(() => source.set(1), RangeError);
+  assert.throws(() => source.set(1), isStackOverflow);
   assert.equal(source.get(), 0);
-  assert.equal(end.get(), 30_000);
+  assert.equal(end.get(), 100_000);
   const other = graph.source(0);
   other.subscribe(() => (calls += 1));
   other.set(1);

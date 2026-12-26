@@ -71,7 +71,10 @@ test('on real work, nested loops over the size are refused, and one loop is not,
   assert.throws(() => assertScales('no loop', loop(500), loop(500), linear), /no loop: [01]\.\d times as long/);
 });
 
-test('the time a run is held off its processor is not counted, whichever size it falls on', () => {
+// The main thread of a page may not wait.
+const WAITS = { skip: 'document' in globalThis && 'document here' };
+
+test('the time a run is held off its processor is not counted, whichever size it falls on', WAITS, () => {
   const held = new Int32Array(new SharedArrayBuffer(4));
   let sink = 0;
   const work = (): void => {

@@ -6,6 +6,7 @@ It holds:
 
 - `adversarial`, the shared adversarial catalogue of [ARCHITECTURE.md §10.1](../../ARCHITECTURE.md): one generator per category (`boundary`, `structures`, `hostile`, `unicode`, `callbacks`, `async`), each with named cases and random values beyond them;
 - `declareAdversarial`, which ties a public export to the catalogue and which the verification gate reads back from the test run;
+- `isStackOverflow` and `isV8`, what a test may ask of the engine that runs it: the error of a stack that runs out is not the same in Firefox, and what V8 alone lays out in memory can be measured nowhere else;
 - `fc`, fast-check itself, for property tests and for race tests with `fc.scheduler()` ([ADR 0013](../../docs/adr/0013-adversarial-catalogue-on-fast-check.md)).
 
 ## Declaring an export

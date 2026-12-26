@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { assertType, declareAdversarial, fc, HostileError, type Equal } from '@yaltaan/testing';
+import { assertType, declareAdversarial, fc, HostileError, isStackOverflow, type Equal } from '@yaltaan/testing';
 import { build } from 'esbuild-wasm';
 
 import { equal } from '../equal/index.ts';
@@ -170,7 +170,7 @@ test('symbol keys count only when asked, in the value and in the mask', () => {
   assert.deepEqual(Reflect.ownKeys(omit(hidden, {}, { symbols: true })), ['a']);
 });
 
-test('a mask that refers to itself walks a tree to any depth, and ends with a RangeError on a cyclic value', () => {
+test('a mask that refers to itself walks a tree to any depth, and ends with the stack on a cyclic value', () => {
   interface Node {
     readonly id: number;
     readonly label: string;
@@ -182,7 +182,7 @@ test('a mask that refers to itself walks a tree to any depth, and ends with a Ra
   assert.deepEqual(omit(tree, mask as UntypedMask), { label: 'root', children: [{ label: 'leaf', children: [] }] });
   const cyclic: Record<string, unknown> = { id: 1 };
   cyclic['children'] = [cyclic];
-  assert.throws(() => omit(cyclic, mask as UntypedMask), RangeError);
+  assert.throws(() => omit(cyclic, mask as UntypedMask), isStackOverflow);
 });
 
 test('a mask entry that holds undefined names no field', () => {
@@ -504,10 +504,7 @@ function selectsSafely(value: unknown): void {
         assert.ok(Object.is(result, value));
       }
     } catch (error) {
-      assert.ok(
-        error instanceof HostileError || error instanceof TypeError || error instanceof RangeError,
-        String(error),
-      );
+      assert.ok(error instanceof HostileError || error instanceof TypeError || isStackOverflow(error), String(error));
     }
   }
 }

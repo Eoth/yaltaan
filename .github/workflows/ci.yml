@@ -94,6 +94,31 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm test
 
+  engines:
+    name: Tests on every engine (${{ matrix.engine }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      # Every engine is reported: a failure on one says nothing about the others.
+      fail-fast: false
+      matrix:
+        # `node` holds the stand-ins the tests run on against Node's own runner; each other engine is held against Node.
+        engine: [node, node-22, node-26, deno, bun, chromium, firefox, webkit]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts
+      - run: bash scripts/build.sh
+      # The versions and their SHA-256 are in scripts/lib/engines/pins.ts, checked before anything of an archive runs.
+      # An engine that cannot be fetched or does not start fails the job, as does one that is skipped (exit status 3).
+      - name: Play the tests
+        run: node scripts/check-engines.ts --fetch --system-libraries ${{ matrix.engine }}
+
   mutation:
     name: Faults no test catches (@yaltaan/core)
     runs-on: ubuntu-24.04
@@ -176,7 +201,7 @@ jobs:
 
   ci-passed:
     name: CI passed
-    needs: [verify, test, mutation, secrets, advisories]
+    needs: [verify, test, engines, mutation, secrets, advisories]
     # Branch protection takes a skipped required check as passed: this job runs whatever became of the others, and
     # anything but a success (failure, cancellation, skip) fails it.
     if: always()

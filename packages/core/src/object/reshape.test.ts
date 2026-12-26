@@ -7,6 +7,7 @@ import {
   declareAdversarial,
   fc,
   HostileError,
+  isStackOverflow,
   type Callback,
   type Equal,
 } from '@yaltaan/testing';
@@ -317,7 +318,7 @@ test('options outside their type, a value that is no record, a key that is no ke
   assert.throws(() => mapValues([1] as object, () => 1), TypeError);
 });
 
-test('a getter is read once, a cycle on both sides ends with a RangeError, and symbols count when asked', () => {
+test('a getter is read once, a cycle on both sides ends with the stack, and symbols count when asked', () => {
   let reads = 0;
   const base = {
     get counted() {
@@ -331,8 +332,8 @@ test('a getter is read once, a cycle on both sides ends with a RangeError, and s
   assert.equal(reads, 3);
   const cyclic: Record<string, unknown> = {};
   cyclic['self'] = cyclic;
-  assert.throws(() => merge(cyclic, cyclic, { arrays: 'replace' }), RangeError);
-  assert.throws(() => defaults(cyclic, cyclic), RangeError);
+  assert.throws(() => merge(cyclic, cyclic, { arrays: 'replace' }), isStackOverflow);
+  assert.throws(() => defaults(cyclic, cyclic), isStackOverflow);
   const secret = Symbol('secret');
   assert.deepEqual(Reflect.ownKeys(merge({}, { [secret]: 1 }, { arrays: 'replace' })), []);
   assert.deepEqual(Reflect.ownKeys(merge({}, { [secret]: 1 }, { arrays: 'replace', symbols: true })), [secret]);
@@ -400,10 +401,7 @@ function reshapesSafely(value: unknown): void {
     try {
       call();
     } catch (error) {
-      assert.ok(
-        error instanceof HostileError || error instanceof TypeError || error instanceof RangeError,
-        String(error),
-      );
+      assert.ok(error instanceof HostileError || error instanceof TypeError || isStackOverflow(error), String(error));
     }
   }
 }

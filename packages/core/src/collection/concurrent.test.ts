@@ -530,14 +530,29 @@ test('one call at a time, a source is opened, asked and closed as the loops of t
     return item === 1 ? Promise.resolve([item]) : [item];
   };
   async function* native(source: Iterable<unknown> & AsyncIterable<unknown>, asynchronous: boolean) {
-    if (asynchronous) {
-      for await (const item of source as AsyncIterable<unknown>) {
-        yield await mapper(item);
+    const thrown: unknown[] = [];
+    const result = (item: unknown): unknown => {
+      try {
+        return mapper(item);
+      } catch (error) {
+        thrown.push(error);
+        throw error;
       }
-    } else {
-      for (const item of source) {
-        yield await mapper(item);
+    };
+    try {
+      if (asynchronous) {
+        for await (const item of source as AsyncIterable<unknown>) {
+          yield await result(item);
+        }
+      } else {
+        for (const item of source) {
+          yield await result(item);
+        }
       }
+    } catch (error) {
+      // What the body throws ends the loop, whatever closing the source does: Firefox gives the error of a close that
+      // rejects instead.
+      throw thrown.length > 0 ? thrown[0] : error;
     }
   }
   const read = async (results: AsyncIterable<unknown>, count: number): Promise<readonly unknown[]> => {

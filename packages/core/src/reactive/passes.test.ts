@@ -19,7 +19,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { fc } from '@yaltaan/testing';
+import { fc, isStackOverflow, isV8 } from '@yaltaan/testing';
 
 import { createGraph, rewire, type ReadableNode, type SourceNode } from './index.ts';
 import { apply, ComputeError, KINDS, reaches, type Kind } from './programs.test.ts';
@@ -469,7 +469,10 @@ test('programs whose computations and listeners do anything run as on a graph wr
   assert.ok(Math.min(...Object.values(count)) > 0, 'every gesture was drawn');
 });
 
-/** More arguments than the stack of any engine tested holds. */
+// JavaScriptCore bounds the arguments of a call and Firefox holds them all: only in V8 do they fill the stack.
+const SWEEP = { skip: !isV8 && 'no V8 here' };
+
+/** More arguments than the stack of V8 holds. */
 const FILLER: readonly number[] = new Array<number>(400_000).fill(0);
 
 function enter(this: () => void): void {
@@ -511,7 +514,8 @@ interface Watch {
   stop: () => void;
 }
 
-const ranOut = (error: unknown): boolean => error instanceof RangeError && !error.message.includes('after 100 passes');
+const ranOut = (error: unknown): boolean =>
+  isStackOverflow(error) && !(error as Error).message.includes('after 100 passes');
 
 /** What `run` threw, one by one. */
 function thrownBy(run: () => void): readonly unknown[] {
@@ -751,7 +755,7 @@ const COMPUTED: Computed = { deps: [0], kind: 'sum', byParity: false, acts: [], 
 const watch = (node: number, acts: readonly Act[] = []): Act => ({ kind: 'subscribe', node, acts });
 const write = (source: number, value: number): Act => ({ kind: 'write', source, value });
 
-test('every room in turn: a write, a read, a subscription and a rewire lose nothing', () => {
+test('every room in turn: a write, a read, a subscription and a rewire lose nothing', SWEEP, () => {
   const most = mostArguments();
   const chain = Array.from({ length: 6 }, (_, index) => ({ ...COMPUTED, deps: [index === 0 ? 0 : index + 1] }));
   const fan = Array.from({ length: 5 }, () => COMPUTED);
@@ -785,7 +789,7 @@ test('every room in turn: a write, a read, a subscription and a rewire lose noth
   }
 });
 
-test('a step run where the stack is about to end loses nothing, whatever the room left', (t) => {
+test('a step run where the stack is about to end loses nothing, whatever the room left', SWEEP, (t) => {
   const most = mostArguments();
   const ends = { done: 0, 'ran out': 0, endless: 0 };
   fc.assert(

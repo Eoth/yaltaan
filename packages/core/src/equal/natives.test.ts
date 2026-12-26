@@ -126,8 +126,6 @@ const SINCE: Readonly<Record<number, readonly string[]>> = {
 };
 
 const byIdentity = Object.values(IDENTITY).flat();
-const line = Number(process.versions.node.split('.')[0]);
-const absent = Object.entries(SINCE).flatMap(([since, names]) => (Number(since) > line ? names : []));
 /** The types of this runtime compared by content. */
 const contents = Object.entries(NATIVE_DATA).filter(([name]) => natives.has(name));
 
@@ -142,6 +140,8 @@ function gaps(found: Iterable<string>): readonly string[] {
 }
 
 test('every native type is compared by its content, or by identity for a reason', () => {
+  const line = Number(process.versions.node.split('.')[0]);
+  const absent = Object.entries(SINCE).flatMap(([since, names]) => (Number(since) > line ? names : []));
   assert.deepEqual(gaps(natives.keys()), absent.toSorted());
   // What a next version of Node would bring.
   const next = { Map, Planted: class {}, Intl: { Planted: class {} }, planted: class {}, Math };
@@ -208,6 +208,14 @@ test('an object of any other native type is equal to itself only, and nothing in
   assert.equal(equal(new WeakRef(target), new WeakRef(target)), false);
 });
 
+/** Whether a getter of a type, read on its prototype, gives a promise: a rejected one that nobody would await. */
+function givesPromise(prototype: object): boolean {
+  return Object.values(Object.getOwnPropertyDescriptors(prototype)).some(({ get }) => {
+    const given = outcome(() => get?.call(prototype) as boolean);
+    return given instanceof Promise && given.catch(() => {}) instanceof Promise;
+  });
+}
+
 /** One of each kind of object there is: a few of every type, what poses as one, and an object of a class. */
 function specimens(): readonly (readonly [string, object])[] {
   class Point {
@@ -225,7 +233,9 @@ function specimens(): readonly (readonly [string, object])[] {
       const posing = Object.create(prototype as object) as object;
       return [`posing as ${name}`, posing] as const;
     }),
-    ...[...natives].map(([name, { prototype }]) => [`${name}.prototype`, prototype as object] as const),
+    ...[...natives]
+      .filter(([, { prototype }]) => !givesPromise(prototype as object))
+      .map(([name, { prototype }]) => [`${name}.prototype`, prototype as object] as const),
     ...[new Point(), new Point(), new Failure('a'), new Failure('a')].map((one) => ['of a class', one] as const),
     ...[() => 1, new Proxy([1], {}), new Proxy({ a: 1 }, {})].map((one) => ['other', one] as const),
   ];
@@ -235,17 +245,27 @@ test('equal is an equivalence over the objects of every type, those that pose as
   const all = specimens();
   // The first specimen each one is equal to stands for its class; -1, one that `equal` refuses to read.
   const answers = all.map(([, a]) => all.map(([, b]) => outcome(() => equal(a, b))));
+  // The prototypes of the web are records whose fields throw when they are read: of two that differ, one order may meet
+  // such a field first, and the other a field that one of them lacks.
+  const isRefused = (answer: unknown, ...names: readonly string[]): boolean =>
+    names.every((name) => name.endsWith('.prototype')) && (answer === false || answer === 'TypeError');
   answers.forEach((row, index) => {
     const [name] = all[index]!;
     assert.equal(row[index], true, `${name} is itself`);
     row.forEach((answer, column) => {
-      assert.equal(answer, answers[column]![index], `${name} and ${all[column]![0]}`);
+      const [other] = all[column]!;
+      const turned = answers[column]![index];
+      if (!isRefused(answer, name, other) || !isRefused(turned, name, other)) {
+        assert.equal(answer, turned, `${name} and ${other}`);
+      }
       if (answer === true) {
-        assert.deepEqual(row, answers[column], `${name} and ${all[column]![0]}, against a third`);
+        assert.deepEqual(row, answers[column], `${name} and ${other}, against a third`);
       }
     });
   });
 });
+
+const lacksCause = (error: object, copy: object): boolean => 'cause' in error && !('cause' in copy);
 
 test('a value equals its copy by structuredClone, of each native type that this clones', () => {
   const cloned = new Set<string>();
@@ -259,11 +279,10 @@ test('a value equals its copy by structuredClone, of each native type that this 
         assert.equal((error as Error).name, 'DataCloneError');
         break;
       }
-      // What it does not keep: the fields of an error, the type of some, and the prototype `null` or that of a Buffer.
-      if (value instanceof Error && (Object.keys(value).length > 0 || value instanceof AggregateError)) {
-        continue;
-      }
-      if (name !== 'Buffer') {
+      // What it does not keep: the fields of an error, its cause on some engines, and the type of some objects, a
+      // Buffer or an AggregateError for one, which the copy then does not have.
+      const isLessened = value instanceof Error && (Object.keys(value).length > 0 || lacksCause(value, copy));
+      if (!isLessened && Object.getPrototypeOf(copy) === Object.getPrototypeOf(value)) {
         assert.equal(equal(value, copy), true, name);
         cloned.add(name);
       }

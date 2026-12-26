@@ -79,7 +79,7 @@ The authoritative list, with each verdict, is ROADMAP.md §4; a new exclusion ne
 Decided in ADR 0004:
 
 - browsers: "Baseline Widely available" (web-features) at the date of each major release;
-- Node: every LTS line that has not reached its end of life at that date (on 2026-10-12: 22, 24 and 26), from the first release that loads ES modules through `require()` by default (22.12, ADR 0006); recent Deno and Bun; workers and edge runtimes that conform to WinterTC, wherever no runtime-specific API is required;
+- Node: every LTS line that has not reached its end of life at that date (on 2026-10-12: 22, 24 and 26), from the first release that loads ES modules through `require()` by default (22.12, ADR 0006); recent Deno and Bun; workers and edge runtimes that conform to WinterTC, wherever no runtime-specific API is required; the engines that run the tests are named in §10.4;
 - Temporal is the exception, treated as a platform peer (§7.8, ADR 0005), because stable Safari and iOS do not ship it, nor do Node 22 and 24.
 
 An API is Widely available when every core browser (Chrome, Edge, Firefox and Safari, on desktop and mobile) has shipped it for at least 30 months. Node, Deno and Bun are outside Baseline, so an API must also exist on every supported Node line before the library relies on it.
@@ -385,7 +385,7 @@ Each domain is described by its scope, its decisions, what it does not do, and i
 
 - `globalThis.Temporal` is read at call time, never when the module loads. If it is absent, an explicit error names the recommended polyfill.
 - The library embeds no polyfill. The polyfill the documentation recommends (ADR 0005) is `temporal-polyfill` (1.0.8, MIT, 17.6 kB minified + brotli once an application bundler tree-shakes it, ADR 0009, where 1.0.5 weighed 17.9 kB, and 19.3 kB as jsDelivr built 1.0.5; maintained, up to date with the September 2026 specification) rather than `@js-temporal/polyfill` (0.5.1, 38.9 kB as jsDelivr builds it, no release since March 2025). The default entry of `temporal-polyfill` covers the ISO and Gregorian calendars; its full build adds the others.
-- Tests run against `temporal-polyfill`, against the native implementation of Node 26 and, for as long as it remains widely installed, against `@js-temporal/polyfill` (5.9 million downloads from npm in the week to 2026-12-24, and 10.1 million for `temporal-polyfill`), all three judged by the Temporal tests of test262 ([ADR 0055](docs/adr/0055-the-design-says-what-the-code-does.md), [ADR 0078](docs/adr/0078-the-second-polyfill-judged.md)). The other engines that ship Temporal (Chrome, Firefox, Deno, Bun) are to come with the matrix of runtimes: until then, nothing is said of them.
+- Tests run against `temporal-polyfill`, against the native implementation of Node 26 and, for as long as it remains widely installed, against `@js-temporal/polyfill` (5.9 million downloads from npm in the week to 2026-12-24, and 10.1 million for `temporal-polyfill`), all three judged by the Temporal tests of test262 ([ADR 0055](docs/adr/0055-the-design-says-what-the-code-does.md), [ADR 0078](docs/adr/0078-the-second-polyfill-judged.md)). In the matrix of engines (§10.4), the tests of the package run on `temporal-polyfill` everywhere, and as well on the native Temporal of those that ship it (Deno, Bun, Chrome, Firefox), which test262 does not judge here.
 
 **Does not do**: time-zone data, daylight saving computation, formatting (`Intl` does it).
 
@@ -568,7 +568,10 @@ Clock and scheduling are injectable; async interleavings are explored with fast-
 | Benchmarks | Hot paths |
 | Integration | Interactions between packages, vertical slice |
 | Adapters | Angular and React, on real components |
+| Engines | The levels above that run without a file, a process or a DOM library, on every engine of §4 |
 | Non-regression | A fixed bug comes with a test in the same change |
+
+The engines are Node 22, 24 and 26, Deno, Bun, Chromium, Firefox and WebKit, each at a pinned version ([ADR 0080](docs/adr/0080-the-same-tests-on-every-engine.md)). `scripts/check-engines.ts` bundles the tests once against what the packages publish, plays the same bytes on each engine, twice, under two time zones and two languages of the machine, and refuses an engine that does not give the same tests with the same outcomes as Node. A test that one engine cannot run says why, and the reason is checked on that engine.
 
 ### 10.5 Two levels of "done"
 

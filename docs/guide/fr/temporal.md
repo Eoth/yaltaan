@@ -17,7 +17,7 @@ flowchart LR
 
 ## D'où vient Temporal
 
-Sur Chrome, Edge, Firefox et Node 26, Temporal est natif et ne coûte rien. Sur Safari, iOS, Node 22 et 24, installez `temporal-polyfill` et importez-le une fois, au début de l'application : environ 18 ko, une seule fois. Importer ce paquet n'a jamais besoin de Temporal ; appeler une fonction qui fabrique une valeur, si, et l'erreur dit quoi installer.
+Sur Chrome, Edge, Firefox, Node 26, Deno et Bun, Temporal est natif et ne coûte rien. Sur Safari, iOS, Node 22 et 24, installez `temporal-polyfill` et importez-le une fois, au début de l'application : environ 18 ko, une seule fois. Importer ce paquet n'a jamais besoin de Temporal ; appeler une fonction qui fabrique une valeur, si, et l'erreur dit quoi installer.
 
 ```ts
 import 'temporal-polyfill/global';

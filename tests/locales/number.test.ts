@@ -1,8 +1,8 @@
 // parseNumber against the platform that writes the numbers: Intl.NumberFormat in every language the engine has and in
 // the regions and scripts that write otherwise than their language, each in every numbering system, read back through
 // the options that the recipe of the guides takes from the platform itself.
-// Blind spots: the languages and the numbering systems are those of this engine, the regions those listed; fourteen
-// numbers in each format, the others only in ten of them.
+// Blind spots: the languages and the numbering systems are those of this engine (Chrome and Deno have a quarter of the
+// languages of Node), the regions those listed; fourteen numbers in each format, the others only in ten of them.
 // Apart from the tests of the module: it formats 300,000 numbers, and what it shows of the code, the grammar judged
 // beside the module shows as well.
 import assert from 'node:assert/strict';
@@ -73,7 +73,7 @@ const WORDS = ['az-u-nu-arab', 'az-u-nu-arabext'];
 const writes = (locale: string): Intl.NumberFormat => new Intl.NumberFormat(locale, { maximumSignificantDigits: 17 });
 
 test('a number reads back from Intl.NumberFormat at 17 digits, in every locale and every numbering system', () => {
-  assert.ok(LOCALES.length > 150 && SYSTEMS.length > 60, `${String(LOCALES.length)} × ${String(SYSTEMS.length)}`);
+  assert.ok(LOCALES.length > 80 && SYSTEMS.length > 60, `${String(LOCALES.length)} × ${String(SYSTEMS.length)}`);
   const seen = new Set<string>();
   const unread: string[] = [];
   for (const locale of LOCALES) {

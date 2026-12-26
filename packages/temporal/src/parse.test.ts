@@ -533,7 +533,7 @@ test('a polluted Object.prototype fills no field and adds no token', () => {
 
 test(
   'the polyfill finds a change of clock whose two ends share an offset, as the native Temporal does',
-  { skip: OTHER_IMPLEMENTATION === undefined },
+  { skip: OTHER_IMPLEMENTATION === undefined && 'no Temporal here' },
   () => {
     const [Native, Other] = OTHER_IMPLEMENTATION as readonly [typeof Temporal, typeof Temporal];
     const read = (temporal: typeof Temporal, text: string, timeZone: string): string | undefined => {
