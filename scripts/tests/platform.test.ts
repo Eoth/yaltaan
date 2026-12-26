@@ -45,6 +45,9 @@ test('an interface out of the baseline is refused, wherever it comes from', () =
     ['Set.union', "export const both = (one: Set<string>) => one['union'](one);"],
     ['PromiseConstructor.try', 'export const run = async () => Promise.try(() => 1);'],
     ['Document.startViewTransition', 'export const show = () => document.startViewTransition(() => {});'],
+    ['Float16Array', 'export const host = { Float16Array };'],
+    // The array has had it for long, and the first of the declarations is its own.
+    ['global.IteratorObject.some', 'export const some = (list: number[] | IteratorObject<number>) => list.some;'],
   ] as const;
   const file = (index: number): string => `packages/core/src/planted-${index}.ts`;
   const problems = judge(Object.fromEntries(refused.map(([, source], index) => [file(index), source])));

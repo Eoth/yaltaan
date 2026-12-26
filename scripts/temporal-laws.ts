@@ -62,13 +62,15 @@ if (fs.existsSync(stamp) && fs.readFileSync(stamp, 'utf8') === key) {
   process.exit();
 }
 
+// Whatever the caller asks of Node by its environment: one law run alone would count for all of them.
+const { NODE_OPTIONS: _, ...env } = process.env;
 const { status, stdout } = spawnSync(
   node,
   ['--import', './scripts/test-env.ts', '--test', '--test-reporter=spec', ...tests],
   {
     cwd: repository,
     encoding: 'utf8',
-    env: { ...process.env, YALTAAN_TEMPORAL: polyfill },
+    env: { ...env, YALTAAN_TEMPORAL: polyfill },
     maxBuffer: 2 ** 28,
     stdio: ['ignore', 'pipe', 'inherit'],
   },

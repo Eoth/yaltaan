@@ -46,6 +46,18 @@ test('apart', () => {
   assert.equal(await play({ file: fileOf('apart', drawn), seed: 9, factor: 2 }), undefined);
 });
 
+test('a sample asked by its seed is drawn from the one of the campaign, as many as asked', async () => {
+  const drawn = `test('sample', () => {
+  const asked = fc.sample(fc.nat(), { seed: 1, numRuns: 5 });
+  throw new Error('drawn ' + asked.length + ' ' + asked.join());
+});`;
+  const file = fileOf('sample', drawn);
+  const texts = await Promise.all([1, 2, 1].map((seed) => play({ file, seed, factor: 4 })));
+  const [first, second, again] = texts.map((text) => /drawn 5 [\d,]+/.exec(text ?? '')?.[0]);
+  assert.ok(first !== undefined && second !== undefined && first !== second);
+  assert.equal(first, again);
+});
+
 test('a run that an input holds is stopped, and says so', async () => {
   const file = fileOf('endless', `test('endless', () => { for (;;); });`);
   assert.match(
@@ -62,6 +74,7 @@ test('a run that computes little is not stopped, however long it takes', async (
 test('every test file that draws is played, the readers first', () => {
   const files = drawingFiles(repositoryRoot);
   assert.ok(files.length > 30);
+  assert.ok(files.includes('tests/types/paths.test.ts'));
   assert.equal(files[0], 'packages/core/src/number/index.test.ts');
   const readers = ['core/src/path/index', 'core/src/number/parse', 'temporal/src/parse', 'schema/src/judge'];
   const last = Math.max(...readers.map((reader) => files.findIndex((file) => file.includes(reader))));

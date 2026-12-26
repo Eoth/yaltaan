@@ -22,7 +22,10 @@ export const assert = (property, { numRuns = 100, path, examples, ...asked } = {
   const drawn = Math.imul(seed ^ Math.imul(rank, 0x9e3779b1), 0x85ebca6b) | 0;
   return real.assert(property, { ...asked, examples, seed: drawn, numRuns: numRuns * factor });
 };
-export default { ...real, assert };
+// A sample asked by its seed, as the programs that TypeScript judges, takes one of the campaign, not more inputs.
+export const sample = (arbitrary, asked) =>
+  real.sample(arbitrary, asked?.seed === undefined ? asked : { ...asked, seed: Math.imul(seed, 0x85ebca6b) | 0 });
+export default { ...real, assert, sample };
 `;
 
 if (process.env[SEED] !== undefined) {

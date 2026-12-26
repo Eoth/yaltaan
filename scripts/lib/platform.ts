@@ -218,6 +218,14 @@ function symbolsAt(checker: ts.TypeChecker, node: ts.Node): readonly (ts.Symbol 
   if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)) {
     return readBy(checker, checker.getTypeAtLocation(node.parent), node.propertyName ?? node.name);
   }
+  // The name alone would give one symbol, with the declarations of each type of a union: all are judged.
+  if (ts.isPropertyAccessExpression(node)) {
+    return readBy(checker, checker.getTypeAtLocation(node.expression), node.name);
+  }
+  // `{ fetch }` names a field, and reads a variable.
+  if (ts.isShorthandPropertyAssignment(node)) {
+    return [checker.getShorthandAssignmentValueSymbol(node)];
+  }
   if (ts.isElementAccessExpression(node)) {
     return namedBy(checker, checker.getTypeAtLocation(node.expression), node.argumentExpression);
   }

@@ -4,9 +4,10 @@
 // Intl, the model of a module) are those of the tests: a parser has no other set of rules to hold here.
 //
 // The readers of texts and of values from outside come first in each round (`READERS`), then every other file that
-// draws. A run is told by its seed and its factor alone, so that it is played again as it was, for as long as neither
-// the test nor its generator changes: what a campaign finds becomes a test that holds the input itself, shrunk by
-// fast-check, and tests/fuzz/seeds.tsv keeps the seed, played before anything new.
+// draws, the types of the paths included, which TypeScript judges. A run is told by its seed and its factor alone, so
+// that it is played again as it was, for as long as neither the test nor its generator changes: what a campaign finds
+// becomes a test that holds the input itself, shrunk by fast-check, and tests/fuzz/seeds.tsv keeps the seed, played
+// before anything new.
 //
 // Blind spots: an input that no generator draws; one both a law and its judge take wrongly; an input that takes too
 // long without holding the whole run, since the clocks stand still; a run that waits, without computing, for what never
@@ -43,12 +44,12 @@ export interface Run {
 }
 
 /** What a test file that draws its inputs calls. */
-const DRAWS = /\b(?:fc\.assert|declareAdversarial|createJudge)\(/;
+const DRAWS = /\b(?:fc\.(?:assert|sample)|declareAdversarial|createJudge)\(/;
 
 /** The test files that draw, the readers first; not those of the generators, which count what they draw. */
 export function drawingFiles(repository: string): readonly string[] {
   const files = fs
-    .globSync('packages/*/src/**/*.test.ts', { cwd: repository })
+    .globSync(['packages/*/src/**/*.test.ts', 'tests/types/*.test.ts'], { cwd: repository })
     .map((file) => file.split(path.sep).join('/'))
     .filter((file) => !file.startsWith('packages/testing/'))
     .filter((file) => DRAWS.test(fs.readFileSync(path.join(repository, file), 'utf8')));

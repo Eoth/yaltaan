@@ -7,7 +7,8 @@
 // with it for ever. Such a run ends itself, and is caught, once nothing can wake it: the loop of the process has
 // emptied, and holds since then nothing but the timer by which the runner stays, nor a timer that was let go. A run
 // that waits for something, however long, is left to it; past `PATIENCE` it ends as well, and says that it does not
-// know. Not seen: what wakes a process without holding it, but a timer, a socket or a child process let go (`unref`).
+// know. Not seen: what wakes a process without holding it, but a timer that `unref` let go: a socket, a child process,
+// a timer made with `ref: false` by `node:timers/promises`.
 import { writeSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 
