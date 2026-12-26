@@ -118,6 +118,20 @@ test('an example that compiles, runs and gives what it claims passes; any other 
   assert.match(throwing.join('\n'), /the example fails: broken/);
 });
 
+test('a React example runs and a wrong server render fails at the assertion line in both languages', async () => {
+  const code = [
+    "import { createElement } from 'react';",
+    "import { renderToString } from 'react-dom/server';",
+    "renderToString(createElement('b', null, 'Ada')); // → '<b>Emmy</b>'",
+  ].join('\n');
+  const problems = await verdictOf({ 'a.md': code }, ' react');
+  assert.equal(problems.length, 2, problems.join('\n'));
+  for (const language of ['en', 'fr']) {
+    const file = `docs/guide/${language}/a.md`;
+    assert.ok(problems.some((line) => line.startsWith(`${file}:3: the example fails: ${file}:6: gives`)));
+  }
+});
+
 test('an example for Angular is compiled with its decorators, and never run', async () => {
   const component = [
     "import { Component, signal } from '@angular/core';",

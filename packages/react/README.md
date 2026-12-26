@@ -1,0 +1,29 @@
+# @yaltaan/react
+
+Read a form field or a reactive node in a React 19 component. Both hooks use `useSyncExternalStore`. Pass the form directly. No context provider or markup is required.
+
+**Experimental and unpublished.** The API can change in a minor release. [ADR 0102](../../docs/adr/0102-supplier-form-verdict.md) compares the supplier form across React and Angular.
+
+```ts react
+import { createElement } from 'react';
+import { renderToString } from 'react-dom/server';
+import { createForm, field, group } from '@yaltaan/form';
+import { useField, useNode } from '@yaltaan/react';
+
+const form = createForm(group({ email: field('') }));
+function Status() {
+  const empty = useField(form, ['email'], (text) => text.trim() === '');
+  const pending = useNode(form.children.email.pending);
+  return pending ? 'Checking' : empty ? 'Enter an email' : 'Entered';
+}
+
+renderToString(createElement(Status)); // → 'Enter an email'
+form.children.email.set('ada@example.org');
+renderToString(createElement(Status)); // → 'Entered'
+```
+
+A selector reads the raw value with `useField`, or the node's value with `useNode`. React compares the result by `Object.is`. Give each server request its own form and start the client with the same data. The hooks run in client components, including their initial server render.
+
+React 19 is the only runtime peer. TypeScript builds use the optional `@types/react` peer. The package imports types from Yaltaan's core and form, including the rules and schema types the form reads. ESM only, with `sideEffects: false`.
+
+[Reference](../../docs/reference/react.md) · [Decision and measurements](../../docs/adr/0099-react-bridge.md)

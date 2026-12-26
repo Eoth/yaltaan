@@ -1,0 +1,47 @@
+{
+  "name": "@yaltaan/react",
+  "version": "0.0.0",
+  "private": true,
+  "description": "React hooks for reactive values and form fields, with no context provider.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Eoth/yaltaan.git",
+    "directory": "packages/react"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist/",
+    "!dist/**/*.test.*"
+  ],
+  "engines": {
+    "node": ">=22.12"
+  },
+  "dependencies": {
+    "@yaltaan/core": "0.0.0",
+    "@yaltaan/form": "0.0.0",
+    "@yaltaan/rules": "0.0.0",
+    "@yaltaan/schema": "0.0.0"
+  },
+  "peerDependencies": {
+    "@types/react": "^19.0.0",
+    "react": "^19.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@types/react": {
+      "optional": true
+    }
+  }
+}

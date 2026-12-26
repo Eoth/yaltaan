@@ -1,42 +1,5 @@
 <label [for]="id()">{{ label() }}</label>
 @switch (kind()) {
-  @case ('text') {
-    <input
-      type="text"
-      [nodeControl]="node()"
-      [id]="id()"
-      [attr.aria-invalid]="shown().length > 0"
-      [attr.aria-describedby]="id() + '-issues'"
-    />
-  }
-  @case ('date') {
-    <input
-      type="date"
-      [nodeControl]="node()"
-      [id]="id()"
-      [attr.aria-invalid]="shown().length > 0"
-      [attr.aria-describedby]="id() + '-issues'"
-    />
-  }
-  @case ('number') {
-    <input
-      type="number"
-      step="any"
-      [nodeControl]="node()"
-      [id]="id()"
-      [attr.aria-invalid]="shown().length > 0"
-      [attr.aria-describedby]="id() + '-issues'"
-    />
-  }
-  @case ('boolean') {
-    <input
-      type="checkbox"
-      [nodeControl]="node()"
-      [id]="id()"
-      [attr.aria-invalid]="shown().length > 0"
-      [attr.aria-describedby]="id() + '-issues'"
-    />
-  }
   @case ('choice') {
     <select
       [nodeControl]="node()"
@@ -78,6 +41,16 @@
         >
       }
     </div>
+  }
+  @default {
+    <input
+      [type]="kind() === 'boolean' ? 'checkbox' : kind()"
+      [attr.step]="kind() === 'number' ? 'any' : null"
+      [nodeControl]="node()"
+      [id]="id()"
+      [attr.aria-invalid]="shown().length > 0"
+      [attr.aria-describedby]="id() + '-issues'"
+    />
   }
 }
 @if (state().pending()) {

@@ -824,6 +824,24 @@ test('rewire: a cycle, a source, a foreign node, a node of another graph and a c
   assert.deepEqual([node.get(), top.get(), calls], [1, 4, 1], 'nothing changed by what was refused');
 });
 
+test('rewire: an unwatched node leaves none of its new dependencies held by their sources', async () => {
+  setFlagsFromString('--expose-gc');
+  const collect = runInNewContext('gc') as () => void;
+  const graph = createGraph();
+  const source = graph.source(1);
+  const ref = ((): WeakRef<object> => {
+    const node = graph.derived([source], (value) => value);
+    const middle = graph.derived([source], (value) => value * 2);
+    rewire(node, [middle]);
+    assert.equal(node.get(), 2);
+    return new WeakRef(middle);
+  })();
+  await new Promise((resolve) => setImmediate(resolve));
+  collect();
+  assert.equal(ref.deref(), undefined);
+  source.set(2);
+});
+
 test('rewire: a watched node lets go of its old dependencies, then reclaimed, and holds its new ones', async () => {
   setFlagsFromString('--expose-gc');
   const collect = runInNewContext('gc') as () => void;

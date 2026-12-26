@@ -60,6 +60,8 @@ yaltaan/form-array	esbuild	29924	10957	9999	60851acfc9b70601
 yaltaan/form-array	rollup	30377	11023	10072	619ac39e2ea15d1e
 yaltaan/form-realistic	esbuild	23323	8750	7983	3766c269ab0a6861
 yaltaan/form-realistic	rollup	23665	8810	8033	eb14e95c0f063854
+yaltaan/react-adapter	esbuild	1431	771	722	8b5245bc589498c2
+yaltaan/react-adapter	rollup	1457	782	735	a246cb4f11de1021
 yaltaan/rules-five	esbuild	3612	1744	1580	1200eb24184fdbd6
 yaltaan/rules-five	rollup	3667	1749	1584	59990e4db4757f8e
 yaltaan/schema-login	esbuild	3365	1579	1403	c826a03019683e4a

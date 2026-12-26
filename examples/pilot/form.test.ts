@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import { round } from '@yaltaan/core/number';
 import { fc } from '@yaltaan/testing';
 import { assertDeclaredReads, checkRules, requiredPaths } from '@yaltaan/rules';
 import * as schemaLibrary from '@yaltaan/schema';
@@ -138,6 +139,43 @@ test('taking any rule or derivation out of the form fails at least one scenario'
     }
   }
   assert.deepEqual(unpinned, []);
+});
+
+test('a saved price is replaced by the unit price, the price rounded to cents or no price at all', () => {
+  const derive = derivations['price-including-vat']!;
+  const amount = fc.oneof(
+    fc.double(),
+    fc.integer().map((n) => n / 1000),
+    fc.constantFrom(null, '', '12'),
+  );
+  fc.assert(
+    fc.property(amount, fc.constantFrom(true, false, undefined), amount, (unitPrice, taxable, vatRate) => {
+      const product = Object.freeze({ key: 'p', unitPrice, taxable, vatRate, priceIncludingVat: 42 });
+      const result = derive({ catalogue: { products: [product] } });
+      const gross = Number(unitPrice) * (1 + Number(vatRate) / 100);
+      let expected: unknown = absent;
+      if (Number.isFinite(unitPrice)) {
+        if (taxable === false) {
+          expected = unitPrice;
+        } else if (taxable === true && Number.isFinite(vatRate) && Number.isFinite(gross)) {
+          expected = round(gross, { digits: 2, mode: 'halfExpand' });
+        }
+      }
+      assert.equal(valueAt(result, ['catalogue', 'products', { key: 'p' }, 'priceIncludingVat']), expected);
+    }),
+    {
+      numRuns: 2000,
+      examples: [
+        [1.005, true, 0],
+        [-1.005, true, 0],
+        [-0.001, true, 0],
+        [1000, true, 20],
+        [Number.MAX_VALUE, true, 20],
+        [1.005, false, ''],
+        [1, true, ''],
+      ],
+    },
+  );
 });
 
 // The schema's constraints, found by building it: every call of a constructor that takes a bound, a pattern, a list of

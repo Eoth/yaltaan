@@ -66,6 +66,12 @@ flowchart LR
 |---|---|---|---|
 | [Angular](angular.md) | `@yaltaan/angular` | Your rules in Signal Forms, their errors on the right field and the required ones marked; a form or a node of the library read as signals. | Validators that read several fields, an error sent to each by hand, a `required` written twice. |
 
+## Available in `@yaltaan/react`
+
+| Page | Import | What you get | Instead of |
+|---|---|---|---|
+| [React](react.md) | `@yaltaan/react` | Read a field value or form state on the server and in the browser. | Managing subscriptions by hand and copying each value into local state. |
+
 The [shared contracts](../../adr/0052-contracts-frozen-form-judged-later.md) are frozen. Other parts of an `@experimental` API can change in a minor release. Check the [changelog](../../../CHANGELOG.md) before upgrading.
 
 ## Try it before the first release
@@ -74,7 +80,7 @@ Nothing is published yet. With Node 24.15 or later in the 24 series, run `npm ci
 
 In another project, pack what you need and what it stands on, then install the archives together:
 
-- run `npm pack -w @yaltaan/core -w @yaltaan/schema` at the root of the repository, with `-w @yaltaan/rules` for the rules, those three and `-w @yaltaan/form` for a form, all of them and `-w @yaltaan/angular` for Angular, or `-w @yaltaan/core -w @yaltaan/temporal` for dates;
+- run `npm pack -w @yaltaan/core -w @yaltaan/schema` at the root of the repository, with `-w @yaltaan/rules` for the rules, those three and `-w @yaltaan/form` for a form, all of them and `-w @yaltaan/angular` for Angular or `-w @yaltaan/react` for React, or `-w @yaltaan/core -w @yaltaan/temporal` for dates;
 - copy the archives into an empty folder `local-packages` of the project;
 - run `npm install ./local-packages/yaltaan-*.tgz` there, in a shell that expands `*`.
 

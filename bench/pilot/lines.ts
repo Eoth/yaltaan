@@ -334,10 +334,10 @@ export interface PageLineCount {
 }
 
 /** The lines of a template that hold more than a comment. */
-function templateLines(root: string, file: string): number {
-  const text = readFileSync(path.join(root, file), 'utf8').replace(/<!--[^]*?-->/g, (comment) =>
-    comment.replace(/[^\n]/g, ''),
-  );
+function templateLines(root: string, file: string, change?: Change): number {
+  const source = readFileSync(path.join(root, file), 'utf8');
+  const template = change ? change(file, source) : source;
+  const text = template.replace(/<!--[^]*?-->/g, (comment) => comment.replace(/[^\n]/g, ''));
   return text.split('\n').filter((line) => line.trim() !== '').length;
 }
 
@@ -475,7 +475,7 @@ export function countPageLines(root: string): PageLineCount[] {
       }, 0);
     const templates = used
       .flatMap(([file, statements]) => templatesOf(file, statements))
-      .reduce((total, file) => total + templateLines(root, file), 0);
+      .reduce((total, file) => total + templateLines(root, file, change), 0);
     const ofPage = sum((file) => file.startsWith(PAGES_DIR));
     return {
       page,

@@ -66,6 +66,12 @@ flowchart LR
 |---|---|---|---|
 | [Angular](angular.md) | `@yaltaan/angular` | Vos règles dans Signal Forms, leurs erreurs sur le bon champ et les champs requis marqués ; un formulaire ou un nœud de la librairie lu en signaux. | Des validateurs qui lisent plusieurs champs, une erreur envoyée à chacun à la main, un `required` écrit deux fois. |
 
+## Disponible dans `@yaltaan/react`
+
+| Page | Import | Ce que vous obtenez | Au lieu de |
+|---|---|---|---|
+| [React](react.md) | `@yaltaan/react` | Lire la valeur d’un champ ou un état du formulaire, côté serveur et dans le navigateur. | Gérer les abonnements à la main et recopier chaque valeur dans un état local. |
+
 Les [contrats communs](../../adr/0052-contracts-frozen-form-judged-later.md) sont figés. Le reste d'une API `@experimental` peut changer dans une version mineure. Consultez le [journal des changements](../../../CHANGELOG.md) avant une mise à jour.
 
 ## L'essayer avant la première version
@@ -74,7 +80,7 @@ Rien n'est encore publié. Avec Node 24, à partir de la version 24.15, lancez `
 
 Dans un autre projet, empaquetez ce qu'il vous faut et ce sur quoi il repose, puis installez les archives ensemble :
 
-- lancez `npm pack -w @yaltaan/core -w @yaltaan/schema` à la racine du dépôt, avec `-w @yaltaan/rules` pour les règles, ces trois-là et `-w @yaltaan/form` pour un formulaire, tous ceux-là et `-w @yaltaan/angular` pour Angular, ou `-w @yaltaan/core -w @yaltaan/temporal` pour les dates ;
+- lancez `npm pack -w @yaltaan/core -w @yaltaan/schema` à la racine du dépôt, avec `-w @yaltaan/rules` pour les règles, ces trois-là et `-w @yaltaan/form` pour un formulaire, tous ceux-là et `-w @yaltaan/angular` pour Angular ou `-w @yaltaan/react` pour React, ou `-w @yaltaan/core -w @yaltaan/temporal` pour les dates ;
 - copiez les archives dans un dossier vide `local-packages` du projet ;
 - lancez-y `npm install ./local-packages/yaltaan-*.tgz`, dans un terminal qui développe `*`.
 

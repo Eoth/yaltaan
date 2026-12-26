@@ -15,7 +15,10 @@ const BY_HAND: Readonly<Record<string, readonly (readonly [from: RegExp, times: 
     [/^ {2}imports: \[FormField\],$/gm, 1, '  imports: [PilotBind],'],
   ],
   'packages/angular/pilot/pages/signal-forms-field.component.html': [
-    [/\[formField\]="\$any\(field\(\)\)"/g, 5, '[pilotBind]="field()"'],
+    // FormField checks the type at creation to watch a date's validity. PilotBind reads it at each event,
+    // so the default input can serve dates too.
+    [/^  @case \('date'\) \{\n[^{}]*\}\n/gm, 1, ''],
+    [/\[formField\]="\$any\(field\(\)\)"/g, 2, '[pilotBind]="field()"'],
   ],
 };
 

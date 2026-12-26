@@ -3,7 +3,8 @@
 // published packages/*/README.md. Each block is checked by the compiler with the repository's options, as a module of
 // its own that imports the packages as an application does (their built output); then it runs. A block fenced
 // `ts angular` is compiled, with the DOM and the decorators of Angular, not run here: a test of packages/angular
-// renders it. One fenced for a framework the repository does not install (`ts vue`) is read for the translation only.
+// renders it. A `ts react` block runs on the server and compiles with the DOM for React DOM's Headers.
+// One fenced for a framework the repository does not install (`ts vue`) is read for the translation only.
 // A line that ends in `// → <expression>` asserts that what it computes deep-equals the expression:
 //   parsePath('a[0]'); // → { ok: true, value: ['a', 0] }
 //   const next = mapResult(ok(1), (n) => n + 1); // → { ok: true, value: 2 }
@@ -169,7 +170,9 @@ export async function checkDocExamples(root: string): Promise<DocExamplesVerdict
   const problems = checkParity(readGuidePages(root));
   const documents = listDocuments(root);
   const read = documents.flatMap((file) => extractBlocks(fs.readFileSync(path.join(root, file), 'utf8'), file));
-  const blocks = read.filter(({ framework }) => framework === '');
+  const plain = read.filter(({ framework }) => framework === '');
+  const react = read.filter(({ framework }) => framework === 'react');
+  const blocks = [...plain, ...react];
   const angular = read.filter(({ framework }) => framework === 'angular');
   if (blocks.length + angular.length === 0) {
     return { problems, blocks: 0, compiled: 0, assertions: 0, documents: documents.length };
@@ -181,17 +184,11 @@ export async function checkDocExamples(root: string): Promise<DocExamplesVerdict
   try {
     fs.mkdirSync(path.join(folder, 'node_modules'));
     fs.writeFileSync(path.join(folder, 'package.json'), '{ "type": "module" }\n');
-    fs.symlinkSync(
-      path.join(root, 'node_modules', '@yaltaan'),
-      path.join(folder, 'node_modules', '@yaltaan'),
-      'junction',
-    );
-    // The polyfill an example of Temporal imports, as a reader on a platform without Temporal does.
-    fs.symlinkSync(
-      path.join(root, 'node_modules', 'temporal-polyfill'),
-      path.join(folder, 'node_modules', 'temporal-polyfill'),
-      'junction',
-    );
+    const link = (name: string): void => {
+      fs.symlinkSync(path.join(root, 'node_modules', name), path.join(folder, 'node_modules', name), 'junction');
+    };
+    link('@yaltaan');
+    link('temporal-polyfill');
     const require = createRequire(path.join(root, 'package.json'));
     const tsc = path.join(path.dirname(require.resolve('typescript/package.json')), 'bin', 'tsc');
     // Compiles `compiled` in one project; each file is named after its block, `<name>-<index>.ts`.
@@ -229,15 +226,16 @@ export async function checkDocExamples(root: string): Promise<DocExamplesVerdict
         problems.push(`the compiler exited with ${String(run.status)}: ${run.stderr.trim()}`);
       }
     };
-    if (blocks.length > 0) {
-      compile(blocks, 'example', {});
+    if (plain.length > 0) {
+      compile(plain, 'example', {});
+    }
+    if (react.length > 0) {
+      fs.mkdirSync(path.join(folder, 'node_modules', '@types'));
+      ['react', 'react-dom', '@types/react', '@types/react-dom'].forEach(link);
+      compile(react, 'react', { lib: ['es2023', 'dom'] });
     }
     if (angular.length > 0) {
-      fs.symlinkSync(
-        path.join(root, 'node_modules', '@angular'),
-        path.join(folder, 'node_modules', '@angular'),
-        'junction',
-      );
+      link('@angular');
       compile(angular, 'angular', { lib: ['es2023', 'dom'], experimentalDecorators: true });
     }
     for (const [index, block] of blocks.entries()) {

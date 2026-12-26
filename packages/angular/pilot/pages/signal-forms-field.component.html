@@ -1,42 +1,5 @@
 <label [for]="state().name()">{{ label() }}</label>
 @switch (kind()) {
-  @case ('text') {
-    <input
-      type="text"
-      [formField]="$any(field())"
-      [id]="state().name()"
-      [attr.aria-invalid]="shown().length > 0"
-      [attr.aria-describedby]="state().name() + '-errors'"
-    />
-  }
-  @case ('date') {
-    <input
-      type="date"
-      [formField]="$any(field())"
-      [id]="state().name()"
-      [attr.aria-invalid]="shown().length > 0"
-      [attr.aria-describedby]="state().name() + '-errors'"
-    />
-  }
-  @case ('number') {
-    <input
-      type="number"
-      step="any"
-      [formField]="$any(field())"
-      [id]="state().name()"
-      [attr.aria-invalid]="shown().length > 0"
-      [attr.aria-describedby]="state().name() + '-errors'"
-    />
-  }
-  @case ('boolean') {
-    <input
-      type="checkbox"
-      [formField]="$any(field())"
-      [id]="state().name()"
-      [attr.aria-invalid]="shown().length > 0"
-      [attr.aria-describedby]="state().name() + '-errors'"
-    />
-  }
   @case ('choice') {
     <select
       [formField]="$any(field())"
@@ -83,6 +46,25 @@
         >
       }
     </div>
+  }
+  @case ('date') {
+    <input
+      type="date"
+      [formField]="$any(field())"
+      [id]="state().name()"
+      [attr.aria-invalid]="shown().length > 0"
+      [attr.aria-describedby]="state().name() + '-errors'"
+    />
+  }
+  @default {
+    <input
+      [type]="kind() === 'boolean' ? 'checkbox' : kind()"
+      [attr.step]="kind() === 'number' ? 'any' : null"
+      [formField]="$any(field())"
+      [id]="state().name()"
+      [attr.aria-invalid]="shown().length > 0"
+      [attr.aria-describedby]="state().name() + '-errors'"
+    />
   }
 }
 @if (state().pending()) {

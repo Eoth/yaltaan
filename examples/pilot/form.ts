@@ -6,7 +6,6 @@
 // compared with the day of submission, is a rule of the application, with a code of its own. The day of submission is
 // an argument, never the machine's clock, so that the same values give the same issues on any day.
 import type { Issue } from '@yaltaan/core/issue';
-import { round } from '@yaltaan/core/number';
 import type { Path } from '@yaltaan/core/path';
 import {
   allOrNone,
@@ -486,20 +485,28 @@ export const derivations: Readonly<Record<string, Derivation>> = {
         delete company['parent'];
       }
     }),
-  'price-including-vat': (values) =>
-    withProducts(values, (product) => {
-      const { unitPrice, taxable, vatRate } = product;
-      delete product['priceIncludingVat'];
-      if (finite(unitPrice) && taxable === false) {
-        product['priceIncludingVat'] = unitPrice;
-      } else if (finite(unitPrice) && taxable === true && finite(vatRate)) {
-        const price = round(unitPrice * (1 + vatRate / 100), { digits: 2, mode: 'halfExpand' });
-        // None past the greatest number.
-        if (finite(price)) {
-          product['priceIncludingVat'] = price;
+  'price-including-vat': /* @__PURE__ */ (() => {
+    // Number reads the rounded decimal back, so use a point and no grouping whatever the user's locale.
+    const cents = new Intl.NumberFormat('en-US', {
+      maximumFractionDigits: 2,
+      roundingMode: 'halfExpand',
+      useGrouping: false,
+    });
+    return (values: Values) =>
+      withProducts(values, (product) => {
+        const { unitPrice, taxable, vatRate } = product;
+        delete product['priceIncludingVat'];
+        if (finite(unitPrice) && taxable === false) {
+          product['priceIncludingVat'] = unitPrice;
+        } else if (finite(unitPrice) && taxable === true && finite(vatRate)) {
+          const price = Number(cents.format(unitPrice * (1 + vatRate / 100)));
+          // None past the greatest number.
+          if (finite(price)) {
+            product['priceIncludingVat'] = price;
+          }
         }
-      }
-    }),
+      });
+  })(),
   'product-count': (values) => withSummary(values, 'productCount', listAt(values, 'catalogue', 'products').length),
   'highest-discount': (values) => {
     let highest = 0;
