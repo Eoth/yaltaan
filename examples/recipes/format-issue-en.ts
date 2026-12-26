@@ -25,6 +25,13 @@ const MESSAGES: Readonly<Record<string, (params: Params) => string>> = {
     `Step ${String(params['index'])} of this path leads through a value it cannot enter.`,
   'collection.duplicate_key': (params) =>
     `This item repeats the key of item ${String(params['first'])}: each key may appear only once.`,
+  'diff.conflict': (params) =>
+    `Change ${String(params['operation'])} no longer fits: what it applies to has changed since.`,
+  'diff.malformed': () => 'This list of changes cannot be read.',
+  'diff.not_invertible': () => 'This change cannot be undone: it does not say what was there before.',
+  'diff.not_json': () => 'This change brings a value that JSON cannot hold.',
+  'diff.test_failed': (params) => `The value is not the one that change ${String(params['operation'])} expects.`,
+  'diff.too_large': (params) => `These changes copy or move too much: at most ${String(params['maximum'])} values.`,
   'number.syntax': (params) => `This is not a number: it cannot be read at character ${String(params['index'])}.`,
   'number.too_long': (params) => `This number is too long: at most ${String(params['maximum'])} characters.`,
   'number.out_of_range': () => 'This number is too large or too small.',

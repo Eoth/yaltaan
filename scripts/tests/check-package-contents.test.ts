@@ -113,9 +113,11 @@ test('every file a package needs, taken out of its tarball, is reported', () => 
     // What imports what, read apart from the inspection: Rollup's parser for the JavaScript, and for the declarations
     // a plain scan of their `from "..."` and `import("...")` specifiers instead of the compiler the inspection runs.
     // The compiler keeps the `.ts` extension of the sources in the declarations it emits, and resolves it to `.d.ts`.
-    const imported = new Set<string>();
-    for (const [file, bytes] of files) {
-      const text = bytes.toString('utf8');
+    // From the targets of `exports` on: what only a file that nobody reads imports, nobody reads either.
+    const documentation = ['package.json', 'README.md', 'LICENSE'];
+    const reached = new Set<string>(targets);
+    for (const file of reached) {
+      const text = files.get(file)?.toString('utf8') ?? '';
       const specifiers = file.endsWith('.d.ts')
         ? [...text.matchAll(/(?:from|import\()\s*['"](\.\.?\/[^'"]+)['"]/g)].map((match) =>
             (match[1] ?? '').replace(/\.[jt]s$/, '.d.ts'),
@@ -124,13 +126,11 @@ test('every file a package needs, taken out of its tarball, is reported', () => 
           ? readModule(text).edges.map((edge) => edge.specifier)
           : [];
       for (const specifier of specifiers) {
-        imported.add(path.posix.join(path.posix.dirname(file), specifier));
+        // One of a package names no file here: `needed` drops it.
+        reached.add(path.posix.join(path.posix.dirname(file), specifier));
       }
     }
-    const documentation = ['package.json', 'README.md', 'LICENSE'];
-    const needed = [...files.keys()].filter(
-      (file) => documentation.includes(file) || targets.has(file) || imported.has(file),
-    );
+    const needed = [...files.keys()].filter((file) => documentation.includes(file) || reached.has(file));
     // What no one needs is the declaration file of an internal module, which travels with the module it declares.
     for (const file of [...files.keys()].filter((name) => !needed.includes(name))) {
       assert.ok(file.endsWith('.d.ts') && needed.includes(file.replace(/\.d\.ts$/, '.js')), `${file} is not needed`);
