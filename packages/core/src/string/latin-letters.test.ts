@@ -8,8 +8,7 @@
 //     starts with.
 // Blind spots: a letter borrowed from the Greek or the Cyrillic script, which no Latin table names; an alphabet that
 // neither source has; the capitals and the letters a later version of Unicode adds, until the engine that
-// runs the tests knows them, which one may do in its expressions before its case tables and its collation; and the
-// second letter of `ae`, `oe`, `ou`, `ss` and `th`.
+// runs the tests knows them; and the second letter of `ae`, `oe`, `ou`, `ss` and `th`.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -26,15 +25,18 @@ const spellings = new Map(
 const separated = new Set([...spellings].filter(([, spelling]) => spelling === SEPARATES).map(([letter]) => letter));
 const spelt = [...spellings.keys()].filter((letter) => !separated.has(letter));
 
+const { compare } = new Intl.Collator('en');
 /**
- * Every letter of the Latin script that the engine knows, capitals and compatibility forms included. A capital without
- * a small letter is one that its case tables do not have yet.
+ * Whether the platform has the letter in all its tables. An engine may name one of the last Unicode in its expressions
+ * before its collation, its case and its decompositions have it: it then sorts after every script, Han included.
  */
+const isKnown = (letter: string): boolean => compare(letter, '一') < 0;
+
+/** Every letter of the Latin script that the engine knows, capitals and compatibility forms included. */
 const latin: string[] = [];
 for (let codePoint = 0; codePoint <= 0x1ffff; codePoint += 1) {
   const letter = String.fromCodePoint(codePoint);
-  const isCased = !/^\p{Lu}$/u.test(letter) || letter.toLowerCase() !== letter;
-  if (/^\p{Script=Latin}$/u.test(letter) && /^\p{L}$/u.test(letter) && isCased) {
+  if (/^\p{Script=Latin}$/u.test(letter) && /^\p{L}$/u.test(letter) && isKnown(letter)) {
     latin.push(letter);
   }
 }
@@ -62,7 +64,7 @@ test('every letter of the Latin script gives ASCII letters, or leaves a letter t
     }
   }
   // A reason given for a letter that nothing leaves would be a line to remove; the engine may not know it yet.
-  const unused = [...separated].filter((letter) => !used.has(letter) && !/^\P{Assigned}$/u.test(letter));
+  const unused = [...separated].filter((letter) => !used.has(letter) && isKnown(letter));
   assert.deepEqual(unused, []);
 });
 
@@ -89,9 +91,7 @@ test('slugify spells the letters of the alphabets of living languages, but the s
 });
 
 test('the root collation sorts each letter after the first one of its spelling, but three', () => {
-  const { compare } = new Intl.Collator('en');
-  // A letter that the collation does not have goes after every script: the one of Unicode 16, on an engine of before.
-  const isKnown = (letter: string): boolean => compare(letter, '一') < 0;
+  // The one of Unicode 16, on an engine of before.
   assert.deepEqual(
     spelt.filter((letter) => !isKnown(letter) && letter !== 'ꟛ'),
     [],
