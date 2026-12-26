@@ -29,7 +29,7 @@ npm install --no-audit --no-fund --ignore-scripts --save-exact \
     const exact = names.map((name) => name + "@" + devDependencies[name]);
     console.log([...exact, "@angular/compiler-cli@" + angular, "typescript@" + version].join(" "));
   ' "$root/package.json" "$root/node_modules/@typescript/typescript6") \
-  @tanstack/form-core@1.33.5 vue@3.5.44 zod@4.6.7 arktype@3.0.11
+  @tanstack/form-core@1.33.5 vue@3.5.48 zod@4.6.7 arktype@3.0.11
 npm install --offline --no-audit --no-fund --ignore-scripts --save-exact ./*.tgz
 
 cp "$root/tests/interop/orders.mts" .
