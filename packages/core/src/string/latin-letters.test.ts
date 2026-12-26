@@ -8,7 +8,8 @@
 //     starts with.
 // Blind spots: a letter borrowed from the Greek or the Cyrillic script, which no Latin table names; an alphabet that
 // neither source has; the capitals and the letters a later version of Unicode adds, until the engine that
-// runs the tests knows them; and the second letter of `ae`, `oe`, `ou`, `ss` and `th`.
+// runs the tests knows them, which one may do in its expressions before its case tables and its collation; and the
+// second letter of `ae`, `oe`, `ou`, `ss` and `th`.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -25,11 +26,15 @@ const spellings = new Map(
 const separated = new Set([...spellings].filter(([, spelling]) => spelling === SEPARATES).map(([letter]) => letter));
 const spelt = [...spellings.keys()].filter((letter) => !separated.has(letter));
 
-/** Every letter of the Latin script that the engine knows, capitals and compatibility forms included. */
+/**
+ * Every letter of the Latin script that the engine knows, capitals and compatibility forms included. A capital without
+ * a small letter is one that its case tables do not have yet.
+ */
 const latin: string[] = [];
 for (let codePoint = 0; codePoint <= 0x1ffff; codePoint += 1) {
   const letter = String.fromCodePoint(codePoint);
-  if (/^\p{Script=Latin}$/u.test(letter) && /^\p{L}$/u.test(letter)) {
+  const isCased = !/^\p{Lu}$/u.test(letter) || letter.toLowerCase() !== letter;
+  if (/^\p{Script=Latin}$/u.test(letter) && /^\p{L}$/u.test(letter) && isCased) {
     latin.push(letter);
   }
 }
@@ -85,7 +90,14 @@ test('slugify spells the letters of the alphabets of living languages, but the s
 
 test('the root collation sorts each letter after the first one of its spelling, but three', () => {
   const { compare } = new Intl.Collator('en');
+  // A letter that the collation does not have goes after every script: the one of Unicode 16, on an engine of before.
+  const isKnown = (letter: string): boolean => compare(letter, '一') < 0;
+  assert.deepEqual(
+    spelt.filter((letter) => !isKnown(letter) && letter !== 'ꟛ'),
+    [],
+  );
   const differing = spelt
+    .filter(isKnown)
     .map((letter) => ({
       letter,
       after: Array.from('abcdefghijklmnopqrstuvwxyz').findLast((ascii) => compare(ascii, letter) <= 0),

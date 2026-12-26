@@ -494,7 +494,9 @@ test('equal is an equivalence over the objects of every type, those that pose as
   });
 });
 
-const lacksCause = (error: object, copy: object): boolean => 'cause' in error && !('cause' in copy);
+/** Whether the copy of an error has its cause, or none as it has none. */
+const keepsCause = (error: Error, copy: Error): boolean =>
+  'cause' in error === 'cause' in copy && isDeepStrictEqual(error.cause, copy.cause);
 
 test('a value equals its copy by structuredClone, of each native type that this clones', () => {
   const cloned = new Set<string>();
@@ -508,9 +510,10 @@ test('a value equals its copy by structuredClone, of each native type that this 
         assert.equal((error as Error).name, 'DataCloneError');
         break;
       }
-      // What it does not keep: the fields of an error, its cause on some engines, and the type of some objects, a
-      // Buffer or an AggregateError for one, which the copy then does not have.
-      const isLessened = value instanceof Error && (Object.keys(value).length > 0 || lacksCause(value, copy));
+      // What it does not keep: the fields of an error, its cause on some engines, which drop it or hold its text
+      // instead, and the type of some objects, a Buffer or an AggregateError for one, which the copy then lacks.
+      const isLessened =
+        value instanceof Error && (Object.keys(value).length > 0 || !keepsCause(value, copy as typeof value));
       if (!isLessened && Object.getPrototypeOf(copy) === Object.getPrototypeOf(value)) {
         assert.equal(equal(value, copy), true, name);
         cloned.add(name);
