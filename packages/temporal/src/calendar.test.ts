@@ -231,18 +231,28 @@ test('a quarter is refused outside the ISO and Gregorian calendars, whatever the
   }
 });
 
-test('a RangeError of Temporal from another realm is a refusal too', () => {
+test('a RangeError of Temporal from another realm is a refusal too, and anything else is thrown on as it is', () => {
   const held = (globalThis as { Temporal?: unknown }).Temporal;
   const realm = runInNewContext('({ RangeError })') as { RangeError: new (message: string) => Error };
+  let thrown: unknown = new realm.RangeError('not a date');
   (globalThis as { Temporal?: unknown }).Temporal = {
     PlainDate: class {
       constructor() {
-        throw new realm.RangeError('not a date');
+        throw thrown;
       }
     },
   };
   try {
     assert.equal(errorCode(parsePlainDate('2024-02-31')), 'temporal.invalid_date');
+    for (thrown of [undefined, null, 'RangeError', new TypeError('a bug')]) {
+      let caught: unknown = 'nothing';
+      try {
+        parsePlainDate('2024-02-31');
+      } catch (error) {
+        caught = error;
+      }
+      assert.equal(caught, thrown);
+    }
   } finally {
     (globalThis as { Temporal?: unknown }).Temporal = held;
   }
