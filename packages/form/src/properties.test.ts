@@ -275,9 +275,10 @@ type Step =
 interface PlaceShape {
   readonly node: number;
   /**
-   * For each item on the way from the root, a digit in base 4: by `{ key }`, its business key or, without `identity`,
+   * For each item on the way from the root, a digit in base 7: by `{ key }`, its business key or, without `identity`,
    * the form's (0); by its index among the items its array submits, or among all of them when it is left out (1); by a
-   * key no item holds (2); by an index past the end (3).
+   * key no item holds (2); by an index past the end (3); by its key beside its index (4), beside the first index (5);
+   * by a key no item holds beside its index (6).
    */
   readonly via: number;
   /** Whether segments that name no node follow its path. */
@@ -701,7 +702,8 @@ const covers = ({ declared, owner }: LawRule, target: readonly unknown[]): boole
 
 /**
  * `at`, a path in what a rule read, with an item named now and then by a `{ key }`: the key its value holds at `k0`,
- * when the rule declares it reads that field, or a number, which names an item by the form's key, another one or none.
+ * when the rule declares it reads that field, or a number, which names an item by the form's key, another one or none;
+ * and now and then by one of these beside its index, as @yaltaan/rules writes it, the key then right, wrong or absent.
  */
 function named(values: unknown, at: Path, rule: LawRule): Path {
   const { salt } = rule;
@@ -713,7 +715,8 @@ function named(values: unknown, at: Path, rule: LawRule): Path {
       return segment;
     }
     const key = covers(rule, [...at.slice(0, index + 1), 'k0']) ? own(value, 'k0') : undefined;
-    return salt % 3 === 1 && key !== undefined ? { key } : salt % 3 === 2 ? { key: segment } : segment;
+    const both = { key: salt % 8 < 4 ? key : segment, index: segment };
+    return [segment, key === undefined ? segment : { key }, { key: segment }, both][salt % 4]!;
   });
 }
 
@@ -1687,7 +1690,7 @@ class Naive {
   /**
    * The node a path a rule of `owner` gives names, from what the rule read, and the path from the root with each item
    * by its key: a child by its key, an item by its index or `{ key }` in the list the rule read, the key its value
-   * holds at `k0` as the rule read it, or without `identity`, the form's key.
+   * holds at `k0` as the rule read it, or without `identity`, the form's key; by its index when it has both.
    */
   place(owner: Model, read: unknown, path: Path, rule: LawRule): [Model, unknown[]] {
     const relative: unknown[] = [...path];
@@ -1705,14 +1708,16 @@ class Naive {
         const index =
           typeof segment === 'number'
             ? segment
-            : isObject(segment)
-              ? target.template.identity
-                ? list.findIndex(
-                    (item, place) =>
-                      covers(rule, [...walked, place, 'k0']) && new Set([own(item, 'k0')]).has(segment['key']),
-                  )
-                : items.findIndex((item) => new Set([item.key]).has(segment['key']))
-              : -1;
+            : isObject(segment) && 'index' in segment
+              ? (segment['index'] as number)
+              : isObject(segment)
+                ? target.template.identity
+                  ? list.findIndex(
+                      (item, place) =>
+                        covers(rule, [...walked, place, 'k0']) && new Set([own(item, 'k0')]).has(segment['key']),
+                    )
+                  : items.findIndex((item) => new Set([item.key]).has(segment['key']))
+                : -1;
         next = items[index];
         if (next) {
           relative[at] = { key: next.key };
@@ -1995,18 +2000,21 @@ class Naive {
         return model.template.key;
       }
       const array = model.parent!;
-      const how = via % 4;
-      via = Math.floor(via / 4);
+      const how = via % 7;
+      via = Math.floor(via / 7);
       const sent = this.itemsSent(array);
-      return how === 0
-        ? { key: array.template.identity ? keyOf(this.raw(model)) : model.key }
-        : how === 1
-          ? sent.includes(model)
-            ? sent.indexOf(model)
-            : array.items.indexOf(model)
-          : how === 2
-            ? { key: 'nobody' }
-            : MAX_LENGTH + 4;
+      const key = array.template.identity ? keyOf(this.raw(model)) : model.key;
+      const index = (sent.includes(model) ? sent : array.items).indexOf(model);
+      const ways: unknown[] = [
+        { key },
+        index,
+        { key: 'nobody' },
+        MAX_LENGTH + 4,
+        { key, index },
+        { key, index: 0 },
+        { key: 'nobody', index },
+      ];
+      return ways[how] as Path[number];
     });
     return {
       code: shape.warning ? 'law.warning' : 'law.server',
@@ -2019,7 +2027,8 @@ class Naive {
    * Puts `issues` on the nodes their paths name in what the form submits now, in place of those put before: through a
    * child's key; for an array submitted, through the item its index names among those it submits, or the first whose
    * submitted value holds the key at `k0` with `identity`, the form's key without, the segment replaced by the item's
-   * `{ key }`; the rest of the path kept; a node left out gives them to the nearest node submitted above it.
+   * `{ key }`; given both, the item its index names when it holds the key, or without `identity`, whatever the key;
+   * the rest of the path kept; a node left out gives them to the nearest node submitted above it.
    */
   post(issues: readonly Issue[]): void {
     this.memo.clear();
@@ -2042,14 +2051,14 @@ class Naive {
         }
         const { identity } = target.template;
         const sent = this.itemsSent(target);
+        const holds = (one: Model | undefined): boolean =>
+          one !== undefined &&
+          isObject(segment) &&
+          new Set([identity ? keyOf(plainOf(this.sent(one))) : one.key]).has(segment['key']);
+        const index = isObject(segment) ? segment['index'] : segment;
+        const there = typeof index === 'number' ? sent[index] : undefined;
         const item =
-          typeof segment === 'number'
-            ? sent[segment]
-            : isObject(segment)
-              ? sent.find((one) =>
-                  new Set([identity ? keyOf(plainOf(this.sent(one))) : one.key]).has((segment as { key: unknown }).key),
-                )
-              : undefined;
+          typeof index === 'number' && !(identity && isObject(segment) && !holds(there)) ? there : sent.find(holds);
         if (!item) {
           break;
         }
@@ -3206,7 +3215,7 @@ test('a node disabled, hidden, or optional and empty is left out, checked by not
 const placeShapes = fc.record({
   // Now and then a node of the first array, which follows the root in the order of the nodes.
   node: fc.oneof(fc.nat(40), fc.integer({ min: 1, max: 6 })),
-  via: fc.nat(255),
+  via: fc.nat(342),
   tail: fc.constantFrom(false, false, true),
   warning: fc.constantFrom(false, false, false, true),
 });

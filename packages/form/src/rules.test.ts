@@ -419,7 +419,7 @@ test('rules of an array read from it, and `each` names items by a business key t
   assert.deepEqual(issues(p1!.children.reference), [`rules.unique ["products",{"key":${p1!.key}},"reference"]`]);
   assert.deepEqual(issues(p2!.children.reference), [`rules.unique ["products",{"key":${p2!.key}},"reference"]`]);
   assert.deepEqual(issues(products), ['rules.at_least ["products"]']);
-  // Without the same identity on the array, a `{ key }` names no item: the issue stays on the list.
+  // Without an identity on the array, the item is the one at the index the rule gives beside the key.
   const loose = createForm(
     group(
       {
@@ -433,10 +433,40 @@ test('rules of an array read from it, and `each` names items by a business key t
       { rules: [unique(['products'], ['reference'], { identity: ['key'] })] },
     ),
   );
-  assert.deepEqual(issues(loose.children.products), [
-    'rules.unique ["products",{"key":"p1"},"reference"]',
-    'rules.unique ["products",{"key":"p2"},"reference"]',
-  ]);
+  assert.deepEqual(
+    loose.children.products.items.get().map((item) => issues(item.children.reference)),
+    loose.children.products.items.get().map(({ key }) => [`rules.unique ["products",{"key":${key}},"reference"]`]),
+  );
+  assert.deepEqual(issues(loose.children.products), []);
+});
+
+test('an issue of a rule goes to the element it read, whatever its key says to the form', () => {
+  const line = () => group({ id: field(0), sku: field(''), price: field(1) });
+  const priced = [
+    each(['lines'], [requiredIf({ reads: [['sku']], when: () => true }, [['price']])], { identity: ['id'] }),
+  ];
+  const rows = (keys: readonly number[], blank: number) =>
+    keys.map((id, index) => ({ id, sku: `s${index}`, price: (index === blank ? undefined : 1) as number }));
+  const shown = (identity: { identity?: string[] }, keys: readonly number[], blank: number) =>
+    createForm(group({ lines: array(line(), { ...identity, initial: rows(keys, blank) }) }, { rules: priced }))
+      .children.lines.items.get()
+      .map((item) => item.issues.get().length + item.children.price.issues.get().length);
+  // Keys that are numbers, as the keys the form gives are; two elements with the same key; a key of another field.
+  for (const [identity, keys] of [
+    [{}, [2, 1, 0]],
+    [{}, [7, 7, 7]],
+    [{ identity: ['sku'] }, [2, 1, 0]],
+    [{ identity: ['sku'] }, [7, 7, 7]],
+    [{ identity: ['id'] }, [2, 1, 0]],
+  ] as const) {
+    for (const blank of [0, 1, 2]) {
+      const expected = [0, 1, 2].map((index) => (index === blank ? 1 : 0));
+      assert.deepEqual(
+        shown('identity' in identity ? { identity: [...identity.identity] } : {}, keys, blank),
+        expected,
+      );
+    }
+  }
 });
 
 test('the same issues as checkRules gives on the raw value, but for the paths of items', () => {

@@ -150,10 +150,12 @@ export class List extends Node {
     const { graph, rows } = this.shared;
     const items = value.map((inner) => item(this, inner));
     this.late.first = items;
-    Object.assign(this, { items: graph.source<readonly Node[]>(items), start: graph.source(value) });
+    const list = graph.source<readonly Node[]>(items);
     Object.assign(this, {
-      raw: graph.derived([this.items, ...items.map((inner) => inner.raw)], (list, ...values) => {
-        rows.set(values, list);
+      items: list,
+      start: graph.source(value),
+      raw: graph.derived([list, ...items.map((inner) => inner.raw)], (named, ...values) => {
+        rows.set(values, named);
         return values;
       }),
     });
@@ -258,26 +260,33 @@ export class List extends Node {
     }
   }
 
-  // The item `segment` names in `value`, a raw value of this array as a schema or a rule read it, by its index or its
-  // `{ key }`: the key that value holds at `identity`, or the key the form gave the item; and its raw value there. A
-  // value that is no list the form composed names none.
-  named(segment: unknown, value: unknown): [Node, unknown] | undefined {
+  // The item `segment` names in `value`, a raw value of this array, and its raw value there: by its index, or by its
+  // `{ key }`, the key that value holds at `identity`, or the key the form gave the item. A rule gives both, and its
+  // index is right in the value it read, `exact`; in another one, where the item there has this key, or where the key
+  // is none the form knows, without `identity`. A value that is no list the form composed names none.
+  named(segment: unknown, value: unknown, exact?: boolean): [Node, unknown] | undefined {
     const items = (isObject(value) && this.shared.rows.get(value)) || NONE;
     const { identity } = (this.spec as ArraySpec).options;
-    let index = typeof segment === 'number' ? segment : -1;
-    if (isObject(segment) && items.length) {
+    const { index: given, key } = (isObject(segment) ? segment : { index: segment }) as {
+      index?: unknown;
+      key?: unknown;
+    };
+    let index = typeof given === 'number' ? given : -1;
+    if (
+      isObject(segment) &&
+      items.length &&
+      (identity ? !items[index] || !(exact || sameKey(keyAt((value as unknown[])[index], identity), key)) : index < 0)
+    ) {
       // The index of each key in this value, its first item holding it, built once: an answer may name every item.
       let keys = (indexes ??= new WeakMap()).get(value as object);
       if (!keys) {
         indexes.set(value as object, (keys = new Map()));
-        items.forEach((node, at) => {
-          const key = bounded(identity ? keyAt((value as unknown[])[at], identity) : node.key);
-          if (!keys!.has(key)) {
-            keys!.set(key, at);
-          }
-        });
+        // From the last, so that the first one stays.
+        for (let at = items.length; at--;) {
+          keys.set(bounded(identity ? keyAt((value as unknown[])[at], identity) : items[at]!.key), at);
+        }
       }
-      index = keys.get(bounded(segment['key'])) ?? -1;
+      index = keys.get(bounded(key)) ?? -1;
     }
     const found = items[index];
     return found && [found, (value as unknown[])[index]];

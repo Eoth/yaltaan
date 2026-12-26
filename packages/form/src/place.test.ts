@@ -77,6 +77,22 @@ test('an index names an item among those the array submits; without identity, a 
   assert.deepEqual(codes(first!), []);
 });
 
+test('a key beside an index, as a rule gives both, wins where the array knows it, the index without identity', () => {
+  const where = (identity: { identity?: string[] }, segment: { key: unknown; index: number }): number[] => {
+    const rows = array(group({ id: field(0) }), { ...identity, initial: [{ id: 2 }, { id: 1 }, { id: 0 }] });
+    const form = createForm(group({ rows }));
+    placeIssues(form, [{ code: 'app.taken', path: ['rows', segment] }]);
+    return form.children.rows.items.get().map((item) => item.issues.get().length);
+  };
+  // The server read the elements in this order, or in another one since the user moved them.
+  assert.deepEqual(where({ identity: ['id'] }, { key: 2, index: 0 }), [1, 0, 0]);
+  assert.deepEqual(where({ identity: ['id'] }, { key: 2, index: 1 }), [1, 0, 0]);
+  assert.deepEqual(where({ identity: ['id'] }, { key: 2, index: 9 }), [1, 0, 0]);
+  // The keys the form gives are its own: here 0, 1 and 2, which name nothing in what a server read.
+  assert.deepEqual(where({}, { key: 2, index: 0 }), [1, 0, 0]);
+  assert.deepEqual(where({}, { key: 'x', index: 2 }), [0, 0, 1]);
+});
+
 test('a path that names no node puts its issue on the deepest node it names, the rest of the path kept', () => {
   const form = supplier();
   const { contacts, address } = form.children;

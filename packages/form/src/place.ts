@@ -33,7 +33,8 @@ function drop(shared: Shared, node?: Node): void {
  * Puts `issues`, what a server answered a submission of `form` with, on the nodes their paths name from the root, in
  * place of those a previous call put: each on the deepest node its path names among those the form submits now,
  * through a child's own key, and an item's index among the items its array submits or its `{ key }`, the key its value
- * holds at `identity` (the form's key without `identity`), replaced by the item's own `{ key }`; the rest of the path
+ * holds at `identity` (the form's key without `identity`), replaced by the item's own `{ key }`; of a `{ key, index }`,
+ * the index names the item when its value holds the key, or without `identity`; the rest of the path
  * is kept, so that what names a node left out lands on the nearest node submitted above it. An issue then follows its
  * node, an item moved taking it along; it is shown after the other issues of its node, holds `parsed` of its node and
  * of every ancestor in error unless it is a warning, and starts, holds back or aborts no validator. It is dropped for

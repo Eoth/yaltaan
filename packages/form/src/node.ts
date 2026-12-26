@@ -427,7 +427,6 @@ export interface Shared {
   posted?: Map<Node, Issue[]>;
   /** Drops the issues `placeIssues` put at or below `node`, or every one without it: set by its first call. */
   drop?: (shared: Shared, node?: Node) => void;
-  root: Node;
   /** The next key the form gives an item. */
   keys: number;
 }
@@ -679,15 +678,11 @@ export function resolve(node: Node, reads: Reads, deps: ReadableNode<unknown>[])
 }
 
 // The node `path` names from the root, as `checkReads` checked it: through group keys and, for an array, the item
-// that holds `from`.
-function find(root: Node, path: Path, from: Node): Node {
-  const above: Node[] = [];
-  for (let at: Node | undefined = from; at; at = at.parent) {
-    above.push(at);
-  }
-  let node = root;
+// that holds the node which reads it, the first of `above`, the nodes from it up to the root.
+function find(path: Path, above: readonly Node[]): Node {
+  let node = above.at(-1)!;
   for (const [index, key] of path.entries()) {
-    // Down to the last array of the path, its nodes are those above `from`, the root being the last of these.
+    // Down to the last array of the path, its nodes are those of `above`.
     node = node.items ? above.at(-2 - index)! : node.children![key as string]!;
   }
   return node;
@@ -695,9 +690,9 @@ function find(root: Node, path: Path, from: Node): Node {
 
 // The node `segment` names below `target`, and what it holds of `value`, the raw value of `target` as a schema read
 // it: a child by its own key, an item by its index or its `{ key }` in that value.
-function step(target: Node, segment: unknown, value: unknown): [Node, unknown] | undefined {
+function step(target: Node, segment: unknown, value: unknown, exact?: boolean): [Node, unknown] | undefined {
   if (target.items) {
-    return (target as List).named(segment, value);
+    return (target as List).named(segment, value, exact);
   }
   return typeof segment === 'string' && target.children && Object.hasOwn(target.children, segment)
     ? [target.children[segment]!, own(value, segment)]
@@ -730,13 +725,19 @@ function answerOf(
 
 // Each of `issues`, its path from the root, put on the deepest node its path names below `node`, read in `value`, the
 // value of `node` that named it: through a child's own key, and an item's index or `{ key }` in that value, replaced by
-// the item's own `{ key }`; added to `placed`, by node.
-export function locate(node: Node, issues: readonly Issue[], value: unknown, placed: Map<Node, Issue[]>): void {
+// the item's own `{ key }`; added to `placed`, by node. `exact` when the issues were found in `value` itself.
+export function locate(
+  node: Node,
+  issues: readonly Issue[],
+  value: unknown,
+  placed: Map<Node, Issue[]>,
+  exact?: boolean,
+): void {
   for (let issue of issues) {
     let target = node;
     let read = value;
     for (let at = node.path.length; at < issue.path.length; at++) {
-      const next = step(target, issue.path[at], read);
+      const next = step(target, issue.path[at], read, exact);
       if (!next) {
         break;
       }
@@ -769,7 +770,7 @@ function placedOf(node: Node, answers: readonly ReadableNode<Answer>[]): Readabl
   return node.graph.derived(answers, (...list) => {
     const placed = new Map<Node, Issue[]>();
     for (const { issues, read } of list) {
-      locate(node, issues, read, placed);
+      locate(node, issues, read, placed, true);
     }
     return placed;
   });
@@ -828,17 +829,22 @@ function prepare(node: Node, shared: Shared): void {
   const { graph, no } = shared;
   const { spec, parent } = node;
   const { options } = spec;
+  const fresh = CONDITIONS.some((name) => options[name]);
+  // Once for all the paths of its conditions.
+  const above: Node[] = [];
+  for (let at = fresh ? node : undefined; at; at = at.parent) {
+    above.push(at);
+  }
   for (const name of CONDITIONS) {
     const condition = options[name];
     const holds =
       condition &&
       graph.derived(
-        condition.reads.map((read) => find(shared.root, read, node).raw),
+        condition.reads.map((read) => find(read, above).raw),
         (...values) => !!condition.when(...values),
       );
     node[name] = holds ? (parent ? graph.derived([parent[name], holds], some) : holds) : (parent?.[name] ?? no);
   }
-  const fresh = CONDITIONS.some((name) => options[name]);
   node.off = fresh ? either(shared, node.disabled, node.hidden) : (parent?.off ?? no);
   node.idle = fresh ? either(shared, node.off, node.readonly) : (parent?.idle ?? no);
   const children = under(node);
@@ -1097,7 +1103,7 @@ export function createForm<S extends Spec>(spec: S, options: FormOptions = {}): 
   const { graph = createGraph(), maxItems = MAX_ITEMS } = options;
   check(Number.isInteger(maxItems) && maxItems >= 0, 'maxItems is a whole number');
   checkReads(spec, spec, NONE);
-  const shared = {
+  const shared: Shared = {
     graph,
     maxItems,
     submitted: graph.source(false),
@@ -1105,8 +1111,8 @@ export function createForm<S extends Spec>(spec: S, options: FormOptions = {}): 
     rows: new WeakMap(),
     no: graph.source(false),
     keys: 0,
-  } as unknown as Writable<Shared>;
-  const root = (shared.root = build(spec, [], undefined, shared, initialOf(spec, writesOf(shared))));
+  };
+  const root = build(spec, [], undefined, shared, initialOf(spec, writesOf(shared)));
   wire(root, shared);
   return Object.assign(root, {
     submit: (): Result<unknown, readonly Issue[]> => {
