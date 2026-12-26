@@ -73,11 +73,11 @@ const scales: Scales = {
     },
     'apply: s of O(s + w)': onRecord((s) => {
       const [value, patch] = [record(1100, 1), changes(s, 1100)];
-      return () => apply(patch, value);
+      return () => apply(value, patch);
     }),
     'apply: w of O(s + w)': onRecord((w) => {
       const [value, patch] = [record(w, 1), changes(1100, w)];
-      return () => apply(patch, value);
+      return () => apply(value, patch);
     }),
     // As deep as a path may go: lists of the same length, each the first element of another.
     'apply: w of O(s + w): a chain': {
@@ -85,23 +85,23 @@ const scales: Scales = {
       at: (w) => {
         const path = Array<number>(64).fill(0);
         const value = path.reduce<unknown>((inner) => [inner, ...upTo(w / 64)], 1);
-        return () => apply([{ op: 'replace', path, value: 2 }], value);
+        return () => apply(value, [{ op: 'replace', path, value: 2 }]);
       },
     },
     'apply: s, w of O(s + w)': onRecord((n) => {
       const [value, patch] = [record(n, 1), changes(n, n)];
-      return () => apply(patch, value);
+      return () => apply(value, patch);
     }),
-    'apply: s of O(s × w)': manyOn(128, (patch, value) => () => apply(patch, value, BY_KEY)),
+    'apply: s of O(s × w)': manyOn(128, (patch, value) => () => apply(value, patch, BY_KEY)),
     'apply: w of O(s × w)': (w) => {
       const [value, patch] = [{ rows: rows(upTo(w)) }, operations(64, w)];
-      return () => apply(patch, value, BY_KEY);
+      return () => apply(value, patch, BY_KEY);
     },
     'apply: w of O(s × w): lists in a list': {
       from: 512,
       at: (w) => {
         const [value, patch] = [listed(w), inEach(w)];
-        return () => apply(patch, value, BY_KEY);
+        return () => apply(value, patch, BY_KEY);
       },
     },
     'invert: n of O(n)': (n) => {

@@ -57,7 +57,7 @@ chosen.name; // → undefined
 
 A literal mask keeps the type of a declared field it selects, even beside an index signature. With a variable of type `Mask<User>`, `pick` and `omit` make fields optional wherever the choice can leave them out. With `redact`, a field that might be hidden can also hold the replacement, including `'***'` if the options might omit `replacement`.
 
-On a value whose type is `unknown` (data just parsed from JSON), any key goes; the functions still check at run time that the mask is made of `true` and plain objects.
+A type may refer to itself, such as a tree or the usual `Json` type of a payload: a mask goes as deep as you write it, and the copy of a `Json` is a `Json`. On a value whose type is `unknown` (data just parsed from JSON), any key goes; the functions still check at run time that the mask is made of `true` and plain objects.
 
 ## What is walked, and what is taken whole
 
@@ -94,7 +94,7 @@ The import of `omit` costs 562 bytes with esbuild and 553 with Rollup, minified 
 
 - A mask does not validate the input. Check the shape of an incoming order before picking fields for a packing slip. A class instance or a value from another realm can pass through whole. For plain data, list the fields the printer needs with `pick` so a new private field stays out.
 - A masked copy is shallow outside the selected branches. Mutating a shared address changes the original too. Use `structuredClone` when you need separate mutable copies of cloneable data.
-- A recursive mask has no cycle detection. Bound the depth and size of incoming trees. For [merging](reshape.md), choose explicitly whether arrays replace or extend the old ones.
+- The depth of a walk comes from the data: arrays that nest thousands deep, or a tree under a mask that refers to itself, overflow the call stack (a `RangeError`), and a cycle is not detected. Bound the depth and the size of what comes from outside before you select from it. For [merging](reshape.md), choose explicitly whether arrays replace or extend the old ones.
 - The types assume that the record and mask describe their own enumerable fields, and keep copied symbols optional even with `symbols: true`. Keys described only by the same index signature share one union of possible values, so even an untouched key may appear to hold a replacement.
 - After `merge`, `defaults` or masking a dictionary, TypeScript can mistake an own field such as `toString` for an inherited method, so check the value before calling it.
 - An index signature can widen a field even when their keys cannot overlap in a merge or fill, and can still give a possible value for a key that `omit` removed.

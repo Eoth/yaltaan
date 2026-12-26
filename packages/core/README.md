@@ -93,7 +93,7 @@ import { apply, diff } from '@yaltaan/core/diff';
 const before = { name: 'Ada', rows: [{ id: 1 }, { id: 2 }] };
 const patch = diff(before, { name: 'Grace', rows: [{ id: 2 }, { id: 1 }] }, { keyOf: (row) => (row as { id: number }).id });
 patch; // → [{ op: 'replace', path: ['name'], value: 'Grace' }, { op: 'move', path: ['rows', { key: 2 }], to: 0 }]
-apply([{ op: 'remove', path: ['age'] }], before).ok; // → false
+apply(before, [{ op: 'remove', path: ['age'] }]).ok; // → false
 ```
 
 A patch may come from outside: it is read and never trusted, and no path of it reaches a prototype. `invert` turns round a patch made with `reversible: true`; `toJsonPatch` and `fromJsonPatch` convert to and from JSON Patch (RFC 6902).

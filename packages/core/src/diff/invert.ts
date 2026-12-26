@@ -9,7 +9,7 @@ import { faultOf, isIndex, isKeySegment, type Operation, type Patch } from './pa
  * - `diff.not_invertible`: the operation does not say what it takes out or from where, in `old`, `at` or `from`.
  * - `diff.malformed`: the patch is no patch.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export interface InvertIssue {
   readonly code: 'diff.not_invertible' | 'diff.malformed';
@@ -22,14 +22,13 @@ export interface InvertIssue {
  * does not say what it takes out is an issue. Turned round twice, it is itself.
  *
  * It does not see what a key is made of. A patch that names an element by its key may not be undone if it changes this
- * key, or puts in, by an index, another element that has it: the inverse is then refused, or changes another element
- * without an issue. `diff` writes none.
+ * key: the inverse is then refused, or changes another element without an issue. `diff` writes none.
  * @pure
  * @sharing structural
  * @complexity O(n) (n = operations and segments of their paths)
  * @throws what a getter or a Proxy trap throws, unchanged
  * @since 0.1
- * @experimental
+ * @stable
  * @example invert([{ op: 'add', path: ['a'], value: 1 }]) // an ok, [{ op: 'remove', path: ['a'], old: 1 }]
  */
 export function invert<T>(patch: Patch<T>): Result<Patch<T>, InvertIssue>;

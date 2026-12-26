@@ -1,5 +1,55 @@
 // What the functions of the module share: which values they walk, which keys they read, how a mask entry is read, and
 // how a copy is written. Internal to the package: no sub-path exports it.
+import type { IsWide, NameOf, Own } from '../path/step.ts';
+
+type Once<T> = (value: T) => T;
+/**
+ * What a mask on a `T` walks into: the elements of its arrays, however deep they nest, and its other objects. `Seen`
+ * holds the arrays entered, for those of a type that refers to itself, as an array of JSON holds arrays of JSON.
+ */
+export type Walked<T, Seen = never> = unknown extends T
+  ? T
+  : T extends readonly (infer E)[]
+    ? Once<T> extends Seen
+      ? never
+      : Walked<E, Seen | Once<T>>
+    : T extends object
+      ? T
+      : never;
+
+// Compare the names that JavaScript enumerates. An index can match any literal under it, in either direction.
+// Only a required property under a single name rules out absence.
+type Named<T> = { [K in keyof T as NameOf<K>]: T[K] };
+/** What a `T` holds under the name `K`, `Missing` where it may hold nothing. */
+export type Entry<
+  T,
+  K extends PropertyKey,
+  Missing = undefined,
+  N extends PropertyKey = NameOf<K>,
+> = keyof T extends never
+  ? Missing
+  : IsWide<N> extends true
+    ? Named<T>[N & keyof Named<T>] | Missing
+    : Named<T> extends Record<N, infer V>
+      ? V
+      : Own<Named<T>, N & keyof Named<T>> | Missing;
+
+// Check every literal key, including a misspelling beside a correct one and a key of just one union member.
+export type FieldKeys<T> = T extends unknown ? NameOf<keyof T> : never;
+type FieldValue<T, K extends PropertyKey> = T extends unknown ? Entry<T, K, never> : never;
+/** `M`, whose keys that no member of `T` has become `never`, at every depth. */
+export type Exact<M, T> =
+  unknown extends Walked<T>
+    ? M
+    : {
+        readonly [K in keyof M]: IsWide<K> extends true
+          ? M[K]
+          : NameOf<K> extends FieldKeys<Walked<T>>
+            ? M[K] extends true
+              ? true
+              : Exact<M[K], FieldValue<Walked<T>, K>>
+            : never;
+      };
 
 /** A record: an object whose prototype is `Object.prototype` or `null`. */
 export function isRecord(value: unknown): value is Readonly<Record<PropertyKey, unknown>> {

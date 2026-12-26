@@ -57,7 +57,7 @@ chosen.name; // → undefined
 
 Un masque littéral garde le type d'un champ déclaré qu'il sélectionne, même à côté d'une signature d'index. Avec une variable de type `Mask<User>`, `pick` et `omit` rendent facultatifs les champs qui peuvent manquer selon le choix. Avec `redact`, un champ qui peut être masqué peut aussi contenir la valeur de remplacement, y compris `'***'` si les options peuvent omettre `replacement`.
 
-Sur une valeur de type `unknown` (une donnée tout juste lue depuis du JSON), toute clé est permise ; les fonctions vérifient quand même à l'exécution que le masque n'est fait que de `true` et d'objets simples.
+Un type peut se contenir lui-même, comme un arbre ou le type `Json` habituel d'un message : un masque descend aussi loin que vous l'écrivez, et la copie d'un `Json` est un `Json`. Sur une valeur de type `unknown` (une donnée tout juste lue depuis du JSON), toute clé est permise ; les fonctions vérifient quand même à l'exécution que le masque n'est fait que de `true` et d'objets simples.
 
 ## Ce qui est parcouru, et ce qui est pris entier
 
@@ -94,7 +94,7 @@ L'import de `omit` pèse 562 octets avec esbuild et 553 avec Rollup, après mini
 
 - Un masque ne valide pas les données. Vérifiez la forme d'une commande avant de sélectionner les champs du bon de préparation. Une instance de classe ou une valeur d'un autre environnement d'exécution peut passer en entier. Sur des données simples, énumérez avec `pick` les champs nécessaires à l'impression pour écarter tout nouveau champ privé.
 - Une copie par masque partage les branches hors de la sélection. Modifier une adresse partagée change aussi l'original. Utilisez `structuredClone` pour obtenir des copies modifiables indépendantes de données clonables.
-- Un masque récursif ne détecte pas les cycles. Bornez la profondeur et la taille des arbres reçus. Pour la [fusion](reshape.md), choisissez explicitement si les tableaux remplacent ou prolongent les anciens.
+- La profondeur du parcours vient des données : des tableaux imbriqués sur des milliers de niveaux, ou un arbre sous un masque qui se désigne lui-même, débordent la pile d'appels (une `RangeError`), et un cycle n'est pas détecté. Bornez la profondeur et la taille de ce qui vient de l'extérieur avant d'y sélectionner des champs. Pour la [fusion](reshape.md), choisissez explicitement si les tableaux remplacent ou prolongent les anciens.
 - Les types supposent que l'objet et le masque décrivent leurs champs propres et énumérables et laissent les symboles copiés facultatifs même avec `symbols: true`. Les clés décrites par la seule signature d'index partagent la même union de valeurs possibles, si bien que même une clé intacte peut sembler contenir un remplacement.
 - Après `merge`, `defaults` ou l'application d'un masque à un dictionnaire, TypeScript peut prendre un champ propre comme `toString` pour une méthode héritée, donc vérifiez la valeur avant de l'appeler.
 - Une signature d'index peut élargir le type d'un champ même si leurs clés sont disjointes dans une fusion ou un remplissage, et laisser une valeur possible pour une clé supprimée par `omit`.

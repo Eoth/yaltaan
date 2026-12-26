@@ -54,13 +54,13 @@
 //   - equal: an absent `cause` reads as `undefined`; Node tells them apart
 //   - equal: a buffer whose bytes were transferred holds none; Node throws
 import type { Mask } from '../object/index.ts';
-import { checkRecord, keysOf, maskEntry } from '../object/mask.ts';
+import { checkRecord, keysOf, maskEntry, type Exact } from '../object/mask.ts';
 import { contentOf } from './content.ts';
 
 /**
  * Options of `equal`.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export interface EqualOptions {
   /**
@@ -77,20 +77,27 @@ export interface EqualOptions {
  * The fields of records `equal` compares, by a mask checked against `T`, the type of the first value. One of the two
  * at most.
  * @since 0.1
- * @experimental
+ * @stable
  */
-export type EqualMasks<T> =
+export type EqualMasks<T> = OneMask<Mask<T>>;
+
+// The type of a call without a mask, or with one declared as `Mask<T>`, is `Mask<T>` itself: it names no wrong field,
+// and a `T` that refers to itself, as JSON does, would be unrolled without end.
+type Identical<X, Y> = (<Z>() => Z extends X ? 1 : 2) extends <Z>() => Z extends Y ? 1 : 2 ? true : false;
+type Checked<M, T> = Identical<M, Mask<T>> extends true ? unknown : Exact<M, T>;
+
+type OneMask<M> =
   | {
       /**
        * Compare only these fields. A nested mask walks into a field or each element of an array. A field that both
        * values lack is equal, one that only one has differs.
        */
-      readonly pick?: Mask<T>;
+      readonly pick?: M;
       readonly omit?: never;
     }
   | {
       /** Skip the fields named `true`. A nested mask walks into its field. */
-      readonly omit?: Mask<T>;
+      readonly omit?: M;
       readonly pick?: never;
     };
 
@@ -378,7 +385,8 @@ function metUnder(mask: object, x: object, y: object, masked: Map<object, Memory
  * mask, checked against the type of `a`, restricts the fields of records compared.
  * @pure
  * @sharing none
- * @complexity O(n) (n = values reached), O(n × m) at worst between two cyclic graphs (m = objects of `b`)
+ * @complexity O(n) (n = values reached), O(n × m) at worst between two graphs with cycles or shared
+ *   parts (m = objects of `b`)
  * @throws TypeError when `equality` is neither 'SameValueZero' nor 'SameValue', or `symbols` is not a boolean
  * @throws TypeError when both `pick` and `omit` are given
  * @throws TypeError when a mask or an entry read is neither `true` nor a plain object; `undefined` names no field
@@ -388,10 +396,14 @@ function metUnder(mask: object, x: object, y: object, masked: Map<object, Memory
  *   an error, which says what its fields say
  * @throws TypeError when the platform refuses to read a `DataView`, whose buffer was transferred or made shorter
  * @since 0.1
- * @experimental
+ * @stable
  * @example equal({ tags: ['a'], at: new Date(0) }, { tags: ['a'], at: new Date(0) }) // true
  */
-export function equal<T>(a: T, b: unknown, options: EqualOptions & EqualMasks<NoInfer<T>> = {}): boolean {
+export function equal<T, const M extends Mask<T> = Mask<T>>(
+  a: T,
+  b: unknown,
+  options: EqualOptions & OneMask<M & Checked<M, T>> = {},
+): boolean {
   const { equality = 'SameValueZero', symbols = false, pick, omit } = options;
   if (equality !== 'SameValueZero' && equality !== 'SameValue') {
     throw new TypeError(`equality: ${String(equality)}`);

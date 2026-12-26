@@ -20,10 +20,10 @@ On 2026-12-26 with Node 24.21.0 and es-toolkit 1.53.2, after `bash scripts/build
 | Criterion of §10.5 | Command and result |
 |---|---|
 | API and contracts | `node scripts/check-contract-tags.ts` covers 28 exports here, 12 callable. `npx tsc -b` and `node node_modules/@typescript/typescript6/bin/tsc6 --noEmit` pass under 7.0.2 and 6.0.3 |
-| Nominal and boundary tests | `node --test packages/core/src/object/*.test.ts` gives 891 passed, 21 skipped, 0 failed |
+| Nominal and boundary tests | `node --test packages/core/src/object/*.test.ts` gives 892 passed, 21 skipped, 0 failed |
 | Bundle budget | `node scripts/size-report.ts` gives `yaltaan/core-object` 1,909 / 1,907 B before the final review and 1,899 / 1,907 B after, budget 2,100 B |
 | Adversarial declarations and tests | `YALTAAN_ADVERSARIAL_RECORDS=1 node --test --test-reporter=@yaltaan/testing/reporter packages/core/src/object/*.test.ts` gives 12 × 6 records, 51 tested, 21 inapplicable, 0 deferred |
-| Properties and planted faults | The same tests check mask idempotence, path round trips, sharing, associative merges of like shapes and es-toolkit comparisons. `node scripts/mutate.ts --lines core/src/object/` reports 485 faults, 468 caught by a test, 10 by cost, 7 equivalents and 0 missed |
+| Properties and planted faults | The same tests check mask idempotence, path round trips, sharing, associative merges of like shapes and es-toolkit comparisons. `node scripts/mutate.ts --lines core/src/object/` reports 485 faults, 462 caught by a test, 16 by cost, 7 equivalents and 0 missed |
 | Benchmark | `node --test --test-name-pattern='access.ts\|omit.ts' bench/perf/scenarios.test.ts` checks three datasets and matching answers for each scenario. `node scripts/check-scales.ts 'core/object '` confirms 29 growths. See the counts below |
 | Documentation | `node scripts/check-doc-examples.ts` checks 309 examples and 912 results across both languages. Both pages on selection give the limits |
 | Real case | `node --test examples/recipes/packing-slip.test.ts` passes one test. With a planted fault, returning the input exposed customer and cost fields |
@@ -83,10 +83,10 @@ export const e = mapValues(value, () => 1)[tag];
 
 | Compiler | Full program before → after | Without calls | Difference |
 |---|---:|---:|---:|
-| TypeScript 7 | 7,624 → 7,561 | 15 → 15 | 7,609 → 7,546 |
-| TypeScript 6 | 7,624 → 7,618 | 15 → 40 | 7,609 → 7,578 |
+| TypeScript 7 | 7,624 → 6,648 | 15 → 26 | 7,609 → 6,622 |
+| TypeScript 6 | 7,624 → 6,705 | 15 → 51 | 7,609 → 6,654 |
 
-The wider list of native types costs 25 instantiations with TypeScript 6 in the model alone. Removing the rest tuple from calls to `redact` saves more than that in the full program.
+The wider list of native types costs 25 instantiations with TypeScript 6 in the model alone, and looking through arrays 11 with either. Removing the rest tuple from calls to `redact` saves more than that in the full program.
 
 ### Reading once
 
@@ -135,6 +135,8 @@ Choose 3. All 28 exports of `@yaltaan/core/object` are stable. A copy of plain d
 An absent source field stays absent. A copied symbol key is optional even with `symbols: true`, so the type works with any options object. A branch kept whole keeps its type. The same symbol rule applies when merging two records, filling defaults or mapping values. A field optional on both sides of `defaults` can still be absent. Every key returned by `mapKeys` is already optional. On a union of records the callbacks of both mapping functions receive the keys and values of every member, including keys specific to one member.
 
 A keyed step in any of the five path operations uses the first matching element itself. A getter that returns a different element each time cannot change the result after the comparison.
+
+A type may refer to itself. A mask looks through the arrays of a type once each, however they nest, so that a value of the usual recursive JSON type, a list that holds lists of itself included, takes a mask and gives a copy assignable to the same type. Before that, both compilers gave up on such a type (TS2589), and `redact` could not clean a payload typed as JSON. For the same reason a dictionary stays a dictionary in the type of a copy, where its entries became optional: what the compiler says of a key that may be missing is what it says of the dictionary given, by `noUncheckedIndexedAccess`.
 
 Keep the explicit type arguments of all seven copy functions. All overloads of `redact` describe the same call. A required replacement gives its own type. For a union of options, check each alternative for the presence of the field. When the option or its field can be absent, include the default marker too. The compiler checks fresh options for excess keys.
 

@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { assertType, DEEP, declareAdversarial, fc, HostileError, type Equal } from '@yaltaan/testing';
 import { Temporal } from 'temporal-polyfill';
 
-import type { UntypedMask } from '../object/index.ts';
+import type { Mask, UntypedMask } from '../object/index.ts';
 import { equal, type EqualMasks, type EqualOptions } from './index.ts';
 
 const SUBPATH = '@yaltaan/core/equal';
@@ -653,10 +653,35 @@ test('types: a mask names only fields of the first value, at every depth', () =>
   assert.equal(equal(saved, saved, settings), true);
   const typed: EqualOptions & EqualMasks<Order> = { omit: { updatedAt: true } };
   assert.equal(equal(saved, saved, typed), true);
+  // A value that may be missing, or of one type among several, is compared by the fields of each.
+  const missing = saved as Order | undefined;
+  const either = saved as Order | { readonly kind: 'draft' } | null;
+  assert.equal(equal(missing, { ...saved, updatedAt: '' }, { omit: { updatedAt: true } }), true);
+  assert.equal(equal(either, { ...saved, updatedAt: '' }, { omit: { updatedAt: true, kind: true } }), true);
+  assert.equal(equal(either, saved, { pick: { lines: { sku: true } } }), true);
+  const optional: Mask<Order | undefined> = { updatedAt: true };
+  assert.equal(equal(missing, saved, { omit: optional }), true);
+  // A type that refers to itself is not unrolled.
+  type Json = string | number | null | readonly Json[] | { readonly [key: string]: Json };
+  const json = { a: [{ b: 1 }] } as Json;
+  assert.equal(equal(json, { a: [{ b: 1 }] }, settings) && equal<Json>(json, { a: 1 }, { omit: { a: true } }), true);
+  assert.equal(equal(json, { a: [{ b: 2 }] }, { omit: { a: { b: true } } }), true);
+  const named = { id: true, lines: { sku: true } } as const;
+  assert.equal(equal(saved, saved, { pick: named }), true);
   // Checked by the compiler only: each call is wrong, and is never made.
+  const misspelt = { id: true, updatedat: true } as const;
+  const inside = { id: true, lines: { sku: true, quantty: true } } as const;
   const wrong = (): void => {
     // @ts-expect-error a misspelt field
     equal(saved, saved, { omit: { updatedat: true } });
+    // @ts-expect-error a misspelt field beside a correct one, in a mask written before the call
+    equal(saved, saved, { omit: misspelt });
+    // @ts-expect-error the same, in the elements of an array
+    equal(saved, saved, { pick: inside });
+    // @ts-expect-error a field that no type of the value has
+    equal(either, saved, { omit: { updatedAt: true, kinds: true } });
+    // @ts-expect-error one mask at most
+    equal(saved, saved, { pick: { id: true }, omit: { id: true } });
     // @ts-expect-error a misspelt field beside a correct one, in the elements of an array
     equal(saved, saved, { pick: { lines: { sku: true, quantty: true } } });
     // @ts-expect-error a number has no field

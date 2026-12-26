@@ -17,8 +17,9 @@ import { faultOf, type Operation, type Patch, type PatchIssue } from './patch.ts
  * copied, and everything else is shared, with `value` or with the patch. An operation that the value cannot take makes
  * the whole an issue, which says which one. The patch may come from outside: it is read, not trusted, and what comes
  * out is then `unknown`, for a schema to check. A patch that `diff` found between two `T` makes a `T` of the first one;
- * of another `T`, it may mix two cases of a union. This is so of what `diff` sees: a copied array has its elements and
- * no other field, such as the `index` of a match of `exec`, and a symbol that was not compared stays as it was.
+ * of another `T`, it may mix two cases of a union, or two lengths of a tuple. This is so of what `diff` sees: a copied
+ * array has its elements and no other field, such as the `index` of a match of `exec`, and a symbol that was not
+ * compared stays as it was.
  * @pure
  * @sharing structural
  * @complexity O(s + w) (s = operations and segments of their paths, w = fields and elements of the records and the
@@ -26,18 +27,18 @@ import { faultOf, type Operation, type Patch, type PatchIssue } from './patch.ts
  * @throws TypeError when `keyOf` is not a function
  * @throws what a getter, a Proxy trap or `keyOf` throws, unchanged; `keyOf` never gets `null` nor `undefined`
  * @since 0.1
- * @experimental
- * @example apply([{ op: 'replace', path: ['age'], value: 37 }], { age: 36 }) // { ok: true, value: { age: 37 } }
+ * @stable
+ * @example apply({ age: 36 }, [{ op: 'replace', path: ['age'], value: 37 }]) // { ok: true, value: { age: 37 } }
  */
-export function apply<T, V extends T = T>(patch: Patch<T>, value: V, options?: AccessOptions): Result<T, PatchIssue>;
+export function apply<T, V extends T = T>(value: V, patch: Patch<T>, options?: AccessOptions): Result<T, PatchIssue>;
 export function apply(
-  patch: readonly Operation[],
   value: unknown,
+  patch: readonly Operation[],
   options?: AccessOptions,
 ): Result<unknown, PatchIssue>;
 export function apply(
-  patch: readonly Operation[],
   value: unknown,
+  patch: readonly Operation[],
   options: AccessOptions = {},
 ): Result<unknown, PatchIssue> {
   const { keyOf } = options;

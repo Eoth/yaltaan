@@ -66,7 +66,7 @@ test('law: no method of a value, of a patch nor of a path is called', () => {
       const patch = diff(a, b, options);
       moved += patch.some(({ op }) => op === 'move') ? 1 : 0;
       assert.deepEqual(plain(diff(armed(a), armed(b), options)), patch);
-      assert.deepEqual(plain(apply(armed(patch), armed(a), how)), { ok: true, value: b });
+      assert.deepEqual(plain(apply(armed(a), armed(patch), how)), { ok: true, value: b });
       assert.deepEqual(plain(invert(armed(patch))), invert(patch));
       const written = toJsonPatch(patch, a, how);
       assert.deepEqual(plain(toJsonPatch(armed(patch), armed(a), how)), written);
@@ -81,7 +81,7 @@ test('law: no method of a value, of a patch nor of a path is called', () => {
       const read = fromJsonPatch(armed(document), armed(a));
       assert.deepEqual(plain(read), fromJsonPatch(document, a));
       assert.ok(read.ok);
-      assert.deepEqual(plain(apply(read.value, armed(a))), { ok: true, value: b });
+      assert.deepEqual(plain(apply(armed(a), read.value)), { ok: true, value: b });
     }),
     { numRuns: 200 },
   );
@@ -94,7 +94,7 @@ test('law: a hole of an array that is copied stays one, whatever its methods are
       const { held } = value;
       const patch: readonly Operation[] = [{ op: 'add', path: ['held', held.length], value: 9 }];
       const expected = { ...value, held: held.concat(9) };
-      assert.deepEqual(plain(apply(armed(patch), armed(value))), { ok: true, value: expected });
+      assert.deepEqual(plain(apply(armed(value), armed(patch))), { ok: true, value: expected });
       const read = fromJsonPatch([{ op: 'copy', from: '/held', path: '/copy' }], armed(value));
       assert.deepEqual(plain(read), { ok: true, value: [{ op: 'add', path: ['copy'], value: held }] });
     }),
@@ -103,7 +103,7 @@ test('law: a hole of an array that is copied stays one, whatever its methods are
 
 test('an array is copied up to its length, whatever a Proxy says that it holds', () => {
   const value = new Proxy([1, 2], { has: () => true });
-  assert.deepEqual(apply([{ op: 'add', path: [2], value: 9 }], value), { ok: true, value: [1, 2, 9] });
+  assert.deepEqual(apply(value, [{ op: 'add', path: [2], value: 9 }]), { ok: true, value: [1, 2, 9] });
 });
 
 test('an operation that fails leaves the value as it was, though its arrays give themselves for their copies', () => {
@@ -115,13 +115,10 @@ test('an operation that fails leaves the value as it was, though its arrays give
     });
   };
   const value = itself([1, 2]);
-  const result = apply(
-    [
-      { op: 'replace', path: [0], value: 9 },
-      { op: 'remove', path: [3] },
-    ],
-    value,
-  );
+  const result = apply(value, [
+    { op: 'replace', path: [0], value: 9 },
+    { op: 'remove', path: [3] },
+  ]);
   assert.equal(result.ok, false);
   assert.deepEqual([...value], [1, 2]);
 });
@@ -146,7 +143,7 @@ test('table: a path of 64 segments is read, a longer one is refused by all that 
       const patch: readonly Operation[] = [first, operation];
       const refused = { ok: false, error: { code: 'diff.malformed', path: [1, 'path'] } };
       const results: readonly { readonly ok: boolean }[] = [
-        apply(patch, value),
+        apply(value, patch),
         invert(patch),
         toJsonPatch(patch, value),
       ];

@@ -24,7 +24,7 @@ import { MOST_SEGMENTS, type Operation, type Patch } from './patch.ts';
  * `undefined` and an element whose key is `undefined`, an object or a function have none. Any other array is compared
  * by index. A key is read in what `equal` compares: two elements that are `equal` have the same.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export interface DiffOptions extends EqualOptions, AccessOptions {
   /** Whether the patch says what it takes out, and from where, so that `invert` can turn it round; no by default. */
@@ -69,7 +69,7 @@ function indexed(elements: Elements, keyOf: KeyOf): ReadonlyMap<unknown, number>
 }
 
 /**
- * The patch that changes `a` into `b`: `apply(diff(a, b), a)` gives a value `equal` to `b`. Empty when they are equal.
+ * The patch that changes `a` into `b`: `apply(a, diff(a, b))` gives a value `equal` to `b`. Empty when they are equal.
  * Records are compared field by field, arrays by index, or by key with `keyOf`: the elements that change place are then
  * moved, as few of them as can be. Anything else that differs is replaced whole, and what the patch holds of `b` it
  * shares.
@@ -81,7 +81,7 @@ function indexed(elements: Elements, keyOf: KeyOf): ReadonlyMap<unknown, number>
  *   boolean, or `keyOf` is not a function
  * @throws what `equal`, `keyOf`, a getter or a Proxy trap throws, unchanged
  * @since 0.1
- * @experimental
+ * @stable
  * @example diff({ name: 'Ada', age: 36 }, { name: 'Ada', age: 37 }) // [{ op: 'replace', path: ['age'], value: 37 }]
  */
 export function diff<T>(a: T, b: T, options: DiffOptions = {}): Patch<T> {

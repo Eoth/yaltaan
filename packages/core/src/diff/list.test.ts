@@ -8,58 +8,71 @@ import { fc } from '@yaltaan/testing';
 import { List, NONE, SEVERAL } from './list.ts';
 import { moves } from './order.ts';
 
-const itself = (element: unknown): unknown => element;
+interface Cell {
+  key: number;
+}
+const keyOf = (element: unknown): unknown => (element as Cell).key;
 
 const steps = fc.record({
-  kind: fc.constantFrom('insert', 'drop', 'move', 'replace'),
+  kind: fc.constantFrom('insert', 'drop', 'move', 'replace', 'enter', 'enter by key'),
   at: fc.nat(),
   to: fc.nat(),
-  value: fc.integer({ min: 0, max: 30 }),
+  value: fc.integer({ min: 0, max: 12 }),
 });
 
-test('law: an element is found by its key wherever it went, and one of two with the same key never is', () => {
+test('law: a key finds the one element that has it now, wherever it went, and none when several have it', () => {
   fc.assert(
     fc.property(
       fc.array(fc.integer({ min: 0, max: 12 }), { maxLength: 8 }),
       fc.array(steps, { maxLength: 20, size: 'max' }),
-      (elements, drawn) => {
-        const array = elements.slice();
-        const list = new List(elements, itself);
-        // The keys that two elements have had at once, since the keys are read.
-        const twice = new Set<number>();
+      (keys, drawn) => {
+        const array = keys.map((key): Cell => ({ key }));
+        const list = new List(array, keyOf);
+        const expected = (key: number): number =>
+          array.filter((cell) => cell.key === key).length > 1 ? SEVERAL : array.findIndex((cell) => cell.key === key);
         list.find(0);
-        const note = (): void => array.forEach((key, at) => array.indexOf(key) !== at && twice.add(key));
-        note();
         for (const { kind, at, to, value } of drawn) {
           const index = at % Math.max(array.length, 1);
           if (kind === 'insert' || array.length === 0) {
-            array.splice(at % (array.length + 1), 0, value);
-            list.insert(at % array.length, value);
+            array.splice(at % (array.length + 1), 0, { key: value });
+            list.insert(at % array.length, array[at % array.length]);
           } else if (kind === 'move') {
             const [moved] = array.splice(index, 1);
             array.splice(to % (array.length + 1), 0, moved!);
             list.move(index, to % array.length);
           } else if (kind === 'replace') {
-            array[index] = value;
-            list.replace(index, value);
-          } else {
+            array[index] = { key: value };
+            list.replace(index, array[index]);
+          } else if (kind === 'drop') {
             array.splice(index, 1);
             list.drop(index);
+          } else {
+            // Several may be changed before a key is asked for.
+            const old = array[index]!.key;
+            const named = kind === 'enter by key' && list.find(old) === index;
+            list.enter(index, named);
+            array[index]!.key = value;
+            if (named) {
+              // Its name for as long as nothing else is done.
+              assert.equal(list.find(old), index);
+            } else if (to % 2 === 0) {
+              continue;
+            }
           }
-          note();
           for (const key of [value, to % 13]) {
-            const found = twice.has(key) ? SEVERAL : array.indexOf(key);
-            assert.equal(list.find(key), found);
+            // Another key first: the one of the element entered last would name it still.
+            list.find(-1);
+            assert.equal(list.find(key), expected(key));
           }
         }
         assert.deepEqual(list.copy, array);
       },
     ),
-    { numRuns: 1000 },
+    { numRuns: 2000 },
   );
 });
 
-test('the key of an element is read once, and not from null, undefined nor a hole', () => {
+test('the key of an element is read once until it changes, and not from null, undefined nor a hole', () => {
   const asked: unknown[] = [];
   const row = { id: 1 };
   const list = new List([null, , undefined, row, { id: 2 }], (element) => {
@@ -67,16 +80,21 @@ test('the key of an element is read once, and not from null, undefined nor a hol
     return (element as { id: unknown }).id;
   });
   assert.equal(list.find(1), 3);
-  list.put(3, { id: 9 });
-  assert.equal(list.find(9), NONE);
-  assert.equal(list.find(1), 3);
   assert.equal(list.find(undefined), NONE);
   list.move(3, 0);
   assert.equal(list.find(1), 0);
-  list.replace(0, { id: 3 });
+  list.enter(0, true);
+  list.put(0, { id: 9 });
+  assert.equal(list.find(1), 0);
+  assert.deepEqual(asked.splice(0), [row, { id: 2 }]);
+  assert.equal(list.find(9), 0);
   assert.equal(list.find(1), NONE);
+  assert.equal(list.find(2), 4);
+  assert.deepEqual(asked.splice(0), [{ id: 9 }]);
+  list.replace(0, { id: 3 });
+  assert.equal(list.find(9), NONE);
   assert.equal(list.find(3), 0);
-  assert.deepEqual(asked, [row, { id: 2 }, { id: 3 }]);
+  assert.deepEqual(asked, [{ id: 3 }]);
   assert.equal(new List([row], undefined).find(1), NONE);
 });
 

@@ -14,7 +14,7 @@ test('playlist cleanup keeps first occurrences and undo restores the exact order
       const { tracks, undo } = cleanPlaylist(Object.freeze(original));
       assert.deepEqual(tracks, expected);
       assert.ok(undo.ok);
-      assert.deepEqual(apply(undo.value, tracks), { ok: true, value: original });
+      assert.deepEqual(apply(tracks, undo.value), { ok: true, value: original });
       assert.deepEqual(tracks, expected);
     }),
   );

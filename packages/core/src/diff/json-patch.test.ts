@@ -27,7 +27,7 @@ const isObject = (value: unknown): value is Holder => typeof value === 'object' 
 const copyOf = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
 
 function applied(patch: readonly Operation[], value: unknown, options = {}): unknown {
-  const result = apply(patch, value, options);
+  const result = apply(value, patch, options);
   assert.ok(result.ok, result.ok ? '' : result.error.code);
   return result.value;
 }

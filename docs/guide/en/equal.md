@@ -105,7 +105,7 @@ equal(saved, current, { omit: { updatedAt: true, lines: { id: true } } }); // â†
 equal(saved, current, { pick: { name: true, lines: { sku: true } } }); // â†’ true
 ```
 
-The compiler checks each field of the mask against the type of the first value, at every depth: `{ omit: { updatedat: true } }` does not compile, and your editor offers the real fields as you type. Under `pick`, a field that both values lack is equal, and one that only one value has differs. The type accepts at most one mask. Passing both from JavaScript throws a `TypeError`, even for identical inputs. A mask walks into plain objects and arrays only: under a `Map`, a date or a class instance, it compares the value whole.
+The compiler checks each field of the mask against the type of the first value, at every depth, in the call as in a constant written before it: `{ omit: { updatedat: true } }` does not compile, and your editor offers the real fields as you type. For a value that may be missing, or is of one type among several, the mask names the fields of any of them. Under `pick`, a field that both values lack is equal, and one that only one value has differs. The type accepts at most one mask. Passing both from JavaScript throws a `TypeError`, even for identical inputs. A mask walks into plain objects and arrays only: under a `Map`, a date or a class instance, it compares the value whole.
 
 ## Structures that contain themselves
 

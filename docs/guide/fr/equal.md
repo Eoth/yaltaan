@@ -105,7 +105,7 @@ equal(saved, current, { omit: { updatedAt: true, lines: { id: true } } }); // �
 equal(saved, current, { pick: { name: true, lines: { sku: true } } }); // → true
 ```
 
-Le compilateur vérifie chaque champ du masque contre le type de la première valeur, à toute profondeur : `{ omit: { updatedat: true } }` ne compile pas, et votre éditeur propose les vrais champs pendant la saisie. Avec `pick`, un champ absent des deux valeurs est égal, et un champ présent d'un seul côté diffère. Le type accepte au plus un masque. En JavaScript, passer les deux lève une `TypeError`, même pour deux valeurs identiques. Un masque n'entre que dans les objets simples et les tableaux : sous une `Map`, une date ou une instance de classe, il compare la valeur entière.
+Le compilateur vérifie chaque champ du masque contre le type de la première valeur, à toute profondeur, dans l'appel comme dans une constante écrite avant lui : `{ omit: { updatedat: true } }` ne compile pas, et votre éditeur propose les vrais champs pendant la saisie. Pour une valeur qui peut manquer, ou qui est d'un type parmi plusieurs, le masque nomme les champs de n'importe lequel d'entre eux. Avec `pick`, un champ absent des deux valeurs est égal, et un champ présent d'un seul côté diffère. Le type accepte au plus un masque. En JavaScript, passer les deux lève une `TypeError`, même pour deux valeurs identiques. Un masque n'entre que dans les objets simples et les tableaux : sous une `Map`, une date ou une instance de classe, il compare la valeur entière.
 
 ## Les structures qui se contiennent elles-mêmes
 

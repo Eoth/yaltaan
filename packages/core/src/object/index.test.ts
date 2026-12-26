@@ -534,3 +534,41 @@ test('merge reads its options wherever they are held, as the functions beside it
   }
   assert.deepEqual(merge([1], [2], new Settings()), [1, 2]);
 });
+
+test('types: a value of a type that refers to itself, as JSON does, through objects and through arrays', () => {
+  type Json = string | number | null | readonly Json[] | { readonly [key: string]: Json };
+  interface Folder {
+    readonly name: string;
+    readonly secret: string;
+    readonly folders: readonly Folder[];
+  }
+  type Nested = { readonly id: number } | readonly Nested[];
+  const sent = { user: { name: 'Ada', password: 'x' }, tries: [[{ password: 'y' }]] } as Json;
+  const logged: Json = redact(sent, { user: { password: true }, tries: { password: true } });
+  assert.deepEqual(logged, { user: { name: 'Ada', password: '***' }, tries: [[{ password: '***' }]] });
+  const [some, others]: Json[] = [pick(sent, { user: { name: true } }), omit(sent, { tries: true })];
+  assert.deepEqual([some, others], [{ user: { name: 'Ada' } }, { user: { name: 'Ada', password: 'x' } }]);
+
+  const folder: Folder = { name: 'a', secret: 's', folders: [{ name: 'b', secret: 't', folders: [] }] };
+  const names = pick(folder, { name: true, folders: { name: true } });
+  assertType<Equal<(typeof names)['folders'][number], { readonly name: string }>>();
+  const nested: Nested = [[{ id: 1 }], { id: 2 }];
+  assert.deepEqual(pick(nested as Nested, { id: true }), nested);
+
+  // Rows just read from JSON are of any shape: any key goes, as on one of them.
+  assert.deepEqual(omit([{ a: 1, b: 2 }] as unknown[], { a: true }), [{ b: 2 }]);
+
+  // A dictionary stays one, and the places of a tuple stay where they are.
+  const counts: Record<string, number> = omit({ a: 1, b: 2 } as Record<string, number>, { a: true });
+  const row: readonly [string, ...Folder[]] = ['x', folder];
+  const kept: readonly [string, ...{ readonly name: string }[]] = pick(row, { name: true });
+  assert.deepEqual([counts, kept], [{ b: 2 }, ['x', { name: 'a' }]]);
+  // Checked by the compiler only.
+  const wrong = (): void => {
+    // @ts-expect-error a misspelt field, below an array
+    omit(folder, { folders: { folders: { secrett: true } } });
+    // @ts-expect-error a misspelt field of elements that are arrays too
+    pick(nested as Nested, { idd: true });
+  };
+  assert.equal(typeof wrong, 'function');
+});

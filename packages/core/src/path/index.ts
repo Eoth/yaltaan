@@ -235,13 +235,13 @@ type TakersBeyond<Entry, Rest> = Entry extends { or: (value: infer Held) => void
  * @stable
  */
 export type PathIssue =
-  | { readonly code: 'path.syntax'; readonly path: readonly []; readonly params: { readonly index: number } }
+  | { readonly code: 'path.syntax'; readonly path: Path; readonly params: { readonly index: number } }
   | {
       readonly code: 'path.too_long';
-      readonly path: readonly [];
+      readonly path: Path;
       readonly params: { readonly length: number; readonly maximum: number };
     }
-  | { readonly code: 'path.too_deep'; readonly path: readonly []; readonly params: { readonly maximum: number } }
+  | { readonly code: 'path.too_deep'; readonly path: Path; readonly params: { readonly maximum: number } }
   | { readonly code: 'path.not_textual'; readonly path: Path; readonly params: { readonly index: number } }
   | {
       readonly code: 'path.forbidden_segment';

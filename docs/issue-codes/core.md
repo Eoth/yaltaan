@@ -9,10 +9,10 @@ A row is never deleted: a removed code keeps its row, with the version that remo
 | `path.syntax` | `index` | The text of a path breaks the grammar at code unit `index`. | 0.1 | |
 | `path.too_long` | `length`, `maximum` | The text of a path is `length` code units long, over `maximum`. | 0.1 | |
 | `path.too_deep` | `maximum` | The text of a path, or a JSON Pointer, holds more than `maximum` segments. | 0.1 | |
-| `path.not_textual` | `index` | The segment at `index` has no text form: a symbol, a `{ key }` segment, a number that is no index. | 0.1 | |
-| `path.forbidden_segment` | `index`, `segment` | The segment at `index` is `__proto__`, `constructor` or `prototype`, refused for a write. | 0.1 | |
-| `path.missing` | `index` | The value holds nothing at the segment at `index` of the path: a field absent, an index at or past the end or on a hole, no element with that key. | 0.1 | |
-| `path.not_traversable` | `index` | The value at the segment at `index` cannot be walked by it: a primitive, a `Map`, a class instance, a number on a record, a string on an array; or, in a patch, a `move` elsewhere than in an array. | 0.1 | |
+| `path.not_textual` | `index` | The segment at `index` has no text form: a symbol, a `{ key }` segment, a number that is no index. From a patch, `operation` too, the place of its operation. | 0.1 | |
+| `path.forbidden_segment` | `index`, `segment` | The segment at `index` is `__proto__`, `constructor` or `prototype`, refused for a write. From a patch, `operation` too. | 0.1 | |
+| `path.missing` | `index` | The value holds nothing at the segment at `index` of the path: a field absent, an index at or past the end or on a hole, no element with that key. From a patch, `operation` too. | 0.1 | |
+| `path.not_traversable` | `index` | The value at the segment at `index` cannot be walked by it: a primitive, a `Map`, a class instance, a number on a record, a string on an array; or, in a patch, a `move` elsewhere than in an array. From a patch, `operation` too. | 0.1 | |
 | `issue.external` | `message` | An issue read from another Standard Schema validator; `message` is its message, `cause` the foreign issue. | 0.1 | |
 | `collection.duplicate_key` | `first` | Two elements of a collection have the same key: the issue's path gives the position of the second, `first` that of the first. | 0.1 | |
 | `number.syntax` | `index` | The text of a number breaks the grammar at code unit `index`, the first one that no number has there; the length of a text that stops too soon. | 0.1 | |

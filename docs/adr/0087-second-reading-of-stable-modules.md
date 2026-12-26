@@ -53,7 +53,7 @@ Option 2.
 - A `pivotYear` out of 0 to 9900 is refused whatever the format, not only by one that has `yy`.
 - What the clock of a cache throws was said to be `never`. It is said, and tested, method by method.
 
-**Issues.** `temporal.format_mismatch` gives `index`, as `path.syntax` and `number.syntax` do, and `temporal.too_long` gives `length` beside `maximum`, as those of paths and numbers do. The `path` of an issue about a whole text is typed `readonly []`, in `core/path` and `@yaltaan/temporal` as in `core/number`.
+**Issues.** `temporal.format_mismatch` gives `index`, as `path.syntax` and `number.syntax` do, and `temporal.too_long` gives `length` beside `maximum`, as those of paths and numbers do. Where every issue of a type is about a whole text, as in `@yaltaan/temporal` and `core/number`, its `path` is typed `readonly []`. `PathIssue` keeps `Path` for all: beside the path of a segment refused, the type of an empty list would leave a union on which `includes` takes nothing.
 
 **Types that promised too much, or refused too much.** `chunks`, `windows`, `zip`, `findHidden` and `mapConcurrent` return an `IteratorObject` or an `AsyncIteratorObject`, not a generator: the helpers of the language return those, and can then take their place in a minor version. `startOf` and `endOf` take a unit known only as `CalendarUnit`, with the day a week starts on.
 

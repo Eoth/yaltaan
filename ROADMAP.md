@@ -29,7 +29,7 @@ Outillage de développement (empreinte installée, à ne laisser croître que pa
 
 Une version utilisable d'abord (décision du 2026-10-23, §3) : la 0.1.0 livre `@yaltaan/core`, les utilitaires que les équipes recodent, sur les contrats de §5 d'`ARCHITECTURE.md` ; la 0.2.0 ajoute schéma et règles, validés sur le formulaire pilote ; la 0.3.0 le formulaire et Angular. L'outillage qui reste attend d'être utile. Ces versions sont des jalons de travail : **rien n'est publié avant la v1** (décision du 2026-11-02, §3). Les contrats sont gelés depuis le pilote (T2.7 a, ADR 0052). Une itération peut prendre deux tickets S ou M d'un même domaine.
 
-**Avancement** : 143 étapes closes sur 151 ; prochaine : T0.35 ; premiers tickets que rien ne retient : T7.4 e.
+**Avancement** : 144 étapes closes sur 151 ; prochaine : T0.35 ; premiers tickets que rien ne retient : T7.4 h.
 
 | # | Lot | Tickets, dans l'ordre | Avancement | Sortie |
 |---|---|---|---|---|
@@ -43,7 +43,7 @@ Une version utilisable d'abord (décision du 2026-10-23, §3) : la 0.1.0 livre `
 | 8 | 4 — Temporal (suite) | T4.4, T4.8 | 2 / 2 clos, terminé | Codecs des types Temporal, après T5.2 ; second polyfill. |
 | 9 | 5 — Schéma et règles complets | T5.1 a, b, T5.2, T5.3, T5.4, T5.5, T5.6, T5.7, T5.8, T5.9 | 10 / 10 clos, terminé | Interopérabilité Standard Schema vérifiée avec au moins deux moteurs tiers. |
 | 10 | 6 — Formulaire complet (gardé, ADR 0102) | T6.4, T6.5 a, b, T6.1, T6.2, T6.3, T6.6, T6.7, T6.8, T6.9, T6.10, T6.11 | 12 / 12 clos, terminé | Second projet pilote. |
-| 11 | 7 — Durcissement | T0.11, T0.12, T7.1, T7.2, T7.3, T7.6, T1.8, T7.4 a, b, c, d, e, f, g, h, i, j, k, T7.5, T0.23 | 13 / 20 clos ; prochain : T7.4 e | 1.0 = uniquement des modules `@stable`. |
+| 11 | 7 — Durcissement | T0.11, T0.12, T7.1, T7.2, T7.3, T7.6, T1.8, T7.4 a, b, c, d, e, f, g, h, i, j, k, T7.5, T0.23 | 14 / 20 clos ; prochain : T7.4 h | 1.0 = uniquement des modules `@stable`. |
 
 `core/async` et `core/cache` (`ARCHITECTURE.md` §7.6, §7.7) n'avaient pas de phase : ils entrent au lot 3 (T3.7, T3.8). La validation asynchrone du formulaire n'en a pas eu besoin (T2.4 c, ADR 0045 : un délai qui respecte le signal suffit à attendre) : T3.7 a reste au lot 3.
 
@@ -339,3 +339,4 @@ Une ligne par ticket : `identifiant — commit — résultat mesuré — itérat
 | T6.2 | `feat(form): check a saved draft against the form before it is restored` | ADR 0115 accepté : `parseDraft(form, schema, input)`, entrée `@yaltaan/form/draft`. Un brouillon v1 se reprend sous un schéma v2 par ses migrations, puis toute la valeur est confrontée au formulaire (types, longueurs, clés, 10 000 éléments) avant la moindre écriture. Loi : ce que `parseDraft` accepte, `reset` l'accepte. Qui ne l'importe pas n'en paie aucun octet ; 0,5 ko sinon. Le guide montre quoi faire d'un brouillon abîmé ou plus récent, et d'un mot de passe. 171 fautes plantées, 169 vues, 2 équivalentes. | 1 (M) |
 | T6.11 | `feat(form): check a saved draft against the form before it is restored` | ADR 0115 : chaque ligne qui partage une clé, la première comprise, reçoit `rules.unique` à son chemin dans la valeur migrée ; le formulaire n'est pas touché. | 0,3 (S) |
 | T3.7 c | `docs(async): leave createQueue out, since a limiter makes a queue` | ADR 0076 accepté : `createQueue` sort du périmètre de `core/async`. Une tâche à la fois, la vider, attendre qu'elle soit finie ou retenir qui la remplit s'écrivent chacun en une ligne ; le guide donne les quatre, avec un exemple qui tourne. | 0,1 (S) |
+| T7.4 e | `feat(core): promote core/object to stable, with copies typed as they come out` ; `feat(core): promote core/equal and core/diff to stable, value first in apply` | ADR 0122, 0123 et 0126 acceptés : les 28 exports de `core/object`, les trois de `core/equal` et les treize de `core/diff` sont `@stable` : les douze modules de `core` le sont tous. Les copies sont typées par ce que Node copie vraiment, jugé par les deux compilateurs. Une seconde lecture, avant d'accepter, a trouvé ce que les lois et les fautes plantées ne voyaient pas : `apply` prenait la valeur en dernier, contre la règle du projet ; deux patchs mis bout à bout pouvaient donner un autre résultat que l'un après l'autre ; un masque d'`equal` écrit avant l'appel laissait passer un champ mal orthographié ; un type JSON, qui se contient lui-même, faisait renoncer le compilateur sur `pick`, `omit` et `redact`. Chaque point a son test. Aucune faute plantée manquée. | 1 (M) |

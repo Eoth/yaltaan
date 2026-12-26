@@ -13,7 +13,7 @@ import { apply, diff, invert, type Operation, type Patch } from './index.ts';
 const BY_KEY = { keyOf: (element: unknown) => (element as { readonly id?: unknown }).id };
 
 function applied(patch: readonly Operation[], value: unknown): unknown {
-  const result = apply(patch, value, BY_KEY);
+  const result = apply(value, patch, BY_KEY);
   assert.ok(result.ok, result.ok ? '' : result.error.code);
   return result.value;
 }
@@ -153,20 +153,30 @@ test('what gives a row another key is not undone: the inverse finds the rows by 
     { id: 1, n: first },
     { id: 2, n: second },
   ];
-  const swapped = [1, 2].map((key): Operation => ({ op: 'replace', path: [{ key }, 'id'], value: 3 - key, old: key }));
-  const result = applied(swapped, rowsOf('a', 'b'));
+  const swapped = [1, 2, 3].map((key): Operation => ({
+    op: 'replace',
+    path: [{ key }, 'id'],
+    value: [3, 1, 2][key - 1],
+    old: key,
+  }));
+  // The first one gives two rows the key 3 of the last operation, were there one: done in their order, none has.
+  const result = applied(swapped.slice(0, 2), rowsOf('a', 'b'));
   assert.deepEqual(result, [
+    { id: 3, n: 'a' },
+    { id: 1, n: 'b' },
+  ]);
+  const back = apply(result, inverted(swapped.slice(0, 2)), BY_KEY);
+  assert.deepEqual(back.ok || back.error.code, 'path.missing');
+  // By index, it is.
+  const byIndex = [1, 2].map((id): Operation => ({ op: 'replace', path: [id - 1, 'id'], value: 3 - id, old: id }));
+  assert.deepEqual(applied(byIndex, rowsOf('a', 'b')), [
     { id: 2, n: 'a' },
     { id: 1, n: 'b' },
   ]);
-  assert.deepEqual(applied(inverted(swapped), result), result);
-  // By index, it is.
-  const byIndex = [1, 2].map((id): Operation => ({ op: 'replace', path: [id - 1, 'id'], value: 3 - id, old: id }));
-  assert.deepEqual(applied(byIndex, rowsOf('a', 'b')), result);
-  assert.deepEqual(applied(inverted(byIndex), result), rowsOf('a', 'b'));
+  assert.deepEqual(applied(inverted(byIndex), applied(byIndex, rowsOf('a', 'b'))), rowsOf('a', 'b'));
 });
 
-test('law: no patch fails to be undone but one that changes a key it names, or puts in another row that has it', () => {
+test('law: no patch fails to be undone but one that changes a key it names', () => {
   interface Row {
     readonly id: number;
     readonly n: number;
@@ -206,18 +216,18 @@ test('law: no patch fails to be undone but one that changes a key it names, or p
         return { op: 'move', path: [place], to: to % current.length, ...(byKey && { from: index }) };
     }
   };
-  let [changed, putIn] = [0, 0];
+  let changed = 0;
   const law = fc.property(fc.array(drawnStep, { minLength: 2, maxLength: 5 }), (steps) => {
     const patch: Operation[] = [];
     let current = list;
-    const [named, given, brought] = [new Set<unknown>(), new Set<unknown>(), new Set<unknown>()];
+    const [named, given] = [new Set<unknown>(), new Set<unknown>()];
     for (const step of steps) {
       if (current.length === 0) {
         break;
       }
       const operation = operationOf(current, step);
       const { id } = current[step.at % current.length]!;
-      const result = apply([...patch, operation], list, BY_KEY);
+      const result = apply(list, [...patch, operation], BY_KEY);
       // A step that asks for a key that names two rows, or none, is no part of the patch.
       if (!result.ok) {
         continue;
@@ -229,20 +239,19 @@ test('law: no patch fails to be undone but one that changes a key it names, or p
       }
       if (step.kind === 'key') {
         given.add(id).add(step.id);
-      } else if (!step.byKey && (step.kind === 'add' || step.kind === 'replace')) {
-        brought.add(step.id);
       }
     }
-    const back = apply(inverted(patch), current, BY_KEY);
+    const back = apply(current, inverted(patch), BY_KEY);
     if (!back.ok || !isDeepStrictEqual(back.value, list)) {
-      const [isChanged, isPutIn] = [given, brought].map((keys) => [...keys].some((key) => named.has(key)));
-      assert.ok(isChanged || isPutIn, `not undone: ${JSON.stringify(patch)}`);
-      changed += isPutIn ? 0 : 1;
-      putIn += isChanged ? 0 : 1;
+      assert.ok(
+        [...given].some((key) => named.has(key)),
+        `not undone: ${JSON.stringify(patch)}`,
+      );
+      changed += 1;
     }
   });
   fc.assert(law, { numRuns: 5000, seed: 1 });
-  assert.ok(changed > 50 && putIn > 5, `${changed} by a key changed alone, ${putIn} by a row put in alone`);
+  assert.ok(changed > 50, `${changed} by a key changed`);
 });
 
 test('a reversible patch says what it takes out, and from where', () => {

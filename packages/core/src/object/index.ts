@@ -37,8 +37,20 @@ export {
   type WriteIssue,
   type WriteOptions,
 } from './access.ts';
-import type { IsWide, NameOf, Own } from '../path/step.ts';
-import { blank, checkRecord, Copy, isPlainArray, isRecord, keysOf, maskEntry } from './mask.ts';
+import type { IsWide, Own } from '../path/step.ts';
+import {
+  blank,
+  checkRecord,
+  Copy,
+  isPlainArray,
+  isRecord,
+  keysOf,
+  maskEntry,
+  type Entry,
+  type Exact,
+  type FieldKeys,
+  type Walked,
+} from './mask.ts';
 
 type Opaque =
   | Date
@@ -83,42 +95,13 @@ export interface UntypedMask {
  * @stable
  * @example const mask: Mask<User> = { password: true, address: { geo: true } };
  */
-export type Mask<T> = unknown extends T
+export type Mask<T> = MaskOf<Walked<T>>;
+
+type MaskOf<T> = unknown extends T
   ? UntypedMask
-  : T extends readonly (infer Element)[]
-    ? Mask<Element>
-    : T extends Opaque
-      ? never
-      : T extends object
-        ? { readonly [K in keyof T]?: true | Mask<T[K]> }
-        : never;
-
-// Compare the names that JavaScript enumerates. An index can match any literal under it, in either direction.
-// Only a required property under a single name rules out absence.
-type Named<T> = { [K in keyof T as NameOf<K>]: T[K] };
-type Entry<T, K extends PropertyKey, Missing = undefined, N extends PropertyKey = NameOf<K>> = keyof T extends never
-  ? Missing
-  : IsWide<N> extends true
-    ? Named<T>[N & keyof Named<T>] | Missing
-    : Named<T> extends Record<N, infer V>
-      ? V
-      : Own<Named<T>, N & keyof Named<T>> | Missing;
-
-// Check every literal key, including a misspelling beside a correct one and a key of just one union member.
-type Fields<T> = T extends readonly (infer E)[] ? Fields<E> : T extends object ? T : never;
-type FieldKeys<T> = T extends unknown ? NameOf<keyof T> : never;
-type FieldValue<T, K extends PropertyKey> = T extends unknown ? Entry<T, K, never> : never;
-type Exact<M, T> = unknown extends T
-  ? M
-  : {
-      readonly [K in keyof M]: IsWide<K> extends true
-        ? M[K]
-        : NameOf<K> extends FieldKeys<Fields<T>>
-          ? M[K] extends true
-            ? true
-            : Exact<M[K], FieldValue<Fields<T>, K>>
-          : never;
-    };
+  : T extends Opaque
+    ? never
+    : { readonly [K in keyof T]?: true | Mask<T[K]> };
 
 type Flat<T> = { [K in keyof T]: T[K] };
 
@@ -128,7 +111,7 @@ type Presence<K, E, Skip> = [E] extends [Skip]
   : K extends symbol
     ? 'maybe'
     : IsWide<K> extends true
-      ? 'maybe'
+      ? 'keep'
       : Skip extends E
         ? 'maybe'
         : 'keep';
@@ -148,12 +131,20 @@ type Selected<T, M, Mode, R = never> = M extends true
       ? never
       : T
     : T extends readonly unknown[]
-      ? { [I in keyof T]: Selected<T[I], M, Mode, R> }
+      ? SelectedList<T, M, Mode, R>
       : T extends Opaque
         ? T
         : T extends object
           ? Copied<T, M, Mode, R>
           : T;
+
+// An array written as one is read only when asked, so that a type may refer to itself through it; a tuple keeps its
+// places.
+type SelectedList<T extends readonly unknown[], M, Mode, R> = T[number][] extends T
+  ? T extends unknown[]
+    ? Selected<T[number], M, Mode, R>[]
+    : readonly Selected<T[number], M, Mode, R>[]
+  : { [I in keyof T]: Selected<T[I], M, Mode, R> };
 
 /**
  * The fields a mask picks. A field the mask may leave out and a copied symbol are optional.
@@ -273,7 +264,8 @@ function strip(value: unknown, mask: object, symbols: boolean, redacting: boolea
  * @throws TypeError when `mask` or one of its entries is neither `true` nor a plain object; `undefined` names no field
  * @throws TypeError when `symbols` is not a boolean
  * @throws what a getter or a Proxy trap throws, unchanged
- * @throws RangeError when the mask refers to itself and the value is cyclic or deeper than the call stack
+ * @throws RangeError when arrays, or records under a mask that refers to itself, nest deeper than the call stack or
+ *   without end
  * @since 0.1
  * @stable
  * @example pick({ id: 1, address: { city: 'Paris', zip: '75001' } }, { address: { city: true } })
@@ -296,7 +288,8 @@ export function pick<T, const M extends Mask<T>>(
  * @throws TypeError when `mask` or an entry read is neither `true` nor a plain object; `undefined` names no field
  * @throws TypeError when `symbols` is not a boolean
  * @throws what a getter or a Proxy trap throws, unchanged
- * @throws RangeError when the mask refers to itself and the value is cyclic or deeper than the call stack
+ * @throws RangeError when arrays, or records under a mask that refers to itself, nest deeper than the call stack or
+ *   without end
  * @since 0.1
  * @stable
  * @example omit({ name: 'Ada', password: 's3cret', lines: [{ id: 1 }] }, { password: true, lines: { id: true } })
@@ -319,7 +312,8 @@ export function omit<T, const M extends Mask<T>>(
  * @throws TypeError when `mask` or an entry read is neither `true` nor a plain object; `undefined` names no field
  * @throws TypeError when `symbols` is not a boolean
  * @throws what a getter or a Proxy trap throws, unchanged
- * @throws RangeError when the mask refers to itself and the value is cyclic or deeper than the call stack
+ * @throws RangeError when arrays, or records under a mask that refers to itself, nest deeper than the call stack or
+ *   without end
  * @since 0.1
  * @stable
  * @example redact({ card: { number: '4970 1012', expiry: '12/29' } }, { card: { number: true } })

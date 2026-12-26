@@ -9,7 +9,7 @@ import { assertCovers, fc } from '@yaltaan/testing';
 
 import { equal } from '../equal/index.ts';
 import type { Path } from '../path/index.ts';
-import { apply, diff, type Operation, type Patch, type PatchIssue } from './index.ts';
+import { apply, diff, invert, type Operation, type Patch, type PatchIssue } from './index.ts';
 
 interface Row {
   readonly id?: unknown;
@@ -30,7 +30,7 @@ function deepFreeze<T>(value: T): T {
 }
 
 function applied(patch: readonly Operation[], value: unknown, options = {}): unknown {
-  const result = apply(patch, value, options);
+  const result = apply(value, patch, options);
   assert.ok(result.ok, result.ok ? '' : result.error.code);
   return result.value;
 }
@@ -88,14 +88,41 @@ test('law: the patch from a to b makes b of a, and is empty when they are equal,
   assertCovers('patches that move an element', 2000, moved, 0.125);
 });
 
+test('law: patches put end to end do what they do one after the other, by index as by key', () => {
+  // Rows of few ids, often shared or missing, so that a list goes from one way to the other: two fields make a key.
+  const pair = (element: unknown): unknown => {
+    const { a, b } = element as Row;
+    return a === undefined ? undefined : `${String(a)}:${String(b)}`;
+  };
+  const few = fc.integer({ min: 0, max: 2 });
+  const row = fc.record({ id: few, a: few, b: few, q: few }, { requiredKeys: ['q'], noNullPrototype: true });
+  const states = fc.array(fc.array(row, { maxLength: 4 }), { minLength: 3, maxLength: 6 });
+  let mixed = 0;
+  fc.assert(
+    fc.property(states, fc.constantFrom(keyOf, pair), (drawn, by) => {
+      const how = { keyOf: by, reversible: true };
+      const patches = drawn.slice(1).map((state, index) => diff(drawn[index]!, state, how));
+      const joined = patches.flat();
+      const ways = new Set(joined.map(({ path }) => typeof path[0]));
+      mixed += ways.size === 2 ? 1 : 0;
+      assert.deepEqual(applied(joined, drawn[0], how), drawn.at(-1));
+      const undone = invert(joined);
+      assert.ok(undone.ok);
+      assert.deepEqual(applied(undone.value, drawn.at(-1), how), drawn[0]);
+    }),
+    { numRuns: 3000 },
+  );
+  assertCovers('patches that name rows both ways', 3000, mixed, 0.3);
+});
+
 test('law: each operation is needed, and no path is longer than what it changes is deep', () => {
   fc.assert(
     fc.property(pairs, options, ([a, b], how) => {
       const patch = diff(a, b, how);
       patch.forEach((_, left) => {
         const others = apply(
-          patch.filter((__, index) => index !== left),
           a,
+          patch.filter((__, index) => index !== left),
           how,
         );
         assert.ok(!others.ok || !equal(others.value, b));
@@ -150,16 +177,11 @@ test('law: elements put in or taken out together, among others that stay, are th
 });
 
 /**
- * What an operation does, by the letter, to a deep copy of the value; or the position of the first it cannot do. The
- * keys of an array are read when the first of them is asked for: one that two elements have had since names none.
+ * What an operation does, by the letter, to a deep copy of the value; or the position of the first it cannot do. A key
+ * names the one element that has it when the operation is done.
  */
 function model(patch: readonly Operation[], value: unknown): { value: unknown } | { failed: number } {
   const root: Record<string, unknown> = { value: JSON.parse(JSON.stringify(value)) };
-  const twice = new Map<unknown, Set<unknown>>();
-  const note = (list: readonly unknown[]): void => {
-    const ids = list.map((element) => (isObject(element) ? element['id'] : undefined));
-    ids.forEach((id, at) => ids.indexOf(id) !== at && twice.get(list)?.add(id));
-  };
   const indexIn = (list: unknown, segment: unknown): number | undefined => {
     if (!Array.isArray(list)) {
       return undefined;
@@ -170,10 +192,8 @@ function model(patch: readonly Operation[], value: unknown): { value: unknown } 
     if (!isObject(segment)) {
       return undefined;
     }
-    twice.set(list, twice.get(list) ?? new Set());
-    note(list);
-    const found = list.findIndex((element) => isObject(element) && element['id'] === segment['key']);
-    return segment['key'] === undefined || twice.get(list)!.has(segment['key']) ? undefined : found;
+    const has = (element: unknown): boolean => isObject(element) && element['id'] === segment['key'];
+    return segment['key'] === undefined || list.filter(has).length > 1 ? undefined : list.findIndex(has);
   };
   const entered = (holder: unknown, segment: unknown): unknown => {
     const key = Array.isArray(holder) ? indexIn(holder, segment) : segment;
@@ -226,7 +246,6 @@ function model(patch: readonly Operation[], value: unknown): { value: unknown } 
     } else {
       holder.splice(operation.to, 0, ...holder.splice(index, 1));
     }
-    note(holder);
     return true;
   };
   const failed = patch.findIndex((operation) => !done(operation));
@@ -312,7 +331,7 @@ test('law: a patch drawn at random does what the model does, or stops at the sam
   let [done, stopped] = [0, 0];
   fc.assert(
     fc.property(drifting, ([value, patch]) => {
-      const result = apply(deepFreeze(patch), deepFreeze(value), BY_KEY);
+      const result = apply(deepFreeze(value), deepFreeze(patch), BY_KEY);
       const expected = model(patch, value);
       if ('failed' in expected) {
         stopped += 1;
@@ -432,7 +451,7 @@ test('an array with a hole is replaced whole, and one that is applied to keeps i
 
 /** What `apply` answers for one operation: the value, or the code of the issue and where it is. */
 function answer(operation: unknown, value: unknown, how = {}): unknown {
-  const result = apply([operation] as readonly Operation[], value, how);
+  const result = apply(value, [operation] as readonly Operation[], how);
   if (result.ok) {
     return result.value;
   }
@@ -505,11 +524,11 @@ test('table: what each operation does in an array, by index and by key', () => {
   assert.deepEqual(answer({ op: 'remove', path: [{ key: 1 }] }, rows), closed);
   assert.deepEqual(answer({ op: 'remove', path: [{ key: 1 }] }, { 1: 1 }, BY_KEY), closed);
   assert.deepEqual(answer({ op: 'move', path: ['a'], to: 0 }, { a: 1 }), closed);
-  assert.throws(() => apply([], 1, { keyOf: 'id' as never }), TypeError);
+  assert.throws(() => apply(1, [], { keyOf: 'id' as never }), TypeError);
   assert.throws(() => diff(1, 1, { keyOf: 'id' as never }), TypeError);
 });
 
-test('an element keeps the key it had when the patch first asked for one', () => {
+test('an element entered by its key goes by it until an operation goes elsewhere', () => {
   const value = [{ id: 1, at: 0 }, { id: 2 }];
   const patch: readonly Operation[] = [
     { op: 'replace', path: [{ key: 1 }, 'id'], value: 2 },
@@ -517,10 +536,40 @@ test('an element keeps the key it had when the patch first asked for one', () =>
     { op: 'move', path: [{ key: 1 }], to: 1 },
   ];
   assert.deepEqual(applied(patch, value, BY_KEY), [{ id: 2 }, { id: 2, at: 5 }]);
+  const elsewhere: readonly Operation[] = [
+    { op: 'add', path: [0], value: { id: 3 } },
+    { op: 'remove', path: [1] },
+    { op: 'replace', path: [1], value: { id: 3 } },
+    { op: 'replace', path: [1, 'at'], value: 5 },
+    { op: 'move', path: [1], to: 0 },
+  ];
+  for (const operation of elsewhere) {
+    const result = apply(value, [patch[0]!, operation, patch[1]!], BY_KEY);
+    assert.equal(result.ok ? 'none' : result.error.code, 'path.missing', JSON.stringify(operation));
+  }
   // A key made of two fields is another one while they change.
   const twoFields = (row: unknown): string => `${(row as Row)['a']}${(row as Row)['b']}`;
   const [a, b] = [[{ a: 'x', b: 'yz' }], [{ a: 'xy', b: 'z' }]];
   assert.deepEqual(applied(diff(a, b, { keyOf: twoFields }), a, { keyOf: twoFields }), b);
+});
+
+test('the key of an element is asked for once, and once more only when something inside has changed', () => {
+  const value = Array.from({ length: 9 }, (_, id) => ({ id, n: 0 }));
+  const readsOf = (patch: readonly Operation[]): number => {
+    let reads = 0;
+    const keyOf = (row: unknown): unknown => {
+      reads += 1;
+      return (row as Row)['id'];
+    };
+    assert.ok(apply(value, patch, { keyOf }).ok);
+    return reads;
+  };
+  const moves = value.map(({ id }): Operation => ({ op: 'move', path: [{ key: id }], to: 8 - id }));
+  const changes = value.map(({ id }): Operation => ({ op: 'replace', path: [{ key: id }, 'n'], value: 1 }));
+  assert.equal(readsOf(moves), 9);
+  // Each but the last, which no other operation follows.
+  assert.equal(readsOf(changes), 9 + 8);
+  assert.equal(readsOf([...changes, ...moves]), 9 + 9);
 });
 
 test('law: a patch of anything gives a result or an issue, never an exception, and pollutes nothing', () => {
@@ -550,7 +599,7 @@ test('law: a patch of anything gives a result or an issue, never an exception, a
   const before = Reflect.ownKeys(Object.prototype).length;
   fc.assert(
     fc.property(fc.array(operation, { maxLength: 4 }), fc.boolean(), (patch, inList) => {
-      const result = apply(patch as readonly Operation[], inList ? value.a : value, BY_KEY);
+      const result = apply(inList ? value.a : value, patch as readonly Operation[], BY_KEY);
       codes[result.ok ? 'none' : result.error.code] += 1;
     }),
     { numRuns: 2000 },

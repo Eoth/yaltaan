@@ -26,7 +26,7 @@ import { faultOf, isIndex, isKeySegment, MOST_SEGMENTS, type Operation, type Pat
 /**
  * An operation of a JSON Patch document (RFC 6902); `path` and `from` are JSON Pointers (RFC 6901).
  * @since 0.1
- * @experimental
+ * @stable
  */
 export type JsonPatchOperation =
   | { readonly op: 'add' | 'replace' | 'test'; readonly path: string; readonly value: unknown }
@@ -41,7 +41,7 @@ export type JsonPatchOperation =
  * - `diff.test_failed`: the value does not hold at `path` what a `test` asks;
  * - `diff.too_large`: what `copy` and `move` bring elsewhere holds more than `maximum` values.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export type JsonPatchIssue =
   | PatchIssue
@@ -62,7 +62,7 @@ export type JsonPatchIssue =
 /**
  * Limits of `fromJsonPatch`.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export interface FromJsonPatchOptions {
   /**
@@ -168,7 +168,7 @@ function isJson(value: unknown, known: Map<unknown, boolean>): boolean {
  * @throws TypeError when `keyOf` is not a function
  * @throws what a getter, a Proxy trap, `keyOf` or a `toJSON` throws, unchanged
  * @since 0.1
- * @experimental
+ * @stable
  * @example toJsonPatch([{ op: 'remove', path: ['tags', 0] }], { tags: ['a'] }) // an ok, at '/tags/0'
  */
 export function toJsonPatch(
@@ -284,7 +284,7 @@ function jsonFaultOf(operation: unknown): readonly string[] | undefined {
  * @throws RangeError when `maxCopied` is neither a non-negative integer nor Infinity
  * @throws what a getter or a Proxy trap throws, unchanged
  * @since 0.1
- * @experimental
+ * @stable
  * @example fromJsonPatch([{ op: 'add', path: '/tags/-', value: 'b' }], { tags: ['a'] }) // an ok, at ['tags', 1]
  */
 export function fromJsonPatch(

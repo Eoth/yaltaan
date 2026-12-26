@@ -213,7 +213,14 @@ function program(): string {
       `const picked: { a: number } | undefined = pick(nested, mask)${access};`,
       'const hidden = redact(value, whole, { symbols: true });',
       `const masked: number | "***" | undefined = hidden${access};`,
-      `const absent: typeof hidden[${kind}] = undefined;`,
+      // What the compiler says of a key that may not be there is what it says of the dictionary given: a copy goes
+      // where the dictionary went. A copied symbol is optional, as everywhere.
+      ...(key === tag
+        ? [`const absent: typeof hidden[${kind}] = undefined;`]
+        : [
+            `const shown: Record<${kind}, number | "***"> = hidden;`,
+            `const less: Record<${kind}, number> = omit(value, whole);`,
+          ]),
       '// @ts-expect-error a dictionary entry may have been redacted',
       `const clear: number | undefined = hidden${access};`,
     );

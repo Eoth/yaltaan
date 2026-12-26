@@ -8,7 +8,7 @@ Un formulaire est chargé, modifié, puis renvoyé en entier : le serveur écras
 
 ## diff et apply
 
-`diff(a, b)` donne le patch qui fait `b` à partir de `a` : une liste d'opérations, chacune à un [chemin](path.md). `apply(patch, value)` les fait sur une valeur et rend un [Result](result.md).
+`diff(a, b)` donne le patch qui fait `b` à partir de `a` : une liste d'opérations, chacune à un [chemin](path.md). `apply(value, patch)` les fait sur une valeur et rend un [Result](result.md).
 
 ```ts
 import { apply, diff } from '@yaltaan/core/diff';
@@ -23,7 +23,7 @@ const loaded: Contact = { name: 'Ada', address: { city: 'Lyon', zip: '69001' }, 
 const edited: Contact = { name: 'Ada', address: { city: 'Paris', zip: '69001' }, phone: '0102' };
 const patch = diff(loaded, edited);
 patch; // → [{ op: 'replace', path: ['address', 'city'], value: 'Paris' }, { op: 'remove', path: ['note'] }, { op: 'add', path: ['phone'], value: '0102' }]
-apply(patch, loaded); // → { ok: true, value: edited }
+apply(loaded, patch); // → { ok: true, value: edited }
 diff(edited, edited); // → []
 ```
 
@@ -40,7 +40,7 @@ flowchart LR
 - Les opérations se font l'une après l'autre, chacune sur ce que les précédentes ont laissé.
 - Rien n'est modifié sur place. Ce qu'aucune opération ne traverse garde sa référence : un composant qui compare les références ne redessine que ce qui a changé.
 - `apply` est strict : `add` veut une place libre, `remove` et `replace` veulent quelque chose à cette place. Un patch fait pour une autre valeur s'arrête à la première contradiction.
-- `diff` compare deux valeurs d'un même type, et son patch dit lequel : un `Patch<Contact>`, appliqué à un contact, donne un contact. `diff<unknown>(a, b)` compare deux valeurs quelconques, et `apply` donne alors un `unknown`. Sur un autre contact que celui que `diff` a lu, un type qui est une union demande de l'attention : un patch fait pour l'un de ses cas peut donner à un autre un champ du premier.
+- `diff` compare deux valeurs d'un même type, et son patch dit lequel : un `Patch<Contact>`, appliqué à un contact, donne un contact. `diff<unknown>(a, b)` compare deux valeurs quelconques, et `apply` donne alors un `unknown`. Sur un autre contact que celui que `diff` a lu, un type qui est une union demande de l'attention : un patch fait pour l'un de ses cas peut donner à un autre un champ du premier. Il en va de même d'un n-uplet dont des places sont facultatives : ce qu'un patch ajoute à l'une d'elles pousse celles qu'un autre n-uplet avait remplies.
 - Le type n'en dit pas plus que ce que `diff` voit. Un tableau copié n'a que ses éléments : le résultat d'un `exec` qu'un patch traverse n'a plus d'`index`. Un symbole n'est comparé que si `symbols` le demande, et reste tel qu'il était.
 
 ## Ce qui est comparé, et comment
@@ -64,13 +64,13 @@ import { apply, type Operation } from '@yaltaan/core/diff';
 
 const order = { total: 12, lines: [{ sku: 'a' }] };
 const sent = JSON.parse('[{ "op": "replace", "path": ["totl"], "value": 0 }]') as Operation[];
-apply(sent, order); // → { ok: false, error: { code: 'path.missing', path: ['totl'], params: { index: 0, operation: 0 } } }
+apply(order, sent); // → { ok: false, error: { code: 'path.missing', path: ['totl'], params: { index: 0, operation: 0 } } }
 const hostile = JSON.parse('[{ "op": "add", "path": ["__proto__", "isAdmin"], "value": true }]') as Operation[];
-const refused = apply(hostile, order);
+const refused = apply(order, hostile);
 refused.ok ? '' : refused.error.code; // → 'path.forbidden_segment'
 ```
 
-Le patch peut quand même demander ce que l'utilisateur n'a pas le droit de changer, ou donner un autre type à un champ : ce qu'il donne est `unknown` pour le compilateur. Vérifiez qui peut écrire à chaque chemin, bornez le nombre d'opérations, et lisez le résultat avec un [schéma](schema.md) avant de le stocker.
+Le patch peut quand même demander ce que l'utilisateur n'a pas le droit de changer, ou donner un autre type à un champ : ce qu'il donne est `unknown` pour le compilateur. Vérifiez qui peut écrire à chaque chemin, bornez le nombre d'opérations, et lisez le résultat avec un [schéma](schema.md) avant de le stocker. Une opération est une donnée, telle que JSON la donne : `apply` peut en lire un champ plusieurs fois, et un objet dont les accesseurs répondent autrement à chaque lecture n'en est pas une.
 
 ## Les listes : par index, ou par clé
 
@@ -84,10 +84,11 @@ const after = [{ id: 'c', qty: 3 }, { id: 'a', qty: 5 }, { id: 'd', qty: 1 }];
 const keyOf = (row: unknown) => (row as { id: string }).id;
 const patch = diff(before, after, { keyOf });
 patch; // → [{ op: 'replace', path: [{ key: 'a' }, 'qty'], value: 5 }, { op: 'remove', path: [{ key: 'b' }] }, { op: 'move', path: [{ key: 'c' }], to: 0 }, { op: 'add', path: [{ key: 'd' }], value: { id: 'd', qty: 1 }, at: 2 }]
-apply(patch, before, { keyOf }); // → { ok: true, value: after }
+apply(before, patch, { keyOf }); // → { ok: true, value: after }
 ```
 
 - `apply` a besoin du même `keyOf`, celui que prennent [`get` et `set`](access.md).
+- Une clé nomme la ligne qui la porte au moment où vient son opération : des patchs de `diff` mis bout à bout font ce qu'ils font l'un après l'autre. Dans un même patch, des opérations qui se suivent dans une ligne nommée par sa clé s'en tiennent à cette ligne, même si l'une d'elles change sa clé.
 - Aussi peu de lignes que possible sont déplacées. Une clé peut encore retrouver une ligne après un tri, mais un index de destination peut alors désigner une autre place.
 - Une liste où une ligne n'a pas de clé, ou dont deux lignes ont la même, est comparée par index : `keyOf` est interrogée pour chaque liste de la valeur, et répond `undefined` pour les éléments sans clé. Un objet ou une fonction n'est pas une clé non plus : il n'est égal qu'à lui-même, et une copie de la ligne en aurait une autre.
 - L'issue `diff.conflict` dit qu'une clé est déjà là, que deux lignes l'ont, ou que la liste est trop courte pour l'index demandé.
@@ -104,13 +105,13 @@ const saved = { title: 'Offer 2', tags: [] };
 const done = diff(draft, saved, { reversible: true });
 done; // → [{ op: 'replace', path: ['title'], value: 'Offer 2', old: 'Offer' }, { op: 'remove', path: ['tags', 0], old: 'new' }]
 const undo = invert(done);
-undo.ok ? apply(undo.value, saved) : undo; // → { ok: true, value: draft }
+undo.ok ? apply(saved, undo.value) : undo; // → { ok: true, value: draft }
 invert(diff(draft, saved)); // → { ok: false, error: { code: 'diff.not_invertible', path: [0, 'old'] } }
 ```
 
 Un tel patch est plus gros, et montre ce qu'il y avait : envoyez le patch simple là où les anciennes valeurs ne doivent pas aller.
 
-Un patch écrit à la main se retourne aussi, si ses opérations en disent autant. Une chose échappe à `invert` : le champ que lit `keyOf`. Quand une opération nomme une ligne par sa clé, `[{ key: 1 }, 'id']`, et change justement ce champ, la ligne a une autre clé à la fin, et l'inverse cherche l'ancienne : il ne trouve aucune ligne, ou une autre ligne qui a pris cette clé, sans issue. Quand une autre opération ajoute, par son index, une seconde ligne qui a cette clé, la clé ne nomme plus aucune des deux, et l'inverse peut être refusé. Dans un tel patch, nommez la ligne par son index, partout. `diff` n'en écrit jamais.
+Un patch écrit à la main se retourne aussi, si ses opérations en disent autant. Une chose échappe à `invert` : le champ que lit `keyOf`. Quand une opération nomme une ligne par sa clé, `[{ key: 1 }, 'id']`, et change justement ce champ, la ligne a une autre clé à la fin, et l'inverse cherche l'ancienne : il ne trouve aucune ligne, ou une autre ligne qui a pris cette clé, sans issue. Dans un tel patch, nommez la ligne par son index, partout. `diff` n'en écrit jamais.
 
 ## JSON Patch (RFC 6902)
 
@@ -128,7 +129,7 @@ const patch = diff(stock, { lines: [{ id: 7, qty: 2 }] });
 toJsonPatch(patch, stock); // → { ok: true, value: [{ op: 'replace', path: '/lines/0/qty', value: 2 }, { op: 'remove', path: '/a~1b' }] }
 const read = fromJsonPatch([{ op: 'test', path: '/lines/0/id', value: 7 }, { op: 'add', path: '/lines/-', value: { id: 8 } }], stock);
 read; // → { ok: true, value: [{ op: 'add', path: ['lines', 1], value: { id: 8 } }] }
-read.ok ? apply(read.value, { ...stock, lines: [{ id: 7 }] }) : read; // → { ok: true, value: { lines: [{ id: 7 }, { id: 8 }], 'a/b': 1 } }
+read.ok ? apply({ ...stock, lines: [{ id: 7 }] }, read.value) : read; // → { ok: true, value: { lines: [{ id: 7 }, { id: 8 }], 'a/b': 1 } }
 ```
 
 | JSON Patch | Le nôtre |
@@ -144,10 +145,10 @@ Dans l'autre sens, un symbole dans un chemin (`path.not_textual`) et une valeur 
 
 ## Ce que ça coûte
 
-`diff` et `apply` pèsent ensemble environ 4 ko minifiés et compressés en brotli, égalité profonde comprise. `diff` compte une valeur partagée à chaque endroit visité. Après 10 000 visites répétées, il compare ces branches en entier. Avec `keyOf`, il y ajoute le travail d'un tri. `apply` copie une seule fois chaque objet et chaque liste sur son passage, quel que soit le nombre de champs qui changent ; une opération qui met un élément dans une liste, en enlève un ou en déplace un décale ceux qui suivent, comme `splice`.
+`diff` et `apply` pèsent ensemble environ 4 ko minifiés et compressés en brotli, égalité profonde comprise. `diff` compte une valeur partagée à chaque endroit visité. Après 10 000 visites répétées, il compare et remplace en entier tout ce qui reste, partagé ou non. Avec `keyOf`, il y ajoute le travail d'un tri. `apply` copie une seule fois chaque objet et chaque liste sur son passage, quel que soit le nombre de champs qui changent ; une opération qui met un élément dans une liste, en enlève un ou en déplace un décale ceux qui suivent, comme `splice`.
 
 ## Ce qu'il ne fait pas
 
 - Il ne fusionne pas les modifications concurrentes. Un remplacement peut réussir sur une autre version et écraser une modification plus récente. Vérifiez la version avant d'appliquer le patch. Un `test` de JSON Patch ne s'exécute qu'à la conversion.
 - Il ne fige pas les anciennes valeurs d'un patch réversible. Laissez les deux versions intactes tant que vous pouvez avoir besoin d'annuler les changements.
-- Il ne limite pas le nombre d'opérations. Bornez la taille du document et le nombre d'opérations à l'entrée. Des déplacements répétés dans une longue liste peuvent avoir un coût quadratique. `maxCopied` borne seulement les valeurs apportées par les copies et les déplacements entre emplacements.
+- Il ne limite pas le nombre d'opérations. Bornez la taille du document et le nombre d'opérations à l'entrée. De nombreuses insertions, suppressions ou déplacements dans une longue liste ont un coût quadratique. `maxCopied` borne seulement les valeurs apportées par les copies et les déplacements entre emplacements.

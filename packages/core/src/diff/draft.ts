@@ -125,6 +125,9 @@ export class Draft {
       if (!this.held && !(free && index === path.length - 1)) {
         return { code: 'path.missing', path, params: { index, operation } };
       }
+      if (inner instanceof List && index < path.length - 1) {
+        inner.enter(key as number, isKeySegment(segment));
+      }
     }
     return undefined;
   }

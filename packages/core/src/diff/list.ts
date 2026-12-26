@@ -7,14 +7,13 @@
 /** What gives an element its key, and what an array without keys has. */
 export type KeyOf = ((element: unknown) => unknown) | undefined;
 
-/** What `find` gives for a key that no element has, and for one that several have, or have had. */
+/** What `find` gives for a key that no element has, and for one that several have. */
 export const NONE = -1;
 export const SEVERAL = -2;
 
 /** What stands for an element that a key may name. */
 interface Row {
-  /** Read once: what the patch changes inside an element does not change what it is named by. */
-  readonly key: unknown;
+  key: unknown;
   /** The index where it was last: it is there still unless an element before it has come, gone or moved. */
   at: number;
 }
@@ -46,40 +45,70 @@ export class List {
   readonly #keyOf: KeyOf;
   /** The rows of the elements in their order, once a key is asked for. */
   #rows: Row[] | undefined;
-  /** The rows by their keys, `undefined` for a key that several have had. */
-  readonly #byKey = new Map<unknown, Row | undefined>();
+  readonly #byKey = new Map<unknown, Row[]>();
+  /** The rows whose element has changed inside since their key was read. */
+  readonly #changed = new Set<Row>();
+  /** The one that the last operation entered by its key, which names it still for the next one. */
+  #entered: Row | undefined;
 
   constructor(elements: readonly unknown[], keyOf: KeyOf) {
     this.copy = copyOf(elements);
     this.#keyOf = keyOf;
   }
 
-  /** The row of the element at an index, which its key names from now on. */
-  #name(at: number): Row {
-    const row = { key: keyIn(this.copy[at], this.#keyOf), at };
+  /** Reads the key of a row, which it names from now on. */
+  #name(row: Row): Row {
+    row.key = keyIn(this.copy[row.at], this.#keyOf);
     if (row.key !== undefined) {
-      this.#byKey.set(row.key, this.#byKey.has(row.key) ? undefined : row);
+      const same = this.#byKey.get(row.key);
+      if (same === undefined) {
+        this.#byKey.set(row.key, [row]);
+      } else {
+        same.push(row);
+      }
     }
     return row;
   }
 
   #forget(row: Row): void {
-    if (this.#byKey.get(row.key) === row) {
-      this.#byKey.delete(row.key);
-    }
+    const same = this.#byKey.get(row.key);
+    same?.splice(same.indexOf(row), 1);
+    this.#changed.delete(row);
   }
 
-  /** The index of the element of this key, `NONE` or `SEVERAL`. */
-  find(key: unknown): number {
-    this.#rows ??= Array.from(this.copy, (_, at) => this.#name(at));
-    const row = this.#byKey.get(key);
-    if (row === undefined) {
-      return this.#byKey.has(key) ? SEVERAL : NONE;
-    }
-    if (this.#rows[row.at] !== row) {
-      row.at = this.#rows.indexOf(row);
+  #place(row: Row): number {
+    if (this.#rows![row.at] !== row) {
+      row.at = this.#rows!.indexOf(row);
     }
     return row.at;
+  }
+
+  /**
+   * The index of the element of this key, `NONE` or `SEVERAL`. An element entered by its key goes by it until an
+   * operation goes elsewhere: a key made of two fields is another one between their two changes.
+   */
+  find(key: unknown): number {
+    this.#rows ??= Array.from(this.copy, (_, at) => this.#name({ key: undefined, at }));
+    if (this.#entered !== undefined && [this.#entered.key].includes(key)) {
+      return this.#place(this.#entered);
+    }
+    this.#entered = undefined;
+    for (const row of this.#changed) {
+      this.#place(row);
+      this.#forget(row);
+      this.#name(row);
+    }
+    const same = this.#byKey.get(key) ?? [];
+    return same.length > 1 ? SEVERAL : same.length === 0 ? NONE : this.#place(same[0]!);
+  }
+
+  /** Tells that an operation goes on inside the element at `index`, found by its key if `named`. */
+  enter(index: number, named: boolean): void {
+    const row = this.#rows?.[index];
+    if (row !== undefined) {
+      this.#changed.add(row);
+      this.#entered = named ? row : undefined;
+    }
   }
 
   /** Whether there is an element at `index`, neither past the end nor a hole. */
@@ -91,7 +120,7 @@ export class List {
     return this.copy[index];
   }
 
-  /** Writes at `index` the copy of the element there: the same one, under the same key. */
+  /** Writes at `index` the copy of the element there: the same one. */
   put(index: number, value: unknown): void {
     this.copy[index] = value;
   }
@@ -99,24 +128,28 @@ export class List {
   /** Another element in the place of the one at `index`. */
   replace(index: number, value: unknown): void {
     this.copy[index] = value;
+    this.#entered = undefined;
     if (this.#rows !== undefined) {
       this.#forget(this.#rows[index]!);
-      this.#rows[index] = this.#name(index);
+      this.#rows[index] = this.#name({ key: undefined, at: index });
     }
   }
 
   insert(index: number, value: unknown): void {
     this.copy.splice(index, 0, value);
-    this.#rows?.splice(index, 0, this.#name(index));
+    this.#entered = undefined;
+    this.#rows?.splice(index, 0, this.#name({ key: undefined, at: index }));
   }
 
   drop(index: number): void {
     this.copy.splice(index, 1);
+    this.#entered = undefined;
     this.#rows?.splice(index, 1).forEach((row) => this.#forget(row));
   }
 
   move(from: number, to: number): void {
     this.copy.splice(to, 0, ...this.copy.splice(from, 1));
+    this.#entered = undefined;
     this.#rows?.splice(to, 0, ...this.#rows.splice(from, 1));
   }
 }

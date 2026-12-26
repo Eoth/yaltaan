@@ -1858,7 +1858,7 @@ export interface DiffOptions extends EqualOptions, AccessOptions {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `FromJsonPatchOptions`
 
@@ -1879,7 +1879,7 @@ export interface FromJsonPatchOptions {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `InvertIssue`
 
@@ -1897,7 +1897,7 @@ export interface InvertIssue {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `JsonPatchIssue`
 
@@ -1941,7 +1941,7 @@ export type JsonPatchIssue = PatchIssue | {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `JsonPatchOperation`
 
@@ -1967,7 +1967,7 @@ export type JsonPatchOperation = {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `Operation`
 
@@ -2004,7 +2004,7 @@ export type Operation = {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `Patch`
 
@@ -2021,7 +2021,7 @@ export interface Patch<T = unknown> extends ReadonlyArray<Operation> {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `PatchIssue`
 
@@ -2054,17 +2054,17 @@ export type PatchIssue = {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `apply`
 
 A function.
 
-A copy of `value` changed by the operations of `patch`, in their order; the records and the arrays on their paths are copied, and everything else is shared, with `value` or with the patch. An operation that the value cannot take makes the whole an issue, which says which one. The patch may come from outside: it is read, not trusted, and what comes out is then `unknown`, for a schema to check. A patch that `diff` found between two `T` makes a `T` of the first one; of another `T`, it may mix two cases of a union. This is so of what `diff` sees: a copied array has its elements and no other field, such as the `index` of a match of `exec`, and a symbol that was not compared stays as it was.
+A copy of `value` changed by the operations of `patch`, in their order; the records and the arrays on their paths are copied, and everything else is shared, with `value` or with the patch. An operation that the value cannot take makes the whole an issue, which says which one. The patch may come from outside: it is read, not trusted, and what comes out is then `unknown`, for a schema to check. A patch that `diff` found between two `T` makes a `T` of the first one; of another `T`, it may mix two cases of a union, or two lengths of a tuple. This is so of what `diff` sees: a copied array has its elements and no other field, such as the `index` of a match of `exec`, and a symbol that was not compared stays as it was.
 
 ```ts
-export declare function apply<T, V extends T = T>(patch: Patch<T>, value: V, options?: AccessOptions): Result<T, PatchIssue>;
-export declare function apply(patch: readonly Operation[], value: unknown, options?: AccessOptions): Result<unknown, PatchIssue>;
+export declare function apply<T, V extends T = T>(value: V, patch: Patch<T>, options?: AccessOptions): Result<T, PatchIssue>;
+export declare function apply(value: unknown, patch: readonly Operation[], options?: AccessOptions): Result<unknown, PatchIssue>;
 ```
 
 | Contract | Value |
@@ -2075,19 +2075,19 @@ export declare function apply(patch: readonly Operation[], value: unknown, optio
 | `@throws` | TypeError when `keyOf` is not a function |
 | `@throws` | what a getter, a Proxy trap or `keyOf` throws, unchanged; `keyOf` never gets `null` nor `undefined` |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
 ```ts
-apply([{ op: 'replace', path: ['age'], value: 37 }], { age: 36 }) // { ok: true, value: { age: 37 } }
+apply({ age: 36 }, [{ op: 'replace', path: ['age'], value: 37 }]) // { ok: true, value: { age: 37 } }
 ```
 
 ### `diff`
 
 A function.
 
-The patch that changes `a` into `b`: `apply(diff(a, b), a)` gives a value `equal` to `b`. Empty when they are equal. Records are compared field by field, arrays by index, or by key with `keyOf`: the elements that change place are then moved, as few of them as can be. Anything else that differs is replaced whole, and what the patch holds of `b` it shares.
+The patch that changes `a` into `b`: `apply(a, diff(a, b))` gives a value `equal` to `b`. Empty when they are equal. Records are compared field by field, arrays by index, or by key with `keyOf`: the elements that change place are then moved, as few of them as can be. Anything else that differs is replaced whole, and what the patch holds of `b` it shares.
 
 ```ts
 export declare function diff<T>(a: T, b: T, options?: DiffOptions): Patch<T>;
@@ -2102,7 +2102,7 @@ export declare function diff<T>(a: T, b: T, options?: DiffOptions): Patch<T>;
 | `@throws` | TypeError when `equality` is neither 'SameValueZero' nor 'SameValue', `symbols` or `reversible` is not a boolean, or `keyOf` is not a function |
 | `@throws` | what `equal`, `keyOf`, a getter or a Proxy trap throws, unchanged |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -2128,7 +2128,7 @@ export declare function fromJsonPatch(patch: unknown, value: unknown, options?: 
 | `@throws` | RangeError when `maxCopied` is neither a non-negative integer nor Infinity |
 | `@throws` | what a getter or a Proxy trap throws, unchanged |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -2142,7 +2142,7 @@ A function.
 
 The patch that undoes `patch`: once `patch` has made `b` of `a`, it makes of `b` a value `equal` to `a`. The patch is one that `diff` gives if `reversible`, or whose operations hold as much; it may come from outside, and one that does not say what it takes out is an issue. Turned round twice, it is itself.
 
-It does not see what a key is made of. A patch that names an element by its key may not be undone if it changes this key, or puts in, by an index, another element that has it: the inverse is then refused, or changes another element without an issue. `diff` writes none.
+It does not see what a key is made of. A patch that names an element by its key may not be undone if it changes this key: the inverse is then refused, or changes another element without an issue. `diff` writes none.
 
 ```ts
 export declare function invert<T>(patch: Patch<T>): Result<Patch<T>, InvertIssue>;
@@ -2156,7 +2156,7 @@ export declare function invert(patch: readonly Operation[]): Result<Patch, Inver
 | `@complexity` | O(n) (n = operations and segments of their paths) |
 | `@throws` | what a getter or a Proxy trap throws, unchanged |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -2182,7 +2182,7 @@ export declare function toJsonPatch(patch: readonly Operation[], value: unknown,
 | `@throws` | TypeError when `keyOf` is not a function |
 | `@throws` | what a getter, a Proxy trap, `keyOf` or a `toJSON` throws, unchanged |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -2199,24 +2199,13 @@ A type.
 The fields of records `equal` compares, by a mask checked against `T`, the type of the first value. One of the two at most.
 
 ```ts
-export type EqualMasks<T> = {
-    /**
-     * Compare only these fields. A nested mask walks into a field or each element of an array. A field that both
-     * values lack is equal, one that only one has differs.
-     */
-    readonly pick?: Mask<T>;
-    readonly omit?: never;
-} | {
-    /** Skip the fields named `true`. A nested mask walks into its field. */
-    readonly omit?: Mask<T>;
-    readonly pick?: never;
-};
+export type EqualMasks<T> = OneMask<Mask<T>>;
 ```
 
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `EqualOptions`
 
@@ -2240,7 +2229,7 @@ export interface EqualOptions {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `equal`
 
@@ -2249,14 +2238,14 @@ A function.
 Whether `a` and `b` hold the same data: primitives by SameValueZero (or `Object.is`), records, arrays, `Map`, `Set`, `Date`, buffers and views of them, regular expressions, errors, URLs, `Headers`, `FormData`, `Intl.Locale`, wrapper and Temporal objects by content, anything else by identity. Two structures are equal when walking them in step never finds a difference, so cycles end and an aliased subtree is not compared again on every path. A `pick` or `omit` mask, checked against the type of `a`, restricts the fields of records compared.
 
 ```ts
-export declare function equal<T>(a: T, b: unknown, options?: EqualOptions & EqualMasks<NoInfer<T>>): boolean;
+export declare function equal<T, const M extends Mask<T> = Mask<T>>(a: T, b: unknown, options?: EqualOptions & OneMask<M & Checked<M, T>>): boolean;
 ```
 
 | Contract | Value |
 |---|---|
 | `@pure` | yes |
 | `@sharing` | none |
-| `@complexity` | O(n) (n = values reached), O(n × m) at worst between two cyclic graphs (m = objects of `b`) |
+| `@complexity` | O(n) (n = values reached), O(n × m) at worst between two graphs with cycles or shared parts (m = objects of `b`) |
 | `@throws` | TypeError when `equality` is neither 'SameValueZero' nor 'SameValue', or `symbols` is not a boolean |
 | `@throws` | TypeError when both `pick` and `omit` are given |
 | `@throws` | TypeError when a mask or an entry read is neither `true` nor a plain object; `undefined` names no field |
@@ -2264,7 +2253,7 @@ export declare function equal<T>(a: T, b: unknown, options?: EqualOptions & Equa
 | `@throws` | TypeError when an object made from the prototype of a native type compared by content is not of this type; made from that of an array or a typed array, it differs instead, and from that of an error of the language, it is an error, which says what its fields say |
 | `@throws` | TypeError when the platform refuses to read a `DataView`, whose buffer was transferred or made shorter |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -2947,9 +2936,7 @@ A type.
 The fields of a `T` a function selects: `true` for a whole field, a nested mask to walk into it; a mask on an array applies to each element. Only the fields of `T` are allowed, at every depth; on `unknown`, any key is.
 
 ```ts
-export type Mask<T> = unknown extends T ? UntypedMask : T extends readonly (infer Element)[] ? Mask<Element> : T extends Opaque ? never : T extends object ? {
-    readonly [K in keyof T]?: true | Mask<T[K]>;
-} : never;
+export type Mask<T> = MaskOf<Walked<T>>;
 ```
 
 | Contract | Value |
@@ -3310,7 +3297,7 @@ export declare function omit<T, const M extends Mask<T>>(value: T, mask: M & Exa
 | `@throws` | TypeError when `mask` or an entry read is neither `true` nor a plain object; `undefined` names no field |
 | `@throws` | TypeError when `symbols` is not a boolean |
 | `@throws` | what a getter or a Proxy trap throws, unchanged |
-| `@throws` | RangeError when the mask refers to itself and the value is cyclic or deeper than the call stack |
+| `@throws` | RangeError when arrays, or records under a mask that refers to itself, nest deeper than the call stack or without end |
 | `@since` | 0.1 |
 | `@stable` | yes |
 
@@ -3338,7 +3325,7 @@ export declare function pick<T, const M extends Mask<T>>(value: T, mask: M & Exa
 | `@throws` | TypeError when `mask` or one of its entries is neither `true` nor a plain object; `undefined` names no field |
 | `@throws` | TypeError when `symbols` is not a boolean |
 | `@throws` | what a getter or a Proxy trap throws, unchanged |
-| `@throws` | RangeError when the mask refers to itself and the value is cyclic or deeper than the call stack |
+| `@throws` | RangeError when arrays, or records under a mask that refers to itself, nest deeper than the call stack or without end |
 | `@since` | 0.1 |
 | `@stable` | yes |
 
@@ -3370,7 +3357,7 @@ export declare function redact<T, const M extends Mask<T>, const R = '***'>(valu
 | `@throws` | TypeError when `mask` or an entry read is neither `true` nor a plain object; `undefined` names no field |
 | `@throws` | TypeError when `symbols` is not a boolean |
 | `@throws` | what a getter or a Proxy trap throws, unchanged |
-| `@throws` | RangeError when the mask refers to itself and the value is cyclic or deeper than the call stack |
+| `@throws` | RangeError when arrays, or records under a mask that refers to itself, nest deeper than the call stack or without end |
 | `@since` | 0.1 |
 | `@stable` | yes |
 
@@ -3536,20 +3523,20 @@ Why a path could not be read, written as text, or used for a write. `path` is th
 ```ts
 export type PathIssue = {
     readonly code: 'path.syntax';
-    readonly path: readonly [];
+    readonly path: Path;
     readonly params: {
         readonly index: number;
     };
 } | {
     readonly code: 'path.too_long';
-    readonly path: readonly [];
+    readonly path: Path;
     readonly params: {
         readonly length: number;
         readonly maximum: number;
     };
 } | {
     readonly code: 'path.too_deep';
-    readonly path: readonly [];
+    readonly path: Path;
     readonly params: {
         readonly maximum: number;
     };

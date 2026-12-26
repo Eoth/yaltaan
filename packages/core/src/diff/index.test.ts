@@ -131,7 +131,7 @@ function deepFreeze<T>(value: T): T {
 }
 
 function applied(patch: readonly Operation[], value: unknown): unknown {
-  const result = apply(patch, value);
+  const result = apply(value, patch);
   assert.ok(result.ok, result.ok ? '' : result.error.code);
   return result.value;
 }
@@ -184,7 +184,7 @@ test('law: each operation is needed, and none is under another one', () => {
       const patch = diff(a, b, STRICT);
       patch.forEach(({ path }, left) => {
         const others = patch.filter((_, index) => index !== left);
-        const result = apply(others, a);
+        const result = apply(a, others);
         assert.ok(!result.ok || !equal(result.value, b, STRICT));
         assert.ok(!others.some((other) => startsWith(other.path, path)));
       });
@@ -277,7 +277,7 @@ test('law: a patch drawn at random does what the model does, or stops at the sam
   let done = 0;
   fc.assert(
     fc.property(drifting, ([value, patch]) => {
-      const result = apply(deepFreeze(patch), deepFreeze(value));
+      const result = apply(deepFreeze(value), deepFreeze(patch));
       const expected = model(patch, value);
       if ('failed' in expected) {
         assert.ok(!result.ok && result.error.code !== 'diff.malformed');
@@ -426,7 +426,7 @@ test('each getter is read once', () => {
 
 /** What `apply` answers for one operation: the value, or the code of the issue and its index. */
 function answer(operation: unknown, value: unknown): unknown {
-  const result = apply([operation] as readonly Operation[], value);
+  const result = apply(value, [operation] as readonly Operation[]);
   if (result.ok) {
     return result.value;
   }
@@ -485,9 +485,9 @@ test('table: an operation that is none is refused, at its place in the patch', (
     assert.deepEqual(answer(operation, { a: 1 }), ['diff.malformed', 0, ...fault]);
   }
   for (const patch of [null, undefined, {}, 'add', { length: 1 }]) {
-    assert.deepEqual(apply(patch as never, 1), { ok: false, error: { code: 'diff.malformed', path: [] } });
+    assert.deepEqual(apply(1, patch as never), { ok: false, error: { code: 'diff.malformed', path: [] } });
   }
-  const second = apply([{ op: 'remove', path: ['a'] }, {}] as never, { a: 1 });
+  const second = apply({ a: 1 }, [{ op: 'remove', path: ['a'] }, {}] as never);
   assert.deepEqual(second, { ok: false, error: { code: 'diff.malformed', path: [1, 'op'] } });
 });
 
@@ -501,11 +501,11 @@ test('a wide record is copied once, whatever the number of its fields that chang
 test('an issue gives the path and the position of its operation', () => {
   const path = ['a', 'constructor'];
   const removed: Operation = { op: 'remove', path: ['a'] };
-  assert.deepEqual(apply([removed, { op: 'remove', path }], { a: 1 }), {
+  assert.deepEqual(apply({ a: 1 }, [removed, { op: 'remove', path }]), {
     ok: false,
     error: { code: 'path.forbidden_segment', path, params: { index: 1, segment: 'constructor', operation: 1 } },
   });
-  assert.deepEqual(apply([removed, removed], { a: 1 }), {
+  assert.deepEqual(apply({ a: 1 }, [removed, removed]), {
     ok: false,
     error: { code: 'path.missing', path: ['a'], params: { index: 0, operation: 1 } },
   });
@@ -549,15 +549,15 @@ test('types: a patch says the type of the values it is between, and what is appl
   ];
   const patch = diff(a, b);
   assertType<Equal<typeof patch, Patch<Draft>>>();
-  const result = apply(patch, a);
+  const result = apply(a, patch);
   assertType<Equal<typeof result, Applied<Draft>>>();
   assert.deepEqual(result, { ok: true, value: b });
   // A value that is known to hold more, or to lack what is optional, is a draft as well.
   const [known, bare] = [{ ...b, note: 'n', more: 1 }, { title: 'a', tags: ['y'], state: { kind: 'new' } } as const];
-  const [onKnown, onBare] = [apply(patch, known), apply(patch, bare)];
+  const [onKnown, onBare] = [apply(known, patch), apply(bare, patch)];
   assertType<Equal<typeof onKnown, Applied<Draft>>>();
   assertType<Equal<typeof onBare, Applied<Draft>>>();
-  const generic = <T>(x: T, y: T): Applied<T> => apply(diff(x, y), x);
+  const generic = <T>(x: T, y: T): Applied<T> => apply(x, diff(x, y));
   assert.deepEqual(generic(a, b), { ok: true, value: b });
 
   // The type is found from both values: the one that the other is of too.
@@ -570,7 +570,7 @@ test('types: a patch says the type of the values it is between, and what is appl
   const price = { price: 1 };
   // @ts-expect-error a price that becomes a text is no price any more
   diff(price, { price: '2' });
-  const turned = apply(diff<{ price: number | string }>(price, { price: '2' }), price);
+  const turned = apply(price, diff<{ price: number | string }>(price, { price: '2' }));
   assertType<Equal<typeof turned, Applied<{ price: number | string }>>>();
   const unlike = diff<unknown>(1, 'a');
   assertType<Equal<typeof unlike, Patch>>();
@@ -588,18 +588,18 @@ test('types: operations written by hand or read from outside make nothing known'
   const value = { a: 1 };
   const operations: Operation[] = [{ op: 'replace', path: ['a'], value: '2' }];
   const [written, literal, read, other] = [
-    apply(operations, value),
-    apply([{ op: 'remove', path: ['a'] }], value),
-    apply(JSON.parse('[]') as Patch, value),
-    apply(diff({ a: '' }, { a: 'b' }), value),
+    apply(value, operations),
+    apply(value, [{ op: 'remove', path: ['a'] }]),
+    apply(value, JSON.parse('[]') as Patch),
+    apply(value, diff({ a: '' }, { a: 'b' })),
   ];
   assertType<Equal<typeof written | typeof literal | typeof read | typeof other, Result<unknown, PatchIssue>>>();
   // @ts-expect-error no array of operations says what it changes
   const patch: Patch<typeof value> = operations;
   // @ts-expect-error nor does what waits for the result
-  const result: Result<typeof value, PatchIssue> = apply(operations, value);
+  const result: Result<typeof value, PatchIssue> = apply(value, operations);
   // @ts-expect-error nor an argument
-  apply<typeof value>(operations, value);
+  apply<typeof value>(value, operations);
   assert.deepEqual([patch, result], [operations, { ok: true, value: { a: '2' } }]);
 
   const [turned, back, from] = [invert(operations), invert(diff(value, value)), fromJsonPatch([], value)];
@@ -608,9 +608,9 @@ test('types: operations written by hand or read from outside make nothing known'
   assertType<Equal<typeof from, Result<Patch, JsonPatchIssue>>>();
   assertType<Equal<keyof DiffOptions, 'equality' | 'keyOf' | 'reversible' | 'symbols'>>();
   // @ts-expect-error the patch comes first
-  apply({ a: 1 }, []);
+  apply([], { a: 1 });
   // @ts-expect-error an operation that adds has a value
-  apply([{ op: 'add', path: ['a'] }], {});
+  apply({}, [{ op: 'add', path: ['a'] }]);
 });
 
 const onlyHostile = (run: () => void): void => {
@@ -655,7 +655,7 @@ declareAdversarial(SUBPATH, 'diff', {
       assert.ok(error instanceof CallbackError || typeof error === 'string', String(error));
       return;
     }
-    const result = apply(patch, a, { keyOf });
+    const result = apply(a, patch, { keyOf });
     assert.ok(!result.ok || Array.isArray(result.value));
   },
   async: { na: 'diff is synchronous' },
@@ -665,30 +665,30 @@ declareAdversarial(SUBPATH, 'apply', {
   boundary: (value) => {
     assert.ok(Object.is(applied([], value), value));
     assert.ok(Object.is(applied([{ op: 'replace', path: [], value }], 'other'), value));
-    assert.equal(apply([value] as never, {}).ok, false);
-    assert.equal(apply([{ op: 'remove', path: ['a', value] }] as never, { a: 1 }).ok, false);
+    assert.equal(apply({}, [value] as never).ok, false);
+    assert.equal(apply({ a: 1 }, [{ op: 'remove', path: ['a', value] }] as never).ok, false);
   },
   structures: (value) => {
     const changed = applied([{ op: 'add', path: ['b'], value: 1 }], { a: value }) as Fields;
     assert.equal(changed['a'], value);
   },
   hostile: (value) => {
-    onlyHostile(() => assert.equal(apply([value] as never, {}).ok, false));
+    onlyHostile(() => assert.equal(apply({}, [value] as never).ok, false));
     onlyHostile(() => {
       const patch: readonly Operation[] = [{ op: 'add', path: ['added'], value }];
-      const result = apply(patch, value);
+      const result = apply(value, patch);
       assert.ok(!result.ok || (result.value as Fields)['added'] === value);
     });
     assert.equal(({} as Fields)['polluted'], undefined);
     assert.equal(({} as Fields)['added'], undefined);
   },
   unicode: (text) => {
-    const result = apply([{ op: 'add', path: [text], value: 1 }], {});
+    const result = apply({}, [{ op: 'add', path: [text], value: 1 }]);
     assert.equal(result.ok, !REFUSED.includes(text));
   },
   callbacks: (keyOf) => {
     try {
-      const result = apply([{ op: 'move', path: [{ key: true }], to: 0 }], [{ id: 1 }, { id: 2 }], { keyOf });
+      const result = apply([{ id: 1 }, { id: 2 }], [{ op: 'move', path: [{ key: true }], to: 0 }], { keyOf });
       assert.ok(!result.ok || (result.value as unknown[]).length === 2);
     } catch (error) {
       assert.ok(error instanceof CallbackError || typeof error === 'string', String(error));

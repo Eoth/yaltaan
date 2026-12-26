@@ -14,7 +14,7 @@ import type { KeySegment, Path } from '../path/index.ts';
  * `old`, the value that was there, and for an element named by its key the index it had, `at` where it is removed and
  * `from` where it moves, are what `invert` needs: `diff` gives them if `reversible`, and `apply` does not read them.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export type Operation =
   | { readonly op: 'add'; readonly path: Path; readonly value: unknown; readonly at?: number }
@@ -32,7 +32,7 @@ declare const between: unique symbol;
  * What changes a `T` into another: operations done in their order, that `diff` found between two values of this type,
  * hence of any wider one. What is written by hand or read from outside says no type: it is a `readonly Operation[]`.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export interface Patch<T = unknown> extends ReadonlyArray<Operation> {
   readonly [between]: T;
@@ -49,7 +49,7 @@ export interface Patch<T = unknown> extends ReadonlyArray<Operation> {
  *   elements have the key, or the array is too short for the index asked.
  * - `diff.malformed`: the patch is no patch; `path` is then the place, in the patch, of what is wrong.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export type PatchIssue =
   | {
