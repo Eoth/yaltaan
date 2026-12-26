@@ -269,6 +269,8 @@ const name = string({ minLength: 3 });
 // 5. A delay: TanStack's onChangeAsyncDebounceMs and Angular's debounce, a delay honouring the signal in the form's
 // validator; each is validating during the delay, and only the last value reaches the server.
 {
+  // Long beside the 5 ms between two values: a loaded machine must not let the wait end between them.
+  const wait = 400;
   const { call, of } = server();
   const model = signal({ login: '' });
   const angular = form(
@@ -276,7 +278,7 @@ const name = string({ minLength: 3 });
     (path) =>
       validateAsync(path.login, {
         params: ({ value }) => value() || undefined,
-        debounce: 30,
+        debounce: wait,
         factory: (params) =>
           resource({ params, loader: ({ params: value, abortSignal }) => call('angular')(value, abortSignal) }),
         onSuccess: () => undefined,
@@ -289,7 +291,10 @@ const name = string({ minLength: 3 });
   const login = new FieldApi({
     form: tanstack,
     name: 'login',
-    validators: { onChangeAsyncDebounceMs: 30, onChangeAsync: ({ value, signal }) => call('tanstack')(value, signal) },
+    validators: {
+      onChangeAsyncDebounceMs: wait,
+      onChangeAsync: ({ value, signal }) => call('tanstack')(value, signal),
+    },
   });
   login.mount();
   const delay = (ms, signal) =>
@@ -303,7 +308,7 @@ const name = string({ minLength: 3 });
         if (!value) {
           return [];
         }
-        await delay(30, signal);
+        await delay(wait, signal);
         return call('yaltaan')(value, signal);
       },
     }),
@@ -317,7 +322,7 @@ const name = string({ minLength: 3 });
     await task(5);
   }
   assert.deepEqual([login.state.meta.isValidating, yaltaan.pending.get()], [true, true]);
-  await task(60);
+  await task(2 * wait);
   await settle();
   // Angular's debounce lets the first value through at once, then waits: its server sees two values.
   assert.deepEqual(
