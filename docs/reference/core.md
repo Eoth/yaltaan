@@ -2250,7 +2250,8 @@ export declare function equal<T>(a: T, b: unknown, options?: EqualOptions & Equa
 | `@throws` | TypeError when both `pick` and `omit` are given |
 | `@throws` | TypeError when a mask or an entry read is neither `true` nor a plain object; `undefined` names no field |
 | `@throws` | what a getter, a Proxy trap or the `equals` method of a Temporal object throws, unchanged |
-| `@throws` | TypeError when an object borrows the prototype of a type compared by content without being one, or when a `DataView` lies past the end of its buffer, made shorter since |
+| `@throws` | TypeError when an object made from the prototype of a native type compared by content is not of this type; made from that of an array or a typed array, it differs instead, and from that of an error of the language, it is an error, which says what its fields say |
+| `@throws` | TypeError when the platform refuses to read a `DataView`, whose buffer was transferred or made shorter |
 | `@since` | 0.1 |
 | `@experimental` | yes |
 
@@ -2773,7 +2774,7 @@ numberToBigInt(2 ** 60) // { ok: true, value: 1152921504606846976n }
 
 A function.
 
-Reads a number written as the grammar of this module says (`-1234.5`, `1.5e-7`, `1 234,5` with the separators of a locale), or says why not. The text is untrusted: its length is bounded, a departure from the grammar is an issue at the first code unit that no text of the grammar has there, and a text that says more than the number read keeps (beyond the finite numbers, below the smallest, more significant digits than it holds) is refused, never rounded in silence.
+Reads a number written as the grammar of this module says (`-1234.5`, `1.5e-7`, `1 234,5` with the separators of a locale), or says why not. The text is untrusted: its length is bounded, a departure from the grammar is an issue at the first code unit that no text of the grammar has there, and a text that says more than the number read keeps (beyond the finite numbers, below the smallest, more significant digits than it holds: another decimal of as many digits, nearer to the number, reads as it too) is refused, never rounded in silence. A number that the platform writes at its shortest, `String(x)`, or at 17 significant digits or more, as `Intl.NumberFormat` can, reads back as itself.
 
 ```ts
 export declare function parseNumber(text: string, options?: ParseNumberOptions): Result<number, NumberIssue>;
@@ -4316,7 +4317,7 @@ export declare function findHidden(text: string): Generator<HiddenCharacter, und
 |---|---|
 | `@pure` | yes |
 | `@sharing` | none |
-| `@complexity` | O(n) (n = length of the text read, up to the last character asked for) |
+| `@complexity` | O(n) (n = length of the text read, up to the last character asked for; the engine first puts in one piece, once and whole, a text that was made by joining others) |
 | `@throws` | TypeError when `text` is not a string |
 | `@since` | 0.1 |
 | `@experimental` | yes |

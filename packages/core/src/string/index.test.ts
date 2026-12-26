@@ -430,6 +430,37 @@ test('slugify removes every mark, wherever it is', () => {
   );
 });
 
+test('slugify gives one slug to a text whatever the order and the form of its marks', () => {
+  const marked = fc.array(fc.oneof(words, fc.constantFrom(...MARKS, '\u0323', '\uff9e', '\uff9f')), { maxLength: 12 });
+  fc.assert(
+    fc.property(marked, (pieces) => {
+      const value = pieces.join('');
+      for (const form of ['NFC', 'NFD', 'NFKC', 'NFKD']) {
+        assert.equal(slugify(value.normalize(form)), slugify(value), form);
+      }
+    }),
+    PROPERTIES,
+  );
+});
+
+test('without its marks, a text has no run of characters that normalize must sort', () => {
+  // Sorted are marks of several combining classes with no letter between them. Of what is not a mark, NFKD makes marks
+  // alone of two characters only, the halfwidth voice marks of kana, which are of one class, the eighth.
+  const alone: string[] = [];
+  for (let codePoint = 0; codePoint <= 0x10ffff; codePoint += 1) {
+    const character = String.fromCodePoint(codePoint);
+    const mark = /^\p{M}$/u.test(character);
+    const decomposed = /^\p{M}+$/u.test(character.normalize('NFKD'));
+    if (mark && !decomposed) {
+      assert.fail(`U+${codePoint.toString(16)} is a mark that NFKD makes something else of`);
+    }
+    if (decomposed && !mark) {
+      alone.push(character);
+    }
+  }
+  assert.deepEqual(alone, ['\uff9e', '\uff9f']);
+});
+
 test('slugify of two texts a space apart joins their slugs', () => {
   fc.assert(
     fc.property(words, words, (first, second) => {
@@ -446,6 +477,10 @@ test('every function takes a time proportional to the text, on the texts that wo
     ['normalizeWhitespace', normalizeWhitespace, (n) => ' x'.repeat(n / 2)],
     ['slugify', slugify, (n) => '-'.repeat(n) + 'x'],
     ['slugify', slugify, (n) => '\u0301'.repeat(n)],
+    // Marks that `normalize` sorts, above the letter then below it, one by one or run by run.
+    ['slugify', slugify, (n) => `\u0259${'\u0301\u0323'.repeat(n / 2)}`],
+    ['slugify', slugify, (n) => '\u0301'.repeat(n / 2) + '\u0323'.repeat(n / 2)],
+    ['slugify', slugify, (n) => '\u0301\uff9e'.repeat(n / 2)],
     ['slugify', slugify, (n) => '\u0259'.repeat(n)],
     ['slugify', slugify, (n) => '\u0294'.repeat(n)],
     ['graphemeLength', graphemeLength, (n) => `e${'\u0301'.repeat(n)}`],

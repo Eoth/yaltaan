@@ -9,7 +9,9 @@
 //   Set                                            same size, elements by SameValueZero (`has`)
 //   Date                                           time values, as numbers
 //   typed arrays                                   length, then each element, as numbers
-//   ArrayBuffer, SharedArrayBuffer, DataView       the bytes they give access to
+//   ArrayBuffer, SharedArrayBuffer                 their bytes, none once these were transferred
+//   DataView                                       the bytes it gives access to; a TypeError where the platform gives
+//                                                  none, its buffer being transferred or too short
 //   wrapper objects (`Object(1)`)                  the primitive they hold
 //   RegExp                                         source and flags; `lastIndex` is where a search stopped, not data
 //   URL, URLSearchParams, Intl.Locale              their text, in which the order of the parameters counts
@@ -21,6 +23,10 @@
 //                                                  (Promise, Blob, WeakMap), that do something (AbortController,
 //                                                  Intl formatters) or that the baseline lacks (SuppressedError)
 // The tests hold the table of every constructor that Node gives, with the reason of each identity (ADR 0068).
+// An object is read by the methods and the accessors of its prototype: what it carries under their names is no part of
+// it. Two exceptions, for the time they would take at each element or each pair: a Map and a Set are read by their own
+// `size`, `has`, `get` and iterator, a typed array by its own `length`. An error is what its fields say, whether a
+// constructor made it or `Object.create(Error.prototype)`.
 // A `pick` or `omit` mask (ADR 0021) walks into records and arrays only: under any other value it compares it whole.
 // The memory of pairs is kept per mask, since one pair may be equal under one mask and differ under another.
 //
@@ -87,19 +93,6 @@ export interface EqualMasks<T> {
 // form allocates no memory table.
 const REMEMBER_AFTER = 64;
 
-const DURATION_FIELDS = [
-  'years',
-  'months',
-  'weeks',
-  'days',
-  'hours',
-  'minutes',
-  'seconds',
-  'milliseconds',
-  'microseconds',
-  'nanoseconds',
-] as const;
-
 type Same = (x: unknown, y: unknown) => boolean;
 
 /**
@@ -154,19 +147,21 @@ function compare(
   mask: object | undefined,
   mode: Mode,
 ): boolean {
-  const prototype: unknown = Object.getPrototypeOf(x);
-  const other: unknown = Object.getPrototypeOf(y);
+  const prototype = Object.getPrototypeOf(x) as object | null;
+  const other = Object.getPrototypeOf(y) as object | null;
   if (prototype === null || prototype === Object.prototype) {
     return (
       (other === null || other === Object.prototype) &&
       (mode === 0 ? whole(x, y, same, symbols, pending) : record(x, y, same, symbols, pending, mask, mode))
     );
   }
-  if (prototype !== other) {
+  // An array may have any prototype: it is told first, of either object, so that both orders answer alike.
+  const list = Array.isArray(x);
+  if (prototype !== other || list !== Array.isArray(y)) {
     return false;
   }
-  if (Array.isArray(x)) {
-    return Array.isArray(y) && array(x, y, same, pending, mask, mode);
+  if (list) {
+    return array(x, y as readonly unknown[], same, pending, mask, mode);
   }
   if (prototype === Map.prototype) {
     return map(x as Map<unknown, unknown>, y as Map<unknown, unknown>, same, pending, mode);
@@ -175,15 +170,18 @@ function compare(
     return set(x as Set<unknown>, y as Set<unknown>);
   }
   if (prototype === Date.prototype) {
-    return same((x as Date).getTime(), (y as Date).getTime());
+    return same((prototype as Date).getTime.call(x), (prototype as Date).getTime.call(y));
   }
-  if (ArrayBuffer.isView(x) && 'BYTES_PER_ELEMENT' in x) {
+  // Asked of the prototype, which both have, not of the object: a DataView may carry a field of that name.
+  if (ArrayBuffer.isView(x) && 'BYTES_PER_ELEMENT' in prototype) {
     return (
       ArrayBuffer.isView(y) && typedArray(x as unknown as ArrayLike<unknown>, y as unknown as ArrayLike<unknown>, same)
     );
   }
   const held = contentOf(x, prototype);
-  return held === undefined ? temporal(x, y) : array(held, contentOf(y, prototype)!, same, pending, undefined, mode);
+  return held === undefined
+    ? temporal(x, y, prototype)
+    : array(held, contentOf(y, prototype)!, same, pending, undefined, mode);
 }
 
 /**
@@ -308,22 +306,22 @@ function typedArray(x: ArrayLike<unknown>, y: ArrayLike<unknown>, same: Same): b
       return false;
     }
   }
-  return true;
+  // A view of a class that only says it has elements has no length: it is not a typed array.
+  return x.length >= 0;
 }
 
 // Temporal objects are told by their tag, which every implementation sets on its prototypes: the library cannot name
-// a global that may be missing, nor import a polyfill. The prototypes are already known to be the same.
-function temporal(x: object, y: object): boolean {
-  const tag: unknown = (x as { readonly [Symbol.toStringTag]?: unknown })[Symbol.toStringTag];
+// a global that may be missing, nor import a polyfill. The prototypes are already known to be the same. A duration has
+// no `equals`: it is its units, which are accessors of its prototype, where all else is common to both.
+function temporal(x: object, y: object, prototype: object): boolean {
+  const tag = Reflect.get(prototype, Symbol.toStringTag, x) as unknown;
   if (typeof tag !== 'string' || !tag.startsWith('Temporal.')) {
     return false;
   }
   if (tag === 'Temporal.Duration') {
-    const left = x as Record<string, unknown>;
-    const right = y as Record<string, unknown>;
-    return DURATION_FIELDS.every((field) => left[field] === right[field]);
+    return Reflect.ownKeys(prototype).every((key) => Reflect.get(prototype, key, x) === Reflect.get(prototype, key, y));
   }
-  const equals: unknown = (x as { readonly equals?: unknown }).equals;
+  const { equals } = prototype as { readonly equals?: unknown };
   return typeof equals === 'function' && equals.call(x, y) === true;
 }
 
@@ -375,8 +373,10 @@ function metUnder(mask: object, x: object, y: object, masked: Map<object, Memory
  * @throws TypeError when both `pick` and `omit` are given
  * @throws TypeError when a mask or an entry read is neither `true` nor a plain object; `undefined` names no field
  * @throws what a getter, a Proxy trap or the `equals` method of a Temporal object throws, unchanged
- * @throws TypeError when an object borrows the prototype of a type compared by content without being one, or when a
- *   `DataView` lies past the end of its buffer, made shorter since
+ * @throws TypeError when an object made from the prototype of a native type compared by content is not of this type;
+ *   made from that of an array or a typed array, it differs instead, and from that of an error of the language, it is
+ *   an error, which says what its fields say
+ * @throws TypeError when the platform refuses to read a `DataView`, whose buffer was transferred or made shorter
  * @since 0.1
  * @experimental
  * @example equal({ tags: ['a'], at: new Date(0) }, { tags: ['a'], at: new Date(0) }) // true

@@ -1,10 +1,14 @@
 // What `equal` does of every native type: a table of the constructors the runtime gives, each compared by its content
 // or by identity, with the reason; one that is missing turns the first test red. A type compared by content is judged
 // on what was drawn to build two objects of it (`NATIVE_DATA` in @yaltaan/testing), so on nothing `equal` reads.
+// Blind spot: a Temporal object given the prototype of another Temporal type, which the `equals` of the platform
+// converts on one side and refuses on the other.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { isDeepStrictEqual } from 'node:util';
 import { createContext, runInContext } from 'node:vm';
+
+import { Temporal } from 'temporal-polyfill';
 
 import { constructorsOf, DEEP, drawnPair, fc, HostileError, NATIVE_DATA } from '@yaltaan/testing';
 
@@ -216,12 +220,213 @@ function givesPromise(prototype: object): boolean {
   });
 }
 
-/** One of each kind of object there is: a few of every type, what poses as one, and an object of a class. */
+/** The names that an object of this prototype answers to. */
+function namesFrom(prototype: object | null): ReadonlySet<PropertyKey> {
+  return prototype === null
+    ? new Set()
+    : new Set([...Reflect.ownKeys(prototype), ...namesFrom(Object.getPrototypeOf(prototype) as object | null)]);
+}
+
+/**
+ * Whether `equal` is taken in by an object of `mine` that carries, under `name`, the answers of one of `theirs`, which
+ * holds something else: it then finds the two alike, or tells it from another of `mine`, or refuses it.
+ */
+function isMisled(mine: () => object, theirs: () => object, name: PropertyKey): boolean {
+  const other = theirs();
+  const given: unknown = Reflect.get(other, name);
+  const liar = mine();
+  // A name that `other` does not answer to is one that another type has: it is only there.
+  const value: unknown = typeof given === 'function' ? given.bind(other) : (given ?? 1);
+  if (!Reflect.defineProperty(liar, name, { value })) {
+    return false;
+  }
+  const sides = [
+    [liar, other],
+    [other, liar],
+    [liar, mine()],
+    [mine(), liar],
+  ] as const;
+  const answers = sides.map(([a, b]) => outcome(() => equal(a, b, { equality: 'SameValue' })));
+  return !isDeepStrictEqual(answers, [false, false, true, true]);
+}
+
+test('a native object is read by the methods of its type, never by what it carries under their names', () => {
+  // An error is what its fields say: they are its content, not a way to it.
+  const read = contents.filter(([name]) => !/^(?:Object|Array|.*Error|DOMException)$/.test(name));
+  const namesOf = (name: string): ReadonlySet<PropertyKey> => namesFrom(natives.get(name)!.prototype as object);
+  const names = new Set(read.flatMap(([name]) => [...namesOf(name)]));
+  assert.ok(names.size > 300, String(names.size));
+  const misled = new Set<string>();
+  for (const [name, type] of read) {
+    const apart = drawnPair(type).filter(([one, two]) => !isDeepStrictEqual(one, two));
+    // The names of every type on two objects, and on others those of their own.
+    for (const [index, [one, two]] of fc.sample(apart, { seed: 1, numRuns: 12 }).entries()) {
+      for (const each of index === 0 ? names : namesOf(name)) {
+        if (
+          isMisled(
+            () => type.build(one, 0),
+            () => type.build(two, 1),
+            each,
+          )
+        ) {
+          misled.add(`${name}: ${String(each)}`);
+        }
+      }
+    }
+  }
+  // What a comparison reads at each element, or before the first: the header of the module says why.
+  const views = read.map(([name]) => name).filter((name) => /Array$|^Buffer$/.test(name));
+  const limits = [
+    ...['Symbol(Symbol.iterator)', 'get', 'has', 'size'].map((each) => `Map: ${each}`),
+    ...['Symbol(Symbol.iterator)', 'has', 'size'].map((each) => `Set: ${each}`),
+    ...views.map((view) => `${view}: length`),
+  ];
+  assert.deepEqual([...misled].sort(), limits.sort());
+  // What poses as an object of a type and carries all that one answers is refused, or by identity, but for these two.
+  const taken = read.filter(([name, type]) => {
+    const real = type.build(fc.sample(type.drawn, { seed: 1, numRuns: 1 })[0], 0);
+    const posing = Object.create(Object.getPrototypeOf(real) as object) as object;
+    for (const each of namesFrom(Object.getPrototypeOf(real) as object)) {
+      const given: unknown = Reflect.get(real, each);
+      Object.defineProperty(posing, each, { value: typeof given === 'function' ? given.bind(real) : given });
+    }
+    const answers = [outcome(() => equal(posing, real)), outcome(() => equal(real, posing))];
+    assert.equal(answers[0], answers[1], name);
+    return answers[0] !== 'TypeError' && answers[0] !== false;
+  });
+  assert.deepEqual(
+    taken.map(([name]) => name),
+    ['Map', 'Set'],
+  );
+  // No assignment writes over an accessor, a length or a size: only Object.defineProperty hides one.
+  for (const [object, key] of [
+    [new Map(), 'size'],
+    [new Set(), 'size'],
+    [new Uint8Array(1), 'length'],
+  ] as const) {
+    assert.throws(() => Object.assign(object, { [key]: 0 }), TypeError);
+  }
+});
+
+test('a Temporal object is read by the methods of its type too', () => {
+  const pairs = [
+    ['Instant', '2026-10-25T10:00Z', '2026-10-25T11:00Z'],
+    ['PlainDate', '2026-10-25', '2026-10-26'],
+    ['ZonedDateTime', '2026-10-25T10:00[UTC]', '2026-10-25T10:00[Asia/Tokyo]'],
+    ['Duration', 'PT1H', 'PT60M'],
+  ] as const;
+  for (const [name, one, two] of pairs) {
+    const [mine, theirs] = [one, two].map((text) => (): object => Temporal[name].from(text));
+    const misled = [...namesFrom(Temporal[name].prototype)].filter((each) => isMisled(mine!, theirs!, each));
+    assert.deepEqual(misled, [], name);
+  }
+});
+
+/** The bytes a view gives, one by one, or the name of what the platform throws when it is asked for its length. */
+function readOf(view: DataView): readonly number[] | string {
+  try {
+    return Array.from({ length: view.byteLength }, (_, index) => view.getUint8(index));
+  } catch (error) {
+    return (error as Error).name;
+  }
+}
+
+/** What Node 22 gives of the buffers that change size, which its types do not say. */
+type Changing = ArrayBuffer & { resize(size: number): void; grow(size: number): void };
+
+test('two DataView compare by the bytes that the platform reads of them, and throw what it throws', () => {
+  // A view from `start`, of `size` bytes or up to wherever its buffer ends, whose buffer then changes size, or goes.
+  const drawn = fc.record({
+    bytes: fc.array(fc.nat({ max: 1 }), { maxLength: 4 }),
+    shared: fc.boolean(),
+    start: fc.nat({ max: 4 }),
+    size: fc.option(fc.nat({ max: 3 }), { nil: undefined }),
+    after: fc.oneof(fc.nat({ max: 5 }), fc.constantFrom('kept', 'transferred')),
+    carried: fc.option(fc.constantFrom('BYTES_PER_ELEMENT', 'length', 'byteLength'), { nil: undefined }),
+  });
+  const views = drawn.map(({ bytes, shared, start, size, after, carried }) => {
+    const make = (shared ? SharedArrayBuffer : ArrayBuffer) as unknown as new (
+      size: number,
+      options: object,
+    ) => Changing;
+    const buffer = new make(bytes.length, { maxByteLength: 5 });
+    new Uint8Array(buffer).set(bytes);
+    const from = Math.min(start, bytes.length);
+    const view = new DataView(buffer, from, size === undefined ? undefined : Math.min(size, bytes.length - from));
+    if (typeof after === 'number') {
+      if (shared) {
+        buffer.grow(Math.max(after, bytes.length));
+      } else {
+        buffer.resize(after);
+      }
+    } else if (after === 'transferred' && !shared) {
+      structuredClone(buffer, { transfer: [buffer] });
+    }
+    const held = readOf(view);
+    return { held, view: carried === undefined ? view : Object.defineProperty(view, carried, { value: 0 }) };
+  });
+  const seen = { alike: 0, apart: 0, refused: 0 };
+  fc.assert(
+    fc.property(views, views, (a, b) => {
+      const refused = [a.held, b.held].find((held) => typeof held === 'string');
+      const expected = refused ?? isDeepStrictEqual(a.held, b.held);
+      seen[expected === true ? 'alike' : expected === false ? 'apart' : 'refused'] += 1;
+      const answers = [outcome(() => equal(a.view, b.view)), outcome(() => equal(b.view, a.view))];
+      assert.deepEqual(answers, [expected, expected]);
+    }),
+    { numRuns: 2000 },
+  );
+  assert.ok(Math.min(seen.alike, seen.apart, seen.refused) > 100, JSON.stringify(seen));
+});
+
+test('an object only made from the prototype of a type is refused, but for the arrays and the errors', () => {
+  const answers = contents.map(([name, { drawn, build }]) => {
+    const prototype = natives.get(name)!.prototype as object;
+    const [one, two] = [Object.create(prototype) as object, Object.create(prototype) as object];
+    const real = build(fc.sample(drawn, { seed: 1, numRuns: 1 })[0], 0);
+    return [name, [equal.bind(null, one, two), equal.bind(null, one, real), equal.bind(null, real, one)].map(outcome)];
+  });
+  const expected = contents.map(([name]) => [
+    name,
+    /^(?:Object|.*Error)$/.test(name)
+      ? [true, false, false]
+      : /Array$|^Buffer$/.test(name)
+        ? [false, false, false]
+        : ['TypeError', 'TypeError', 'TypeError'],
+  ]);
+  assert.deepEqual(answers, expected);
+});
+
+test('an object made from the prototype of an error is an error, which says what its fields say', () => {
+  const made = (fields: object, prototype: object = Error.prototype): object =>
+    Object.assign(Object.create(prototype) as object, fields);
+  // As the libraries write that make theirs without a class.
+  function Refusal(this: Error, message: string): void {
+    this.message = message;
+  }
+  Refusal.prototype = Error.prototype;
+  const Old = Refusal as unknown as new (message: string) => Error;
+  assert.equal(equal(made({}), new Error()), true);
+  assert.equal(equal(new Error(), made({})), true);
+  assert.equal(equal(made({}), new Error('a')), false);
+  assert.equal(equal(made({}, TypeError.prototype), made({})), false);
+  assert.equal(equal(new Old('a'), new Old('a')), true);
+  assert.equal(equal(new Old('a'), new Old('b')), false);
+  // A message written as a field is one more field than those of an error made by its constructor.
+  assert.equal(equal(new Old('a'), new Error('a')), false);
+  assert.equal(equal(new Error('a'), new Old('a')), false);
+});
+
+/**
+ * One of each kind of object there is: a few of every type, what poses as one, made of nothing or a true object of
+ * another type, and an object of a class.
+ */
 function specimens(): readonly (readonly [string, object])[] {
   class Point {
     readonly x = 1;
   }
   class Failure extends Error {}
+  const disguised = ['Array', 'Map', 'Date', 'RegExp', 'ArrayBuffer', 'DataView', 'Uint8Array', 'Float64Array'];
   return [
     ...contents.flatMap(([name, { drawn, build }]) =>
       fc
@@ -232,6 +437,14 @@ function specimens(): readonly (readonly [string, object])[] {
     ...[...natives].map(([name, { prototype }]) => {
       const posing = Object.create(prototype as object) as object;
       return [`posing as ${name}`, posing] as const;
+    }),
+    ...disguised.flatMap((name) => {
+      const { drawn, build } = NATIVE_DATA[name]!;
+      return contents.map(([other]) => {
+        const object = build(fc.sample(drawn, { seed: 2, numRuns: 1 })[0], 0);
+        const posing = Object.setPrototypeOf(object, natives.get(other)!.prototype as object) as object;
+        return [`${name} posing as ${other}`, posing] as const;
+      });
     }),
     ...[...natives]
       .filter(([, { prototype }]) => !givesPromise(prototype as object))
@@ -342,24 +555,18 @@ test('a comparison changes nothing: a search goes on from where it was, headers 
   assert.deepEqual([...headers], [['a', '1']]);
 });
 
-test('a buffer whose bytes were transferred holds none, and neither does a view of it', () => {
+test('a buffer whose bytes were transferred holds none, nor does an array over it; a DataView of it is refused', () => {
   const buffer = new ArrayBuffer(2);
-  const views = [new DataView(buffer), new DataView(buffer, 1), new Uint8Array(buffer)];
+  const [elements, view] = [new Uint8Array(buffer), new DataView(buffer)];
   structuredClone(buffer, { transfer: [buffer] });
   assert.equal(equal(buffer, new ArrayBuffer(0)), true);
   assert.equal(equal(buffer, new ArrayBuffer(1)), false);
-  for (const view of views.slice(0, 2)) {
-    assert.equal(equal(view, new DataView(new ArrayBuffer(4), 4)), true);
-    assert.equal(equal(new DataView(new ArrayBuffer(1)), view), false);
-  }
-  assert.equal(equal(views[2], new Uint8Array()), true);
-  // A view past the end of a buffer made shorter: the platform refuses to tell its place.
-  const shrunk = new (ArrayBuffer as unknown as new (length: number, options: object) => ArrayBuffer)(4, {
-    maxByteLength: 4,
-  });
-  const past = new DataView(shrunk, 2, 2);
-  (shrunk as unknown as { resize: (length: number) => void }).resize(1);
-  assert.throws(() => equal(past, new DataView(new ArrayBuffer(2))), TypeError);
+  assert.equal(equal(elements, new Uint8Array()), true);
+  assert.equal(equal(elements, new Uint8Array(1)), false);
+  // A DataView tells nothing of it: the platform throws, as it does past the end of a buffer made shorter.
+  assert.throws(() => view.byteLength, TypeError);
+  assert.throws(() => equal(view, new DataView(new ArrayBuffer(0))), TypeError);
+  assert.equal(equal(view, view), true);
 });
 
 test('what an object throws when it is read comes out unchanged', () => {
@@ -372,8 +579,8 @@ test('what an object throws when it is read comes out unchanged', () => {
   for (const [object, key] of [
     [new Error('a'), 'message'],
     [new Error('a'), 'cause'],
-    [/a/, 'flags'],
-    [Object(1), 'valueOf'],
+    [new Map(), 'size'],
+    [new Set(), 'size'],
   ] as const) {
     const other = structuredClone(object) as object;
     Object.defineProperty(object, key, refuses);
@@ -399,6 +606,26 @@ test('a type is told by its prototype, never by its tag or its name', () => {
   // An array that says it is something else is still an array.
   const list = Object.assign([1], { [Symbol.toStringTag]: 'URL' });
   assert.equal(equal(list, [1]), true);
+  // A view of a class that gives itself the names of a typed array, or its fields, is a view of that class.
+  class Elements extends DataView<ArrayBuffer> {
+    get BYTES_PER_ELEMENT(): number {
+      return 1;
+    }
+  }
+  class Sized extends DataView<ArrayBuffer> {
+    readonly BYTES_PER_ELEMENT = 1;
+    readonly length = 1;
+  }
+  for (const View of [Elements, Sized]) {
+    assert.equal(equal(new View(new ArrayBuffer(1)), new View(new ArrayBuffer(1))), false);
+  }
+  const views = runInContext('() => [new Uint8Array(2), new DataView(new ArrayBuffer(2))]', createContext()) as () => [
+    object,
+    object,
+  ];
+  const [one, two] = [views(), views()];
+  assert.equal(equal(one[0], two[0]), true, 'typed arrays of one other realm');
+  assert.equal(equal(one[1], two[1]), false, 'views of one other realm');
   const elsewhere = runInContext('({ search: /a/, failure: new Error("a") })', createContext()) as object;
   for (const [key, here] of Object.entries({ search: /a/, failure: new Error('a') })) {
     const there = (elsewhere as Record<string, unknown>)[key];

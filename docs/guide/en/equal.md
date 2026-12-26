@@ -32,7 +32,7 @@ The order of the keys never matters; the order of array elements does.
 | `Date` | Same time value; two invalid dates are equal. |
 | Typed arrays (`Uint8Array`…) | Same type, same length, equal numbers. |
 | Temporal objects | Their own `equals` says so; a `Temporal.Duration`, which has none, has the same ten fields. |
-| `ArrayBuffer`, `SharedArrayBuffer`, `DataView` | They give access to the same bytes, wherever these are in their buffer. |
+| `ArrayBuffer`, `SharedArrayBuffer`, `DataView` | They give access to the same bytes, wherever these are in their buffer. A buffer whose bytes were transferred holds none. |
 | `RegExp` | Same source, same flags. `lastIndex`, the place where a search stopped, does not count. |
 | `Error` and its native subclasses, `DOMException` | Same type, name, message, `cause`, `errors` and own fields (`code`…), compared deeply. The stack does not count. |
 | `URL`, `URLSearchParams`, `Intl.Locale` | Same text. The order of the parameters counts: call `sort()` first if it means nothing to you. |
@@ -64,6 +64,17 @@ equal(new Uint8Array([1, 2]).buffer, new Uint8Array([1, 2]).buffer); // → true
 ```
 
 A native object equals only itself when its content cannot be read at once (`Promise`, `Blob`, `File`, `Response`), cannot be listed (`WeakMap`, `WeakRef`), when it does something rather than holds something (`AbortController`, `Intl.NumberFormat`, a stream), or when some browsers do not have it yet (`URLPattern`, `SuppressedError`).
+
+An object is read by the methods of its type: a `toString` or a `valueOf` written on one of them changes no answer. A `Map` or a `Set` is the exception: it is read by its own `has`, `get` and iteration, as your code reads it. An object that only borrows the prototype of a native type, without being of this type, is refused with a `TypeError`, and so is a `DataView` that the platform no longer lets read, because its buffer was transferred or made shorter. Borrowing the prototype of an error is enough to be one: an error is what its fields say.
+
+```ts
+import { equal } from '@yaltaan/core/equal';
+
+const disguised = Object.assign(/secret/, { toString: () => '/public/' });
+equal(disguised, /public/); // → false
+equal(disguised, /secret/); // → true
+equal(Object.create(TypeError.prototype), new TypeError()); // → true
+```
 
 ## Options
 

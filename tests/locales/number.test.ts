@@ -2,7 +2,8 @@
 // the regions and scripts that write otherwise than their language, each in every numbering system, read back through
 // the options that the recipe of the guides takes from the platform itself.
 // Blind spots: the languages and the numbering systems are those of this engine (Chrome and Deno have a quarter of the
-// languages of Node), the regions those listed; fourteen numbers in each format, the others only in ten of them.
+// languages of Node), the regions those listed; fourteen numbers in each format, the others, each power of two and its
+// neighbours among them, only in ten.
 // Apart from the tests of the module: it formats 300,000 numbers, and what it shows of the code, the grammar judged
 // beside the module shows as well.
 import assert from 'node:assert/strict';
@@ -124,4 +125,25 @@ test('any finite number reads back from Intl.NumberFormat, its groups, its numer
     }),
     { numRuns: 1000 },
   );
+});
+
+test('each power of two reads back from Intl.NumberFormat, and so do the numbers beside it', () => {
+  // Below a power of two, numbers are twice as close as above: the shortest decimal of one may not be the nearest.
+  const bits = new BigUint64Array(1);
+  const number = new Float64Array(bits.buffer);
+  const unread: string[] = [];
+  for (let exponent = -1074; exponent <= 1023; exponent += 1) {
+    for (const step of [-1n, 0n, 1n]) {
+      number[0] = 2 ** exponent;
+      bits[0]! += step;
+      const x = number[0]!;
+      for (const { format, options } of DRAWN) {
+        const result = parseNumber(format.format(x), options);
+        if (!result.ok || !Object.is(result.value, x)) {
+          unread.push(format.format(x));
+        }
+      }
+    }
+  }
+  assert.deepEqual(unread, []);
 });

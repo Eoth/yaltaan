@@ -32,7 +32,7 @@ L'ordre des clés ne compte jamais ; l'ordre des éléments d'un tableau, si.
 | `Date` | Même valeur de temps ; deux dates invalides sont égales. |
 | Tableaux typés (`Uint8Array`…) | Même type, même longueur, nombres égaux. |
 | Objets Temporal | Leur propre `equals` le dit ; un `Temporal.Duration`, qui n'en a pas, a les mêmes dix champs. |
-| `ArrayBuffer`, `SharedArrayBuffer`, `DataView` | Ils donnent accès aux mêmes octets, où que ceux-ci soient dans leur tampon. |
+| `ArrayBuffer`, `SharedArrayBuffer`, `DataView` | Ils donnent accès aux mêmes octets, où que ceux-ci soient dans leur tampon. Un tampon dont les octets ont été transférés n'en contient aucun. |
 | `RegExp` | Même motif, mêmes drapeaux. `lastIndex`, l'endroit où une recherche s'est arrêtée, ne compte pas. |
 | `Error` et ses sous-classes natives, `DOMException` | Même type, même nom, même message, mêmes `cause`, `errors` et champs propres (`code`…), comparés en profondeur. La pile d'appels ne compte pas. |
 | `URL`, `URLSearchParams`, `Intl.Locale` | Même texte. L'ordre des paramètres compte : appelez d'abord `sort()` s'il ne veut rien dire pour vous. |
@@ -64,6 +64,17 @@ equal(new Uint8Array([1, 2]).buffer, new Uint8Array([1, 2]).buffer); // → true
 ```
 
 Un objet natif n'est égal qu'à lui-même quand son contenu ne se lit pas sur-le-champ (`Promise`, `Blob`, `File`, `Response`), quand il ne peut pas être énuméré (`WeakMap`, `WeakRef`), quand l'objet fait quelque chose plutôt que de contenir quelque chose (`AbortController`, `Intl.NumberFormat`, un flux), ou quand des navigateurs ne l'ont pas encore (`URLPattern`, `SuppressedError`).
+
+Un objet se lit par les méthodes de son type : un `toString` ou un `valueOf` écrit sur l'un d'eux ne change aucune réponse. Une `Map` ou un `Set` fait exception : ils se lisent par leurs propres `has`, `get` et leur propre parcours, comme votre code les lit. Un objet qui emprunte seulement le prototype d'un type natif, sans être de ce type, est refusé par une `TypeError`, et de même une `DataView` que la plateforme ne laisse plus lire, parce que son tampon a été transféré ou raccourci. Emprunter le prototype d'une erreur suffit pour en être une : une erreur est ce que disent ses champs.
+
+```ts
+import { equal } from '@yaltaan/core/equal';
+
+const disguised = Object.assign(/secret/, { toString: () => '/public/' });
+equal(disguised, /public/); // → false
+equal(disguised, /secret/); // → true
+equal(Object.create(TypeError.prototype), new TypeError()); // → true
+```
 
 ## Options
 

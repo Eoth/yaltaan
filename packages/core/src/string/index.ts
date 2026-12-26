@@ -250,10 +250,14 @@ function readSpellings(): ReadonlyMap<number, string> {
  */
 export function slugify(text: string): string {
   checkText('text', text);
+  const marks = /\p{M}+/gu;
+  // The marks go twice: those written before `normalize`, which sorts a run of them in the square of its length, 8 s
+  // for 100,000; those of the letters it decomposes after it.
   return text
+    .replace(marks, '')
     .normalize('NFKD')
     .toLowerCase()
-    .replace(/\p{M}+/gu, '')
+    .replace(marks, '')
     .replace(/[^\0-\x7f]/g, (letter) => (spellings ??= readSpellings()).get(letter.charCodeAt(0)) ?? '-')
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '');
@@ -299,7 +303,8 @@ function* hiddenOf(text: string): Generator<HiddenCharacter, undefined, undefine
  * U+FFF9–U+FFFB), whitespace, line separators included (`normalizeWhitespace`), and lone surrogates (`isWellFormed`).
  * @pure
  * @sharing none
- * @complexity O(n) (n = length of the text read, up to the last character asked for)
+ * @complexity O(n) (n = length of the text read, up to the last character asked for; the engine first puts in one
+ *   piece, once and whole, a text that was made by joining others)
  * @throws TypeError when `text` is not a string
  * @since 0.1
  * @experimental

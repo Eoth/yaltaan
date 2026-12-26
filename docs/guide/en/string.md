@@ -124,7 +124,7 @@ firstRefused('\u{1F44D}\uFE0F'); // → undefined
 firstRefused('pay\u202Eload'); // → { index: 3, codePoint: 0x202e, kind: 'bidi' }
 ```
 
-The text is searched as you ask for its characters, and none is kept: stop at the first, as here, or after the twenty you show, and a text sent to hurt costs no more than another. `[...findHidden(text)]` keeps them all, some 56 bytes each: do it on a text whose length you have bounded. To know whether there is any: `findHidden(text).next().done === false`.
+The text is searched as you ask for its characters, and none is kept: stop at the first, as here, or after the twenty you show, and a text sent to hurt costs no more than another of its length (a text that you made by joining others is first put in one piece by the engine, once). `[...findHidden(text)]` keeps them all, some 56 bytes each: do it on a text whose length you have bounded. To know whether there is any: `findHidden(text).next().done === false`.
 
 ## Good to know
 

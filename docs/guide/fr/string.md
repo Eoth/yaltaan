@@ -124,7 +124,7 @@ firstRefused('\u{1F44D}\uFE0F'); // → undefined
 firstRefused('pay\u202Eload'); // → { index: 3, codePoint: 0x202e, kind: 'bidi' }
 ```
 
-Le texte est parcouru à mesure que vous demandez ses caractères, et aucun n'est gardé : arrêtez-vous au premier, comme ici, ou après les vingt que vous montrez, et un texte envoyé pour nuire ne coûte pas plus qu'un autre. `[...findHidden(text)]` les garde tous, environ 56 octets chacun : à faire sur un texte dont vous avez borné la longueur. Pour savoir s'il y en a : `findHidden(text).next().done === false`.
+Le texte est parcouru à mesure que vous demandez ses caractères, et aucun n'est gardé : arrêtez-vous au premier, comme ici, ou après les vingt que vous montrez, et un texte envoyé pour nuire ne coûte pas plus qu'un autre de sa longueur (un texte que vous avez fait en en joignant d'autres est d'abord mis d'un seul tenant par le moteur, une fois). `[...findHidden(text)]` les garde tous, environ 56 octets chacun : à faire sur un texte dont vous avez borné la longueur. Pour savoir s'il y en a : `findHidden(text).next().done === false`.
 
 ## Bon à savoir
 

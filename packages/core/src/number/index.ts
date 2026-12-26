@@ -199,8 +199,10 @@ function checkCharacters(name: string, value: string, numerals?: string): void {
  * Reads a number written as the grammar of this module says (`-1234.5`, `1.5e-7`, `1 234,5` with the separators of a
  * locale), or says why not. The text is untrusted: its length is bounded, a departure from the grammar is an issue at
  * the first code unit that no text of the grammar has there, and a text that says more than the number read keeps
- * (beyond the finite numbers, below the smallest, more significant digits than it holds) is refused, never rounded in
- * silence.
+ * (beyond the finite numbers, below the smallest, more significant digits than it holds: another decimal of as many
+ * digits, nearer to the number, reads as it too) is refused, never rounded in silence. A number that the platform
+ * writes at its shortest, `String(x)`, or at 17 significant digits or more, as `Intl.NumberFormat` can, reads back as
+ * itself.
  * @pure
  * @sharing none
  * @complexity O(n) (n = length of the text)
@@ -230,10 +232,12 @@ export function parseNumber(text: string, options: ParseNumberOptions = {}): Res
   if (grouping === decimal) {
     throw new RangeError('decimal and grouping must differ');
   }
+  // Each read once, by its index: a method that the array carries could answer something else than what it holds.
   const sizes = Array.isArray(groupSizes) ? groupSizes : [];
+  const { length: levels } = sizes;
   const last = sizes[0]!;
-  const others = sizes.at(-1)!;
-  if (sizes.length > 2 || !(isInteger(last) && last > 0 && isInteger(others) && others > 0)) {
+  const others = levels === 1 ? last : sizes[1]!;
+  if (levels > 2 || !(isInteger(last) && last > 0 && isInteger(others) && others > 0)) {
     throw new RangeError('groupSizes must be an array of one or two positive integers');
   }
   if (typeof exponent !== 'boolean') {
@@ -331,12 +335,14 @@ export function parseNumber(text: string, options: ParseNumberOptions = {}): Res
     const [mantissa, power = ''] = plain.split('e') as [string, string?];
     const [integer, fraction = ''] = mantissa.split('.') as [string, string?];
     const digits = (integer + fraction).slice(-since).slice(0, kept);
-    // The number rounded to as many digits, which are the text's in all but two cases: a text exactly halfway between
-    // two decimals of its length, where `toExponential` takes the upper one, and more digits than it writes. The exact
-    // comparison decides those.
-    const nearest = kept <= MOST_WRITTEN_DIGITS ? magnitude.toExponential(kept - 1).replace('.', '') : '';
+    // The decimal of as many digits nearest to the number, which the text is in all but three cases: a text exactly
+    // halfway between two decimals of its length, where `toExponential` takes the upper one, and more digits than it
+    // writes, both for the exact comparison to decide; and a power of two, below which numbers are twice as close: its
+    // nearest decimal of 16 digits may read as the one below. The text is then the only one of 16 that reads as it.
+    const nearest = magnitude.toExponential(Math.min(kept, MOST_WRITTEN_DIGITS) - 1);
     if (
-      !nearest.startsWith(digits) &&
+      !nearest.replace('.', '').startsWith(digits) &&
+      Number(nearest) === magnitude &&
       !isWithinHalfUnit(magnitude, digits, Number(power) - fraction.length + since - kept)
     ) {
       return inexact(kept);

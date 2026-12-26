@@ -254,8 +254,16 @@ test('class instances and functions compare by identity', () => {
   class Tagged extends Money {
     readonly [Symbol.toStringTag] = 'Money';
   }
-  assert.equal(equal(new Money(), new Money()), false);
-  assert.equal(equal(new Tagged(), new Tagged()), false);
+  // A tag that the class gives, from what only its objects hold.
+  class Labelled extends Money {
+    readonly #label = 'Money';
+    get [Symbol.toStringTag](): string {
+      return this.#label;
+    }
+  }
+  for (const Class of [Money, Tagged, Labelled]) {
+    assert.equal(equal(new Class(), new Class()), false, Class.name);
+  }
   // An object posing as a Temporal object without an equals method.
   const tagged = (): object => Object.create({ [Symbol.toStringTag]: 'Temporal.Fake' }) as object;
   const fake = tagged();

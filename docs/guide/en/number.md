@@ -26,7 +26,7 @@ parseNumber('1,5', { grouping: ',' }).ok; // → false
 parseNumber('9007199254740993'); // → { ok: false, error: { code: 'number.inexact', path: [], params: { digits: 16 } } }
 ```
 
-The text is read whole: no whitespace, no `+`, no `0x`, no `Infinity`, digits on both sides of the decimal separator. Separators are explicit: `'.'` for the decimal by default and no group separator, so `1,5` is never read as 15 by accident. With a group separator, groups are of three digits from the decimal separator, the first not starting with 0, or there are none: `0,123` is a decimal of another locale, never 123. A text that says more than a number holds is refused: too large, too small, or more significant digits than are kept.
+The text is read whole: no whitespace, no `+`, no `0x`, no `Infinity`, digits on both sides of the decimal separator. Separators are explicit: `'.'` for the decimal by default and no group separator, so `1,5` is never read as 15 by accident. With a group separator, groups are of three digits from the decimal separator, the first not starting with 0, or there are none: `0,123` is a decimal of another locale, never 123. A text that says more than a number holds is refused: too large, too small, or more significant digits than are kept. Whatever the platform writes of a number reads back: `String(x)`, and `Intl.NumberFormat` when it is asked for 17 significant digits.
 
 The `index` of `number.syntax` is the first code unit that no number has there: what stands before it can still become a number, and a text that only stops too soon, `1e` or an empty one, gives its length.
 

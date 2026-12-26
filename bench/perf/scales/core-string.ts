@@ -46,6 +46,14 @@ const scales: Scales = {
       const text = '- '.repeat(n);
       return () => slugify(text);
     },
+    'slugify: n of O(n): marks to sort': (n) => {
+      const text = `\u0259${'\u0301\u0323\uFF9E'.repeat(n)}`;
+      return () => slugify(text);
+    },
+    'slugify: n of O(n): a run of marks to sort after another': (n) => {
+      const text = `\u0259${'\u0301'.repeat(n)}${'\u0323'.repeat(n)}`;
+      return () => slugify(text);
+    },
     'truncate: m of O(m + o)': (m) => {
       const text = words(4000);
       return () => truncate(text, { maxGraphemes: m });

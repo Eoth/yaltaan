@@ -2,7 +2,8 @@
 // must read back, and Intl.NumberFormat others, in tests/locales/number.test.ts; `Number` gives the value of every text
 // the grammar admits; a regular expression made from the parts of the grammar says which texts it admits, a second one,
 // made from the same parts, what an admitted text can start with, so where any other one breaks it; and a decimal
-// expansion in `bigint` arithmetic says which of them a number holds exactly.
+// expansion in `bigint` arithmetic says which of them are the name of a number: at each length, the decimal nearest to
+// it of those that read as it.
 // Blind spots: the parts of the grammar and the scanner were written from the same text, so a reading both get wrong
 // passes; texts of more than 320 significant digits are only read by example; the time is judged by the works of
 // bench/perf/scales/core-number.ts.
@@ -179,6 +180,32 @@ test('group sizes are an array of one or two positive integers, and nothing that
   );
 });
 
+test('group sizes are read at their indices, once each, whatever the array carries', () => {
+  // `123,456` is not written in groups of two above the thousands: only sizes that lie let it through.
+  const refused = { code: 'number.syntax', path: [], params: { index: 3 } };
+  const names = Reflect.ownKeys(Array.prototype).filter((name) => name !== 'length');
+  for (const name of [...names, Symbol.toPrimitive, 'valueOf', 'toString']) {
+    for (const value of [() => 3, () => [3][Symbol.iterator](), 3, undefined]) {
+      const groupSizes = Object.defineProperty([3, 2], name, { value });
+      assert.deepEqual(readWith('123,456', { grouping: ',', groupSizes }), refused, String(name));
+    }
+  }
+  for (const given of [[3], [3, 2]]) {
+    const reads: PropertyKey[] = [];
+    const groupSizes = new Proxy(given, {
+      get: (sizes, key): unknown => {
+        reads.push(key);
+        return Reflect.get(sizes, key);
+      },
+    });
+    assert.equal(readWith('1,000', { grouping: ',', groupSizes }), 1000);
+    assert.deepEqual(reads.sort(), [...given.keys()].map(String).concat('length'));
+  }
+  // One size holds for every group, whatever an array under it holds next.
+  const single = Object.setPrototypeOf([3], [3, 2]) as unknown;
+  assert.equal(readWith('123,456', { grouping: ',', groupSizes: single }), 123456);
+});
+
 // The code units an option cannot give, whatever the others are: each has a role of its own in the grammar, or is half
 // of a character.
 const RESERVED = /^[-\u2212+eE\u061C\u200E\u200F\uD800-\uDFFF]$/;
@@ -295,6 +322,11 @@ test('parseNumber refuses a text that says more than the number read keeps', () 
   // Exactly halfway between two decimals of 17 digits: String writes the lower one, toPrecision the upper one.
   assert.deepEqual(parseNumber('1460639742519774.2'), { ok: true, value: 1460639742519774.25 });
   assert.deepEqual(parseNumber('1460639742519774.3'), { ok: true, value: 1460639742519774.25 });
+  // 2^-44 is 5.68434188608080148…e-14, but the nearest decimal of 16 digits, …801, reads as the number below it: …802,
+  // which String writes, is the nearest of those that read as it.
+  assert.deepEqual(parseNumber('5.684341886080802e-14'), { ok: true, value: 2 ** -44 });
+  assert.deepEqual(parseNumber('5.684341886080801e-14'), { ok: true, value: 2 ** -44 - 2 ** -97 });
+  issue('5.6843418860808021e-14', { code: 'number.inexact', path: [], params: { digits: 17 } });
 });
 
 test('parseNumber bounds the length before reading, and refuses wrong separators', () => {
@@ -328,14 +360,45 @@ function unwrap(result: Result<number, NumberIssue>): number {
   return result.value;
 }
 
-test('every finite number reads back from String(x)', () => {
-  fc.assert(
-    fc.property(finite, (x) => {
-      // String writes -0 as "0": the format loses the sign, not the reading.
-      assert.ok(Object.is(unwrap(parseNumber(String(x))), x === 0 ? 0 : x));
-    }),
-    PROPERTIES,
-  );
+/** The number that has these 64 bits. */
+function fromBits(bits: bigint): number {
+  const view = new DataView(new ArrayBuffer(8));
+  view.setBigUint64(0, bits);
+  return view.getFloat64(0);
+}
+
+// Every power of two, where the numbers above are twice as far from one another as those below, and its two neighbours:
+// so the smallest number, the smallest normal one and, apart, the largest too.
+const POWERS = Array.from({ length: 2098 }, (_, index) => 2 ** (index - 1074));
+const FRONTIERS = POWERS.flatMap((power) => {
+  const view = new DataView(new ArrayBuffer(8));
+  view.setFloat64(0, power);
+  const bits = view.getBigUint64(0);
+  return [fromBits(bits - 1n), power, fromBits(bits + 1n)];
+}).concat(Number.MAX_VALUE);
+
+/** The texts by which the platform names `x`: its shortest one, and those of 17 significant digits or more. */
+const namesOf = (x: number): readonly string[] => [
+  String(x),
+  x.toExponential(),
+  ...[17, 18, 21, 40, 100].map((digits) => x.toPrecision(digits)),
+];
+
+function readsBack(x: number): void {
+  for (const text of namesOf(x)) {
+    const result = parseNumber(text);
+    // Every one of them writes -0 as "0": the format loses the sign, not the reading.
+    if (!result.ok || !Object.is(result.value, x === 0 ? 0 : x)) {
+      assert.fail(`${text}: ${JSON.stringify(result)}`);
+    }
+  }
+}
+
+test('every number reads back from what the platform writes of it, on each side of every power of two', () => {
+  assert.equal(new Set(FRONTIERS).size, 6292);
+  FRONTIERS.forEach(readsBack);
+  const drawn = fc.bigInt({ min: 0n, max: 2n ** 64n - 1n }).map(fromBits);
+  fc.assert(fc.property(fc.oneof(finite, drawn.filter(Number.isFinite)), readsBack), PROPERTIES);
 });
 
 // The exact decimal value of a finite number, from its bits: `digits` × 10^`exponent`, `digits` without trailing zeros.
@@ -369,16 +432,24 @@ function decimalOf(plain: string): { digits: string; exponent: number } {
   return { digits, exponent: Number(power) - fraction.length + all.length - digits.length };
 }
 
-// Whether the text lies within half a unit of its last significant digit from the exact value of `value`: then the
-// text says nothing the number does not hold. Exact arithmetic on bigints, apart from the scanner's toPrecision.
-function withinHalfUnit(plain: string, value: number): boolean {
+// Whether the text names `value`, which it reads as: no decimal with as many significant digits that reads as it too is
+// nearer to its exact value. The decimals of a length on either side of that value are its digits cut there, and the
+// next one; any other is further. Exact arithmetic on bigints, and `Number` alone to read.
+function isItsName(plain: string, value: number): boolean {
   const text = decimalOf(plain);
   const exact = exactDecimal(value);
-  const low = Math.min(text.exponent, exact.exponent);
-  const scaled = (digits: string, exponent: number): bigint => BigInt(digits || '0') * 10n ** BigInt(exponent - low);
-  const difference = scaled(text.digits, text.exponent) - scaled(exact.digits, exact.exponent);
-  const unit = 10n ** BigInt(text.exponent - low);
-  return 2n * (difference < 0n ? -difference : difference) <= unit;
+  const kept = exact.digits.slice(0, text.digits.length).padEnd(text.digits.length, '0');
+  const unit = exact.exponent + exact.digits.length - kept.length;
+  const low = Math.min(text.exponent, exact.exponent, unit);
+  const scaled = (digits: bigint, exponent: number): bigint => digits * 10n ** BigInt(exponent - low);
+  const distance = (digits: bigint, exponent: number): bigint => {
+    const difference = scaled(digits, exponent) - scaled(BigInt(exact.digits), exact.exponent);
+    return difference < 0n ? -difference : difference;
+  };
+  const far = distance(BigInt(text.digits), text.exponent);
+  return [BigInt(kept), BigInt(kept) + 1n].every(
+    (digits) => Number(`${String(digits)}e${String(unit)}`) !== Math.abs(value) || distance(digits, unit) >= far,
+  );
 }
 
 function significantOf(text: string): string {
@@ -398,7 +469,7 @@ function expected(text: string, plain: string): Result<number, NumberIssue> {
     return { ok: true, value };
   }
   const digits = significant.length;
-  return withinHalfUnit(plain, value)
+  return isItsName(plain, value)
     ? { ok: true, value }
     : { ok: false, error: { code: 'number.inexact', path: [], params: { digits } } };
 }
@@ -449,6 +520,23 @@ test('a text of the grammar reads as Number reads it, when the number keeps ever
     }),
     PROPERTIES,
   );
+});
+
+test('around a power of two, a text reads when it is the name of its length, and only then', () => {
+  let refused = 0;
+  for (const x of POWERS) {
+    const { digits, exponent } = exactDecimal(x);
+    for (let length = 14; length <= 18; length += 1) {
+      const cut = BigInt(digits.slice(0, length).padEnd(length, '0'));
+      for (const step of [-1n, 0n, 1n, 2n]) {
+        const text = `${String(cut + step)}e${String(exponent + digits.length - length)}`;
+        const result = parseNumber(text);
+        assert.deepEqual(result, expected(text, text), text);
+        refused += result.ok ? 0 : 1;
+      }
+    }
+  }
+  assert.ok(refused > 10_000, String(refused));
 });
 
 test('next to zero, where a number keeps few digits, a text reads as its exact value says', () => {
