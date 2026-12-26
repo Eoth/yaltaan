@@ -17,7 +17,7 @@ import { checkCount, checkFunction, checkObject } from './check.ts';
 /**
  * What the mapper is given beside the element.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export interface MapContext {
   /** The place of the element, from 0. */
@@ -29,7 +29,7 @@ export interface MapContext {
 /**
  * How many calls run at once, and what stops them.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export interface MapConcurrentOptions {
   /** The most calls that run at once, a whole number from 1. */
@@ -373,7 +373,7 @@ async function* resultsOf(calls: Calls, signal: Signal | undefined): AsyncGenera
  * @throws what the source or `mapper` throws or rejects with, unchanged, when the result is asked for
  * @throws the reason of `signal`, once it is aborted
  * @since 0.1
- * @experimental
+ * @stable
  * @example for await (const page of mapConcurrent(urls, (url) => fetch(url), { concurrency: 4 })) {}
  */
 export function mapConcurrent<T, U>(

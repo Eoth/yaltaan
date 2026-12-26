@@ -12,6 +12,7 @@ import { test } from 'node:test';
 
 import { assertType, declareAdversarial, fc, HostileError, type Equal } from '@yaltaan/testing';
 
+import type { Issue } from '../issue/index.ts';
 import type { Result } from '../result/index.ts';
 import { bigIntToNumber, numberToBigInt, parseNumber, type NumberIssue, type ParseNumberOptions } from './index.ts';
 
@@ -24,6 +25,8 @@ const finite = fc.double({ noNaN: true, noDefaultInfinity: true });
 
 test('parseNumber reads the grammar and nothing around it', () => {
   assertType<Equal<ReturnType<typeof parseNumber>, Result<number, NumberIssue>>>();
+  assertType<Equal<NumberIssue['path'], readonly []>>();
+  assertType<NumberIssue extends Issue ? true : false>();
   assert.deepEqual(parseNumber('-1234.5'), { ok: true, value: -1234.5 });
   assert.deepEqual(parseNumber('1.5e-7'), { ok: true, value: 1.5e-7 });
   assert.deepEqual(parseNumber('1E+21'), { ok: true, value: 1e21 });

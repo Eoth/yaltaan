@@ -295,7 +295,7 @@ Each domain is described by its scope, its decisions, what it does not do, and i
 - A non-transitive comparator produces an unspecified order, but never an infinite loop or an exception.
 - Functions over an `Iterable` consume it once; this is documented.
 
-**Invariants**: `partition` keeps every element and their relative order; `uniqueBy` is idempotent; `topK(xs, k)` equals `xs.toSorted(cmp).slice(0, k)` (consistency with the platform).
+**Invariants**: `partition` keeps every element and their relative order; `uniqueBy` is idempotent when the key depends on the element alone; `topK(xs, k)` equals `xs.toSorted(cmp).slice(0, k)` (consistency with the platform).
 
 ### 7.3 `core/string`
 

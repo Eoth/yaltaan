@@ -115,6 +115,8 @@ test('indexBy keys each element, and refuses a key met twice with both positions
     { id: 7, name: 'Ada' },
     { id: 9, name: 'Grace' },
   ];
+  assertType<Equal<CollectionIssue['path'], readonly [number]>>();
+  assertType<CollectionIssue extends import('../issue/index.ts').Issue ? true : false>();
   const index = indexBy(users, (user) => user.id);
   assertType<
     Equal<typeof index, import('../result/index.ts').Result<Map<number, { id: number; name: string }>, CollectionIssue>>

@@ -26,7 +26,7 @@ parseNumber('1,5', { grouping: ',' }).ok; // → false
 parseNumber('9007199254740993'); // → { ok: false, error: { code: 'number.inexact', path: [], params: { digits: 16 } } }
 ```
 
-The text is read whole: no whitespace, no `+`, no `0x`, no `Infinity`, digits on both sides of the decimal separator. Separators are explicit: `'.'` for the decimal by default and no group separator, so `1,5` is never read as 15 by accident. With a group separator, groups are of three digits from the decimal separator, the first not starting with 0, or there are none: `0,123` is a decimal of another locale, never 123. A text that says more than a number holds is refused: too large, too small, or more significant digits than are kept. Whatever the platform writes of a number reads back: `String(x)`, and `Intl.NumberFormat` when it is asked for 17 significant digits.
+The text is read whole: no whitespace, no `+`, no `0x`, no `Infinity`, digits on both sides of the decimal separator. Separators are explicit: `'.'` for the decimal by default and no group separator, so `1,5` is never read as 15 by accident. With a group separator, groups are of three digits from the decimal separator, the first not starting with 0, or there are none: `0,123` is a decimal of another locale, never 123. A text that says more than a number holds is refused: too large, too small, or more significant digits than are kept. A sign may be `-` or `−`. Set `exponent: false` for a field where `1e3` would be a typo. Every `NumberIssue` has the empty path (`readonly []`), so keep the field name separately.
 
 The `index` of `number.syntax` is the first code unit that no number has there: what stands before it can still become a number, and a text that only stops too soon, `1e` or an empty one, gives its length.
 
@@ -61,7 +61,7 @@ parseNumber('١٬٢٣٤٫٥', writtenIn('ar-EG')); // → { ok: true, value: 123
 - A minus sign is read between the invisible marks that Arabic, Hebrew or Persian write around it.
 - Each character has one role: an option that gives a second one to a digit, a separator, a sign, the `e` of an exponent or one of these marks is a `RangeError`.
 
-French writes its groups with a narrow no-break space (U+202F); a user may type an ordinary space: replace it before reading if the field allows both. Every number written by `String(x)`, or by `Intl.NumberFormat` with `maximumSignificantDigits: 17`, whatever the locale and its numerals, reads back to the same number, but in one language: with Arabic numerals (`az-u-nu-arab`, `az-u-nu-arabext`), the locale data of the engines hold words of Azerbaijani, `standart onluq kəsr`, in the place of the pattern of a number, and `Intl.NumberFormat` writes them before the digits. That text is refused.
+French writes its groups with a narrow no-break space (U+202F); a user may type an ordinary space: replace it before reading if the field allows both. Every finite number written by `String(x)` (which writes both zeros as `0`), or by `Intl.NumberFormat` with `maximumSignificantDigits: 17`, whatever the locale and its numerals, reads back to the same number, but in one language: with Arabic numerals (`az-u-nu-arab`, `az-u-nu-arabext`), the locale data of the engines hold words of Azerbaijani, `standart onluq kəsr`, in the place of the pattern of a number, and `Intl.NumberFormat` writes them before the digits. That text is refused.
 
 ## Bounds
 
@@ -87,7 +87,7 @@ approxEqual(1e-12, 0, { relative: 1e-9 }); // → false
 approxEqual(1e-12, 0, { relative: 1e-9, absolute: 1e-9 }); // → true
 ```
 
-There is no default tolerance: one that fits numbers near 1 is wrong near 0 or near a billion. A relative tolerance is a fraction, from 0 to 1, of the larger of the two numbers; near zero, add an absolute one.
+There is no default tolerance: one that fits numbers near 1 is wrong near 0 or near a billion. A relative tolerance is a fraction, from 0 to 1, of the larger absolute value; near zero, add an absolute one.
 
 ## Rounding
 
@@ -119,4 +119,11 @@ Each conversion is exact or says why not: a `bigint` between two numbers is `num
 
 - `parseNumber` reads at most 1,000 code units by default (`maxLength`), each of them once: its time is linear in the length, whatever the text and the limit.
 - `-0` reads as `-0`, and `round` keeps the sign of a value rounded to zero: `round(-0.4, { mode: 'halfExpand' })` is `-0`.
-- Not read: a sign after the number, a number between parentheses, digits of two kinds in one text.
+- Each comparison reads each option once. A missing bound lets the infinity on that side in even with `exclusive: 'both'`. An explicit infinite bound can exclude it.
+- `round` defaults to zero fractional digits. An unsafe digit count or a rounded result outside the finite range throws a `RangeError`.
+
+## What it does not do
+
+- `parseNumber` never guesses the locale. Decide whether `1,234` means a decimal or a grouped integer before reading it. Strip a unit or currency symbol only after checking it. Parenthesized negatives, trailing signs and mixed numeral systems are rejected.
+- A successful read does not guarantee exact decimal arithmetic. Use integer minor units or a decimal library for a ledger. Keep an identifier as text if leading zeros matter.
+- `approxEqual` cannot group values into equivalence classes. With an absolute tolerance of 1, 0 is close to 1 and 1 to 2, yet 0 is too far from 2.

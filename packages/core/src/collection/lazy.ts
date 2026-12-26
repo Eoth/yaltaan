@@ -57,7 +57,7 @@ function* chunksOf<T>(items: Iterable<T>, size: number): Generator<T[], undefine
  * @throws RangeError when `size` is not from 1 to 4,294,967,295
  * @throws what the iteration throws, unchanged, at the group that needs the element
  * @since 0.1
- * @experimental
+ * @stable
  * @example [...chunks([1, 2, 3, 4, 5], 2)] // [[1, 2], [3, 4], [5]]
  */
 export function chunks<T>(items: Iterable<T>, size: number): Generator<T[], undefined, undefined> {
@@ -69,7 +69,7 @@ export function chunks<T>(items: Iterable<T>, size: number): Generator<T[], unde
 /**
  * What `windows` gives of a source shorter than a window.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export interface WindowsOptions {
   /** Nothing (`'only-full'`, the default), or one window of all its elements (`'allow-partial'`). */
@@ -101,7 +101,7 @@ function* windowsOf<T>(items: Iterable<T>, size: number, partial: boolean): Gene
  * @throws RangeError when `size` is not from 1 to 4,294,967,295
  * @throws what the iteration throws, unchanged, at the window that needs the element
  * @since 0.1
- * @experimental
+ * @stable
  * @example [...windows([1, 2, 3, 4], 2)] // [[1, 2], [2, 3], [3, 4]]
  */
 export function windows<T>(
@@ -125,7 +125,7 @@ type Source = Iterable<unknown> & object;
  * Where `zip` stops: with the shortest source, the others closed (the default), or where all end at once, any other
  * length a `TypeError`.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export interface ZipOptions {
   readonly mode?: 'shortest' | 'strict' | undefined;
@@ -135,7 +135,7 @@ export interface ZipOptions {
  * `zip` goes on to the end of the longest source, and puts in the place of each that has ended the element of `padding`
  * at its position, or `undefined`.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export interface ZipLongestOptions<P extends readonly unknown[] = readonly []> {
   readonly mode: 'longest';
@@ -258,7 +258,7 @@ function* rowsOf(
  * @throws TypeError in strict mode, when a source ends before another
  * @throws what an iteration throws, unchanged, the other sources closed
  * @since 0.1
- * @experimental
+ * @stable
  * @example [...zip([['a', 'b'], [1, 2]])] // [['a', 1], ['b', 2]]
  */
 export function zip<S extends readonly Source[] | readonly []>(

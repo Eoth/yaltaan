@@ -52,6 +52,12 @@ Chaque élément de la première collection est gardé ou écarté pour lui-mêm
 ## Bon à savoir
 
 - Chaque fonction prend n'importe quel itérable (un tableau, un `Set`, un générateur, une chaîne) et le lit une fois, dans l'ordre ; les trous d'un tableau se lisent `undefined`.
-- Le rappel reçoit l'élément et sa position, jamais la collection.
+- Le rappel reçoit l'élément et sa position, sauf dans `intersectionBy` et `differenceBy`, qui passent seulement l'élément.
 - Une clé objet se compare par identité, comme dans une `Map` : la ramener à une primitive (`(user) => user.id`) pour comparer par valeur.
 - Une clé coûte ce qu'elle coûte à une `Map` : le même temps court pour chacune, sauf si les clés ont été choisies pour se télescoper. V8 (Node, Chrome) les compare alors les unes aux autres : 32 000 entiers choisis ainsi, soit 335 Ko de JSON, prennent une seconde, comme quelque 1 200 textes de même longueur au-delà de 16 383 caractères. Borner le nombre des éléments qui viennent de l'extérieur, et la longueur de leurs clés texte.
+
+## Ce qu'il ne fait pas
+
+- `indexBy` ne choisit jamais entre deux doublons. Le chemin de son erreur contient un seul indice, de type `readonly [second: number]`. Cet indice et `params.first` partent de zéro. Utilisez `Map.groupBy` pour garder toutes les lignes ou `uniqueBy` pour garder la première. Une clé qui dépend de la position peut changer lors d'un second dédoublonnage.
+- `intersectionBy` et `differenceBy` lisent la seconde entrée en premier. Elles ne peuvent pas comparer deux vues du même itérateur à usage unique. Faites une copie ou fournissez deux itérateurs distincts.
+- Le [tri](order.md) ne devine pas la langue d'un texte. Pour les [appels concurrents](lazy.md), limiter le nombre d'appels simultanés ne fixe pas de débit et n'arrête pas une opération qui ignore son signal.

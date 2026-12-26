@@ -3,6 +3,7 @@
 # `node scripts/check-load.ts --update`, never by hand: the gate refuses a count more than a tenth and 2 away.
 scenario	compile	run
 references/es-toolkit-async	40.7	3.7
+references/es-toolkit-collection	189.3	1.2
 references/es-toolkit-compat-omit	123.2	1.0
 references/es-toolkit-is-equal	49.2	0.8
 references/es-toolkit-lazy	13.8	0.5
@@ -13,17 +14,20 @@ references/es-toolkit-rate	15.4	0.5
 references/es-toolkit-string	152.5	2.7
 references/es-toolkit-ten-primitives	31.8	0.7
 references/es-toolkit-to-path	19.4	0.7
+references/number	69.4	54.6
 references/preact-signals	77.8	11.4
 references/temporal-polyfill	1000.0	221.2
 references/valibot-login	45.0	29.6
 yaltaan/angular-adapter	59.1	0.6
 yaltaan/core-async	43.4	0.6
 yaltaan/core-cache	60.3	0.6
+yaltaan/core-collection	62.9	0.5
 yaltaan/core-diff	167.6	4.4
 yaltaan/core-equal	63.3	0.6
 yaltaan/core-issue	16.0	0.5
 yaltaan/core-lazy	29.4	0.5
 yaltaan/core-map-concurrent	55.7	2.3
+yaltaan/core-number	78.3	0.9
 yaltaan/core-omit	21.4	0.5
 yaltaan/core-parse-path	19.1	0.8
 yaltaan/core-rate	16.3	0.5

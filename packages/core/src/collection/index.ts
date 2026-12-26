@@ -27,7 +27,6 @@
 //   - sortBy: a number sorts before a string; es-toolkit compares them with `<`, which converts the string to a
 //     number
 import { err, ok, type Result } from '../result/index.ts';
-import type { Path } from '../path/index.ts';
 import { checkCount, checkFunction } from './check.ts';
 
 export { chunks, windows, zip, type WindowsOptions, type ZipLongestOptions, type ZipOptions } from './lazy.ts';
@@ -37,18 +36,18 @@ export { mapConcurrent, type MapConcurrentOptions, type MapContext } from './con
  * The failure of `indexBy`:
  * - `collection.duplicate_key`: the element at the position the path names has the key of the element at `first`.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export type CollectionIssue = {
   readonly code: 'collection.duplicate_key';
-  readonly path: Path;
+  readonly path: readonly [second: number];
   readonly params: { readonly first: number };
 };
 
 /**
  * How the functions that return elements compare keys.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export interface KeyOptions {
   /** SameValueZero (`-0` equals `0`, the default) or SameValue (`Object.is`: they differ). */
@@ -75,7 +74,7 @@ function keyOf(options: KeyOptions): KeyOf {
  * @throws TypeError when `predicate` is not a function, or `items` is not iterable
  * @throws what `predicate` or the iteration throws, unchanged
  * @since 0.1
- * @experimental
+ * @stable
  * @example partition([1, 2, 3, 4], (n) => n % 2 === 0)
  */
 export function partition<T, S extends T>(
@@ -106,7 +105,7 @@ export function partition<T>(items: Iterable<T>, predicate: (item: T, index: num
  * @throws TypeError when `key` is not a function, or `items` is not iterable
  * @throws what `key` or the iteration throws, unchanged
  * @since 0.1
- * @experimental
+ * @stable
  * @example indexBy([{ id: 7, name: 'Ada' }], (user) => user.id)
  */
 export function indexBy<T, K>(
@@ -138,7 +137,7 @@ export function indexBy<T, K>(
  * @throws TypeError when `key` is not a function, or `items` is not iterable
  * @throws what `key` or the iteration throws, unchanged
  * @since 0.1
- * @experimental
+ * @stable
  * @example countBy(['apple', 'avocado', 'banana'], (word) => word[0])
  */
 export function countBy<T, K>(items: Iterable<T>, key: (item: T, index: number) => K): Map<K, number> {
@@ -153,7 +152,7 @@ export function countBy<T, K>(items: Iterable<T>, key: (item: T, index: number) 
 }
 
 /**
- * The first element of each key, in input order; applied to its own result, it changes nothing.
+ * The first element of each key, in input order; idempotent when the key depends only on the element.
  * @pure
  * @sharing structural
  * @complexity O(n) (n = elements)
@@ -161,7 +160,7 @@ export function countBy<T, K>(items: Iterable<T>, key: (item: T, index: number) 
  *   is not iterable
  * @throws what `key` or the iteration throws, unchanged
  * @since 0.1
- * @experimental
+ * @stable
  * @example uniqueBy([1.2, 1.7, 2.1], Math.floor)
  */
 export function uniqueBy<T>(
@@ -215,7 +214,7 @@ function filterBy<T, U>(
  *   collection is not iterable
  * @throws what `key` or the iteration throws, unchanged
  * @since 0.1
- * @experimental
+ * @stable
  * @example intersectionBy([{ id: 1 }, { id: 2 }], [{ id: 2 }], (item) => item.id)
  */
 export function intersectionBy<T, U>(
@@ -237,7 +236,7 @@ export function intersectionBy<T, U>(
  *   collection is not iterable
  * @throws what `key` or the iteration throws, unchanged
  * @since 0.1
- * @experimental
+ * @stable
  * @example differenceBy([{ id: 1 }, { id: 2 }], [{ id: 2 }], (item) => item.id)
  */
 export function differenceBy<T, U>(
@@ -254,14 +253,14 @@ export function differenceBy<T, U>(
  * before strings, which compare by UTF-16 code unit; `undefined`, `null` and `NaN` are missing keys, after every
  * present key in both directions.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export type SortKey = number | bigint | boolean | string | null | undefined;
 
 /**
  * A criterion of `sortBy` in the order of `SortKey`, ascending unless `order` is 'desc'.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export interface KeyCriterion<T> {
   /**
@@ -277,7 +276,7 @@ export interface KeyCriterion<T> {
  * A criterion of `sortBy` whose present keys `compare` orders, `Intl.Collator`'s for a locale order; missing keys
  * (`undefined`, `null`, `NaN`) stay last and never reach it.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export interface ComparedCriterion<T> {
   /**
@@ -298,7 +297,7 @@ export interface ComparedCriterion<T> {
 /**
  * A criterion of `sortBy`: a key function, ascending, or a criterion object.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export type SortCriterion<T> = ((item: T, index: number) => SortKey) | KeyCriterion<T> | ComparedCriterion<T>;
 
@@ -306,7 +305,7 @@ export type SortCriterion<T> = ((item: T, index: number) => SortKey) | KeyCriter
  * Which page `paginate` returns: `pageIndex` from 0, `pageSize` elements per page, as a paginator's page event gives
  * them.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export interface PageRequest {
   readonly pageIndex: number;
@@ -317,7 +316,7 @@ export interface PageRequest {
  * A page of `paginate`: its elements, the request, `length` the number of elements of the whole collection, and
  * `pageCount` the number of pages, 0 when the collection is empty.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export interface Page<T> {
   readonly items: T[];
@@ -393,7 +392,7 @@ function extremeBy<T>(items: Iterable<T>, key: (item: T, index: number) => SortK
  * @throws TypeError when `key` is not a function, returns a key that is not a `SortKey`, or `items` is not iterable
  * @throws what `key` or the iteration throws, unchanged
  * @since 0.1
- * @experimental
+ * @stable
  * @example minBy([{ age: 30 }, { age: 26 }, { age: 28 }], (person) => person.age)
  */
 export function minBy<T>(items: Iterable<T>, key: (item: T, index: number) => SortKey): T | undefined {
@@ -409,7 +408,7 @@ export function minBy<T>(items: Iterable<T>, key: (item: T, index: number) => So
  * @throws TypeError when `key` is not a function, returns a key that is not a `SortKey`, or `items` is not iterable
  * @throws what `key` or the iteration throws, unchanged
  * @since 0.1
- * @experimental
+ * @stable
  * @example maxBy([{ age: 30 }, { age: 26 }, { age: 28 }], (person) => person.age)
  */
 export function maxBy<T>(items: Iterable<T>, key: (item: T, index: number) => SortKey): T | undefined {
@@ -475,7 +474,7 @@ function compareColumns(columns: readonly Column[], i: number, j: number): numbe
  *   iterable
  * @throws what a key, `compare` or the iteration throws, unchanged
  * @since 0.1
- * @experimental
+ * @stable
  * @example sortBy([{ name: 'Lin', age: 30 }, { name: 'Ada', age: 26 }], [(p) => p.age, (p) => p.name])
  */
 export function sortBy<T>(items: Iterable<T>, criteria: SortCriterion<T> | readonly SortCriterion<T>[]): T[] {
@@ -517,7 +516,7 @@ function swap<T>(heap: T[], positions: number[], i: number, j: number): void {
 function siftUp<T>(heap: T[], positions: number[], compare: (a: T, b: T) => number, start: number): void {
   let i = start;
   while (i > 0) {
-    const parent = (i - 1) >> 1;
+    const parent = (i - 1) >>> 1;
     if (!sortsAfter(compare, heap[i]!, positions[i]!, heap[parent]!, positions[parent]!)) {
       return;
     }
@@ -552,7 +551,7 @@ function siftDown<T>(heap: T[], positions: number[], compare: (a: T, b: T) => nu
  * @throws RangeError when `k` is not a non-negative safe integer
  * @throws what `compare`, the conversion of its result to a number, or the iteration throws, unchanged
  * @since 0.1
- * @experimental
+ * @stable
  * @example topK([5, 1, 4, 2, 3], 2, (a, b) => a - b)
  */
 export function topK<T>(items: Iterable<T>, k: number, compare: (a: T, b: T) => number): T[] {
@@ -607,7 +606,7 @@ export function topK<T>(items: Iterable<T>, k: number, compare: (a: T, b: T) => 
  * @throws RangeError when `pageIndex` is not a non-negative safe integer, or `pageSize` not a positive one
  * @throws what the iteration throws, unchanged
  * @since 0.1
- * @experimental
+ * @stable
  * @example paginate(['a', 'b', 'c', 'd', 'e'], { pageIndex: 1, pageSize: 2 })
  */
 export function paginate<T>(items: Iterable<T>, request: PageRequest): Page<T> {

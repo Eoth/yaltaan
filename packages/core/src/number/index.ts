@@ -31,10 +31,9 @@
 //     point, then divides it, and each step may err (1.005 to 1, 1e21 to 999999999999999900000)
 //   - round: `digits` that is not an integer is a RangeError; es-toolkit throws an `Error`
 import { err, ok, type Result } from '../result/index.ts';
-import type { Path } from '../path/index.ts';
 
 /**
- * Why a number could not be read or converted:
+ * Why a number could not be read or converted. The path is always empty.
  * - `number.syntax`: the text breaks the grammar at code unit `index`, the first one that no text of the grammar has
  *   there after those before it; the length of a text that stops too soon.
  * - `number.too_long`: the text is `length` code units long, over `maximum`.
@@ -43,23 +42,23 @@ import type { Path } from '../path/index.ts';
  * - `number.inexact`: the value has `digits` significant digits, more than the nearest number keeps.
  * - `number.not_integer`: a `bigint` was asked of a fraction, `NaN` or an infinity.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export type NumberIssue =
-  | { readonly code: 'number.syntax'; readonly path: Path; readonly params: { readonly index: number } }
+  | { readonly code: 'number.syntax'; readonly path: readonly []; readonly params: { readonly index: number } }
   | {
       readonly code: 'number.too_long';
-      readonly path: Path;
+      readonly path: readonly [];
       readonly params: { readonly length: number; readonly maximum: number };
     }
-  | { readonly code: 'number.out_of_range'; readonly path: Path }
-  | { readonly code: 'number.inexact'; readonly path: Path; readonly params: { readonly digits: number } }
-  | { readonly code: 'number.not_integer'; readonly path: Path };
+  | { readonly code: 'number.out_of_range'; readonly path: readonly [] }
+  | { readonly code: 'number.inexact'; readonly path: readonly []; readonly params: { readonly digits: number } }
+  | { readonly code: 'number.not_integer'; readonly path: readonly [] };
 
 /**
  * What `parseNumber` reads.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export interface ParseNumberOptions {
   /** The decimal separator, a character of one code unit; `'.'` by default. */
@@ -79,7 +78,7 @@ export interface ParseNumberOptions {
 /**
  * The bounds of `clamp`, each inclusive and optional.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export interface Bounds {
   readonly min?: number;
@@ -89,7 +88,7 @@ export interface Bounds {
 /**
  * The range of `inRange`: closed unless `exclusive` names the bounds it leaves out.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export interface Range extends Bounds {
   readonly exclusive?: 'min' | 'max' | 'both';
@@ -99,7 +98,7 @@ export interface Range extends Bounds {
  * The tolerances of `approxEqual`: an absolute difference, non-negative, a fraction of the larger magnitude, from 0
  * to 1, or both, the wider winning.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export type Tolerance =
   { readonly absolute: number; readonly relative?: number } | { readonly absolute?: number; readonly relative: number };
@@ -108,7 +107,7 @@ export type Tolerance =
  * A rounding mode, named as `Intl.NumberFormat`'s `roundingMode`: toward +∞ (`ceil`), −∞ (`floor`), away from zero
  * (`expand`) or toward it (`trunc`), or to the nearest with a tie broken one of those ways or to the even digit.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export type RoundingMode =
   'ceil' | 'floor' | 'expand' | 'trunc' | 'halfCeil' | 'halfFloor' | 'halfExpand' | 'halfTrunc' | 'halfEven';
@@ -116,7 +115,7 @@ export type RoundingMode =
 /**
  * What `round` does.
  * @since 0.1
- * @experimental
+ * @stable
  */
 export interface RoundOptions {
   /** Fractional digits kept, a safe integer; 0 by default, negative to round to tens, hundreds… */
@@ -212,7 +211,7 @@ function checkCharacters(name: string, value: string, numerals?: string): void {
  *   or a mark of direction; when `groupSizes` is not an array of one or two positive integers; when `maxLength` is
  *   neither a non-negative integer nor Infinity
  * @since 0.1
- * @experimental
+ * @stable
  * @example parseNumber('1 234,5', { decimal: ',', grouping: ' ' }) // { ok: true, value: 1234.5 }
  */
 export function parseNumber(text: string, options: ParseNumberOptions = {}): Result<number, NumberIssue> {
@@ -405,7 +404,7 @@ function checkRange(min: number, max: number): void {
  * @throws TypeError when `value` or a bound is not a number
  * @throws RangeError when a bound is `NaN`, or `min` is above `max`
  * @since 0.1
- * @experimental
+ * @stable
  * @example clamp(12, { min: 0, max: 10 }) // 10
  */
 export function clamp(value: number, bounds: Bounds): number {
@@ -426,19 +425,21 @@ export function clamp(value: number, bounds: Bounds): number {
  * @throws TypeError when `value` or a bound is not a number, or `exclusive` is not `'min'`, `'max'` or `'both'`
  * @throws RangeError when a bound is `NaN`, or `min` is above `max`
  * @since 0.1
- * @experimental
+ * @stable
  * @example inRange(10, { min: 0, max: 10, exclusive: 'max' }) // false
  */
 export function inRange(value: number, range: Range): boolean {
   checkNumber('value', value);
-  const { min = -Infinity, max = Infinity, exclusive } = range;
+  const { min: lower, max: upper, exclusive } = range;
+  const min = lower === undefined ? -Infinity : lower;
+  const max = upper === undefined ? Infinity : upper;
   checkRange(min, max);
   if (exclusive !== undefined && exclusive !== 'min' && exclusive !== 'max' && exclusive !== 'both') {
     throw new TypeError(`exclusive: ${String(exclusive)}`);
   }
   // Only a bound given is excluded: one left out does not limit, so it lets the infinity on its side in.
-  const openMin = range.min !== undefined && (exclusive === 'min' || exclusive === 'both');
-  const openMax = range.max !== undefined && (exclusive === 'max' || exclusive === 'both');
+  const openMin = lower !== undefined && (exclusive === 'min' || exclusive === 'both');
+  const openMax = upper !== undefined && (exclusive === 'max' || exclusive === 'both');
   return (openMin ? value > min : value >= min) && (openMax ? value < max : value <= max);
 }
 
@@ -463,18 +464,19 @@ function tolerance(name: string, value: number | undefined, most: number): numbe
  * @throws TypeError when `a`, `b` or a tolerance is not a number, or no tolerance is given
  * @throws RangeError when a tolerance is negative or `NaN`, or `relative` is above 1
  * @since 0.1
- * @experimental
+ * @stable
  * @example approxEqual(0.1 + 0.2, 0.3, { relative: 1e-9 }) // true
  */
 export function approxEqual(a: number, b: number, within: Tolerance): boolean {
   checkNumber('a', a);
   checkNumber('b', b);
-  if (within.absolute === undefined && within.relative === undefined) {
+  const { absolute: difference, relative: fraction } = within;
+  if (difference === undefined && fraction === undefined) {
     throw new TypeError('approxEqual needs an absolute or a relative tolerance');
   }
-  const absolute = tolerance('absolute', within.absolute, Infinity);
+  const absolute = tolerance('absolute', difference, Infinity);
   // Above 1, a relative tolerance means nothing, and `relative * max` could overflow to a false `true`.
-  const relative = tolerance('relative', within.relative, 1);
+  const relative = tolerance('relative', fraction, 1);
   if (a === b) {
     return true;
   }
@@ -538,7 +540,7 @@ function increment(digits: string): string {
  * @throws TypeError when `value` is not a number, or `mode` is not a rounding mode
  * @throws RangeError when `digits` is not a safe integer, or the result is beyond the largest finite number
  * @since 0.1
- * @experimental
+ * @stable
  * @example round(2.345, { digits: 2, mode: 'halfEven' }) // 2.34
  */
 export function round(value: number, options: RoundOptions): number {
@@ -586,7 +588,7 @@ export function round(value: number, options: RoundOptions): number {
  * @complexity O(1): a value over 309 digits, past the largest finite number, is refused unread
  * @throws TypeError when `value` is not a bigint
  * @since 0.1
- * @experimental
+ * @stable
  * @example bigIntToNumber(2n ** 53n + 1n).ok // false
  */
 export function bigIntToNumber(value: bigint): Result<number, NumberIssue> {
@@ -620,7 +622,7 @@ export function bigIntToNumber(value: bigint): Result<number, NumberIssue> {
  * @complexity O(1)
  * @throws TypeError when `value` is not a number
  * @since 0.1
- * @experimental
+ * @stable
  * @example numberToBigInt(2 ** 60) // { ok: true, value: 1152921504606846976n }
  */
 export function numberToBigInt(value: number): Result<bigint, NumberIssue> {

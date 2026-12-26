@@ -470,3 +470,23 @@ for (const [name, call] of Object.entries(CALLS)) {
     async: { na: `${name} is synchronous and takes no signal` },
   });
 }
+
+test('comparisons read each option once, in the same order as the fields of the options', () => {
+  const once = <T extends object>(options: T): T => {
+    const keys = Object.keys(options);
+    return new Proxy(options, {
+      get(target, key) {
+        assert.equal(key, keys.shift());
+        return Reflect.get(target, key);
+      },
+    });
+  };
+  fc.assert(
+    fc.property(fc.double(), fc.double(), (x, y) => {
+      const range = { min: -1, max: 1, exclusive: 'both' } as const;
+      const within = { absolute: 0.1, relative: 0.2 };
+      assert.equal(inRange(x, once(range)), inRange(x, range));
+      assert.equal(approxEqual(x, y, once(within)), approxEqual(x, y, within));
+    }),
+  );
+});

@@ -26,7 +26,7 @@ parseNumber('1,5', { grouping: ',' }).ok; // → false
 parseNumber('9007199254740993'); // → { ok: false, error: { code: 'number.inexact', path: [], params: { digits: 16 } } }
 ```
 
-Le texte est lu en entier : pas d'espace, pas de `+`, pas de `0x`, pas d'`Infinity`, des chiffres des deux côtés du séparateur décimal. Les séparateurs sont explicites : `'.'` pour la décimale par défaut et aucun séparateur de groupes, si bien que `1,5` n'est jamais lu 15 par accident. Avec un séparateur de groupes, les groupes sont de trois chiffres à partir du séparateur décimal, le premier ne commençant pas par 0, ou il n'y en a pas : `0,123` est une décimale d'une autre langue, jamais 123. Un texte qui dit plus que ce qu'un nombre retient est refusé : trop grand, trop petit, ou plus de chiffres significatifs qu'il n'en garde. Ce que la plateforme écrit d'un nombre se relit toujours : `String(x)`, et `Intl.NumberFormat` quand on lui demande 17 chiffres significatifs.
+Le texte est lu en entier : pas d'espace, pas de `+`, pas de `0x`, pas d'`Infinity`, des chiffres des deux côtés du séparateur décimal. Les séparateurs sont explicites : `'.'` pour la décimale par défaut et aucun séparateur de groupes, si bien que `1,5` n'est jamais lu 15 par accident. Avec un séparateur de groupes, les groupes sont de trois chiffres à partir du séparateur décimal, le premier ne commençant pas par 0, ou il n'y en a pas : `0,123` est une décimale d'une autre langue, jamais 123. Un texte qui dit plus que ce qu'un nombre retient est refusé : trop grand, trop petit, ou plus de chiffres significatifs qu'il n'en garde. Le signe peut être `-` ou `−`. Choisissez `exponent: false` dans un champ où `1e3` serait une faute de frappe. Le chemin de chaque `NumberIssue` est vide (`readonly []`). Gardez le nom du champ à part.
 
 L'`index` de `number.syntax` est la première unité de code qu'aucun nombre n'a à cette place : ce qui la précède peut encore devenir un nombre, et un texte qui s'arrête seulement trop tôt, `1e` ou un texte vide, donne sa longueur.
 
@@ -61,7 +61,7 @@ parseNumber('١٬٢٣٤٫٥', writtenIn('ar-EG')); // → { ok: true, value: 123
 - Un signe moins se lit entre les marques invisibles que l'arabe, l'hébreu ou le persan écrivent autour de lui.
 - Chaque caractère a un seul rôle : une option qui en donne un second à un chiffre, un séparateur, un signe, le `e` d'un exposant ou une de ces marques est un `RangeError`.
 
-Le français écrit ses groupes avec une espace fine insécable (U+202F) ; un utilisateur peut taper une espace ordinaire : la remplacer avant la lecture si le champ accepte les deux. Tout nombre écrit par `String(x)`, ou par `Intl.NumberFormat` avec `maximumSignificantDigits: 17`, quels que soient la langue et ses chiffres, se relit en le même nombre, sauf dans une langue : avec les chiffres arabes (`az-u-nu-arab`, `az-u-nu-arabext`), les données de langue des moteurs contiennent des mots d'azéri, `standart onluq kəsr`, à la place du motif d'un nombre, et `Intl.NumberFormat` les écrit avant les chiffres. Ce texte est refusé.
+Le français écrit ses groupes avec une espace fine insécable (U+202F) ; un utilisateur peut taper une espace ordinaire : la remplacer avant la lecture si le champ accepte les deux. Tout nombre fini écrit par `String(x)` (qui écrit les deux zéros `0`), ou par `Intl.NumberFormat` avec `maximumSignificantDigits: 17`, quels que soient la langue et ses chiffres, se relit en le même nombre, sauf dans une langue : avec les chiffres arabes (`az-u-nu-arab`, `az-u-nu-arabext`), les données de langue des moteurs contiennent des mots d'azéri, `standart onluq kəsr`, à la place du motif d'un nombre, et `Intl.NumberFormat` les écrit avant les chiffres. Ce texte est refusé.
 
 ## Bornes
 
@@ -87,7 +87,7 @@ approxEqual(1e-12, 0, { relative: 1e-9 }); // → false
 approxEqual(1e-12, 0, { relative: 1e-9, absolute: 1e-9 }); // → true
 ```
 
-Il n'y a pas de tolérance par défaut : celle qui convient aux nombres proches de 1 est fausse près de 0 ou d'un milliard. Une tolérance relative est une fraction, de 0 à 1, du plus grand des deux nombres ; près de zéro, ajouter une tolérance absolue.
+Il n'y a pas de tolérance par défaut : celle qui convient aux nombres proches de 1 est fausse près de 0 ou d'un milliard. Une tolérance relative est une fraction, de 0 à 1, de la plus grande des deux valeurs absolues ; près de zéro, ajouter une tolérance absolue.
 
 ## Arrondir
 
@@ -119,4 +119,11 @@ Chaque conversion est exacte ou dit pourquoi elle ne l'est pas : un `bigint` ent
 
 - `parseNumber` lit au plus 1 000 unités de code par défaut (`maxLength`), chacune une seule fois : son temps est proportionnel à la longueur, quels que soient le texte et la limite.
 - `-0` se lit `-0`, et `round` garde le signe d'une valeur arrondie à zéro : `round(-0.4, { mode: 'halfExpand' })` vaut `-0`.
-- Non lus : un signe après le nombre, un nombre entre parenthèses, des chiffres de deux sortes dans un même texte.
+- Chaque comparaison lit chaque option une fois. Une borne absente laisse passer l'infini de son côté même avec `exclusive: 'both'`. Une borne infinie explicite peut l'exclure.
+- `round` garde zéro décimale par défaut. Un nombre de décimales hors des entiers sûrs ou un arrondi au-delà des nombres finis lève un `RangeError`.
+
+## Ce qu'il ne fait pas
+
+- `parseNumber` ne devine jamais la langue. Décidez avant la lecture si `1,234` désigne un décimal ou un entier groupé. Vérifiez une unité ou un symbole monétaire avant de le retirer. Les négatifs entre parenthèses, les signes en fin de nombre et les chiffres de plusieurs systèmes dans un même texte sont refusés.
+- Une lecture réussie ne garantit pas des calculs décimaux exacts. Pour les comptes, utilisez des centimes entiers ou une bibliothèque décimale. Gardez un identifiant en texte si les zéros en tête comptent.
+- `approxEqual` ne définit pas de classes d'équivalence. Avec une tolérance absolue de 1, 0 est proche de 1 et 1 de 2, mais 0 est trop loin de 2.

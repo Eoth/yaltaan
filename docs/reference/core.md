@@ -1148,7 +1148,7 @@ The failure of `indexBy`: - `collection.duplicate_key`: the element at the posit
 ```ts
 export type CollectionIssue = {
     readonly code: 'collection.duplicate_key';
-    readonly path: Path;
+    readonly path: readonly [second: number];
     readonly params: {
         readonly first: number;
     };
@@ -1158,7 +1158,7 @@ export type CollectionIssue = {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `ComparedCriterion`
 
@@ -1186,7 +1186,7 @@ export interface ComparedCriterion<T> {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 #### `ComparedCriterion.compare`
 
@@ -1237,7 +1237,7 @@ export interface KeyCriterion<T> {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 #### `KeyCriterion.key`
 
@@ -1269,7 +1269,7 @@ export interface KeyOptions {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `MapConcurrentOptions`
 
@@ -1289,7 +1289,7 @@ export interface MapConcurrentOptions {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `MapContext`
 
@@ -1309,7 +1309,7 @@ export interface MapContext {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `Page`
 
@@ -1330,7 +1330,7 @@ export interface Page<T> {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `PageRequest`
 
@@ -1348,7 +1348,7 @@ export interface PageRequest {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `SortCriterion`
 
@@ -1363,7 +1363,7 @@ export type SortCriterion<T> = ((item: T, index: number) => SortKey) | KeyCriter
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `SortKey`
 
@@ -1378,7 +1378,7 @@ export type SortKey = number | bigint | boolean | string | null | undefined;
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `WindowsOptions`
 
@@ -1396,7 +1396,7 @@ export interface WindowsOptions {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `ZipLongestOptions`
 
@@ -1414,7 +1414,7 @@ export interface ZipLongestOptions<P extends readonly unknown[] = readonly []> {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `ZipOptions`
 
@@ -1431,7 +1431,7 @@ export interface ZipOptions {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `chunks`
 
@@ -1452,7 +1452,7 @@ export declare function chunks<T>(items: Iterable<T>, size: number): Generator<T
 | `@throws` | RangeError when `size` is not from 1 to 4,294,967,295 |
 | `@throws` | what the iteration throws, unchanged, at the group that needs the element |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -1478,7 +1478,7 @@ export declare function countBy<T, K>(items: Iterable<T>, key: (item: T, index: 
 | `@throws` | TypeError when `key` is not a function, or `items` is not iterable |
 | `@throws` | what `key` or the iteration throws, unchanged |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -1504,7 +1504,7 @@ export declare function differenceBy<T, U>(items: Iterable<T>, others: Iterable<
 | `@throws` | TypeError when `key` is not a function, `equality` is neither 'SameValueZero' nor 'SameValue', or a collection is not iterable |
 | `@throws` | what `key` or the iteration throws, unchanged |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -1530,7 +1530,7 @@ export declare function indexBy<T, K>(items: Iterable<T>, key: (item: T, index: 
 | `@throws` | TypeError when `key` is not a function, or `items` is not iterable |
 | `@throws` | what `key` or the iteration throws, unchanged |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -1556,7 +1556,7 @@ export declare function intersectionBy<T, U>(items: Iterable<T>, others: Iterabl
 | `@throws` | TypeError when `key` is not a function, `equality` is neither 'SameValueZero' nor 'SameValue', or a collection is not iterable |
 | `@throws` | what `key` or the iteration throws, unchanged |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -1584,7 +1584,7 @@ export declare function mapConcurrent<T, U>(items: Iterable<T> | AsyncIterable<T
 | `@throws` | what the source or `mapper` throws or rejects with, unchanged, when the result is asked for |
 | `@throws` | the reason of `signal`, once it is aborted |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -1610,7 +1610,7 @@ export declare function maxBy<T>(items: Iterable<T>, key: (item: T, index: numbe
 | `@throws` | TypeError when `key` is not a function, returns a key that is not a `SortKey`, or `items` is not iterable |
 | `@throws` | what `key` or the iteration throws, unchanged |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -1636,7 +1636,7 @@ export declare function minBy<T>(items: Iterable<T>, key: (item: T, index: numbe
 | `@throws` | TypeError when `key` is not a function, returns a key that is not a `SortKey`, or `items` is not iterable |
 | `@throws` | what `key` or the iteration throws, unchanged |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -1663,7 +1663,7 @@ export declare function paginate<T>(items: Iterable<T>, request: PageRequest): P
 | `@throws` | RangeError when `pageIndex` is not a non-negative safe integer, or `pageSize` not a positive one |
 | `@throws` | what the iteration throws, unchanged |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -1690,7 +1690,7 @@ export declare function partition<T>(items: Iterable<T>, predicate: (item: T, in
 | `@throws` | TypeError when `predicate` is not a function, or `items` is not iterable |
 | `@throws` | what `predicate` or the iteration throws, unchanged |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -1716,7 +1716,7 @@ export declare function sortBy<T>(items: Iterable<T>, criteria: SortCriterion<T>
 | `@throws` | TypeError when a criterion is neither a key function nor an object with one, `order` is neither 'asc' nor 'desc', `compare` is given and not a function, a key without `compare` is not a `SortKey`, or `items` is not iterable |
 | `@throws` | what a key, `compare` or the iteration throws, unchanged |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -1743,7 +1743,7 @@ export declare function topK<T>(items: Iterable<T>, k: number, compare: (a: T, b
 | `@throws` | RangeError when `k` is not a non-negative safe integer |
 | `@throws` | what `compare`, the conversion of its result to a number, or the iteration throws, unchanged |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -1755,7 +1755,7 @@ topK([5, 1, 4, 2, 3], 2, (a, b) => a - b)
 
 A function.
 
-The first element of each key, in input order; applied to its own result, it changes nothing.
+The first element of each key, in input order; idempotent when the key depends only on the element.
 
 ```ts
 export declare function uniqueBy<T>(items: Iterable<T>, key: (item: T, index: number) => unknown, options?: KeyOptions): T[];
@@ -1769,7 +1769,7 @@ export declare function uniqueBy<T>(items: Iterable<T>, key: (item: T, index: nu
 | `@throws` | TypeError when `key` is not a function, `equality` is neither 'SameValueZero' nor 'SameValue', or `items` is not iterable |
 | `@throws` | what `key` or the iteration throws, unchanged |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -1796,7 +1796,7 @@ export declare function windows<T>(items: Iterable<T>, size: number, options?: W
 | `@throws` | RangeError when `size` is not from 1 to 4,294,967,295 |
 | `@throws` | what the iteration throws, unchanged, at the window that needs the element |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -1828,7 +1828,7 @@ export declare function zip<S extends readonly Source[] | readonly [], O extends
 | `@throws` | TypeError in strict mode, when a source ends before another |
 | `@throws` | what an iteration throws, unchanged, the other sources closed |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -2507,47 +2507,47 @@ export interface Bounds {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `NumberIssue`
 
 A type.
 
-Why a number could not be read or converted: - `number.syntax`: the text breaks the grammar at code unit `index`, the first one that no text of the grammar has there after those before it; the length of a text that stops too soon. - `number.too_long`: the text is `length` code units long, over `maximum`. - `number.out_of_range`: the value is beyond the largest finite number, or not zero and nearer to zero than the smallest. - `number.inexact`: the value has `digits` significant digits, more than the nearest number keeps. - `number.not_integer`: a `bigint` was asked of a fraction, `NaN` or an infinity.
+Why a number could not be read or converted. The path is always empty. - `number.syntax`: the text breaks the grammar at code unit `index`, the first one that no text of the grammar has there after those before it; the length of a text that stops too soon. - `number.too_long`: the text is `length` code units long, over `maximum`. - `number.out_of_range`: the value is beyond the largest finite number, or not zero and nearer to zero than the smallest. - `number.inexact`: the value has `digits` significant digits, more than the nearest number keeps. - `number.not_integer`: a `bigint` was asked of a fraction, `NaN` or an infinity.
 
 ```ts
 export type NumberIssue = {
     readonly code: 'number.syntax';
-    readonly path: Path;
+    readonly path: readonly [];
     readonly params: {
         readonly index: number;
     };
 } | {
     readonly code: 'number.too_long';
-    readonly path: Path;
+    readonly path: readonly [];
     readonly params: {
         readonly length: number;
         readonly maximum: number;
     };
 } | {
     readonly code: 'number.out_of_range';
-    readonly path: Path;
+    readonly path: readonly [];
 } | {
     readonly code: 'number.inexact';
-    readonly path: Path;
+    readonly path: readonly [];
     readonly params: {
         readonly digits: number;
     };
 } | {
     readonly code: 'number.not_integer';
-    readonly path: Path;
+    readonly path: readonly [];
 };
 ```
 
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `ParseNumberOptions`
 
@@ -2575,7 +2575,7 @@ export interface ParseNumberOptions {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `Range`
 
@@ -2592,7 +2592,7 @@ export interface Range extends Bounds {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `RoundOptions`
 
@@ -2611,7 +2611,7 @@ export interface RoundOptions {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `RoundingMode`
 
@@ -2626,7 +2626,7 @@ export type RoundingMode = 'ceil' | 'floor' | 'expand' | 'trunc' | 'halfCeil' | 
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `Tolerance`
 
@@ -2647,7 +2647,7 @@ export type Tolerance = {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 ### `approxEqual`
 
@@ -2667,7 +2667,7 @@ export declare function approxEqual(a: number, b: number, within: Tolerance): bo
 | `@throws` | TypeError when `a`, `b` or a tolerance is not a number, or no tolerance is given |
 | `@throws` | RangeError when a tolerance is negative or `NaN`, or `relative` is above 1 |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -2692,7 +2692,7 @@ export declare function bigIntToNumber(value: bigint): Result<number, NumberIssu
 | `@complexity` | O(1): a value over 309 digits, past the largest finite number, is refused unread |
 | `@throws` | TypeError when `value` is not a bigint |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -2718,7 +2718,7 @@ export declare function clamp(value: number, bounds: Bounds): number;
 | `@throws` | TypeError when `value` or a bound is not a number |
 | `@throws` | RangeError when a bound is `NaN`, or `min` is above `max` |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -2744,7 +2744,7 @@ export declare function inRange(value: number, range: Range): boolean;
 | `@throws` | TypeError when `value` or a bound is not a number, or `exclusive` is not `'min'`, `'max'` or `'both'` |
 | `@throws` | RangeError when a bound is `NaN`, or `min` is above `max` |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -2769,7 +2769,7 @@ export declare function numberToBigInt(value: number): Result<bigint, NumberIssu
 | `@complexity` | O(1) |
 | `@throws` | TypeError when `value` is not a number |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -2795,7 +2795,7 @@ export declare function parseNumber(text: string, options?: ParseNumberOptions):
 | `@throws` | TypeError when `text`, a separator or `numerals` is not a string, or `exponent` is not a boolean |
 | `@throws` | RangeError when a separator is not a character of one code unit, or `numerals` not ten different characters of one length; when a character of the options has two roles, as a digit, a separator, a sign, an exponent mark or a mark of direction; when `groupSizes` is not an array of one or two positive integers; when `maxLength` is neither a non-negative integer nor Infinity |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
@@ -2821,7 +2821,7 @@ export declare function round(value: number, options: RoundOptions): number;
 | `@throws` | TypeError when `value` is not a number, or `mode` is not a rounding mode |
 | `@throws` | RangeError when `digits` is not a safe integer, or the result is beyond the largest finite number |
 | `@since` | 0.1 |
-| `@experimental` | yes |
+| `@stable` | yes |
 
 **Example**
 
