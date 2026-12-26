@@ -144,10 +144,16 @@ jobs:
         run: node scripts/check-engines.ts --fetch --system-libraries "$ENGINE"
 
   mutation:
-    name: Faults no test catches (@yaltaan/core)
+    name: Faults no test catches (${{ matrix.package }})
     runs-on: ubuntu-24.04
-    # The whole core, once a week, is about 3,000 runs of a test file.
-    timeout-minutes: 90
+    # The whole core, once a week, is more than 3,000 runs of a test file.
+    timeout-minutes: 150
+    strategy:
+      # Every package is reported: a failure on one says nothing about the others.
+      fail-fast: false
+      matrix:
+        # The packages of scripts/mutate.ts.
+        package: [core, temporal, rules, schema, form]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -160,15 +166,18 @@ jobs:
           package-manager-cache: false
       - run: node scripts/check-install.ts
       - run: npm ci --ignore-scripts --no-audit
+      # A test may load another package as an application does.
+      - run: bash scripts/build.sh
       # Every module when there is nothing to compare with: once a week, by hand, or on a branch that was replaced.
       - name: Judge the modules changed
         env:
           BEFORE: ${{ github.event.before || github.event.pull_request.base.sha }}
+          PACKAGE: ${{ matrix.package }}
         run: |
           if [ -n "$BEFORE" ] && git cat-file -e "$BEFORE^{commit}" 2> /dev/null; then
-            node scripts/mutate.ts --since "$BEFORE"
+            node scripts/mutate.ts --since "$BEFORE" "^packages/$PACKAGE/"
           else
-            node scripts/mutate.ts
+            node scripts/mutate.ts "^packages/$PACKAGE/"
           fi
 
   secrets:

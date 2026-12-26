@@ -34,7 +34,7 @@ import { PLANTED, secondsOf, verdictOf, type Ending, type Planted, type Verdict 
 import { describeError, repositoryRoot, report } from './lib/workspace.ts';
 
 /** The packages whose modules are judged: the folders of their `src`, or `src` itself where none divides it. */
-const PACKAGES = ['packages/core', 'packages/temporal', 'packages/rules', 'packages/schema', 'packages/form'];
+export const PACKAGES = ['packages/core', 'packages/temporal', 'packages/rules', 'packages/schema', 'packages/form'];
 export const EQUIVALENTS = 'tests/mutation';
 /** What a run may take: this many times the processor of the same file without a fault, and some seconds. */
 const TIMES = 5;
@@ -438,7 +438,9 @@ async function main(args: readonly string[]): Promise<void> {
   process.stdout.write([...modules, ...over.map((dir) => `${dir}: green before, on the same content`)].join('\n'));
   process.stdout.write(modules.length + over.length === 0 ? '' : '\n');
   if (faults === 0 && filter !== undefined) {
-    report([...problems, `no fault matches ${filter}`], '');
+    // A filter that names nothing is a mistake, unless nothing that it names has changed.
+    const nothing = `no fault matches ${filter}`;
+    report(since === undefined ? [...problems, nothing] : problems, `${nothing} in what changed since ${since}`);
   } else if (faults === 0 && over.length === 0) {
     report(problems, `no module changed since ${since}`);
   } else {

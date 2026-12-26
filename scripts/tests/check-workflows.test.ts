@@ -10,6 +10,7 @@ import type { ParserOptions } from 'prettier';
 import { parsers } from 'prettier/plugins/yaml';
 
 import { repositoryRoot } from '../lib/workspace.ts';
+import { PACKAGES } from '../mutate.ts';
 import { bashPath } from './run-script.ts';
 
 interface Tree {
@@ -67,7 +68,10 @@ interface Step {
 interface Workflow {
   on: Record<string, unknown>;
   permissions: unknown;
-  jobs: Record<string, { permissions?: unknown; needs?: string | string[]; steps: Step[] }>;
+  jobs: Record<
+    string,
+    { permissions?: unknown; needs?: string | string[]; strategy?: { matrix: unknown }; steps: Step[] }
+  >;
 }
 
 const folder = path.join(repositoryRoot, '.github/workflows');
@@ -164,6 +168,14 @@ test('every installation follows the input checks and disables lifecycle scripts
       }
     }
   }
+});
+
+test('the faults of every package judged are planted, once the packages are built', () => {
+  const { strategy, steps } = workflows.get('ci.yml')!.jobs['mutation']!;
+  assert.deepEqual(strategy?.matrix, { package: PACKAGES.map((name) => path.basename(name)) });
+  const commands = steps.flatMap((step) => step.run ?? []);
+  const build = commands.indexOf('bash scripts/build.sh');
+  assert.ok(build > 0 && build < commands.findIndex((command) => command.includes('scripts/mutate.ts')));
 });
 
 test('the one check a merge waits for needs every other job', () => {
