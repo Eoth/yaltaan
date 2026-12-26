@@ -1053,7 +1053,7 @@ const pages = createLru<string, string>({ max: 500, maxWeight: 5e6, weigh: (html
 
 A function.
 
-`fn`, whose answers are kept in `cache` under the key of its input, and given again without calling it while they are there. What it throws is not kept. An input that is not a primitive value asks for a `key`: an object built for a call is never found again. A promise is kept as any value is, and its failure too: `memoAsync` is for those.
+`fn`, whose answers are kept in `cache` under the key of its input, and given again without calling it while they are there. What it throws is not kept. An input that is not a primitive value asks for a `key`: an object built for a call is never found again. A promise is kept as any value is, and its failure too: `memoAsync` is for those. The clock of the cache must not call it: it may then give `undefined` for an entry that expires meanwhile.
 
 ```ts
 export declare function memo<I, K, V>(fn: (input: I) => V, options: MemoOptions<NoInfer<K>, V> & Keyed<I, K>): (input: I) => V;
@@ -2172,7 +2172,7 @@ export declare function toJsonPatch(patch: readonly Operation[], value: unknown,
 | `@sharing` | structural |
 | `@complexity` | O(s × w) (s = operations, segments of their paths and what their values hold, w = fields and elements of the records and the arrays on these paths), as `apply` |
 | `@throws` | TypeError when `keyOf` is not a function |
-| `@throws` | what a getter, a Proxy trap or `keyOf` throws, unchanged |
+| `@throws` | what a getter, a Proxy trap, `keyOf` or a `toJSON` throws, unchanged |
 | `@since` | 0.1 |
 | `@experimental` | yes |
 

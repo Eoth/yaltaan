@@ -374,7 +374,10 @@ test('law: a document that is sent gives what the patch gives, or an issue says 
 test('law: a document sent makes, of what a server has read of a value, what it would read of the other', () => {
   const raw = (JSON as { rawJSON?: (text: string) => object }).rawJSON;
   const text = { toJSON: () => 'written' };
-  const only: fc.Arbitrary<unknown>[] = [undefined, () => 1, Symbol('s'), new Date(0), text].map((it) =>
+  // JSON calls the `toJSON` of a function too, and leaves out the field where it gives nothing.
+  const signal = Object.assign(() => 120, { toJSON: () => 120 });
+  const secret = { toJSON: (key: string) => (key === 'a' ? undefined : key) };
+  const only: fc.Arbitrary<unknown>[] = [undefined, () => 1, signal, Symbol('s'), new Date(0), text, secret].map((it) =>
     fc.constant(it),
   );
   if (raw !== undefined) {

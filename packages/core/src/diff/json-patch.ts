@@ -122,8 +122,12 @@ function writtenOf(value: unknown): Iterator<unknown> | undefined {
   return Array.prototype.values.call(list ? value : Object.values(value));
 }
 
-/** Whether JSON leaves out a field that holds this. */
-const isOmitted = (value: unknown): boolean => ['undefined', 'function', 'symbol'].includes(typeof value);
+/** Whether JSON leaves out the field `key` that holds this: it writes what a `toJSON` gives, a function's too. */
+function isOmitted(value: unknown, key: PropertyKey): boolean {
+  const { toJSON } = Object(value) as { readonly toJSON?: unknown };
+  const written: unknown = typeof toJSON === 'function' ? toJSON.call(value, key) : value;
+  return ['undefined', 'function', 'symbol'].includes(typeof written);
+}
 
 /** Whether what JSON writes of a value, it reads back `equal`. `known`: the objects met, and whether it is over. */
 function isJson(value: unknown, known: Map<unknown, boolean>): boolean {
@@ -162,7 +166,7 @@ function isJson(value: unknown, known: Map<unknown, boolean>): boolean {
  * @complexity O(s × w) (s = operations, segments of their paths and what their values hold, w = fields and
  *   elements of the records and the arrays on these paths), as `apply`
  * @throws TypeError when `keyOf` is not a function
- * @throws what a getter, a Proxy trap or `keyOf` throws, unchanged
+ * @throws what a getter, a Proxy trap, `keyOf` or a `toJSON` throws, unchanged
  * @since 0.1
  * @experimental
  * @example toJsonPatch([{ op: 'remove', path: ['tags', 0] }], { tags: ['a'] }) // an ok, at '/tags/0'
@@ -193,7 +197,7 @@ export function toJsonPatch(
       issue = { code: 'diff.not_json', path: [index, 'path'] };
     }
     // What JSON writes nothing of, in a record; `null`, in an array.
-    const omitted = draft.held && !Array.isArray(draft.holder.copy) && isOmitted(draft.value());
+    const omitted = draft.held && !Array.isArray(draft.holder.copy) && isOmitted(draft.value(), draft.key);
     issue ??= draft.change(operation, index);
     if (issue !== undefined) {
       return err(issue);

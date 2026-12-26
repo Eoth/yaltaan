@@ -323,11 +323,22 @@ test('a script that installs outside the lockfile takes the .npmrc of the reposi
     assertOneProblem(check(`cp "$root/.npmrc" "$out"\ncd "$work"\n${line}`), 'run.sh: line 3');
     assertOneProblem(check(`cp "$root/.npmrc" .\n(cd "$work"\n${line})`), 'run.sh: line 3');
   }
-  for (const line of ['cd "$work" && npm i left-pad', 'npm install --prefix "$work" left-pad', 'npm i -g left-pad']) {
+  for (const line of [
+    'cd "$work" && npm i left-pad',
+    'npm install --prefix "$work" left-pad',
+    'npm --prefix "$work" install left-pad',
+    'npm --prefix="$work" --silent i left-pad',
+    'npm i -g left-pad',
+    'npm -g install left-pad',
+  ]) {
     assertOneProblem(check(line), 'run.sh: line 1');
     assertOneProblem(check(`cp "$root/.npmrc" .\n${line}`), 'run.sh: line 2');
   }
-  assert.deepEqual(check('cp "$root/.npmrc" "$work"\ncd "$work" && npm i left-pad'), []);
+  const taken = 'cp "$root/.npmrc" "$work"\n';
+  assert.deepEqual(check(`${taken}cd "$work" && npm i left-pad`), []);
+  // The folder is the one where the command runs, not the last the line goes to.
+  assert.deepEqual(check(`${taken}cd "$work" && npm i left-pad && cd "$out"`), []);
+  assertOneProblem(check(`${taken}cd "$out" && npm i left-pad && cd "$work"`), 'run.sh: line 2');
   for (const line of [
     'npm ci --ignore-scripts',
     'npx --no-install tsc -b',

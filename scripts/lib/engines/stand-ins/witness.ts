@@ -5,8 +5,14 @@ import { equal } from './assert.ts';
 import { test } from './runner.ts';
 
 const language = (): string => new Intl.NumberFormat().resolvedOptions().locale;
+/** The name of the zone, and the minutes it is behind UTC in winter and in summer: a `Date` could have another one. */
+const zone = (): string =>
+  [
+    new Intl.DateTimeFormat().resolvedOptions().timeZone,
+    ...[0, 6].map((month) => new Date(2026, month, 1).getTimezoneOffset()),
+  ].join();
 
-void test('zone', () => equal(new Date(2026, 6, 1).getTime(), Date.UTC(2026, 6, 1)));
+void test('zone', () => equal(zone(), 'UTC,0,0'));
 void test('language', () => equal(language(), 'en-US'));
-void test('second zone', () => equal(new Date(2026, 6, 1).getTime(), Date.UTC(2026, 6, 1, 2, 30)));
+void test('second zone', () => equal(zone(), 'America/St_Johns,210,150'));
 void test('second language', () => equal(language(), 'tr-TR'));

@@ -243,17 +243,19 @@ export function checkRepositoryLockfile(root: string): LockfileVerdict {
   };
 }
 
+/** Where a command can begin, and what is set for it alone. */
+const BEGINS = '(?:^|[;&|({!]|\\b(?:then|do|else|run:))\\s*(?:\\w+=\\S*\\s+)*';
+const WORD = '(?:"[^"]*"|[^\\s;&|)"])+';
+const OPTIONS = `(?:\\s+-(?:${WORD})(?:\\s+(?!-)${WORD})??)*`;
+const FREE = `(?:npm${OPTIONS}\\s+(?:install|i|add|exec|x)|npx(?!\\s+--no-install))\\b[^;&|]*`;
 /**
- * A command that takes from npm what no lockfile names, where a command can begin; `npm ci` and `npx --no-install` do
- * not. Not seen: one that is given as a text to another program.
+ * The commands of a line that go to a folder, its name as written, and those that take from npm what no lockfile
+ * names, with their options; `npm ci` and `npx --no-install` do not. Not seen: one that is given as a text to another
+ * program, or that a line cut by a `\` begins on the one before.
  */
-const FREE_INSTALL = new RegExp(
-  '^[^#]*?(?:^|[;&|({!]|\\b(?:then|do|else|run:))\\s*(?:\\w+=\\S*\\s+)*' +
-    '(?:npm\\s+(?:install|i|add|exec|x)|npx(?!\\s+--no-install))\\b',
-);
+const COMMANDS = new RegExp(`${BEGINS}(?:(?:cd|pushd)\\s+(?:--\\s+)?(${WORD})|(${FREE}))`, 'g');
 const TAKES_NPMRC = /^\s*cp "\$root\/\.npmrc" (\S+)$/;
-/** Where a line goes, the text it names, before it installs anything; and an installation in another folder. */
-const GOES_TO = /(?:^|[;&|({]|\b(?:then|do|else|run:))\s*(?:cd|pushd)\s+(?:--\s+)?("[^"]*"|[^\s;&|)]+)/g;
+/** An installation in another folder than the one the script is in. */
 const ELSEWHERE = /\s(?:--prefix|--global|--location|-g|-C)\b/;
 
 /**
@@ -271,14 +273,15 @@ export function checkFreeInstalls(scripts: ReadonlyMap<string, string>): string[
         taken = copied;
         isHere = copied === '.';
       }
-      for (const [, folder] of line.matchAll(GOES_TO)) {
-        isHere = taken !== '.' && folder === taken;
-      }
-      if (FREE_INSTALL.test(line) && (!isHere || ELSEWHERE.test(line))) {
-        problems.push(
-          `${file}: line ${index + 1}: installs from npm without the .npmrc of the repository in that folder, so ` +
-            'without its seven days and with the scripts of the packages: cp "$root/.npmrc" there first',
-        );
+      for (const [, folder, install] of line.replace(/(?:^|\s)#.*/, '').matchAll(COMMANDS)) {
+        if (install === undefined) {
+          isHere = taken !== '.' && folder === taken;
+        } else if (!isHere || ELSEWHERE.test(install)) {
+          problems.push(
+            `${file}: line ${index + 1}: installs from npm without the .npmrc of the repository in that folder, so ` +
+              'without its seven days and with the scripts of the packages: cp "$root/.npmrc" there first',
+          );
+        }
       }
     }
   }

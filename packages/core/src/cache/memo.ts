@@ -63,7 +63,8 @@ function remembered<I, K, V>(fn: (input: I) => V, cache: Kept<K, V>, key: (input
 /**
  * `fn`, whose answers are kept in `cache` under the key of its input, and given again without calling it while they
  * are there. What it throws is not kept. An input that is not a primitive value asks for a `key`: an object built for a
- * call is never found again. A promise is kept as any value is, and its failure too: `memoAsync` is for those.
+ * call is never found again. A promise is kept as any value is, and its failure too: `memoAsync` is for those. The
+ * clock of the cache must not call it: it may then give `undefined` for an entry that expires meanwhile.
  * @mutates options
  * @sharing structural
  * @complexity O(1), and the time `key` and the cache take
