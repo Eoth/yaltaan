@@ -35,7 +35,7 @@ What a segment enters, what is found there, and what a write may leave there:
 |---|---|---|---|
 | record | the name of a field, a `unique symbol`, the number of a numeric key as JavaScript writes it: `'42'`, not `'042'` | what the field holds; `undefined` for an optional one only without `exactOptionalPropertyTypes` | the same |
 | | a name that an index signature lists | what the signature holds | the same |
-| | `string`, where an index signature takes any | what the signature holds | what the signature and each field beside it take |
+| | `string`, where an index signature takes any | what the signature holds | what the signature and each field beside it take, at the end of the path as before it |
 | | `string`, `symbol` or a pattern that no signature lists | `unknown` | anything, vouched for |
 | | a number, a `{ key }` | refused | |
 | array | an index that is neither negative nor a fraction, `number`, a `{ key }` | an element | an element |
@@ -47,32 +47,32 @@ What a segment enters, what is found there, and what a write may leave there:
 | `never` | any | nothing | nothing |
 | a text, a number, a date, a function, `null`, `undefined`, an empty tuple | any | refused | |
 
-- **Of a union of models**, a segment enters one member at least; what is found is what any member holds, and what is taken suits each member that has the place.
+- **Of a union of models**, a segment enters one member at least; what is found is what any member holds, and what is taken suits each member that has the place. Nothing is where the index is the length of a tuple without a rest, in another member: the write would add an element to it.
 - **Of a union of segments or of paths**, each has to enter; what is found is what any place holds, and what is taken suits every one. A path that may be empty counts the root as one of them.
 
 ### The judge
 
-`tests/types/paths.ts` holds this table as data and compares it with two others that know nothing of it. The functions are run on values of each model, those built to reach the end of the path included: what is found has the type said, a write that is taken leaves a value of the model, a path that reaches something is accepted, and one that no value reaches is refused. The compilers are given a program generated from the same cases, one line for each thing to accept or to refuse. The cases are 2,272 that cross each kind of container with each kind of segment, and models and paths drawn at random, as many as one asks for. On the first version of these types, it found 1,422 lines wrong out of 5,491, under each compiler.
+`tests/types/paths.ts` holds this table as data and compares it with two others that know nothing of it. The functions are run on values of each model, those built to reach the end of the path included: what is found has the type said, a write that is taken leaves a value of the model, a path that reaches something is accepted, and one that no value reaches is refused. The compilers are given a program generated from the same cases, one line for each thing to accept or to refuse. The cases are 3,690 that cross each kind of container with each kind of segment, two models in a union, and each segment that leads to several places with what follows it; and models and paths drawn at random, as many as one asks for. On the first version of these types, it found 1,422 lines wrong out of 5,491, under each compiler. Its table did not cross two models then, nor go past a place that takes less than another: `['text']` could become `['text', true]` in `[string] | [number, boolean]`, and `{ fixed: { rate: 1 } }` hold a rate of 2 beside `[name: string]: { rate: number }`. The wider table showed the same fault in `createMissing`, and past a rest typed `unknown`.
 
 It does not see what follows a type parameter, an index past the end, a segment refused at run time only (`__proto__`), a value whose type lies, or a model that is recursive; the file lists them all.
 
 ## Measurements
 
-On 2026-12-25, TypeScript 7.0.2 and 6.0.3, `--extendedDiagnostics`, instantiations:
+On 2026-12-26, TypeScript 7.0.2 and 6.0.3, `--extendedDiagnostics`, instantiations:
 
 | | TypeScript 7 | TypeScript 6.0 |
 |---|---:|---:|
-| the first `get` of three segments on the model of `bench/types/model.ts` | 502 | 470 |
+| the first `get` of three segments on the model of `bench/types/model.ts` | 498 | 466 |
 | a second one | 163 | 163 |
-| `set`, `update`, `remove`, the same path, alone | 712, 842, 502 | 680, 779, 470 |
-| one annotation `Path<Model>` on that model | 1,419 | 1,410 |
-| three calls on the model of 168,420 paths | 1,545 | 1,482 |
-| a `get` of one field of a record of 20, 2,000 or 10,000 fields | 361 | 329 |
+| `set`, `update`, `remove`, the same path, alone | 721, 851, 498 | 689, 788, 466 |
+| one annotation `Path<Model>` on that model | 1,413 | 1,404 |
+| `get`, `set` and `remove` on the model of 168,420 paths | 1,440 | 1,408 |
+| a `get` of one field of a record of 20, 2,000 or 10,000 fields | 362 | 330 |
 | the same `get`, the name misspelt | 773, 28,493, 140,493 | 741, 28,461, 140,461 |
 
 - **The cost of a call follows the length of its path**, and not the width of the model. The names of the fields are read for the error of a path that is refused, and only then: 14 instantiations a field.
-- The usage `access` of `bench/types/usages/`, the functions on both models and a function of the application, adds 28,130 and 17,685 to a fixture of ten files, and its work is that of 8.05 files of the reference project. **Ceilings**, set on the first version, which counted 25,904, 17,510 and 8.86, and kept: 28,500, 19,300 and 9.8. Most of the count is paid once for a project: with the usage in each of the 400 files of the reference project, it goes from 699,424 to 641,980.
-- `path`, which uses `PathValue`, adds 22,990 and 10,130, where it added 23,067 and 9,880, and 23,918 and 10,398 without `exactOptionalPropertyTypes`: under its ceilings, 25,400 and 10,900 ([ADR 0063](0063-type-cost-on-small-projects-side-by-side.md)).
+- The usage `access` of `bench/types/usages/`, the functions on both models and a function of the application, adds 28,366 and 17,534 to a fixture of ten files, and its work is that of 7.97 files of the reference project. **Ceilings**, set on the first version, which counted 25,904, 17,510 and 8.86, and kept: 28,500, 19,300 and 9.8. Most of the count is paid once for a project: with the usage in each of the 400 files of the reference project, it goes from 699,424 to 631,296.
+- `path`, which uses `PathValue`, adds 22,966 and 10,124, where it added 23,067 and 9,880, and 23,894 and 10,392 without `exactOptionalPropertyTypes`: under its ceilings, 25,400 and 10,900 ([ADR 0063](0063-type-cost-on-small-projects-side-by-side.md)).
 - **Errors**, under both compilers: `Type '"adress"' is not assignable to type '"address" | "name"'. Did you mean '"address"'?` at the segment; `Type 'string' is not assignable to type 'number | KeySegment'` for a field asked of an array; `Type '2' is not assignable to type '0 | 1 | KeySegment'` past the end of a pair; `Type 'string' is not assignable to type 'EndOfPath'` past a text; `Type 'string' is not assignable to type '{ readonly incomplete: { readonly city: string; readonly zip: string; }; }'` for `createMissing`. The editor completes each segment with the fields of its place.
 - **At run time**, nothing changes: the types are erased.
 

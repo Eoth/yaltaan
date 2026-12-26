@@ -165,9 +165,90 @@ export const SEGMENTS: Readonly<Record<string, Segment>> = {
 
 const way = (...segments: readonly Segment[]): PathShape => ({ ways: [segments] });
 
-/** Every container with every segment, last or in the middle; and every container by the paths that may be empty. */
+/** Models that hold different things at the same places: any two of them make a union, where one lacks what one has. */
+const MEMBERS: readonly Shape[] = [
+  object({ name: 'a', shape: NUMBER }, { name: 'b', shape: STRING }),
+  record(['string', NUMBER]),
+  list(NUMBER),
+  tuple([]),
+  tuple([STRING]),
+  tuple([NUMBER, leaf('boolean')]),
+  { kind: 'tuple', elements: [{ shape: STRING }, { shape: NUMBER, optional: true }] },
+  tuple([leaf('boolean')], STRING),
+  tuple([], NUMBER, [literal('z')]),
+  tuple([STRING, object({ name: 'a', shape: NUMBER })]),
+  tuple([STRING, STRING, object(optional('a', NUMBER), { name: 'b', shape: STRING })]),
+  STRING,
+  NULL,
+];
+
+/** A type, and one whose values are all of it: what an index signature says, and what a field beside it says. */
+const NARROWED: readonly (readonly [wide: Shape, narrow: Shape])[] = [
+  [object({ name: 'a', shape: NUMBER }), object({ name: 'a', shape: literal(1) })],
+  [object(optional('a', NUMBER)), object({ name: 'a', shape: literal(1) })],
+  [object(optional('a', NUMBER)), object(optional('a', NUMBER), { name: 'b', shape: STRING })],
+  [
+    object(optional('a', object({ name: 'a', shape: NUMBER }))),
+    object(optional('a', object({ name: 'a', shape: NUMBER }, { name: 'b', shape: STRING }))),
+  ],
+  [
+    object(optional('a', object({ name: 'a', shape: NUMBER }))),
+    object(optional('a', object({ name: 'a', shape: literal(1) }))),
+  ],
+  [UNKNOWN, object({ name: 'a', shape: literal(1) })],
+  [UNKNOWN, object(optional('a', object({ name: 'a', shape: NUMBER }, { name: 'b', shape: STRING })))],
+  [{ kind: 'any' }, object(optional('a', object({ name: 'a', shape: NUMBER }, { name: 'b', shape: STRING })))],
+  [UNKNOWN, tuple([STRING])],
+  [list(union(NUMBER, STRING)), tuple([NUMBER, STRING])],
+  [list(NUMBER), tuple([NUMBER])],
+  [union(tuple([STRING]), tuple([NUMBER, leaf('boolean')])), tuple([STRING])],
+  [record(['string', NUMBER]), object({ name: 'a', shape: literal(1) })],
+  [union(object({ name: 'a', shape: NUMBER }), NULL), NULL],
+];
+
+/** The unions of two models, by one segment or by an index and a name. */
+function unions(): readonly Case[] {
+  const name = named('a');
+  const paths = [
+    ...[name, named('1'), named(0), named(1), named(2), named(0, 1)].map((segment) => way(segment)),
+    ...[one({ key: true }), one({ wide: 'string' }), one({ wide: 'number' })].map((segment) => way(segment)),
+    way(named(1), name),
+    way(named(2), name),
+  ];
+  return MEMBERS.flatMap((first, at) =>
+    MEMBERS.slice(at + 1).flatMap((second) => paths.map((path) => ({ model: union(first, second), path }))),
+  );
+}
+
+/** Models where a segment leads to several places, one of which takes less than another, and goes on from there. */
+function narrowed(): readonly Case[] {
+  const [a, first, second] = [named('a'), named(0), named(1)];
+  const [key, string, number] = [one({ key: true }), one({ wide: 'string' }), one({ wide: 'number' })];
+  return NARROWED.flatMap(([wide, narrow]) => {
+    const models: readonly (readonly [Shape, Segment])[] = [
+      [{ kind: 'object', fields: [{ name: 'c', shape: narrow }], index: [['string', wide]] }, string],
+      [
+        { kind: 'object', fields: [{ name: 1, shape: narrow }], index: [['number', wide]] },
+        one({ wide: '`${number}`' }),
+      ],
+      [tuple([wide, narrow]), key],
+      [tuple([narrow], wide), number],
+      [object(optional('b', wide), optional('c', narrow)), named('b', 'c')],
+    ];
+    return models.flatMap(([model, to]) =>
+      [way(to), ...[a, first, second, key, string, number].map((segment) => way(to, segment)), way(to, a, a)].map(
+        (path) => ({ model, path }),
+      ),
+    );
+  });
+}
+
+/**
+ * Every container with every segment, last or in the middle, and by the paths that may be empty; the unions of two
+ * models; and the places that take less than another one the same segment leads to.
+ */
 export function table(): readonly Case[] {
-  const cases: Case[] = [];
+  const cases: Case[] = [...unions(), ...narrowed()];
   for (const model of Object.values(CLOSED)) {
     const { 'a name': name, 'the first index': first, 'a key': key, string, number } = SEGMENTS;
     const member = SEGMENTS['the name of a member of arrays, texts and functions'];
@@ -219,6 +300,46 @@ const leaves: fc.Arbitrary<Shape> = fc.oneof(
   fc.constantFrom<Shape>(STRING, NUMBER, NULL, UNDEFINED, leaf('boolean'), leaf('Date'), literal('x'), literal(1)),
   fc.constantFrom<Shape>(UNKNOWN, { kind: 'any' }, { kind: 'function' }, list(NEVER)),
 );
+
+/** A shape whose values are all of the one given: at each step, the next turn says whether it changes, and how. */
+function narrow(shape: Shape, turns: readonly number[]): Shape {
+  const [turn = 0, ...rest] = turns;
+  switch (shape.kind) {
+    case 'unknown':
+    case 'any':
+      return [shape, STRING, object({ name: 'a', shape: literal(1) }), tuple([STRING])][turn]!;
+    case 'leaf':
+      return turn > 0 && shape.leaf === 'string'
+        ? literal('x')
+        : turn > 0 && shape.leaf === 'number'
+          ? literal(1)
+          : shape;
+    case 'union':
+      return turn === 0 ? shape : narrow(shape.members[turn % shape.members.length]!, rest);
+    case 'array': {
+      const element = narrow(shape.element, rest);
+      // No tuple with an element typed `never` has a value.
+      return turn < 2 || shape.readonly === true || element.kind === 'never'
+        ? { ...shape, element }
+        : tuple(turn === 2 ? [element] : [element, shape.element]);
+    }
+    case 'tuple':
+      return {
+        ...shape,
+        elements: shape.elements.map((each, at) => (at === turn ? { ...each, shape: narrow(each.shape, rest) } : each)),
+      };
+    case 'object': {
+      const fields = shape.fields.map((each, at) =>
+        at === turn ? { ...each, shape: narrow(each.shape, rest) } : each,
+      );
+      const free = shape.index === undefined && fields.every(({ name }) => name !== 'zz');
+      return { ...shape, fields: turn === 3 && free ? [...fields, { name: 'zz', shape: STRING }] : fields };
+    }
+    default:
+      return shape;
+  }
+}
+
 const shapes = fc.letrec<{ shape: Shape; field: Field; object: Shape }>((tie) => ({
   shape: fc.oneof(
     { maxDepth: 4, depthSize: 'small' },
@@ -247,6 +368,23 @@ const shapes = fc.letrec<{ shape: Shape; field: Field; object: Shape }>((tie) =>
     fc
       .constantFrom<IndexKey>('string', 'number', 'symbol', '`x-${string}`')
       .chain((key) => tie('shape').map((held) => record([key, held]))),
+    // A record that lists a field beside its index signature, which the field has to be a case of.
+    fc
+      .record({
+        held: tie('shape'),
+        turns: fc.array(fc.nat(3), { minLength: 1, maxLength: 6 }),
+        optional: fc.boolean(),
+      })
+      .chain(({ held, turns, optional: may }) =>
+        fc
+          .constantFrom<readonly [IndexKey, Field['name']]>(['string', 'c'], ['number', 1], ['`x-${string}`', 'x-1'])
+          .map(([key, name]): Shape => {
+            const shape = narrow(held, turns);
+            // Under both options, a field that may be missing is a case of what may be `undefined` only.
+            const wide = may ? union(held, UNDEFINED) : held;
+            return { kind: 'object', fields: [{ name, shape, optional: may }], index: [[key, wide]] };
+          }),
+      ),
   ),
   field: fc.oneof(
     {

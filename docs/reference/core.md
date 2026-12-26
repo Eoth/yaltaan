@@ -2647,10 +2647,10 @@ export type PathValue<T, P extends Path> = P extends readonly [infer Segment, ..
 
 A type.
 
-What a write may leave at this path of `T`, whichever value `T` is and wherever the path leads: what every place it may lead to takes, the root for a path that may be empty. `never` where no value suits them all, and by an index that may lengthen a tuple: one known as `number` only where the tuple has no rest, any where it has elements after its rest. `unknown` for a path `T` does not type.
+What a write may leave at this path of `T`, whichever value `T` is and wherever the path leads: what every place it may lead to takes, the root for a path that may be empty. `never` where no value suits them all, and by an index that may lengthen a tuple: one known as `number` only, or the length of the tuple where another member of a union has an element there, if the tuple has no rest; any if it has elements after its rest. `unknown` for a path `T` does not type.
 
 ```ts
-export type TakenAt<T, P extends Path> = [Takers<T, P>] extends [never] ? never : Takers<T, P> extends (value: infer Value) => void ? Value : never;
+export type TakenAt<T, P extends Path> = Takers<T, P> extends never ? never : Takers<T, P> extends (value: infer Value) => void ? Value : never;
 ```
 
 | Contract | Value |

@@ -25,6 +25,7 @@
 //   - remove: an array element is spliced out, the elements after it moving down; es-toolkit leaves a hole
 import type { FoundAt, KeySegment, Path, PathIssue, PathSegment, TakenAt, ValidPath } from '../path/index.ts';
 import { checkWritablePath } from '../path/index.ts';
+import type { Beyond, Step, Vague } from '../path/step.ts';
 import { err, ok, type Result } from '../result/index.ts';
 import { blank, Copy, isPlainArray, isRecord, keysOf } from './mask.ts';
 
@@ -103,10 +104,23 @@ type Incomplete<T, P extends Path, Made> = P extends readonly [
 type IncompleteBelow<T, Segment extends PathSegment, Rest extends Path, Made> = T extends unknown
   ? Segment extends unknown
     ? | Extract<Filled<T, Segment>, object>
-      | ([FoundAt<T, readonly [Segment]>] extends [never]
-          ? never
-          : Incomplete<FoundAt<T, readonly [Segment]>, Rest, Made | Filled<T, Segment>>)
+      | IncompleteIn<Step<T, Segment>, Rest, Made | Filled<T, Segment>>
+      | IncompleteBeyond<Beyond<T, Vague<Segment>>, Rest, Made>
     : never
+  : never;
+
+type IncompleteIn<Entry, Rest extends Path, Made> = Entry extends { is: infer Held }
+  ? [Held] extends [never]
+    ? never
+    : Incomplete<Held, Rest, Made>
+  : never;
+
+/** A field that a name known by its type only may name is missing by itself, whatever stands beside it. */
+type IncompleteBeyond<Entry, Rest extends Path, Before> = Entry extends {
+  or: (value: infer Held) => void;
+  made: infer Made;
+}
+  ? IncompleteIn<{ is: Held }, Rest, Before | Made>
   : never;
 
 /** The record or the array that a segment makes: none for a `{ key }`, nor for an index that is not 0. */

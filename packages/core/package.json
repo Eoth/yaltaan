@@ -60,7 +60,8 @@
   },
   "files": [
     "dist/",
-    "!dist/**/*.test.*"
+    "!dist/**/*.test.*",
+    "!dist/path/step.js"
   ],
   "engines": {
     "node": ">=22.12"

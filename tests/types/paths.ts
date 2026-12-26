@@ -124,8 +124,11 @@ function membersOf(shape: Shape): readonly Shape[] {
 interface Reached {
   /** What is found, `undefined` left out where it only says that a field may be missing. */
   readonly held: Shape;
-  /** The places it may be, each with what it holds, where there are several: the elements of a tuple. */
-  readonly places?: readonly Shape[];
+  /**
+   * The places it may be, each with what it holds, where there are several: the elements of a tuple, or an index
+   * signature and the fields a record lists beside it, `sure` for one that every value has.
+   */
+  readonly places?: readonly { readonly shape: Shape; readonly sure?: boolean }[];
   /** What each place that the write may reach takes; a write takes what suits all of them. */
   readonly taken: readonly Shape[];
   /** Whether some value of the container may hold nothing there. */
@@ -225,13 +228,25 @@ function enterObject(shape: Extract<Shape, { kind: 'object' }>, part: Part, opti
   // The name may be that of any field of that kind the record lists beside its index signature.
   const named = part.wide === '`${number}`' ? 'number' : part.wide;
   const covered = fields.filter((field) => listed(named, nameOf(field)));
+  const places = [
+    { shape: signature[1] },
+    ...covered.map((field) => ({ shape: placeOf(field, options), sure: field.optional !== true })),
+  ];
   return {
     held: signature[1],
-    taken: [signature[1], ...covered.map((field) => placeOf(field, options))],
+    places,
+    taken: places.map(({ shape }) => shape),
     mayMiss: true,
     filled: 'whole',
   };
 }
+
+/**
+ * Whether a write makes a tuple longer at a place where it has nothing, which breaks its type: of a union of models,
+ * another member may have an element there.
+ */
+const lengthens = (shape: Shape, part: Part): boolean =>
+  shape.kind === 'tuple' && shape.rest === undefined && isAt(part, shape.elements.length);
 
 function enterTuple(shape: Extract<Shape, { kind: 'tuple' }>, part: Part, options: Options): Reached | undefined {
   const { elements, rest, after = [] } = shape;
@@ -241,7 +256,9 @@ function enterTuple(shape: Extract<Shape, { kind: 'tuple' }>, part: Part, option
     ...after,
   ];
   if ('key' in part) {
-    return all.length === 0 ? undefined : { held: union(...all), places: all, taken: all, mayMiss: true };
+    return all.length === 0
+      ? undefined
+      : { held: union(...all), places: all.map((shape) => ({ shape })), taken: all, mayMiss: true };
   }
   // By its type, an index may be the length: a write there makes a longer tuple, which only a rest at the end allows.
   const open = rest !== undefined && after.length === 0;
@@ -250,7 +267,7 @@ function enterTuple(shape: Extract<Shape, { kind: 'tuple' }>, part: Part, option
       ? undefined
       : {
           held: union(...all),
-          places: all,
+          places: all.map((shape) => ({ shape })),
           taken: open ? all : [NEVER],
           mayMiss: true,
           filled: open || after.length > 0 ? 'unsure' : 'spoiled',
@@ -269,8 +286,11 @@ function enterTuple(shape: Extract<Shape, { kind: 'tuple' }>, part: Part, option
   if (rest === undefined) {
     return undefined;
   }
+  // Joined, one typed `unknown` would hide what the others take: the types then look at each element of the tuple.
+  const past = [rest, ...after];
   return {
-    held: union(rest, ...after),
+    held: union(...past),
+    places: (after.length > 0 && isAnything(union(...past)) ? all : past).map((shape) => ({ shape })),
     taken: [open ? rest : NEVER],
     mayMiss: true,
     filled: open ? 'whole' : 'unsure',
@@ -334,11 +354,11 @@ export function follow(model: Shape, path: PathShape, options: Options): Verdict
       mayMiss ||= reached.some((one) => one === undefined || one.mayMiss);
       current = union(...steps.map((one) => one.held));
       // Each place reached takes what suits it, the others reached at the same step not hiding it.
-      const each = places.flatMap((place) =>
-        membersOf(place).flatMap((member) => segment.parts.flatMap((part) => enter(member, part, options) ?? [])),
-      );
-      places = each.flatMap((one) => one.places ?? [one.held]);
-      ends = each.flatMap((one) => one.taken);
+      const inside = places.flatMap(membersOf);
+      const each = inside.flatMap((member) => segment.parts.flatMap((part) => enter(member, part, options) ?? []));
+      const lengthened = inside.some((member) => segment.parts.some((part) => lengthens(member, part)));
+      places = each.flatMap((one) => one.places?.map(({ shape }) => shape) ?? [one.held]);
+      ends = [...each.flatMap((one) => one.taken), ...(lengthened ? [NEVER] : [])];
       vouched ||= each.some((one) => one.vouched === true);
       nothing ||= places.some((one) => membersOf(one).length === 0);
       anything ||= members.some(({ kind }) => kind === 'unknown' || kind === 'any');
@@ -385,6 +405,8 @@ function isListed(part: Part, members: readonly Shape[]): boolean {
     : typeof name === 'symbol' || !isMisspelt(name);
 }
 
+type Made = 'whole' | 'spoiled' | 'unsure';
+
 /**
  * Whether the containers that `createMissing` would make from a place on, for the segments from one on, are whole ones.
  * `unsure` where they are refused, though this path may never make one that is not.
@@ -396,34 +418,46 @@ function making(
   made: boolean,
   open: boolean,
   options: Options,
-): 'whole' | 'spoiled' | 'unsure' {
+): Made {
   const segment = segments[index];
-  const said = (segment?.parts ?? []).flatMap((part) => {
+  const said = (segment?.parts ?? []).flatMap((part): readonly Made[] => {
     // A name that a record of optional fields does not list spoils nothing, though the compilers refuse it.
     const free = membersOf(place).some(
       (member) => member.kind === 'object' && member.fields.every(({ optional }) => optional),
     );
     const own = !made || fits(place, part, options) ? 'whole' : free ? 'unsure' : 'spoiled';
     if (index === segments.length - 1 && !open) {
-      return own;
+      return [own];
     }
-    const below = membersOf(place).flatMap((member) => {
+    const below = membersOf(place).map((member): Made | undefined => {
       const one = enter(member, part, options);
       if (one === undefined) {
-        return [];
+        // A closed tuple of another member, which the types refuse whatever the index and the member it would fit.
+        return member.kind === 'tuple' && member.rest === undefined && isAnIndex(part) ? 'unsure' : undefined;
       }
       return one.filled === 'spoiled' || one.filled === 'unsure'
         ? one.filled
-        : making(one.held, segments, index + 1, made || one.filled !== undefined, open, options);
+        : worst(
+            (one.places ?? [{ shape: one.held }]).map(({ shape, sure }) =>
+              making(shape, segments, index + 1, made || (one.filled !== undefined && !sure), open, options),
+            ),
+          );
     });
-    return [own, ...below];
+    // What spoils the member it is made in may be what another one takes.
+    const elsewhere = below.includes('whole') && below.includes('spoiled');
+    return [own, elsewhere ? 'unsure' : worst(below)];
   });
-  return said.includes('spoiled') ? 'spoiled' : said.includes('unsure') ? 'unsure' : 'whole';
+  return worst(said);
 }
+
+const worst = (said: readonly (Made | undefined)[]): Made =>
+  said.includes('spoiled') ? 'spoiled' : said.includes('unsure') ? 'unsure' : 'whole';
 
 const isAnything = (shape: Shape): boolean => membersOf(shape).some(({ kind }) => kind === 'any' || kind === 'unknown');
 const isAt = (part: Part, index: number): boolean =>
   'wide' in part ? part.wide === 'number' : 'name' in part && part.name === index;
+const isAnIndex = (part: Part): boolean =>
+  'wide' in part ? part.wide === 'number' : 'name' in part && isIndex(part.name);
 
 /** Whether a container with nothing but what a segment names is a whole one, whatever it holds there. */
 function fits(shape: Shape, part: Part, options: Options): boolean {
@@ -819,7 +853,7 @@ export function disagreements({ model, path }: Case, options: Options): readonly
     const names = steps.map((step) => (typeof step === 'object' ? `the element of rank ${step.nth}` : String(step)));
     found.push(`${what}: ${typeTextOf(value)} at [${names.join(', ')}]`);
   };
-  const names = [...new Set([...namesIn(model), 'other', '7', 'x-1', TAG] as const)];
+  const names = [...new Set([...namesIn(model), 'other', '7', 'x-1', 'x-2', TAG] as const)];
   const verdict = follow(model, path, options);
 
   // What each segment enters: for each of its parts, a value has something at the end of a path that ends with it.
