@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { assertScales, declareAdversarial, fc } from '@yaltaan/testing';
-import { testOnEach } from '@yaltaan/testing/temporal';
+import { IMPLEMENTATIONS, testOnEach } from '@yaltaan/testing/temporal';
 import { runInNewContext } from 'node:vm';
 import {
   addBusinessDays,
@@ -59,6 +59,18 @@ testOnEach('a start and an end hold the value; the start is stable, and the next
   );
 });
 
+/**
+ * Where the second polyfill, the one given to these laws, finds no start of the day: the clock skipped midnight on 8
+ * October 2000 and went back a week later, and it looks for a change of clock by steps of two weeks. test262 names it:
+ * `startOfDay/transitions-close-together`. On the 42,012 other changes of clock from 1850 to 2100, it finds each.
+ */
+const LOST_MIDNIGHTS = ['America/Boa_Vista', 'America/Noronha', 'America/Recife'];
+const SECOND_POLYFILL = IMPLEMENTATIONS[0]?.[0] === 'given';
+const losesMidnight = (value: Temporal.ZonedDateTime): boolean =>
+  SECOND_POLYFILL &&
+  LOST_MIDNIGHTS.includes(value.timeZoneId) &&
+  ['2000-10-07', '2000-10-08'].includes(String(value.toPlainDate()));
+
 testOnEach('a start and an end hold the value on every zone, at its own changes of clock', (T) => {
   const zones = Intl.supportedValuesOf('timeZone');
   fc.assert(
@@ -71,6 +83,7 @@ testOnEach('a start and an end hold the value on every zone, at its own changes 
         const near = T.Instant.fromEpochMilliseconds(ms).toZonedDateTimeISO(timeZone);
         const change = near.getTimeZoneTransition('next') ?? near;
         const value = change.add({ milliseconds: shift });
+        fc.pre(unit !== 'day' || !losesMidnight(value));
         assert.ok(T.ZonedDateTime.compare(startOf(value, unit), value) <= 0, String(value));
         assert.ok(T.ZonedDateTime.compare(value, endOf(value, unit)) <= 0, String(value));
       },
@@ -78,6 +91,34 @@ testOnEach('a start and an end hold the value on every zone, at its own changes 
     { numRuns: 300 },
   );
 });
+
+test(
+  'the second polyfill loses the midnights that a law above leaves out, and no other of their week',
+  { skip: !SECOND_POLYFILL },
+  () => {
+    const [[, T]] = IMPLEMENTATIONS as readonly [readonly [string, typeof Temporal]];
+    (globalThis as { Temporal?: typeof Temporal }).Temporal = T;
+    for (const timeZone of LOST_MIDNIGHTS) {
+      const lost: string[] = [];
+      for (let day = 1; day <= 16; day += 1) {
+        const date = new T.PlainDate(2000, 10, day);
+        try {
+          const read = toDate(date, { timeZone });
+          assert.ok(read.ok);
+          const wall = T.Instant.fromEpochMilliseconds(read.value.getTime()).toZonedDateTimeISO(timeZone);
+          if (!wall.toPlainDate().equals(date)) {
+            lost.push(String(date));
+          }
+        } catch (error) {
+          assert.ok(error instanceof TypeError);
+          lost.push(String(date));
+        }
+      }
+      // Written for the README: this fails if a version finds them, and the law then has no exception.
+      assert.deepEqual(lost, ['2000-10-08'], timeZone);
+    }
+  },
+);
 
 testOnEach('a clock that goes back over the end of a day, and over midnight: the end stays after the value', (T) => {
   const johns = T.ZonedDateTime.from('2006-10-28T23:30:00-03:30[America/St_Johns]');

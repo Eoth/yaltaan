@@ -1,11 +1,12 @@
-// Runs the Temporal tests of test262 on the native Temporal and on temporal-polyfill, and those of the methods of
-// iterators on the functions of @yaltaan/core/collection that follow them, and compares each result with its table in
+// Runs the Temporal tests of test262 on the native Temporal and on two polyfills, and those of the methods of iterators
+// on the functions of @yaltaan/core/collection that follow them, and compares each result with its table in
 // docs/test262/. Called by scripts/test262.sh, which fetches and checks what this needs.
 //
 // Usage: node scripts/test262.ts --root <test262> --commit <sha> [options]
 //   --write                   rewrite the tables
 //   --falsify <test>          make one test false before the run: the comparison must then fail
-//   --implementation <name>   native, polyfill, polyfill-full or iterator; all by default
+//   --implementation <name>   native, polyfill, polyfill-full, js-temporal or iterator; all by default
+//   --js-temporal <folder>    the folder whose node_modules holds @js-temporal/polyfill, which js-temporal needs
 //   --sloppy                  run in sloppy mode the tests that allow both modes
 //   --table <folder>          where the tables are; docs/test262 by default
 //   --print-code              print what is judged of this repository, as it is built, and run nothing
@@ -25,6 +26,7 @@ import {
   type Setup,
 } from './lib/test262.ts';
 import { DIFFERENCES, ITERATOR_TESTS, iteratorScript, unexplained } from './lib/test262-iterator.ts';
+import { jsTemporalScript, jsTemporalVersion } from './lib/test262-js-temporal.ts';
 
 const { values } = parseArgs({
   options: {
@@ -34,6 +36,7 @@ const { values } = parseArgs({
     table: { type: 'string' },
     threads: { type: 'string' },
     implementation: { type: 'string' },
+    'js-temporal': { type: 'string' },
     falsify: { type: 'string' },
     sloppy: { type: 'boolean', default: false },
     'print-code': { type: 'boolean', default: false },
@@ -57,17 +60,28 @@ const POLYFILL_FILES: Readonly<Partial<Record<Implementation, string>>> = {
   polyfill: 'global.js',
   'polyfill-full': 'full/global.js',
 };
-const ALL: readonly Implementation[] = ['native', 'polyfill', 'polyfill-full', 'iterator'];
+const ALL: readonly Implementation[] = ['native', 'polyfill', 'polyfill-full', 'js-temporal', 'iterator'];
 
 function polyfillVersion(): string {
   const manifest = path.join(repository, 'node_modules', 'temporal-polyfill', 'package.json');
   return (JSON.parse(fs.readFileSync(manifest, 'utf8')) as { version: string }).version;
 }
 
+function jsTemporalFolder(): string {
+  const folder = values['js-temporal'];
+  if (folder === undefined) {
+    throw new Error('js-temporal needs --js-temporal <folder>: scripts/test262.sh fetches it');
+  }
+  return path.resolve(folder);
+}
+
 /** What an implementation is of, and its version. */
 function describe(implementation: Implementation): { readonly subject: string; readonly implementation: string } {
   if (implementation === 'iterator') {
     return { subject: 'the methods of iterators', implementation: '@yaltaan/core/collection, chunks, windows and zip' };
+  }
+  if (implementation === 'js-temporal') {
+    return { subject: 'Temporal', implementation: jsTemporalVersion(jsTemporalFolder()) };
   }
   const entry = POLYFILL_FILES[implementation];
   const version = `temporal-polyfill ${polyfillVersion()}, ${entry}`;
@@ -127,9 +141,10 @@ for (const implementation of implementations) {
   }
   const entry = POLYFILL_FILES[implementation];
   let polyfill = entry && path.join(repository, 'node_modules', 'temporal-polyfill', entry);
-  if (implementation === 'iterator') {
-    polyfill = path.join(made, 'iterator.js');
-    fs.writeFileSync(polyfill, await iteratorScript(repository));
+  if (implementation === 'iterator' || implementation === 'js-temporal') {
+    polyfill = path.join(made, `${implementation}.js`);
+    const script = implementation === 'iterator' ? iteratorScript(repository) : jsTemporalScript(jsTemporalFolder());
+    fs.writeFileSync(polyfill, await script);
   }
   const setup: Setup = {
     root,

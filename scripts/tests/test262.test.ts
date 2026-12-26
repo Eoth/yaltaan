@@ -169,3 +169,50 @@ test('the command refuses an unknown implementation and an empty tree', () => {
   assert.notEqual(spawnSync(process.execPath, [...common, '--root', empty]).status, 0);
   fs.rmSync(root, { recursive: true });
 });
+
+test('the second polyfill is installed in a realm as its authors do, its classes under their names', () => {
+  const root = fixture();
+  const folder = path.join(root, 'second');
+  const files: Readonly<Record<string, string>> = {
+    'node_modules/jsbi/package.json': '{ "version": "8.0.0", "type": "module", "main": "index.js" }',
+    'node_modules/jsbi/index.js': 'export default { one: 1 };',
+    'node_modules/@js-temporal/polyfill/package.json': '{ "version": "9.0.0", "type": "module", "main": "index.js" }',
+    'node_modules/@js-temporal/polyfill/index.js': `import JSBI from 'jsbi';
+      class Duration { static from() { return new Duration(); } }
+      class DateTimeFormat { static mark = 'theirs'; }
+      const Temporal = { fake: JSBI.one === 1, Duration, Now: { instant() {} } };
+      const Intl = { DateTimeFormat };
+      function toTemporalInstant() {}
+      export { Temporal, Intl, toTemporalInstant };`,
+  };
+  for (const [file, content] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(folder, file)), { recursive: true });
+    fs.writeFileSync(path.join(folder, file), content);
+  }
+  const names = {
+    installed: `assert.sameValue(Object.prototype.toString.call(Temporal), '[object Temporal]');`,
+    hidden: `for (const [target, name] of [[globalThis, 'Temporal'], [Temporal, 'Duration'], [Temporal.Now, 'instant'],
+      [Date.prototype, 'toTemporalInstant']]) {
+      assert.sameValue(Object.getOwnPropertyDescriptor(target, name).enumerable, false, name);
+    }`,
+    named: `assert.sameValue(Temporal.Duration.name, 'Duration');`,
+    formats: `assert.sameValue(Intl.DateTimeFormat.mark + typeof Intl.NumberFormat, 'theirsfunction');`,
+  };
+  for (const [name, code] of Object.entries(names)) {
+    fs.writeFileSync(path.join(root, 'test/built-ins/Temporal', `second-${name}.js`), `/*---\n---*/\n${code}\n`);
+  }
+  const tables = path.join(root, 'tables');
+  const args = [
+    path.join(repository, 'scripts', 'test262.ts'),
+    ...['--root', root, '--commit', 'abc', '--implementation', 'js-temporal', '--table', tables, '--write'],
+  ];
+  const without = spawnSync(process.execPath, args, { encoding: 'utf8' });
+  assert.notEqual(without.status, 0);
+  assert.match(without.stderr, /js-temporal needs --js-temporal/);
+  execFileSync(process.execPath, [...args, '--js-temporal', folder], { stdio: 'pipe' });
+  const table = fs.readFileSync(path.join(tables, 'js-temporal.tsv'), 'utf8');
+  assert.match(table, /^# implementation: @js-temporal\/polyfill 9\.0\.0, with jsbi 8\.0\.0$/m);
+  assert.match(table, /^built-ins\/Temporal\/fails\t/m);
+  assert.doesNotMatch(table, /second-|uses-polyfill/);
+  fs.rmSync(root, { recursive: true });
+});

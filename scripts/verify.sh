@@ -300,6 +300,20 @@ else
   skip "the pinned Node with Temporal cannot be fetched"
 fi
 
+step "temporal on the second polyfill"
+# The same laws on @js-temporal/polyfill, for as long as it is widely installed (ADR 0078), when what they read changed.
+laws_log=$(mktemp)
+node scripts/temporal-laws.ts > "$laws_log" 2>&1
+case $? in
+  0) tail -n 1 "$laws_log" ;;
+  3) skip "$(tail -n 1 "$laws_log")" ;;
+  *)
+    cat "$laws_log"
+    failed
+    ;;
+esac
+rm -f "$laws_log"
+
 step "audit"
 # Both commands ask the registry. Without network the step is reported skipped, never passed; CI runs it online.
 audit_log=$(mktemp)

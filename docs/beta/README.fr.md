@@ -86,9 +86,9 @@ Ouvrez `docs/comparisons/dayjs-migration.md` : une ligne par besoin, l'appel à 
 
 | Juge | Sur quoi | Résultat |
 |---|---|---|
-| test262, les tests officiels de Temporal, 6 634 tests | Natif de Node 26.12.1 ; `temporal-polyfill` 1.0.8, entrées par défaut et `full` | `docs/test262/` |
+| test262, les tests officiels de Temporal, 6 634 tests | Natif de Node 26.12.1 ; `temporal-polyfill` 1.0.8, entrées par défaut et `full` ; `@js-temporal/polyfill` 0.5.1 | `docs/test262/` |
 | Comparaison avec dayjs et java.time, cas générés sur 418 fuseaux | Node 26.12.1, natif et polyfill ; `java.time` du JDK 17 en départage | `docs/comparisons/dayjs.md`, rejoué à l'octet |
-| Lois et fuzzing de chaque fonction, sur des entrées générées | Natif de Node 26 ; polyfill sous Node 22, 24 et 26 | Dans la porte du dépôt |
+| Lois et fuzzing de chaque fonction, sur des entrées générées | Natif de Node 26 ; polyfill sous Node 22, 24 et 26 ; `@js-temporal/polyfill` sous Node 26 | Dans la porte du dépôt |
 | Limites : texte, format, fuseau, calendrier, un million d'intervalles, nombres de jours énormes, calendriers où tout est férié | Idem | Dans la porte du dépôt |
 | Mutations générées du code, témoin d'abord ; et une relecture neuve chargée de refuser, qui a refusé deux fois avant d'accepter les lecteurs | Intervalles, lecteurs, fonctions de calendrier | Dans les messages de commit, au commit ci-dessous |
 
@@ -111,7 +111,7 @@ Le dépôt est public : `https://github.com/Eoth/yaltaan`, au commit `{commit}`,
 ```sh
 git clone https://github.com/Eoth/yaltaan.git && cd yaltaan && git checkout {commit}
 npm ci --ignore-scripts
-bash scripts/test262.sh              # 30 s environ ; finit par une ligne qui commence par ok:
+bash scripts/test262.sh              # 50 s environ ; finit par une ligne qui commence par ok:
 bash scripts/verify.sh               # 2 min environ ; toute la porte, finit par OK
 bash tests/compare-dayjs/run.sh      # 1 min environ ; affiche ok: the comparison gives the recorded report, to the byte
 bash tests/compare-dayjs/measure.sh  # 4 min environ ; réécrit docs/comparisons/dayjs-measures.md : lisez git diff

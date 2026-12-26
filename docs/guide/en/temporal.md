@@ -30,6 +30,8 @@ The declarations of this package bring the types of Temporal with them: no `lib`
 
 The polyfill is not the native Temporal. From 1.0.8 it agrees with native on every change of clock since 1850 ([the comparison](../../comparisons/dayjs.md)); earlier versions miss a short daylight saving whose two ends share an offset, and answer as if the clock had not changed, in nine zones since 2000, among them `Africa/Casablanca` and `Africa/Cairo`: install 1.0.8 or later. It also keeps what it learned of each zone in memory. For a service that reads dates and zones from outside, prefer a runtime with a native Temporal.
 
+An application that already has `@js-temporal/polyfill` can keep it: [what to set, and what it cannot do](../../../packages/temporal/README.md#with-js-temporalpolyfill).
+
 ## Intervals
 
 An interval holds its start and not its end: January ends where February starts, and two touching intervals do not overlap. A closed end is the next value. `interval` returns a `Result`, as bounds often come from data: an inverted one is an issue, equal bounds give `emptyInterval`.

@@ -6,7 +6,7 @@
 // iterable, which is what the functions take: nothing else stands between a test and them.
 import path from 'node:path';
 
-import { build } from 'esbuild-wasm';
+import { realmScript } from './test262-bundle.ts';
 
 export const ITERATOR_TESTS: readonly string[] = [
   'built-ins/Iterator/prototype/chunks',
@@ -84,14 +84,6 @@ define(Iterator.prototype, {
 });`;
 
 /** The script that installs them in a realm. */
-export async function iteratorScript(repository: string): Promise<string> {
-  const { outputFiles } = await build({
-    stdin: { contents: INSTALL, resolveDir: path.resolve(repository), loader: 'js' },
-    bundle: true,
-    write: false,
-    format: 'iife',
-    // The code of a module is strict, and a method called on `null` or on `0` receives it as it is.
-    banner: { js: '"use strict";' },
-  });
-  return outputFiles[0]!.text;
+export function iteratorScript(repository: string): Promise<string> {
+  return realmScript(INSTALL, path.resolve(repository));
 }

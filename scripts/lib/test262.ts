@@ -7,7 +7,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 
 /** Of Temporal, but for `iterator`: the functions of @yaltaan/core/collection that the language has as methods. */
-export type Implementation = 'native' | 'polyfill' | 'polyfill-full' | 'iterator';
+export type Implementation = 'native' | 'polyfill' | 'polyfill-full' | 'js-temporal' | 'iterator';
 
 export interface Metadata {
   readonly includes: readonly string[];
@@ -34,7 +34,11 @@ export interface Setup {
 }
 
 const FRONT_MATTER = /\/\*---\n([\s\S]*?)\n---\*\//;
-const TIMEOUT_MS = 60_000;
+/**
+ * Far over the slowest test, 8 s of processor time on `js-temporal`: the limit is of the time that goes by, and a
+ * loaded machine must not turn a slow test into one that does not pass.
+ */
+const TIMEOUT_MS = 600_000;
 
 function listIn(frontMatter: string, key: string): string[] {
   const inline = new RegExp(`^${key}:\\s*\\[([^\\]]*)\\]`, 'm').exec(frontMatter);
@@ -259,6 +263,10 @@ export function formatSummary(
     'Written by `bash scripts/test262.sh --write`, compared by the gate. Each `.tsv` file of this folder lists the ' +
       'tests that did not pass on one implementation, with their error; ' +
       '[ADR 0035](../adr/0035-test262-judge.md) says how they are run and what they mean for `@yaltaan/temporal`. ' +
+      '`polyfill` is `temporal-polyfill`, the one to install; `js-temporal` is `@js-temporal/polyfill`, whose table ' +
+      '[ADR 0078](../adr/0078-the-second-polyfill-judged.md) explains, and ' +
+      '[the README of the package](../../packages/temporal/README.md#with-js-temporalpolyfill) says what an ' +
+      'application that has it must know. ' +
       '`iterator.tsv` is not of Temporal: it judges `chunks`, `windows` and `zip` of `@yaltaan/core/collection`, ' +
       'under the names of the language ([ADR 0064](../adr/0064-lazy-groups-and-concurrent-mapping.md)).',
     '',

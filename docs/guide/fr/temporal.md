@@ -30,6 +30,8 @@ Les déclarations de ce paquet apportent les types de Temporal avec elles : aucu
 
 Le polyfill n'est pas le Temporal natif. Depuis la 1.0.8, il donne le même résultat que le natif sur chaque changement d'heure depuis 1850 ([la comparaison](../../comparisons/dayjs.md)) ; les versions antérieures ratent une heure d'été courte dont les deux bouts ont le même décalage, et répondent comme si l'horloge n'avait pas changé, dans neuf fuseaux depuis 2000, dont `Africa/Casablanca` et `Africa/Cairo` : installez la 1.0.8 ou plus récente. Il garde aussi en mémoire ce qu'il a appris de chaque fuseau. Pour un service qui lit des dates et des fuseaux venus de l'extérieur, préférez un moteur avec un Temporal natif.
 
+Une application qui a déjà `@js-temporal/polyfill` peut le garder : [ce qu'il faut régler, et ce qu'il ne sait pas faire](../../../packages/temporal/README.md#with-js-temporalpolyfill) (en anglais).
+
 ## Les intervalles
 
 Un intervalle contient son début et pas sa fin : janvier finit où février commence, et deux intervalles qui se touchent ne se recouvrent pas. Une fin fermée, c'est la valeur suivante. `interval` rend un `Result`, car les bornes viennent souvent des données : une borne inversée donne une issue, des bornes égales donnent `emptyInterval`.

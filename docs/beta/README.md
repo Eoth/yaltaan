@@ -86,9 +86,9 @@ Open `docs/comparisons/dayjs-migration.md`: one line per need, the dayjs call, w
 
 | Judge | On what | Result |
 |---|---|---|
-| test262, the official Temporal tests, 6,634 tests | Native on Node 26.12.1; `temporal-polyfill` 1.0.8, default and `full` entries | `docs/test262/` |
+| test262, the official Temporal tests, 6,634 tests | Native on Node 26.12.1; `temporal-polyfill` 1.0.8, default and `full` entries; `@js-temporal/polyfill` 0.5.1 | `docs/test262/` |
 | Comparison with dayjs and java.time, generated cases on 418 time zones | Node 26.12.1, native and polyfill; `java.time` of JDK 17 as referee | `docs/comparisons/dayjs.md`, replayed to the byte |
-| Laws and fuzzing of each function, on generated inputs | Native on Node 26; polyfill on Node 22, 24 and 26 | In the repository's gate |
+| Laws and fuzzing of each function, on generated inputs | Native on Node 26; polyfill on Node 22, 24 and 26; `@js-temporal/polyfill` on Node 26 | In the repository's gate |
 | Limits: text, format, time zone, calendar, a million intervals, huge numbers of days, calendars of holidays only | Same | In the repository's gate |
 | Generated mutations of the code, a witness first; and a fresh reader asked to refuse it, who refused it twice before accepting the readers | Intervals, readers, calendar functions | In the commit messages, at the commit below |
 
@@ -111,7 +111,7 @@ The repository is public: `https://github.com/Eoth/yaltaan`, at the commit `{com
 ```sh
 git clone https://github.com/Eoth/yaltaan.git && cd yaltaan && git checkout {commit}
 npm ci --ignore-scripts
-bash scripts/test262.sh              # about 30 s; ends with a line that starts with ok:
+bash scripts/test262.sh              # about 50 s; ends with a line that starts with ok:
 bash scripts/verify.sh               # about 2 min; the whole gate, ends with OK
 bash tests/compare-dayjs/run.sh      # about 1 min; prints ok: the comparison gives the recorded report, to the byte
 bash tests/compare-dayjs/measure.sh  # about 4 min; rewrites docs/comparisons/dayjs-measures.md: read git diff
