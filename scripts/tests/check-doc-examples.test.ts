@@ -118,19 +118,31 @@ test('an example that compiles, runs and gives what it claims passes; any other 
   assert.match(throwing.join('\n'), /the example fails: broken/);
 });
 
-test('a React example runs and a wrong server render fails at the assertion line in both languages', async () => {
-  const code = [
+const renders: Readonly<Record<string, readonly string[]>> = {
+  react: [
     "import { createElement } from 'react';",
     "import { renderToString } from 'react-dom/server';",
     "renderToString(createElement('b', null, 'Ada')); // → '<b>Emmy</b>'",
-  ].join('\n');
-  const problems = await verdictOf({ 'a.md': code }, ' react');
-  assert.equal(problems.length, 2, problems.join('\n'));
-  for (const language of ['en', 'fr']) {
-    const file = `docs/guide/${language}/a.md`;
-    assert.ok(problems.some((line) => line.startsWith(`${file}:3: the example fails: ${file}:6: gives`)));
-  }
-});
+  ],
+  vue: [
+    "import { createSSRApp, h } from 'vue';",
+    "import { renderToString } from 'vue/server-renderer';",
+    "await renderToString(createSSRApp(() => h('b', 'Ada'))); // → '<b>Emmy</b>'",
+  ],
+};
+
+for (const [framework, code] of Object.entries(renders)) {
+  test(`${framework}: an example runs, and a wrong server render fails at its line in both languages`, async () => {
+    const right = code.join('\n').replace('Emmy', 'Ada');
+    assert.deepEqual(await verdictOf({ 'a.md': right }, ` ${framework}`), []);
+    const problems = await verdictOf({ 'a.md': code.join('\n') }, ` ${framework}`);
+    assert.equal(problems.length, 2, problems.join('\n'));
+    for (const language of ['en', 'fr']) {
+      const file = `docs/guide/${language}/a.md`;
+      assert.ok(problems.some((line) => line.startsWith(`${file}:3: the example fails: ${file}:6: gives`)));
+    }
+  });
+}
 
 test('an example for Angular is compiled with its decorators, and never run', async () => {
   const component = [

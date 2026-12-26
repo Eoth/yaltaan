@@ -29,7 +29,7 @@ Outillage de développement (empreinte installée, à ne laisser croître que pa
 
 Une version utilisable d'abord (décision du 2026-10-23, §3) : la 0.1.0 livre `@yaltaan/core`, les utilitaires que les équipes recodent, sur les contrats de §5 d'`ARCHITECTURE.md` ; la 0.2.0 ajoute schéma et règles, validés sur le formulaire pilote ; la 0.3.0 le formulaire et Angular. L'outillage qui reste attend d'être utile. Ces versions sont des jalons de travail : **rien n'est publié avant la v1** (décision du 2026-11-02, §3). Les contrats sont gelés depuis le pilote (T2.7 a, ADR 0052). Une itération peut prendre deux tickets S ou M d'un même domaine.
 
-**Avancement** : 122 étapes closes sur 151 ; prochaine : T0.35 ; premiers tickets que rien ne retient : T5.1 a, T6.1, T6.6.
+**Avancement** : 123 étapes closes sur 151 ; prochaine : T0.35 ; premiers tickets que rien ne retient : T5.1 a, T6.1, T6.7.
 
 | # | Lot | Tickets, dans l'ordre | Avancement | Sortie |
 |---|---|---|---|---|
@@ -42,7 +42,7 @@ Une version utilisable d'abord (décision du 2026-10-23, §3) : la 0.1.0 livre `
 | 7 | 3 — Données (suite) | T3.13, T3.3 c, T3.10, T3.11, T3.12 a, b, T3.14, T3.15, T3.6 a, b, c, T3.7 a, b, c, T3.8, T3.9 | 15 / 16 clos ; prochain : T3.7 c | Modules `@experimental`. |
 | 8 | 4 — Temporal (suite) | T4.4, T4.8 | 1 / 2 clos ; prochain : T4.4 | Codecs des types Temporal, après T5.2 ; second polyfill. |
 | 9 | 5 — Schéma et règles complets | T5.1 a, b, T5.2, T5.3, T5.4, T5.5, T5.6, T5.7, T5.8, T5.9 | 4 / 10 clos ; prochain : T5.1 a | Interopérabilité Standard Schema vérifiée avec au moins deux moteurs tiers. |
-| 10 | 6 — Formulaire complet (gardé, ADR 0102) | T6.4, T6.5 a, b, T6.1, T6.2, T6.3, T6.6, T6.7, T6.8, T6.9, T6.10, T6.11 | 3 / 12 clos ; prochain : T6.1 | Second projet pilote. |
+| 10 | 6 — Formulaire complet (gardé, ADR 0102) | T6.4, T6.5 a, b, T6.1, T6.2, T6.3, T6.6, T6.7, T6.8, T6.9, T6.10, T6.11 | 4 / 12 clos ; prochain : T6.1 | Second projet pilote. |
 | 11 | 7 — Durcissement | T0.11, T0.12, T7.1, T7.2, T7.3, T7.6, T1.8, T7.4 a, b, c, d, e, f, g, h, i, j, k, T7.5, T0.23 | 9 / 20 clos ; prochain : T7.4 c | 1.0 = uniquement des modules `@stable`. |
 
 `core/async` et `core/cache` (`ARCHITECTURE.md` §7.6, §7.7) n'avaient pas de phase : ils entrent au lot 3 (T3.7, T3.8). La validation asynchrone du formulaire n'en a pas eu besoin (T2.4 c, ADR 0045 : un délai qui respecte le signal suffit à attendre) : T3.7 a reste au lot 3.
@@ -222,13 +222,6 @@ Une décision de produit (nom, licence, API publique, contrat transverse, exclus
 - **Où** : `packages/form/`, documentation.
 - **Accepté si** : le scénario multi-étapes du pilote passe sans code spécifique.
 - **Taille** S · **Prio** P1 · **Dépend de** T6.1
-
-#### T6.6 — Pont Vue
-- **Pourquoi** : troisième framework, après la preuve sur les deux premiers.
-- **Faire** : nœuds exposés en `customRef`.
-- **Où** : `packages/vue/`.
-- **Accepté si** : composant réel testé ; budget tenu.
-- **Taille** M · **Prio** P3 · **Dépend de** T6.4
 
 #### T6.7 — `dirty` d'un tableau sans ses champs laissés de côté
 - **Pourquoi** : un champ désactivé ou caché d'une ligne, changé par l'application, ne rend sa ligne ni son groupe modifiés, mais rend son tableau modifié (ADR 0047) : un avertissement « modifications non enregistrées » s'allumerait pour ce que le formulaire n'envoie pas.
@@ -430,3 +423,4 @@ Une ligne par ticket : `identifiant — commit — résultat mesuré — itérat
 | T7.4 a | `feat(core): promote core/result to stable, on criteria the gate checks` | ADR 0081 accepté : les sept exports de `core/result` sont `@stable`. `scripts/check-stable.ts`, étape de la porte, tient chaque module promu : module entier, aucun type d'un sous-chemin encore à l'essai dans ses déclarations, ADR de promotion accepté, page du guide qui dit ce qu'il ne fait pas dans les deux langues, usage dans un exemple. `Issue` attend `Path`, dont la liste des chemins typés n'est pas figée. 12 fautes plantées dans le module, toutes vues. | 0,2 (S) |
 | T5.7 | `test(interop): place the errors of four schemas in three form engines, on every push` | ADR 0107 accepté : 100 commandes tirées, lues par quatre schémas (Yaltaan, Zod 4.6.7, Valibot 1.5.0, ArkType 3.0.11), avec et sans nos règles, dans trois moteurs (`@yaltaan/form`, Angular Signal Forms, TanStack Form) ; des prédicats JavaScript disent quels champs sont en erreur, aucun écart. Un essai qui attendait 30 ms réelles rougissait sous la charge : il en attend 400. Tâche à part de la CI, `CI passed` l'attend. | 0,3 (S) |
 | T7.4 b | `feat(core): promote core/string and core/reactive to stable, and cut a text without a generator` | ADR 0082 et 0083 acceptés : les huit exports de `core/string` et les sept de `core/reactive` sont `@stable` ; ni l'un ni l'autre ne nomme un type d'ailleurs. Deux critères de §10.5 que rien ne regardait : `core/string` n'avait pas de budget (1 500 o désormais, 1 309 / 1 340 pesés), et `check-stable.ts` en exige un de chaque module promu ; `truncate`, mesuré face à la plateforme, faisait 50 % d'instructions de plus qu'elle sur un texte chinois, à cause d'un générateur interne : 43 % de moins sans lui sur un titre, 44 % sur ce texte, 11 o de moins. Deux exemples réels, `read-display-name.ts` et `live-order.ts`. 562 fautes plantées dans les deux modules, aucune manquée. | 0,5 (M) |
+| T6.6 | `feat(vue): give a reactive node as a ref that lets go with its scope` | ADR 0117 : `@yaltaan/vue`, un export, `nodeRef`, sur Vue 3.5.44 et suivants. Une `customRef` qui lit le nœud sans le recopier, écrit dans une source, ne suit que les notifications du graphe, se désabonne avec sa portée et ne s'abonne jamais sur le serveur. Une relecture a trouvé sept défauts : un nœud enveloppé par `reactive` faisait suivre à Vue les écritures internes du graphe, et le type d'un `get` à plusieurs signatures mentait, tous deux corrigés ; trois limites sont écrites dans la page du guide. 245 / 246 o sur 400, croissance linéaire comptée, composant et hydratation joués sous jsdom. Le juge des exemples exécute désormais aussi ceux de Vue. | 1 (M) |

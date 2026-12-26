@@ -72,6 +72,12 @@ flowchart LR
 |---|---|---|---|
 | [React](react.md) | `@yaltaan/react` | Read a field value or form state on the server and in the browser. | Managing subscriptions by hand and copying each value into local state. |
 
+## Available in `@yaltaan/vue`
+
+| Page | Import | What you get | Instead of |
+|---|---|---|---|
+| [Vue](vue.md) | `@yaltaan/vue` | Follow a node in a ref and write through to a source. | Managing the subscription and its disposal by hand. |
+
 The [shared contracts](../../adr/0052-contracts-frozen-form-judged-later.md) are frozen, and three modules are `@stable`: once published, only a major release changes [`@yaltaan/core/result`](result.md), [`@yaltaan/core/string`](string.md) and [`@yaltaan/core/reactive`](reactive.md). Other parts of an `@experimental` API can change in a minor release. Check the [changelog](../../../CHANGELOG.md) before upgrading.
 
 ## Try it before the first release
@@ -80,7 +86,7 @@ Nothing is published yet. With Node 24.15 or later in the 24 series, run `npm ci
 
 In another project, pack what you need and what it stands on, then install the archives together:
 
-- run `npm pack -w @yaltaan/core -w @yaltaan/schema` at the root of the repository, with `-w @yaltaan/rules` for the rules, those three and `-w @yaltaan/form` for a form, all of them and `-w @yaltaan/angular` for Angular or `-w @yaltaan/react` for React, or `-w @yaltaan/core -w @yaltaan/temporal` for dates;
+- run `npm pack -w @yaltaan/core -w @yaltaan/schema` at the root of the repository, with `-w @yaltaan/rules` for the rules, those three and `-w @yaltaan/form` for a form, all of them and `-w @yaltaan/angular` for Angular or `-w @yaltaan/react` for React, `-w @yaltaan/core -w @yaltaan/vue` for Vue, or `-w @yaltaan/core -w @yaltaan/temporal` for dates;
 - copy the archives into an empty folder `local-packages` of the project;
 - run `npm install ./local-packages/yaltaan-*.tgz` there, in a shell that expands `*`.
 

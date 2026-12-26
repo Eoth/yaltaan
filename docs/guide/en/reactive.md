@@ -157,7 +157,7 @@ export function fromNode<T>(node: ReadableNode<T>): Signal<T> {
 }
 ```
 
-In Vue, call `nodeRef` in `setup()` or inside an `effectScope`: the subscription ends with the scope. The ref of a source writes through to it.
+In Vue, prefer [`nodeRef` from `@yaltaan/vue`](vue.md). The short recipe below is for client setup or an active effect scope. It assumes a raw node with a single getter signature and a scope that stays active throughout subscription. A source ref writes through to its node.
 
 ```ts vue
 import { customRef, onScopeDispose, type Ref } from 'vue';

@@ -3,8 +3,7 @@
 // published packages/*/README.md. Each block is checked by the compiler with the repository's options, as a module of
 // its own that imports the packages as an application does (their built output); then it runs. A block fenced
 // `ts angular` is compiled, with the DOM and the decorators of Angular, not run here: a test of packages/angular
-// renders it. A `ts react` block runs on the server and compiles with the DOM for React DOM's Headers.
-// One fenced for a framework the repository does not install (`ts vue`) is read for the translation only.
+// renders it. A `ts react` or `ts vue` block runs as on the server, and compiles with the DOM its framework names.
 // A line that ends in `// → <expression>` asserts that what it computes deep-equals the expression:
 //   parsePath('a[0]'); // → { ok: true, value: ['a', 0] }
 //   const next = mapResult(ok(1), (n) => n + 1); // → { ok: true, value: 2 }
@@ -172,7 +171,8 @@ export async function checkDocExamples(root: string): Promise<DocExamplesVerdict
   const read = documents.flatMap((file) => extractBlocks(fs.readFileSync(path.join(root, file), 'utf8'), file));
   const plain = read.filter(({ framework }) => framework === '');
   const react = read.filter(({ framework }) => framework === 'react');
-  const blocks = [...plain, ...react];
+  const vue = read.filter(({ framework }) => framework === 'vue');
+  const blocks = [...plain, ...react, ...vue];
   const angular = read.filter(({ framework }) => framework === 'angular');
   if (blocks.length + angular.length === 0) {
     return { problems, blocks: 0, compiled: 0, assertions: 0, documents: documents.length };
@@ -182,7 +182,7 @@ export async function checkDocExamples(root: string): Promise<DocExamplesVerdict
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'yaltaan-doc-examples-'));
   let assertions = 0;
   try {
-    fs.mkdirSync(path.join(folder, 'node_modules'));
+    fs.mkdirSync(path.join(folder, 'node_modules', '@types'), { recursive: true });
     fs.writeFileSync(path.join(folder, 'package.json'), '{ "type": "module" }\n');
     const link = (name: string): void => {
       fs.symlinkSync(path.join(root, 'node_modules', name), path.join(folder, 'node_modules', name), 'junction');
@@ -230,9 +230,13 @@ export async function checkDocExamples(root: string): Promise<DocExamplesVerdict
       compile(plain, 'example', {});
     }
     if (react.length > 0) {
-      fs.mkdirSync(path.join(folder, 'node_modules', '@types'));
       ['react', 'react-dom', '@types/react', '@types/react-dom'].forEach(link);
       compile(react, 'react', { lib: ['es2023', 'dom'] });
+    }
+    if (vue.length > 0) {
+      // The declarations of its server renderer name the streams of Node.
+      ['vue', '@types/node'].forEach(link);
+      compile(vue, 'vue', { lib: ['es2023', 'dom'], types: ['node'] });
     }
     if (angular.length > 0) {
       link('@angular');

@@ -24,7 +24,7 @@ Dependencies flow one way and never back: `core ← temporal`, and `core ← sch
 | [`@yaltaan/form`](packages/form/README.md) | experimental, unpublished | A form model on reactive nodes: fields, groups and arrays that hold raw values, the parsed value, the issues and nearly every state derived from them, the rules of `@yaltaan/rules` checked again only once a value they read changes, and checks only the application can make, a server's answer for instance. Kept after the same supplier form, written for Angular and for React, took fewer lines and no more bytes than Angular Signal Forms and TanStack Form ([ADR 0102](docs/adr/0102-supplier-form-verdict.md)). |
 | [`@yaltaan/angular`](packages/angular/README.md) | experimental, unpublished | Bridge to Angular Signal Forms, Angular 22 and later: the rules of `@yaltaan/rules` as its validators, each checked again only once a value it reads changes, and the nodes of the reactive graph and of `@yaltaan/form` as signals. |
 | [`@yaltaan/react`](packages/react/README.md) | experimental, unpublished | Bridge to React 19 through `useSyncExternalStore`: a node or a field of a form read by a hook, with a selector to limit renders, and no context provider. |
-| `@yaltaan/vue` | planned | Bridge to Vue, later, after the Angular and React ones. |
+| [`@yaltaan/vue`](packages/vue/README.md) | experimental, unpublished | Bridge to Vue 3: a node of the reactive graph or a state of a form as a ref, that writes through to a source and lets go with its scope. |
 
 ## Principles
 

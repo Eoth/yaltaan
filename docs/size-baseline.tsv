@@ -74,3 +74,5 @@ yaltaan/temporal-layer	esbuild	3563	1642	1486	f5f49abb54c6e4c8
 yaltaan/temporal-layer	rollup	3615	1650	1503	cf6878d433273794
 yaltaan/temporal-package	esbuild	8286	3209	2949	9f084a5cb2cdf8cd
 yaltaan/temporal-package	rollup	8415	3223	2969	3845c0f004199421
+yaltaan/vue-adapter	esbuild	393	280	245	0e2268b749c9c9ad
+yaltaan/vue-adapter	rollup	397	282	246	ff2eeee2440cd05a

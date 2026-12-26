@@ -72,6 +72,12 @@ flowchart LR
 |---|---|---|---|
 | [React](react.md) | `@yaltaan/react` | Lire la valeur d’un champ ou un état du formulaire, côté serveur et dans le navigateur. | Gérer les abonnements à la main et recopier chaque valeur dans un état local. |
 
+## Disponible dans `@yaltaan/vue`
+
+| Page | Import | Ce que vous obtenez | Au lieu de |
+|---|---|---|---|
+| [Vue](vue.md) | `@yaltaan/vue` | Suivre un nœud dans une ref et écrire dans une source. | Gérer l'abonnement et sa fin à la main. |
+
 Les [contrats communs](../../adr/0052-contracts-frozen-form-judged-later.md) sont figés, et trois modules sont `@stable` : une fois publiés, seule une version majeure change [`@yaltaan/core/result`](result.md), [`@yaltaan/core/string`](string.md) et [`@yaltaan/core/reactive`](reactive.md). Le reste d'une API `@experimental` peut changer dans une version mineure. Consultez le [journal des changements](../../../CHANGELOG.md) avant une mise à jour.
 
 ## L'essayer avant la première version
@@ -80,7 +86,7 @@ Rien n'est encore publié. Avec Node 24, à partir de la version 24.15, lancez `
 
 Dans un autre projet, empaquetez ce qu'il vous faut et ce sur quoi il repose, puis installez les archives ensemble :
 
-- lancez `npm pack -w @yaltaan/core -w @yaltaan/schema` à la racine du dépôt, avec `-w @yaltaan/rules` pour les règles, ces trois-là et `-w @yaltaan/form` pour un formulaire, tous ceux-là et `-w @yaltaan/angular` pour Angular ou `-w @yaltaan/react` pour React, ou `-w @yaltaan/core -w @yaltaan/temporal` pour les dates ;
+- lancez `npm pack -w @yaltaan/core -w @yaltaan/schema` à la racine du dépôt, avec `-w @yaltaan/rules` pour les règles, ces trois-là et `-w @yaltaan/form` pour un formulaire, tous ceux-là et `-w @yaltaan/angular` pour Angular ou `-w @yaltaan/react` pour React, `-w @yaltaan/core -w @yaltaan/vue` pour Vue, ou `-w @yaltaan/core -w @yaltaan/temporal` pour les dates ;
 - copiez les archives dans un dossier vide `local-packages` du projet ;
 - lancez-y `npm install ./local-packages/yaltaan-*.tgz`, dans un terminal qui développe `*`.
 

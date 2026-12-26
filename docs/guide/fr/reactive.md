@@ -157,7 +157,7 @@ export function fromNode<T>(node: ReadableNode<T>): Signal<T> {
 }
 ```
 
-Dans Vue, appelez `nodeRef` dans `setup()` ou dans un `effectScope` : l'abonnement finit avec la portée. La ref d'une source écrit dans cette source.
+Dans Vue, préférez [`nodeRef` de `@yaltaan/vue`](vue.md). La recette courte ci-dessous s'utilise côté client dans `setup()` ou dans une portée d'effets active. Elle suppose un nœud sans proxy, une seule signature de `get` et une portée active pendant tout l'abonnement. La ref d'une source écrit dans cette source.
 
 ```ts vue
 import { customRef, onScopeDispose, type Ref } from 'vue';

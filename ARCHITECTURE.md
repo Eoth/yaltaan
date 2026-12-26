@@ -229,7 +229,7 @@ A function changes only what its `@mutates` tags name, and most name nothing. A 
 @yaltaan/form       form state on reactive nodes; kept by the trial on two frameworks (ADR 0102)
 @yaltaan/angular    Signal Forms bridge (plus Reactive Typed Forms interop)
 @yaltaan/react      useSyncExternalStore bridge
-@yaltaan/vue        later
+@yaltaan/vue        customRef bridge
 ```
 
 Allowed dependency graph, checked by the verification gate on the manifests, the built modules and the files each build compiles ([ADR 0011](docs/adr/0011-dependency-graph-check.md)):
@@ -469,7 +469,7 @@ aggregate(arrayPath, options)  when(discriminantPath, cases)  withContext(contex
 - A `useSyncExternalStore` bridge for React 19: `useNode(node, selector?)` and `useField(form, path, selector?)`, whose selector limits re-renders; no context provider ([ADR 0099](docs/adr/0099-react-bridge.md)).
 - Scope decided in ADR 0007: Yaltaan's own hooks only. TanStack Form already reads Standard Schema natively, so a Yaltaan schema or rule works there without a bridge; a dedicated TanStack Form adapter is reconsidered only if the vertical slice measures glue code that users repeat.
 
-**Vue**: later; the reactive node converts to a `customRef` (§5.5).
+**Vue**: `nodeRef` gives a reactive node as a `customRef`, for as long as the effect scope it is called in; server rendering subscribes to nothing ([ADR 0117](docs/adr/0117-vue-bridge.md)).
 
 **Common rule**: an adapter has no state of its own, brings no notion of its framework into the core, and keeps to its budget (§9.1).
 
