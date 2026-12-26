@@ -49,11 +49,6 @@ function lockfile(changes: Json = {}): Json {
     '': { name: 'yaltaan-workspace', license: 'MIT', workspaces: ['packages/*'], devDependencies: DEV_DEPENDENCIES },
     'node_modules/@yaltaan/core': { resolved: 'packages/core', link: true },
     'node_modules/@types/node': registryEntry('@types/node', '22.20.5', 'MIT'),
-    'node_modules/fsevents': registryEntry('fsevents', '2.3.3', 'MIT', {
-      optional: true,
-      os: ['darwin'],
-      hasInstallScript: true,
-    }),
     'node_modules/prettier': registryEntry('prettier', '3.9.9', 'MIT', { bin: { prettier: 'bin/prettier.cjs' } }),
     'node_modules/publint/node_modules/picocolors': registryEntry('picocolors', '1.1.1', 'ISC'),
     'node_modules/typescript': registryEntry('typescript', '7.0.2', 'Apache-2.0', { bin: { tsc: 'bin/tsc' } }),
@@ -83,7 +78,7 @@ test('a lockfile that follows every rule has no problem', () => {
   assert.deepEqual(checkLockfile(lockfile(), rootManifest()), []);
 });
 
-test('the allowlists are seven permissive licences, and the install script of fsevents alone', () => {
+test('the allowlists are seven permissive licences, and no install script', () => {
   assert.deepEqual(ALLOWED_LICENSES, [
     'MIT',
     'Apache-2.0',
@@ -93,7 +88,7 @@ test('the allowlists are seven permissive licences, and the install script of fs
     'BSD-3-Clause',
     'BlueOak-1.0.0',
   ]);
-  assert.deepEqual(INSTALL_SCRIPT_ALLOWLIST, ['fsevents']);
+  assert.deepEqual(INSTALL_SCRIPT_ALLOWLIST, []);
 });
 
 test('the lockfile is a version 3 object with a "packages" map', () => {
@@ -262,7 +257,7 @@ test('the repository check reads package.json and package-lock.json from disk', 
   fs.writeFileSync(path.join(root, 'packages', 'core', 'package.json'), JSON.stringify(coreManifest));
   assertOneProblem(checkRepositoryLockfile(root).problems, 'package-lock.json: cannot be read as JSON');
   fs.writeFileSync(path.join(root, 'package-lock.json'), JSON.stringify(lockfile()));
-  assert.deepEqual(checkRepositoryLockfile(root), { problems: [], entries: 13 });
+  assert.deepEqual(checkRepositoryLockfile(root), { problems: [], entries: 12 });
   const unlicensed = lockfile({ 'node_modules/prettier': registryEntry('prettier', '3.9.9', undefined) });
   fs.writeFileSync(path.join(root, 'package-lock.json'), JSON.stringify(unlicensed));
   assertOneProblem(checkRepositoryLockfile(root).problems, 'has licence undefined');

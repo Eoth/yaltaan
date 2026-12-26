@@ -5,12 +5,12 @@
 // "Runs when the module loads" is read strictly: the body of a module may only declare. Bundlers disagree on what
 // they can prove harmless (Rollup drops a call of a local pure function, esbuild keeps it), so a call is refused even
 // when one of them would drop it, and even with a `#__PURE__` annotation: the code still runs.
+import type { ast } from '@rollup/wasm-node';
 import { parseAst } from '@rollup/wasm-node/parseAst';
 
 import { splitBareSpecifier } from './packages.ts';
 
-type Program = ReturnType<typeof parseAst>;
-type TopLevel = Program['body'][number];
+type TopLevel = ast.Program['body'][number];
 type Expression = Extract<TopLevel, { type: 'ExpressionStatement' }>['expression'];
 type VariableDeclaration = Extract<TopLevel, { type: 'VariableDeclaration' }>;
 type ExportNamed = Extract<TopLevel, { type: 'ExportNamedDeclaration' }>;
@@ -32,7 +32,7 @@ export interface ModuleFacts {
 
 /** Parses `code` and reads its edges and its breaches; a syntax error is reported as the only problem. */
 export function readModule(code: string): ModuleFacts {
-  let program: Program;
+  let program: ast.Program;
   try {
     program = parseAst(code);
   } catch (error) {
@@ -55,7 +55,7 @@ class ModuleReader {
     }
   }
 
-  read(program: Program): ModuleFacts {
+  read(program: ast.Program): ModuleFacts {
     // Imports are hoisted: collect every imported binding before reading the exports that may name one.
     for (const statement of program.body) {
       if (statement.type === 'ImportDeclaration') {
@@ -203,7 +203,7 @@ class ModuleReader {
 
   // `import()` can sit inside a function that never runs at load, but it is an edge all the same: every node of the
   // tree is visited.
-  #collectDynamicImports(program: Program): void {
+  #collectDynamicImports(program: ast.Program): void {
     for (const node of descendants(program)) {
       if (Reflect.get(node, 'type') !== 'ImportExpression') {
         continue;

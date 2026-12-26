@@ -39,11 +39,9 @@ export const ALLOWED_LICENSES: readonly string[] = [
  * Packages allowed to declare an install script (`"hasInstallScript": true`). Adding an entry requires an architecture
  * decision record that justifies the dependency and its script. An entry that no locked package needs fails the check.
  * The repository's .npmrc runs no install script at all: an entry only accepts a package whose script is never needed.
- *
- * - fsevents: an optional dependency of Rollup, installed on macOS only for watch mode, which ships its compiled
- *   binary (docs/adr/0009-size-harness-bundlers-and-references.md).
+ * None is, since Rollup 5 went without fsevents.
  */
-export const INSTALL_SCRIPT_ALLOWLIST: readonly string[] = ['fsevents'];
+export const INSTALL_SCRIPT_ALLOWLIST: readonly string[] = [];
 
 /** The only source a locked package may come from. */
 export const REGISTRY = 'https://registry.npmjs.org/';

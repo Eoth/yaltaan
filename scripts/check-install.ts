@@ -61,12 +61,6 @@ export function checkPins(packages: JsonObject, workspaces: ReadonlySet<string>)
     if (!canonicalIntegrity(entry['integrity'])) {
       problems.push(`${location} needs exactly one canonical SHA-512 digest`);
     }
-    if (entry['hasInstallScript'] === true) {
-      const os = entry['os'];
-      if (entry['optional'] !== true || !Array.isArray(os) || os.length !== 1 || os[0] !== 'darwin') {
-        problems.push(`${location} must be optional and restricted to Darwin`);
-      }
-    }
   }
   return problems;
 }

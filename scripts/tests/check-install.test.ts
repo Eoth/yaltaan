@@ -52,12 +52,6 @@ test('each registry path agrees with the package and version and each direct too
   );
 });
 
-test('only an optional Darwin package can claim the install exception', () => {
-  for (const change of [{ optional: false }, { os: ['darwin', 'linux'] }, { os: undefined }]) {
-    assert.ok(problems('fsevents', change).length > 0);
-  }
-});
-
 test('publishConfig holds only public access and provenance', () => {
   const core = read('packages/core/package.json');
   assert.deepEqual(checkPublishingFields(core, 'packages/core'), []);
