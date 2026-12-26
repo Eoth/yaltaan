@@ -6,6 +6,16 @@
 
 Angular Signal Forms contrôle un champ à la fois, et le formulaire entier par un schéma. Ce qui vaut entre les champs vous revient : un validateur qui en lit plusieurs, une erreur à envoyer à chacun, un `required` réécrit à côté. Vos [règles](rules.md) disent déjà les trois, en simples fonctions qu'un serveur peut lancer aussi. Le pont les met telles quelles dans Signal Forms, et montre un [formulaire](form.md) ou n'importe quel [nœud](reactive.md) de la librairie sous forme de signaux.
 
+## Pour commencer
+
+Le `required` d'Angular suffit pour un champ obligatoire. Pour un [schéma](schema.md) seul, `validateStandardSchema` l'accepte directement. Utilisez `validateRules` pour partager des contrôles entre champs avec le serveur.
+
+Le paquet n'est pas encore publié : [l'essayer depuis le dépôt](README.md#lessayer-avant-la-première-version).
+
+Utilisez une application avec `@angular/core` et `@angular/forms` 22.x. Enregistrez le premier bloc dans `contract.ts`. Ajoutez `Contract` aux `imports` du composant parent et placez `<app-contract />` dans son gabarit.
+
+Choisissez selon vos données. Le pont transmet vos [règles](rules.md) à Signal Forms. Pour un [formulaire Yaltaan](form.md), `signalsOf` donne accès aux états.
+
 ```mermaid
 flowchart LR
   rules["Vos règles"] -->|"validateRules"| fields["Erreurs et champs requis"]
@@ -15,13 +25,12 @@ flowchart LR
 
 ## Ce que vous écrivez
 
-Appelez `validateRules` dans la fonction de schéma de `form`, à côté du schéma qui lit les valeurs. Chaque issue devient une erreur dont le `kind` est son code, sur le champ que son chemin nomme, et les champs qu'une règle exige sont marqués comme requis, attribut natif compris, sans erreur d'Angular à côté de celle de la règle. La librairie n'écrit aucun message : `format` donne vos mots à chaque issue, et sans lui le code en tient lieu.
+Passez les règles à `validateRules` dans `form`. Chaque erreur arrive sur le champ nommé par son chemin. Son `kind` est le code de l'erreur. Donnez `format` pour transformer ce code en message. Le pont pose aussi l'attribut natif `required` sans ajouter de seconde erreur.
 
 ```ts angular
 import { Component, signal } from '@angular/core';
 import { form, FormField, validateStandardSchema } from '@angular/forms/signals';
-import { validateRules } from '@yaltaan/angular';
-import type { Issue } from '@yaltaan/core/issue';
+import { validateRules, type ValidateRulesOptions } from '@yaltaan/angular';
 import { ordered, requiredIf } from '@yaltaan/rules';
 import { object, string } from '@yaltaan/schema';
 
@@ -29,6 +38,8 @@ const WORDS: Readonly<Record<string, string>> = {
   'rules.required_if': 'Needed for a French company.',
   'rules.ordered': 'The end comes before the start.',
 };
+
+const messages: ValidateRulesOptions = { format: issue => WORDS[issue.code] ?? issue.code };
 
 @Component({
   selector: 'app-contract',
@@ -51,17 +62,21 @@ const WORDS: Readonly<Record<string, string>> = {
 export class Contract {
   readonly model = signal({ country: 'FR', siren: '', from: '2026-01-01', to: '2025-01-01' });
   readonly contract = form(this.model, (path) => {
-    validateStandardSchema(path, object({ country: string({ minLength: 2 }), siren: string(), from: string(), to: string() }));
+    const fields = { country: string({ minLength: 2 }), siren: string(), from: string(), to: string() };
+    validateStandardSchema(path, object(fields));
     validateRules(
       path,
-      [requiredIf({ reads: [['country']], when: (country) => country === 'FR' }, [['siren']]), ordered(['from'], ['to'])],
-      { format: (issue: Issue) => WORDS[issue.code] ?? issue.code },
+      [
+        requiredIf({ reads: [['country']], when: (country) => country === 'FR' }, [['siren']]),
+        ordered(['from'], ['to']),
+      ],
+      messages,
     );
   });
 }
 ```
 
-Le champ SIREN est requis, marqué invalide, et dit « Needed for a French company. » ; la fin du contrat porte l'autre erreur. Saisir un SIREN efface la première, et seule la règle qui lit le SIREN est contrôlée à nouveau : une règle l'est quand une valeur qu'elle déclare dans `reads` change, pas pour le reste du formulaire. Une règle qui lit des éléments d'une liste, un seul par son indice ou tous par `anyElement`, lit cette liste entière : tout changement en elle, même d'un autre élément ou d'un champ que la règle ne nomme pas, la fait contrôler à nouveau.
+Le champ SIREN affiche au départ « Needed for a French company. » La date de fin porte aussi une erreur. Saisir un SIREN efface la première erreur. Seule la règle qui lit le SIREN est rejouée. Pour une liste, une règle qui lit un indice ou `anyElement` est rejouée à chaque changement dans la liste.
 
 ## Une liste
 
@@ -113,8 +128,8 @@ Une [règle à vous](rules.md#une-règle-à-vous) nomme un élément de la même
 `signalsOf` fait un signal de chaque état d'un nœud de `@yaltaan/form` : `raw`, `parsed`, `issues`, `required`, `dirty`, `touched`, `pending`, `submitted`, `disabled`, `hidden`, `readonly`, les `items` d'une liste, et de même les `children` d'un groupe. On écrit par le nœud, jamais par ses signaux.
 
 ```ts angular
-import { Component } from '@angular/core';
-import { signalsOf } from '@yaltaan/angular';
+import { Component, inject, Injector } from '@angular/core';
+import { fromNode, signalsOf, type FromNodeOptions, type NodeSignals } from '@yaltaan/angular';
 import { createForm, field, group } from '@yaltaan/form';
 import { string } from '@yaltaan/schema';
 
@@ -124,26 +139,28 @@ import { string } from '@yaltaan/schema';
     <label for="email">Email</label>
     <input
       id="email"
-      [value]="states.children.email.raw()"
-      [attr.aria-invalid]="states.children.email.issues().length > 0"
+      [value]="states.raw()"
+      [attr.aria-invalid]="states.touched() && states.issues().length > 0"
       aria-describedby="email-errors"
       (input)="email.set($any($event.target).value)"
       (blur)="email.touch()"
     />
     <ul id="email-errors" aria-live="polite">
-      @if (states.children.email.touched()) {
-        @for (issue of states.children.email.issues(); track $index) {
+      @if (states.touched()) {
+        @for (issue of states.issues(); track $index) {
           <li>{{ issue.code }}</li>
         }
       }
     </ul>
-    <button type="button" [disabled]="!states.dirty()" (click)="account.reset()">Undo</button>
+    <button type="button" [disabled]="!changed()" (click)="account.reset()">Undo</button>
   `,
 })
 export class Account {
   readonly account = createForm(group({ email: field('', { schema: string({ minLength: 3 }) }) }));
   readonly email = this.account.children.email;
-  readonly states = signalsOf(this.account);
+  readonly states: NodeSignals<typeof this.email> = signalsOf(this.email);
+  private readonly options: FromNodeOptions = { injector: inject(Injector) };
+  readonly changed = fromNode(this.account.dirty, this.options);
 }
 ```
 
@@ -151,7 +168,9 @@ Appelez-la une fois par nœud, dans un constructeur ou l'initialisation d'un cha
 
 ## Un seul nœud
 
-`fromNode` fait un signal d'un nœud d'un [graphe](reactive.md). Les deux fonctions prennent un `injector` quand vous les appelez hors d'un contexte d'injection, et s'arrêtent à sa destruction.
+Le bouton Undo ne lit qu'un [nœud](reactive.md). `fromNode` s'abonne à `account.dirty` et l'expose sous la forme `changed()`. Tapez une lettre, quittez le champ et cliquez sur Undo. L'erreur apparaît à la sortie du champ et disparaît à la réinitialisation.
+
+Si Angular signale `NG0203`, déplacez l'appel dans l'initialisation d'un champ ou le constructeur. Hors d'un contexte d'injection, passez un `injector` encore actif obtenu à cet endroit. Les deux fonctions se désabonnent à sa destruction.
 
 ## Bon à savoir
 
@@ -160,3 +179,9 @@ Appelez-la une fois par nœud, dans un constructeur ou l'initialisation d'un cha
 - **Seuls les champs qu'une règle vise sont marqués comme requis.** Un champ exigé sous une cible est refusé quand même, sans la marque.
 - **Les longues listes.** Angular filtre les erreurs de tout le formulaire pour chaque champ qui les montre : des centaines d'éléments en faute à la fois coûtent plus que leur contrôle.
 - **Un schéma, dans un formulaire que vous détruisez vous-même** : lisez [comment le passer](schema.md#dans-un-moteur-de-formulaire) sans garder le formulaire en mémoire.
+
+## Limites
+
+Appelez `validateRules` dans la fonction de schéma passée à `form`. Si le message arrive sur un parent, vérifiez que le modèle contient une valeur au chemin visé. Angular ne crée aucun champ pour `undefined`. Initialisez un champ texte à `''`. Le pont ne fournit ni contrôles ni gabarits et ne se branche pas sur Reactive Forms.
+
+[Référence Angular](../../reference/angular.md)

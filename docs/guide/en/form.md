@@ -6,6 +6,14 @@
 
 A form keeps more than values: what the user changed, which fields they visited, whether they already tried to submit, which field is disabled, what a slow server check has not answered yet, and each error beside its field. Kept by hand, every one of these is a flag someone forgets to update, and a field that shows an error it no longer has.
 
+## Getting started
+
+For a few browser inputs, use HTML constraints, `checkValidity()` and `new FormData(form)`. Use this package when you need to watch changes, keep errors with moving rows or wait for several checks.
+
+The package is not published yet: [try it from the repository](README.md#try-it-before-the-first-release).
+
+Build one form per editor. Send the value returned by a successful `submit()`. The form handles state. Your application renders the inputs and sends the request.
+
 ```mermaid
 flowchart LR
   input["What the inputs hold (raw)"] --> schema["Any Standard Schema"]
@@ -35,13 +43,45 @@ const form = createForm(
 
 const { name, address } = form.children;
 name.set('Ada');
-address.children.city.issues.get(); // → [{ code: 'schema.too_short', path: ['address', 'city'], params: { length: 0, minimum: 1 } }]
+const city = address.children.city.issues.get();
+city[0]; // → { code: 'schema.too_short', path: ['address', 'city'], params: { length: 0, minimum: 1 } }
 address.set({ city: 'Paris', zip: '75001' });
 form.raw.get(); // → { name: 'Ada', address: { city: 'Paris', zip: '75001' } }
-form.parsed.get(); // → { ok: true, value: { name: 'Ada', address: { city: 'Paris', zip: '75001' } } }
+const result = form.submit();
+result.ok && result.value.address.city; // → 'Paris'
 ```
 
 Every value and state is a node of the form's graph, with `get()` and `subscribe(listener)`, the contract of React's `useSyncExternalStore`, which converts to an Angular signal or a Vue ref as the [reactive values](reactive.md) page shows.
+
+## Watch a field
+
+Read the initial value with `get()`. A listener receives no argument. Read again inside it and unsubscribe when the view closes. Keep the description (`Spec`) to type the data you load and the nodes you edit.
+
+```ts
+import { createForm, field, group } from '@yaltaan/form';
+import type { Children, Form, FormOptions, NodeOf, OutputOf, RawOf, Spec } from '@yaltaan/form';
+
+const fields = { title: field(''), pages: field(1) } satisfies Children;
+const book = group(fields) satisfies Spec;
+const limits: FormOptions = { maxItems: 200 };
+const editor: Form<typeof book> = createForm(book, limits);
+const draft: RawOf<typeof book> = { title: 'Notes', pages: 8 };
+editor.reset(draft);
+
+const title: NodeOf<typeof fields.title> = editor.children.title;
+const seen = [title.raw.get()];
+const stop = title.raw.subscribe(() => seen.push(title.raw.get()));
+title.set('Diary');
+stop();
+title.set('Journal');
+seen; // → ['Notes', 'Diary']
+
+const result = editor.submit();
+if (result.ok) {
+  const saved: OutputOf<typeof book> = result.value;
+  saved.title; // → 'Journal'
+}
+```
 
 ## The states
 
@@ -102,7 +142,7 @@ Three conditions, each written `{ reads, when }` with the paths it reads from th
 
 None of the three shows `touched`, since the user cannot act on it; `dirty` follows what is submitted, so a read-only node shows it and a disabled or hidden one does not. Every check that remains reads what the form submits: a rule finds a hidden field blank, the schema of a group finds `undefined` where a child is left out, so that schema says it is `optional`. No issue is hidden: a rule that requires a hidden field shows its issue on that field, and the submission waits.
 
-A sub-form the user may leave empty is a group with `optional: true`: while none of its fields holds a value (`undefined`, `null`, `''` or an empty list), it is absent from what the form submits, as an optional sub-form of a schema. A rule then finds it blank, and its fields are not checked; once something is entered in it, each field is.
+For an optional section, put `optional: true` on its group. The form leaves it out while every field is blank (`undefined`, `null`, `''` or an empty array) and every list has no items. Enter one value to enable the section's checks. Both `false` and `0` count as values.
 
 ```ts
 import { createForm, field, group } from '@yaltaan/form';
@@ -130,7 +170,7 @@ form.children.parent.children.name.set('Holding');
 form.submit(); // → { ok: true, value: { hasParent: true, parent: { name: 'Holding', siren: '' } } }
 ```
 
-A condition reads raw values, what the inputs hold, so that what is shown never depends on what is shown.
+Conditions read raw values from the root. Rules read submitted values from the node that declares them. If construction throws for an unknown path, check which of those two starting points you used. Bind the resulting states to your inputs. Code can still call `set` on a read-only field.
 
 ## Lists whose rows move
 
@@ -165,6 +205,67 @@ contacts.raw.get(); // → [{ email: '' }, { email: 'grace@example.org' }]
 - A condition inside an item reads a field of the same item through `anyElement` of `@yaltaan/rules`, the segment `{ key: undefined }`: `{ reads: [['contacts', anyElement, 'primary']], when: (primary) => primary === true }`. TypeScript checks the constant faster than the segment written inline.
 - An array holds at most `maxLength` items, 1,000 by default, and one write reads at most `maxItems` items of the whole form, 10,000 by default (an option of `createForm`): past either, the write throws a `RangeError` and writes nothing.
 
+If `insert` throws `TypeError` with `identity`, supply a row with a nonblank key that no other row uses. A blank initial key makes `insert(index)` fail. Use `insert(index, raw)` to provide the key.
+
+## Reuse a row description
+
+A `FieldSpec` describes a field. Each row gets its own `FieldNode` with its own state. The same distinction applies to groups and arrays. Use `satisfies` on options to keep TypeScript aware of which values can be left out.
+
+```ts
+import { array, createForm, field, group } from '@yaltaan/form';
+import type {
+  ArrayNode, ArrayOptions, ArraySpec, FieldNode, FieldOptions, FieldSpec, GroupNode,
+  GroupOptions, GroupSpec, ItemOf, NodeSpecOptions, Staying,
+} from '@yaltaan/form';
+import { string } from '@yaltaan/schema';
+
+const requiredText = { schema: string({ minLength: 1 }) } satisfies NodeSpecOptions<string>;
+const text = { ...requiredText, equals: (a, b) => a.trim() === b.trim() } satisfies FieldOptions<string> & Staying;
+const label: FieldSpec<string> = field('', text);
+const columns = { label };
+type Row = { label: string };
+const rowOptions = { optional: false } satisfies GroupOptions<Row>;
+const row: GroupSpec<typeof columns> = group(columns, rowOptions);
+const options = { maxLength: 5, initial: [{ label: 'Tea' }] } satisfies ArrayOptions<Row>;
+const rows: ArraySpec<typeof row> = array(row, options);
+const list: ArrayNode<typeof row> = createForm(rows);
+
+function rename(item: GroupNode<typeof columns>, value: string) {
+  const input: FieldNode<string> = item.children.label;
+  input.set(value);
+}
+
+const first: ItemOf<typeof row> = list.items.get()[0]!;
+rename(first, ' Tea ');
+first.dirty.get(); // → false
+first.raw.get(); // → { label: ' Tea ' }
+rename(first, '');
+first.parsed.get().ok; // → false
+```
+
+`equals` affects `dirty` only. Trim the value yourself if you want to send it trimmed. `Staying` rules out `hidden` and `disabled` in a reusable options type. For conditional options, the `Given` types let you specify which condition you pass. Usually TypeScript infers this from inline options.
+
+```ts
+import { array, createForm, field, group } from '@yaltaan/form';
+import type { ArrayOptionsGiven, ConditionGiven, FieldOptionsGiven, GroupOptionsGiven } from '@yaltaan/form';
+
+const local = (ship: unknown) => ship !== true;
+const hidden: ConditionGiven<typeof local> = { reads: [['ship']], when: local };
+const city = { hidden } satisfies FieldOptionsGiven<string, string, unknown, typeof local>;
+const address = { hidden } satisfies GroupOptionsGiven<{ zip: string }, { zip: string }, unknown, typeof local, false>;
+const notes = { hidden } satisfies ArrayOptionsGiven<string, string[], unknown, typeof local>;
+
+const order = createForm(group({
+  ship: field(false),
+  city: field('Lyon', city),
+  address: group({ zip: field('69001') }, address),
+  notes: array(field(''), notes),
+}));
+order.submit(); // → { ok: true, value: { ship: false, city: undefined, address: undefined, notes: undefined } }
+order.children.ship.set(true);
+order.submit(); // → { ok: true, value: { ship: true, city: 'Lyon', address: { zip: '69001' }, notes: [] } }
+```
+
 ## A schema that answers later
 
 A Standard Schema may answer with a promise, a server check for instance. The nodes it may place issues on are `pending` until it answers, and their parsed value is not `ok` meanwhile. An answer for a value the user has since replaced is never delivered, whatever order the answers come in.
@@ -197,6 +298,26 @@ login.issues.get().map((issue) => issue.params?.['message']); // → ['This name
 A promise that rejects, a server that cannot be reached for instance, places `form.validation_failed` on the node, with the reason as `cause`: the parsed value is not `ok`, and the form has an issue to show. So does a schema that fails without an issue.
 
 An issue of another engine has the code `issue.external`, with its message in `params.message`; a schema of `@yaltaan/schema` keeps its own codes and data, for your formatter.
+
+If `submit().ok` is false with no errors, read `pending`. Wait for the current checks to finish and read `parsed` again. If a check fails to run, give the user a way to retry. Keep the underlying exception out of the message.
+
+```ts
+import { createForm, field, type FormIssue } from '@yaltaan/form';
+
+const login = createForm(field('ada', {
+  validate: async () => { throw new Error('Offline'); },
+}));
+login.submit().ok; // → false
+await new Promise<void>((resolve) => {
+  const stop = login.pending.subscribe(() => {
+    stop();
+    resolve();
+  });
+});
+const failed: FormIssue['code'] = 'form.validation_failed';
+login.issues.get().some(issue => issue.code === failed); // → true
+login.pending.get(); // → false
+```
 
 ## Rules across fields
 
@@ -323,7 +444,7 @@ form.submit().ok; // → true
 - **An answer to values since changed**: if the user edited the form while the server answered, an index may name another row, and a value typed since takes the issue. `form.parsed.get()` gives the same result as long as nothing changed: place the answer only while it is still the one `submit()` returned; otherwise show it beside the form, or send again.
 - **Order and validators**: these issues come after those of schemas, validators and rules on their node, and hold no validator back nor abort one.
 - **A node the user cannot change**: an issue that names a node hidden or disabled lands on the nearest node submitted above it, path kept, so that the user sees it; one on a read-only node stays until a reset or the next call, since the user cannot change its value.
-- **Bytes**: import `placeIssues` only where you use it; a form that does not ships none of its code.
+- Import `placeIssues` only where you handle server responses. Bundlers can then omit it elsewhere.
 
 ## Recipe: show an error accessibly
 
@@ -345,3 +466,9 @@ shown(form.children.name); // → []
 form.children.name.touch();
 shown(form.children.name); // → ['Too short']
 ```
+
+## Limits
+
+A form builds no HTML and sends no request. `submit()` returns immediately, even during validation. An error on a hidden field can still block submission if a rule on its parent requires it. Give the rule the same condition as the field.
+
+[Reference](../../reference/form.md) · [Issue codes](../../issue-codes/form.md) · [Angular](angular.md)

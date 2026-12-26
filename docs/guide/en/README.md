@@ -10,6 +10,11 @@ flowchart LR
   app -->|"toStandardIssue"| engines["Angular Signal Forms, TanStack Form, react-hook-form"]
 ```
 
+## Before you import
+
+- Check [native equivalents](native.md) for browser and Node support and what Yaltaan adds.
+- [Application recipes](recipes.md) cover choosing a locale and reading an untrusted JSON configuration. Use the [issue formatter](issue.md) to put failures into your own words.
+
 ## Available today in `@yaltaan/core`
 
 | Page | Import | What you get | Instead of |
@@ -61,7 +66,17 @@ flowchart LR
 |---|---|---|---|
 | [Angular](angular.md) | `@yaltaan/angular` | Your rules in Signal Forms, their errors on the right field and the required ones marked; a form or a node of the library read as signals. | Validators that read several fields, an error sent to each by hand, a `required` written twice. |
 
-Every export is `@experimental` until the contracts are frozen: it may change in a minor version, and the [changelog](../../../CHANGELOG.md) says so in bold.
+The [shared contracts](../../adr/0052-contracts-frozen-form-judged-later.md) are frozen. Other parts of an `@experimental` API can change in a minor release. Check the [changelog](../../../CHANGELOG.md) before upgrading.
+
+## Try it before the first release
+
+Nothing is published yet. With Node 24.15 or later in the 24 series, run `npm ci` and `bash scripts/build.sh` at the root of the repository, save the first example of a page there as `try.mts`, and run `node try.mts`. A line that ends with `// →` says what its expression gives: print it with `console.log`.
+
+In another project, pack what you need and what it stands on, then install the archives together:
+
+- run `npm pack -w @yaltaan/core -w @yaltaan/schema` at the root of the repository, with `-w @yaltaan/rules` for the rules, those three and `-w @yaltaan/form` for a form, all of them and `-w @yaltaan/angular` for Angular, or `-w @yaltaan/core -w @yaltaan/temporal` for dates;
+- copy the archives into an empty folder `local-packages` of the project;
+- run `npm install ./local-packages/yaltaan-*.tgz` there, in a shell that expands `*`.
 
 ## Principles you can rely on
 

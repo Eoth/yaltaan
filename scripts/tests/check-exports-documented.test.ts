@@ -3,7 +3,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { CHANGELOG, namesImported, namesInChangelog, undocumented } from '../check-exports-documented.ts';
+import { fc } from '@yaltaan/testing';
+
+import {
+  CHANGELOG,
+  exampleCoverage,
+  namesImported,
+  namesInChangelog,
+  undocumented,
+} from '../check-exports-documented.ts';
 import type { PublicExport } from '../lib/contract-tags.ts';
 import { repositoryRoot } from '../lib/workspace.ts';
 
@@ -70,4 +78,65 @@ test('without its name in the changelog or in the French guide, `picklist` is to
   assert.deepEqual(texts(read(CHANGELOG), guide), []);
   assert.equal(texts(read(CHANGELOG).replaceAll('picklist', 'oneOf'), guide).length, 1);
   assert.equal(texts(read(CHANGELOG), guide.replaceAll('picklist', 'oneOf')).length, 1);
+});
+
+const example = (code: string, fence = 'ts'): string => ['```' + fence, code, '```'].join('\n');
+
+test('only a binding used in an example that runs covers its export, including types', () => {
+  const code = "import { picklist, string, type Schema } from '@yaltaan/schema';";
+  const page = [
+    '`' + code + '`',
+    example(code + '\nconst text: Schema = string();', 'ts vue'),
+    example(code + '\npicklist(["x"]);', 'ts angular'),
+    example(`// ${code}\nconst printed = "${code}";`),
+    example(code + '\nfunction f(string: () => void) { string(); }\ntype Make = typeof picklist;'),
+    example("import { string } from 'other';\nstring();"),
+    example("import type { picklist } from '@yaltaan/schema';\ntype Make = typeof picklist;"),
+  ].join('\n');
+  assert.deepEqual(exampleCoverage(surface[0]!, page).missing, ['picklist', 'string', 'Schema']);
+});
+
+test('renaming a binding keeps exactly the public names used across the blocks', () => {
+  fc.assert(
+    fc.property(fc.nat(), fc.boolean(), fc.boolean(), fc.boolean(), (suffix, list, text, type) => {
+      const first = example(
+        [
+          'import {',
+          `  picklist as choose${suffix}, type Schema as Shape,`,
+          '} from "@yaltaan/schema";',
+          list ? `choose${suffix}(["a"]);` : '',
+          type ? 'const value: Shape | undefined = undefined;' : '',
+        ].join('\n'),
+      );
+      const second = example("import { string as word } from '@yaltaan/schema';" + (text ? '\nword();' : ''));
+      const expected = ['picklist', 'string', 'Schema'].filter((_, index) => ![list, text, type][index]);
+      assert.deepEqual(exampleCoverage(surface[0]!, first + '\n' + second).missing, expected);
+    }),
+  );
+});
+
+test('only a component rendered by the Angular tests covers a bridge export', () => {
+  const bridge = { specifier: '@yaltaan/angular', exports: [entry('signalsOf'), entry('fromNode')] };
+  const component = (name: string, call: string): string =>
+    example(
+      `import { ${call} } from '@yaltaan/angular';\nexport class ${name} { value = ${call}(node); }`,
+      'ts angular',
+    );
+  const page = [
+    component('Account', 'signalsOf'),
+    component('Unused', 'fromNode'),
+    component('Account', 'fromNode'),
+  ].join('\n');
+  assert.deepEqual(exampleCoverage(bridge, page).missing, ['fromNode']);
+});
+
+test('every block must have a runner even when all exports have examples', () => {
+  const page = [
+    example("import { string } from '@yaltaan/schema'; string();"),
+    example('export function validateBySchema() {}', 'ts angular'),
+    example('export function validateBySchema() {}', 'ts angular'),
+    example('const ignored = 1;', 'ts vue'),
+  ].join('\n');
+  const schema = { specifier: '@yaltaan/schema', exports: [entry('string')] };
+  assert.deepEqual(exampleCoverage(schema, page), { missing: [], skipped: ['schema.md:7', 'schema.md:10'] });
 });

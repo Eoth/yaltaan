@@ -6,6 +6,12 @@
 
 Temporal computes dates correctly, with time zones and daylight saving, and this package does not compute them again. Temporal has no interval, reads only ISO 8601, and gives no start of a month or a week; every application writes those, and that is where its date bugs live.
 
+## Getting started
+
+For a known ISO date, use `Temporal.PlainDate.from` and `add`. For a date typed by a user, `parsePlainDate` lets you declare the format and handle a bad date as a value.
+
+The package is not published yet: [try it from the repository](README.md#try-it-before-the-first-release).
+
 ```mermaid
 flowchart LR
   text["Text from outside"] -->|"parsePlainDate: Result"| value["Temporal value"]
@@ -17,18 +23,20 @@ flowchart LR
 
 ## Where Temporal comes from
 
-On Chrome, Edge, Firefox, Node 26, Deno and Bun, Temporal is native and costs nothing. On Safari, iOS, Node 22 and 24, install `temporal-polyfill` and import it once, at the start of the application: about 18 kB, once. Importing this package never needs Temporal; calling a function that builds a value does, and the error names what to install.
+On Chrome, Edge, Firefox, Node 26, Deno and Bun, Temporal is native and costs nothing. On Safari, iOS, Node 22 and 24, install `temporal-polyfill` and import it once, at the start of the application: about 18 kB, once. Importing this package never needs Temporal; calling a function that builds a value does, and the error names what to install. Run `npm install --save-exact temporal-polyfill@1.0.8` in the application; where `globalThis.Temporal` exists, leave the first import of each example out.
 
 ```ts
 import 'temporal-polyfill/global';
 import { parsePlainDate } from '@yaltaan/temporal';
 
-parsePlainDate('2024-02-29').ok; // → true
+const delivery = parsePlainDate('29/02/2024', { format: 'dd/MM/yyyy' });
+const nextDay = delivery.ok ? delivery.value.add({ days: 1 }).toString() : delivery.error.code;
+nextDay; // → '2024-03-01'
 ```
 
 The declarations of this package bring the types of Temporal with them: no `lib` to add, from TypeScript 6.0.
 
-The polyfill is not the native Temporal. From 1.0.8 it agrees with native on every change of clock since 1850 ([the comparison](../../comparisons/dayjs.md)); earlier versions miss a short daylight saving whose two ends share an offset, and answer as if the clock had not changed, in nine zones since 2000, among them `Africa/Casablanca` and `Africa/Cairo`: install 1.0.8 or later. It also keeps what it learned of each zone in memory. For a service that reads dates and zones from outside, prefer a runtime with a native Temporal.
+Use `temporal-polyfill` 1.0.8. Earlier versions miss short daylight saving periods in some zones, including `Africa/Casablanca` and `Africa/Cairo` ([comparison](../../comparisons/dayjs.md)). The polyfill caches zone data. Prefer native Temporal on servers that accept dates and zones from outside.
 
 An application that already has `@js-temporal/polyfill` can keep it: [what to set, and what it cannot do](../../../packages/temporal/README.md#with-js-temporalpolyfill).
 
@@ -50,27 +58,39 @@ if (january.ok && february.ok && april.ok) {
   contains(january.value, day('2024-01-31')); // → true
   contains(january.value, day('2024-02-01')); // → false
   overlaps(january.value, february.value); // → false
-  mergeAll([april.value, january.value, february.value]).ok; // → true
-  gaps([january.value, april.value]).ok; // → true
+  const busy = mergeAll([april.value, january.value, february.value]);
+  busy.ok && busy.value.length; // → 2
+  const free = gaps([january.value, april.value]);
+  free.ok && free.value.map(slot => [String(slot.start), String(slot.end)]); // → [['2024-02-01', '2024-04-01']]
 }
 
 interval(day('2024-02-01'), day('2024-01-01')).ok; // → false
 ```
 
-`interval` returns a `Result`: a list takes what is inside it, and a `Result` given to a list is a `TypeError`, not an empty interval. `start` tells them apart: an interval that holds something has one, `emptyInterval` has `undefined`, and TypeScript narrows on it. `mergeAll` gives the fewest spans in order, `gaps` what lies between them, `union` and `intersect` work on two. A list of more than a million intervals is refused unread. Two values of different classes, implementations or calendars throw a `TypeError`: `compare` of Temporal would answer unevenly, and only a program can cause it.
+Pass `result.value` to list operations after testing `result.ok`. Passing the whole `Result` throws a `TypeError`. So does comparing bounds from different classes, implementations or calendars. A list over a million intervals gives `temporal.too_large`.
+
+`mergeAll` sorts and merges spans. `gaps` gives the spaces between them. For two intervals use `union` and `intersect`. An empty intersection has `start` set to `undefined`.
 
 ```ts
 import 'temporal-polyfill/global';
 import { emptyInterval, interval, intersect, union } from '@yaltaan/temporal';
+import type { EmptyInterval, Interval, IntervalBound, Span } from '@yaltaan/temporal';
+
+function hasDates<T extends IntervalBound>(slot: Interval<T>): slot is Span<T> {
+  return slot.start !== undefined;
+}
 
 const day = (text: string) => Temporal.PlainDate.from(text);
+const none: EmptyInterval = emptyInterval;
+hasDates(none); // → false
 
 const summer = interval(day('2024-06-21'), day('2024-09-22'));
 const leave = interval(day('2024-09-01'), day('2024-10-01'));
 const winter = interval(day('2024-12-21'), day('2025-03-20'));
 
 if (summer.ok && leave.ok && winter.ok) {
-  String(intersect(summer.value, leave.value).start); // → '2024-09-01'
+  const shared = intersect(summer.value, leave.value);
+  hasDates(shared) && shared.start.toString(); // → '2024-09-01'
   intersect(summer.value, winter.value) === emptyInterval; // → true
   union(summer.value, leave.value).length; // → 1
   union(summer.value, winter.value).length; // → 2
@@ -86,8 +106,10 @@ import 'temporal-polyfill/global';
 import { parsePlainDate } from '@yaltaan/temporal';
 
 parsePlainDate('31/12/2024', { format: 'dd/MM/yyyy' }).ok; // → true
-parsePlainDate('31/02/2024', { format: 'dd/MM/yyyy' }); // → { ok: false, error: { code: 'temporal.invalid_date', path: [] } }
-parsePlainDate('1/2/24', { format: 'dd/MM/yyyy' }); // → { ok: false, error: { code: 'temporal.format_mismatch', path: [], params: { at: 1 } } }
+const invalid = parsePlainDate('31/02/2024', { format: 'dd/MM/yyyy' });
+!invalid.ok && invalid.error; // → { code: 'temporal.invalid_date', path: [] }
+const short = parsePlainDate('1/2/24', { format: 'dd/MM/yyyy' });
+!short.ok && short.error; // → { code: 'temporal.format_mismatch', path: [], params: { at: 1 } }
 parsePlainDate('01/02/03'); // → { ok: false, error: { code: 'temporal.ambiguous_format', path: [] } }
 ```
 
@@ -108,35 +130,50 @@ A format is made of `yyyy yy MM M dd d HH H mm ss SSS` and of literal characters
 ```ts
 import 'temporal-polyfill/global';
 import { parsePlainDate } from '@yaltaan/temporal';
+import type { ParseOptions, TemporalIssue } from '@yaltaan/temporal';
 
-parsePlainDate('01/02/03', { format: 'dd/MM/yy' }); // → { ok: false, error: { code: 'temporal.ambiguous_format', path: [] } }
+const format: ParseOptions = { format: 'dd/MM/yy', pivotYear: 1970 };
+const reason = (error: TemporalIssue) => error.code;
+const wrong = parsePlainDate('31/02/24', format);
+!wrong.ok && reason(wrong.error); // → 'temporal.invalid_date'
 
-const read = parsePlainDate('01/02/69', { format: 'dd/MM/yy', pivotYear: 1970 });
+const ambiguous = parsePlainDate('01/02/03', { format: 'dd/MM/yy' });
+!ambiguous.ok && ambiguous.error; // → { code: 'temporal.ambiguous_format', path: [] }
+
+const read = parsePlainDate('01/02/69', format);
 read.ok && read.value.year; // → 2069
 ```
 
-Text and format are read up to 64 code units. Temporal's own `RangeError` never leaves these functions.
+Use ASCII digits. Each field appears once at most. Separate `M`, `d` and `H` from the next digit or token. `SSS` requires `ss`. A date needs a year, month and day. A time needs hours and minutes. The 100-year window starts at `pivotYear` (an integer from 0 to 9900).
+
+For `temporal.invalid_format`, fix the format first. For `temporal.format_mismatch`, look at the input from `params.at`, a zero-based offset. Both strings are limited to 64 UTF-16 code units. A longer input gives `temporal.too_long`.
 
 ## A wall clock in a zone
 
-A wall clock may not exist, or exist twice. By default it is refused, and the application decides what it means; `dayjs.tz` answers, and which side of a repeated hour it takes depends on the day the code runs.
+A clock change can skip a local time or make it occur twice. The default is to reject both cases. Choose a policy only if your application can decide which instant to use.
 
 ```ts
 import 'temporal-polyfill/global';
-import { parseZonedDateTime } from '@yaltaan/temporal';
+import { parseZonedDateTime, type Disambiguation, type ParseZonedOptions } from '@yaltaan/temporal';
 
 const timeZone = 'America/New_York';
 
-parseZonedDateTime('2024-03-10T02:30:00', { timeZone }); // → { ok: false, error: { code: 'temporal.nonexistent_time', path: [] } }
-parseZonedDateTime('2024-11-03T01:30:00', { timeZone }); // → { ok: false, error: { code: 'temporal.ambiguous_time', path: [] } }
+const missing = parseZonedDateTime('2024-03-10T02:30:00', { timeZone });
+!missing.ok && missing.error; // → { code: 'temporal.nonexistent_time', path: [] }
+const repeated = parseZonedDateTime('2024-11-03T01:30:00', { timeZone });
+!repeated.ok && repeated.error; // → { code: 'temporal.ambiguous_time', path: [] }
 
-const decided = parseZonedDateTime('2024-03-10T02:30:00', { timeZone, disambiguation: 'compatible' });
+const disambiguation: Disambiguation = 'compatible';
+const options: ParseZonedOptions = { timeZone, disambiguation };
+const decided = parseZonedDateTime('2024-03-10T02:30:00', options);
 decided.ok && decided.value.hour; // → 3
 ```
 
+Keep `reject` to ask for a correction. For a repeated time, `earlier` and `later` select the first and second occurrence. For a missing time they shift it back and forward by the gap. `compatible` chooses the first occurrence or shifts forward.
+
 ## The boundary with `Date`
 
-A conversion always names its time zone: code that forgets it does not compile. The zone of the machine is never used. A name that comes from outside is a `Result`. A `ZonedDateTime` or an `Instant` needs no function: `new Date(value.epochMilliseconds)`.
+Supply `timeZone` in both directions. `fromDate` gives a `ZonedDateTime` for the same instant. `toDate` takes a `PlainDate` at the start of its day or a `PlainDateTime` in that zone. Check `ok` before using the result. For a `ZonedDateTime` or an `Instant`, use `new Date(value.epochMilliseconds)`.
 
 ```ts
 import 'temporal-polyfill/global';
@@ -146,7 +183,8 @@ const tokyo = fromDate(new Date(0), { timeZone: 'Asia/Tokyo' });
 tokyo.ok && tokyo.value.hour; // → 9
 
 fromDate(new Date(Number.NaN), { timeZone: 'Asia/Tokyo' }).ok; // → false
-fromDate(new Date(0), { timeZone: 'Mars/Olympus' }); // → { ok: false, error: { code: 'temporal.invalid_time_zone', path: [] } }
+const unknown = fromDate(new Date(0), { timeZone: 'Mars/Olympus' });
+!unknown.ok && unknown.error; // → { code: 'temporal.invalid_time_zone', path: [] }
 
 const date = toDate(Temporal.PlainDate.from('2024-03-10'), { timeZone: 'UTC' });
 date.ok && date.value.toISOString(); // → '2024-03-10T00:00:00.000Z'
@@ -154,34 +192,40 @@ date.ok && date.value.toISOString(); // → '2024-03-10T00:00:00.000Z'
 
 ## Units
 
-`startOf` and `endOf` return the same kind of value. A week says what it starts on, as no locale decides for you. In a zone, the start of a day comes from the zone: where the clock jumps over midnight, the day starts at 01:00.
+`startOf` and `endOf` preserve the kind of value. For a week, supply the first day explicitly. In a time zone, a day starts at its first valid instant. In Havana on 10 March 2024 that was 01:00.
 
 ```ts
 import 'temporal-polyfill/global';
-import { endOf, startOf } from '@yaltaan/temporal';
+import { endOf, startOf, type CalendarUnit, type DatedValue, type WeekOptions } from '@yaltaan/temporal';
 
 const date = Temporal.PlainDate.from('2024-05-15');
 
-startOf(date, 'quarter').toString(); // → '2024-04-01'
+const unit = 'quarter' satisfies CalendarUnit;
+const monday: WeekOptions = { firstDayOfWeek: 1 };
+const weekStart = <T extends DatedValue>(value: T) => startOf(value, 'week', monday);
+
+startOf(date, unit).toString(); // → '2024-04-01'
 endOf(date, 'month').toString(); // → '2024-05-31'
-startOf(date, 'week', { firstDayOfWeek: 1 }).toString(); // → '2024-05-13'
+weekStart(date).toString(); // → '2024-05-13'
 startOf(date, 'week', { firstDayOfWeek: 7 }).toString(); // → '2024-05-12'
 
 const havana = Temporal.ZonedDateTime.from('2024-03-10T12:00:00[America/Havana]');
 startOf(havana, 'day').hour; // → 1
 ```
 
-To build an interval, use the next start rather than `endOf`: `endOf` is one nanosecond short of it, and is for showing.
+Use the next start as the exclusive end of an interval. `endOf` gives the last date for a `PlainDate` and the last nanosecond for a date with time. For a week, use 1 for Monday through 7 for Sunday. Quarters require the ISO or Gregorian calendar.
 
 ## Business days
 
-`weekend` and `holidays` are required, as no country is a default, and no data is embedded. A week with no working day is refused, more than a million days too, and a date beyond the range of Temporal gives `temporal.out_of_range`.
+Supply both `weekend` and `holidays`. `businessDaysBetween` includes the start, excludes the end and negates the count for the reverse trip. `addBusinessDays` starts counting on the next or previous day. Zero leaves the date unchanged.
+
+Both operations refuse more than a million days or 100,000 holidays. For `temporal.no_business_day`, leave at least one weekday open. `isBusinessDay` tests one date and simply returns `false` for a closed day.
 
 ```ts
 import 'temporal-polyfill/global';
-import { addBusinessDays, businessDaysBetween, isBusinessDay } from '@yaltaan/temporal';
+import { addBusinessDays, businessDaysBetween, isBusinessDay, type BusinessCalendar } from '@yaltaan/temporal';
 
-const calendar = { weekend: [6, 7], holidays: [Temporal.PlainDate.from('2024-05-01')] };
+const calendar: BusinessCalendar = { weekend: [6, 7], holidays: [Temporal.PlainDate.from('2024-05-01')] };
 const tuesday = Temporal.PlainDate.from('2024-04-30');
 
 isBusinessDay(tuesday, calendar); // → true
@@ -198,7 +242,7 @@ addBusinessDays(tuesday, { weekend: [1, 2, 3, 4, 5, 6, 7], holidays: [], days: 1
 
 - Time zones, daylight saving, calendars: Temporal does them.
 - Formatting: `Intl.DateTimeFormat` does it, and its output follows a locale, not a pattern.
-- Codecs for a schema: they wait for the codec of `@yaltaan/schema`.
+- No schema conversion. Check the returned `Result` before using the date.
 - Other time zones than the platform's data: a difference in time zone data is a difference in the answer.
 
 Moving from dayjs, with what each one answers: [the comparison](../../comparisons/dayjs.md) and [what each costs](../../comparisons/dayjs-measures.md). Every function: [the reference](../../reference/temporal.md); every issue: [the codes](../../issue-codes/temporal.md).

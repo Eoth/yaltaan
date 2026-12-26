@@ -8,6 +8,7 @@ type Params = Readonly<Record<string, unknown>>;
 const EXPECTED: Readonly<Record<string, string>> = {
   string: 'text',
   number: 'a number',
+  boolean: 'true or false',
   array: 'a list',
   object: 'a group of fields',
 };

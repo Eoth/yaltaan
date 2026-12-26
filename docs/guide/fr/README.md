@@ -10,6 +10,11 @@ flowchart LR
   app -->|"toStandardIssue"| engines["Angular Signal Forms, TanStack Form, react-hook-form"]
 ```
 
+## Avant d'importer
+
+- Les [équivalents natifs](native.md) indiquent la disponibilité des fonctions dans les navigateurs et Node, ainsi que l'apport de Yaltaan.
+- Les [recettes pour une application](recipes.md) montrent comment choisir une locale et lire une configuration JSON non fiable. Le [formateur d'issues](issue.md) vous permet d'expliquer les erreurs avec vos mots.
+
 ## Disponible aujourd'hui dans `@yaltaan/core`
 
 | Page | Import | Ce que vous obtenez | À la place de |
@@ -61,7 +66,17 @@ flowchart LR
 |---|---|---|---|
 | [Angular](angular.md) | `@yaltaan/angular` | Vos règles dans Signal Forms, leurs erreurs sur le bon champ et les champs requis marqués ; un formulaire ou un nœud de la librairie lu en signaux. | Des validateurs qui lisent plusieurs champs, une erreur envoyée à chacun à la main, un `required` écrit deux fois. |
 
-Chaque export reste `@experimental` jusqu'au gel des contrats : il peut changer dans une version mineure, et le [journal des changements](../../../CHANGELOG.md) le signale en gras.
+Les [contrats communs](../../adr/0052-contracts-frozen-form-judged-later.md) sont figés. Le reste d'une API `@experimental` peut changer dans une version mineure. Consultez le [journal des changements](../../../CHANGELOG.md) avant une mise à jour.
+
+## L'essayer avant la première version
+
+Rien n'est encore publié. Avec Node 24, à partir de la version 24.15, lancez `npm ci` puis `bash scripts/build.sh` à la racine du dépôt, enregistrez-y le premier exemple d'une page sous le nom `try.mts`, et lancez `node try.mts`. Une ligne qui finit par `// →` dit ce que donne son expression : affichez-la avec `console.log`.
+
+Dans un autre projet, empaquetez ce qu'il vous faut et ce sur quoi il repose, puis installez les archives ensemble :
+
+- lancez `npm pack -w @yaltaan/core -w @yaltaan/schema` à la racine du dépôt, avec `-w @yaltaan/rules` pour les règles, ces trois-là et `-w @yaltaan/form` pour un formulaire, tous ceux-là et `-w @yaltaan/angular` pour Angular, ou `-w @yaltaan/core -w @yaltaan/temporal` pour les dates ;
+- copiez les archives dans un dossier vide `local-packages` du projet ;
+- lancez-y `npm install ./local-packages/yaltaan-*.tgz`, dans un terminal qui développe `*`.
 
 ## Ce sur quoi vous pouvez compter
 

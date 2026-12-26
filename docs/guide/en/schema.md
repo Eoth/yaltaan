@@ -6,6 +6,14 @@
 
 A form, a request body or a stored file holds what it holds, whatever the types say. Checking it by hand takes a test per field, stops at the first error or forgets one, and leaves the compiler believing a cast. A schema says once what the data must be: it checks it, gives the type, and reports every problem with a code and a path.
 
+## Getting started
+
+For a single number, `Number.isFinite(value)` may be enough. Use a schema when you also need a typed result and the location of each error.
+
+The package is not published yet: [try it from the repository](README.md#try-it-before-the-first-release).
+
+Start with `unknown` for a request body. `JSON.parse` checks the JSON syntax. Pass the decoded value to `parse` to check its fields. A TypeScript cast alone checks nothing at run time.
+
 ## What you write
 
 Build a schema with functions, and read with `parse`: a `Result` of the output, or of every issue found.
@@ -24,10 +32,15 @@ type SignUp = InferOutput<typeof signUp>;
 const valid: SignUp = { email: 'ada@example.com', password: 'analytical' };
 
 parse(signUp, valid); // → { ok: true, value: valid }
-parse(signUp, { email: 'ada', age: 17.5 }); // → { ok: false, error: [{ code: 'schema.invalid_format', path: ['email'], params: { pattern: '^[^@\\s]+@[^@\\s]+$' } }, { code: 'schema.missing', path: ['password'] }, { code: 'schema.too_small', path: ['age'], params: { minimum: 18 } }, { code: 'schema.not_integer', path: ['age'] }] }
+const rejected = parse(signUp, { email: 'ada', age: 17.5 });
+const errors = rejected.ok ? [] : rejected.error;
+errors.map(issue => issue.path); // → [['email'], ['password'], ['age'], ['age']]
+errors[0]?.code; // → 'schema.invalid_format'
+errors[1]?.code; // → 'schema.missing'
+errors.slice(2).map(issue => issue.code); // → ['schema.too_small', 'schema.not_integer']
 ```
 
-`parse` never changes its input and never throws for bad data. The output is a new object that holds what was checked. A read keeps at most 1,000 issues: it then adds `schema.too_many_issues` and stops, so that a body built to fail costs little. An array over `maxLength`, 1,000,000 unless you name another, gets that one issue, and its elements are not read. A schema built with a wrong argument (a bound that is not a number, two options with the same literal) is a bug, and throws a `TypeError` when it is built.
+Check `result.ok` before reading `result.value`. On failure, `result.error` holds the issues. A read keeps 1,000 issues, adds `schema.too_many_issues` on the next one and stops. It leaves the input alone. Each declared object or array in the output is new. Exceptions from getters or proxies still propagate.
 
 ## The bounds
 
@@ -38,6 +51,32 @@ parse(signUp, { email: 'ada', age: 17.5 }); // → { ok: false, error: [{ code: 
 | `array` | `minLength`, `maxLength`, in elements | `schema.too_small`, `schema.too_large` |
 
 `number` takes finite numbers only: `NaN` and the infinities are `schema.invalid_type`. A `pattern` requires `maxLength`, and is not tested on a text over it, so that it only meets a bounded text; a pattern with nested repetitions can still take exponential time, and stays yours to avoid. Use `graphemeLength` of [`@yaltaan/core/string`](string.md) to count what a reader sees.
+
+## Find a bad row
+
+A path starts at the root. A number in it is a zero-based index. Here a price may be unknown (`null`). A price written as text still fails. Convert it explicitly if your input is text.
+
+```ts
+import { array, nullable, number, object, parse, string } from '@yaltaan/schema';
+import type { ArrayOptions, NumberOptions, SchemaIssue, SchemaPath, StringOptions } from '@yaltaan/schema';
+
+const name: StringOptions = { minLength: 1, maxLength: 80 };
+const cents: NumberOptions = { min: 0, integer: true };
+const size: ArrayOptions = { minLength: 1, maxLength: 50 };
+const cart = array(object({ name: string(name), price: nullable(number(cents)) }), size);
+
+function location({ path, code }: SchemaIssue): string {
+  const parts: SchemaPath = path;
+  return parts.join('.') + ' ' + code;
+}
+
+const body: unknown = [{ name: 'Tea', price: null }, { name: 'Milk', price: '120' }];
+const result = parse(cart, body);
+result.ok ? result.value.length : result.error.map(location); // → ['1.price schema.invalid_type']
+parse(cart, [{ name: 'Milk', price: 120 }]).ok; // → true
+```
+
+An array over `maxLength` (default 1,000,000) fails before any element is read. If construction throws `TypeError`, check the bounds. For `pattern`, set `maxLength` and remove the `g` and `y` flags.
 
 ## A checkbox, a choice
 
@@ -53,7 +92,8 @@ type Currency = InferOutput<typeof terms>['currency']; // 'EUR' | 'USD'
 const currency: Currency = 'EUR';
 
 parse(terms, { currency, accepted: true }); // → { ok: true, value: { currency: 'EUR', accepted: true } }
-parse(terms, { currency: 'GBP', accepted: 'true' }); // → { ok: false, error: [{ code: 'schema.invalid_value', path: ['currency'], params: { expected: ['EUR', 'USD'] } }, { code: 'schema.invalid_type', path: ['accepted'], params: { expected: 'boolean' } }] }
+const bad = parse(terms, { currency: 'GBP', accepted: 'true' });
+!bad.ok && bad.error.map(issue => issue.code); // → ['schema.invalid_value', 'schema.invalid_type']
 ```
 
 A picklist with no option, with an option that is neither a text nor a finite number, or with the same option twice is a bug, and throws a `TypeError` when it is built.
@@ -74,13 +114,19 @@ These are three states, and a field says which it takes:
 The output keeps the state: a key that was absent stays absent, and an explicit `undefined` stays there. The types say the same under `exactOptionalPropertyTypes`.
 
 ```ts
-import { object, optional, parse, string } from '@yaltaan/schema';
+import { object, optional, parse, string, type OptionalOptions, type OptionalSchema } from '@yaltaan/schema';
 
-const profile = object({ nick: optional(string()) });
+const nick: OptionalSchema<string | undefined> = optional(string());
+const profile = object({ nick });
+const exact = { exactOptional: true } satisfies OptionalOptions;
+const patch = object({ nick: optional(string(), exact) });
+parse(patch, {}).ok; // → true
+parse(patch, { nick: undefined }).ok; // → false
 
 parse(profile, {}); // → { ok: true, value: {} }
 parse(profile, { nick: undefined }); // → { ok: true, value: { nick: undefined } }
-parse(profile, { nick: null }); // → { ok: false, error: [{ code: 'schema.invalid_type', path: ['nick'], params: { expected: 'string' } }] }
+const bad = parse(profile, { nick: null });
+!bad.ok && bad.error[0]; // → { code: 'schema.invalid_type', path: ['nick'], params: { expected: 'string' } }
 ```
 
 ## Keys the schema does not declare
@@ -95,26 +141,61 @@ const entries = { name: string() };
 
 parse(object(entries), input); // → { ok: true, value: { name: 'Ada' } }
 parse(object(entries, { unknownKeys: 'passthrough' }), input); // → { ok: true, value: { name: 'Ada', admin: true } }
-parse(object(entries, { unknownKeys: 'reject' }), input); // → { ok: false, error: [{ code: 'schema.unknown_key', path: ['admin'] }, { code: 'schema.unknown_key', path: ['__proto__'] }] }
+const bad = parse(object(entries, { unknownKeys: 'reject' }), input);
+!bad.ok && bad.error.map(issue => issue.path); // → [['admin'], ['__proto__']]
+!bad.ok && bad.error.every(issue => issue.code === 'schema.unknown_key'); // → true
 ```
 
 `object` reads the own keys of a plain object only. An array, a `Date`, a `Map`, a class instance or an object of another realm is `schema.invalid_type`, instead of losing its content, and a key inherited from a polluted `Object.prototype` satisfies nothing.
 
+## Share a field definition
+
+Use `satisfies` to check a table of fields without losing their names. `ObjectInput` and `ObjectOutput` describe the fields. `InferInput` and `InferOutput` work on the complete schema.
+
+```ts
+import { object, parse, string } from '@yaltaan/schema';
+import type {
+  Entries, InferInput, InferOutput, ObjectInput, ObjectOptions, ObjectOutput, ObjectSchema, UnknownKeys,
+} from '@yaltaan/schema';
+
+const fields = { city: string({ minLength: 1 }) } satisfies Entries;
+const policy = 'reject' satisfies UnknownKeys;
+const options: ObjectOptions<typeof policy> = { unknownKeys: policy };
+const address: ObjectSchema<typeof fields, typeof policy> = object(fields, options);
+
+const draft: ObjectInput<typeof fields> = { city: 'Lyon' };
+const input: InferInput<typeof address> = draft;
+const label = (value: ObjectOutput<typeof fields>) => value.city.toUpperCase();
+const read = parse(address, input);
+if (read.ok) {
+  const saved: InferOutput<typeof address> = read.value;
+  label(saved); // → 'LYON'
+}
+```
+
 ## Several forms of one object
 
-`discriminatedUnion` chooses the option by the literal under a key, so that the issues are those of the form the data says it has.
+Give each option a distinct literal under the same key. `discriminatedUnion` checks just the option named by that key. A missing key gives `schema.missing`. If construction throws `TypeError`, look for a duplicate tag or a field that is not a literal.
 
 ```ts
 import { discriminatedUnion, literal, number, object, parse, string } from '@yaltaan/schema';
+import type { LiteralSchema, SchemaLiteral, UnionOption } from '@yaltaan/schema';
 
-const payment = discriminatedUnion('by', [
-  object({ by: literal('card'), pan: string({ minLength: 12 }) }),
+const method = 'card' satisfies SchemaLiteral;
+const card: LiteralSchema<typeof method> = literal(method);
+
+const methods = [
+  object({ by: card, pan: string({ minLength: 12 }) }),
   object({ by: literal('transfer'), days: number({ max: 60 }) }),
-]);
+] satisfies UnionOption<'by'>[];
+const payment = discriminatedUnion('by', methods);
 
 parse(payment, { by: 'transfer', days: 30 }); // → { ok: true, value: { by: 'transfer', days: 30 } }
-parse(payment, { by: 'card', pan: '42' }); // → { ok: false, error: [{ code: 'schema.too_short', path: ['pan'], params: { length: 2, minimum: 12 } }] }
-parse(payment, { by: 'cash' }); // → { ok: false, error: [{ code: 'schema.invalid_value', path: ['by'], params: { expected: ['card', 'transfer'] } }] }
+const short = parse(payment, { by: 'card', pan: '42' });
+!short.ok && short.error[0]; // → { code: 'schema.too_short', path: ['pan'], params: { length: 2, minimum: 12 } }
+const cash = parse(payment, { by: 'cash' });
+const issue = cash.ok ? undefined : cash.error[0];
+issue; // → { code: 'schema.invalid_value', path: ['by'], params: { expected: ['card', 'transfer'] } }
 ```
 
 ## In a form engine
@@ -131,7 +212,7 @@ order['~standard'].validate({ quantity: 0 }); // → { issues: [{ message: 'sche
 worded['~standard'].validate({ quantity: 0 }); // → { issues: [{ message: 'Order at least one.', path: ['quantity'] }] }
 ```
 
-In Angular 22.3, `validateStandardSchema` keeps a form in memory after it is destroyed when the form was created in an environment injector that you destroy yourself, as a service that opens one form after another does. A form created in a component leaves with it, and needs nothing. For the others, read the schema through `validateTree`: the errors are the same, on the same fields, a value the model does not hold aside, whose error goes to the last field on its way instead of the whole form. The schema has to answer at once, as every schema of this library does.
+An Angular 22.3 component releases its form on destruction. In a service that creates and destroys its own environment injector, `validateStandardSchema` can retain the form. For a synchronous schema, use `validateTree` as below. If the path has no field, the closest existing parent receives the error.
 
 ```ts angular
 import { standardSchemaError, validateTree, type FieldTree, type SchemaPath } from '@angular/forms/signals';
@@ -160,6 +241,28 @@ export function validateBySchema<T>(path: SchemaPath<T>, schema: StandardSchema)
 }
 ```
 
-## What it does not do yet
+## Write a reusable reader
 
-Refinements, transformations, `record`, `tuple`, `union`, recursion and options for the limits come in later versions; a read takes time linear in the input it walks. The [roadmap](../../../ROADMAP.md) has their tickets.
+A `Schema` from this package answers immediately. A `StandardSchema` from another library can return a promise. Use `await` at that boundary. The optional `types` member describes types to the compiler. You do not need to read it at run time.
+
+```ts
+import { string } from '@yaltaan/schema';
+import type {
+  Schema, StandardOptions, StandardProps, StandardResult, StandardSchema, StandardTypes,
+} from '@yaltaan/schema';
+
+async function read<I, O>(schema: StandardSchema<I, O>, input: unknown, options?: StandardOptions) {
+  const props: StandardProps<I, O> = schema['~standard'];
+  const result: StandardResult<O> = await props.validate(input, options);
+  return result.issues ? result.issues.map(issue => issue.message) : result.value;
+}
+
+const title: Schema<string> = string({ minLength: 1 });
+const sample: StandardTypes<string> = { input: 'Tea', output: 'Tea' };
+await read(title, sample.input); // → sample.output
+await read(title, ''); // → ['schema.too_short']
+```
+
+## Limits
+
+A schema here does no conversion, trimming or asynchronous checks. For related fields, use [rules](rules.md). See the [reference](../../reference/schema.md) and [issue codes](../../issue-codes/schema.md).

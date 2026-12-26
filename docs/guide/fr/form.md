@@ -6,6 +6,14 @@
 
 Un formulaire garde plus que des valeurs : ce que l'utilisateur a changé, les champs qu'il a visités, s'il a déjà tenté d'envoyer, quel champ est désactivé, ce qu'une vérification lente du serveur n'a pas encore répondu, et chaque erreur à côté de son champ. Tenu à la main, chacun de ces états est un drapeau que quelqu'un oublie de mettre à jour, et un champ qui montre une erreur qu'il n'a plus.
 
+## Pour commencer
+
+Pour quelques champs dans le navigateur, utilisez les contraintes HTML, `checkValidity()` et `new FormData(form)`. Ce paquet sert à suivre les changements, à garder les erreurs sur les lignes déplacées ou à attendre plusieurs contrôles.
+
+Le paquet n'est pas encore publié : [l'essayer depuis le dépôt](README.md#lessayer-avant-la-première-version).
+
+Créez un formulaire par éditeur. Envoyez la valeur renvoyée par `submit()` en cas de succès. Le formulaire gère les états. Votre application affiche les champs et envoie la requête.
+
 ```mermaid
 flowchart LR
   input["Ce que tiennent les saisies (brut)"] --> schema["N'importe quel Standard Schema"]
@@ -35,13 +43,45 @@ const form = createForm(
 
 const { name, address } = form.children;
 name.set('Ada');
-address.children.city.issues.get(); // → [{ code: 'schema.too_short', path: ['address', 'city'], params: { length: 0, minimum: 1 } }]
+const city = address.children.city.issues.get();
+city[0]; // → { code: 'schema.too_short', path: ['address', 'city'], params: { length: 0, minimum: 1 } }
 address.set({ city: 'Paris', zip: '75001' });
 form.raw.get(); // → { name: 'Ada', address: { city: 'Paris', zip: '75001' } }
-form.parsed.get(); // → { ok: true, value: { name: 'Ada', address: { city: 'Paris', zip: '75001' } } }
+const result = form.submit();
+result.ok && result.value.address.city; // → 'Paris'
 ```
 
 Chaque valeur et chaque état est un nœud du graphe du formulaire, avec `get()` et `subscribe(listener)`, le contrat de `useSyncExternalStore` de React, qui se convertit en signal Angular ou en ref Vue comme le montre la page des [valeurs réactives](reactive.md).
+
+## Suivre un champ
+
+Lisez la valeur initiale avec `get()`. La fonction abonnée ne reçoit aucun argument. Relisez la valeur dans cette fonction et désabonnez-vous à la fermeture de la vue. Gardez la description (`Spec`) pour typer les données chargées et les nœuds à modifier.
+
+```ts
+import { createForm, field, group } from '@yaltaan/form';
+import type { Children, Form, FormOptions, NodeOf, OutputOf, RawOf, Spec } from '@yaltaan/form';
+
+const fields = { title: field(''), pages: field(1) } satisfies Children;
+const book = group(fields) satisfies Spec;
+const limits: FormOptions = { maxItems: 200 };
+const editor: Form<typeof book> = createForm(book, limits);
+const draft: RawOf<typeof book> = { title: 'Notes', pages: 8 };
+editor.reset(draft);
+
+const title: NodeOf<typeof fields.title> = editor.children.title;
+const seen = [title.raw.get()];
+const stop = title.raw.subscribe(() => seen.push(title.raw.get()));
+title.set('Diary');
+stop();
+title.set('Journal');
+seen; // → ['Notes', 'Diary']
+
+const result = editor.submit();
+if (result.ok) {
+  const saved: OutputOf<typeof book> = result.value;
+  saved.title; // → 'Journal'
+}
+```
 
 ## Les états
 
@@ -102,7 +142,7 @@ Trois conditions, chacune écrite `{ reads, when }` avec les chemins qu'elle lit
 
 Aucune des trois ne montre `touched`, puisque l'utilisateur ne peut pas agir dessus ; `dirty` suit ce qui est envoyé, si bien qu'un nœud en lecture seule le montre et qu'un nœud désactivé ou caché ne le montre pas. Tout contrôle qui reste lit ce que le formulaire envoie : une règle trouve vide un champ caché, le schéma d'un groupe trouve `undefined` là où un enfant est laissé de côté, et ce schéma le dit donc `optional`. Aucune issue n'est cachée : une règle qui exige un champ caché montre son issue sur ce champ, et l'envoi attend.
 
-Un sous-formulaire que l'utilisateur peut laisser vide est un groupe avec `optional: true` : tant qu'aucun de ses champs ne tient de valeur (`undefined`, `null`, `''` ou une liste vide), il est absent de ce que le formulaire envoie, comme un sous-formulaire facultatif d'un schéma. Une règle le trouve alors vide, et ses champs ne sont pas vérifiés ; dès que quelque chose y est saisi, chaque champ l'est.
+Pour une section facultative, mettez `optional: true` sur le groupe. Le formulaire l'écarte tant que tous les champs sont vides (`undefined`, `null`, `''` ou tableau vide) et que les listes n'ont aucun élément. Saisissez une valeur pour activer les contrôles de la section. `false` et `0` comptent comme des valeurs.
 
 ```ts
 import { createForm, field, group } from '@yaltaan/form';
@@ -130,7 +170,7 @@ form.children.parent.children.name.set('Holding');
 form.submit(); // → { ok: true, value: { hasParent: true, parent: { name: 'Holding', siren: '' } } }
 ```
 
-Une condition lit les valeurs brutes, ce que tiennent les saisies, pour que ce qui est montré ne dépende jamais de ce qui est montré.
+Les conditions lisent les valeurs brutes depuis la racine. Les règles lisent les valeurs à envoyer depuis le nœud qui les déclare. Si la construction échoue sur un chemin inconnu, vérifiez le point de départ. Reliez les états aux champs de votre interface. Le code peut toujours appeler `set` sur un champ en lecture seule.
 
 ## Des listes dont les lignes bougent
 
@@ -165,6 +205,67 @@ contacts.raw.get(); // → [{ email: '' }, { email: 'grace@example.org' }]
 - Une condition dans un élément lit un champ du même élément par `anyElement` de `@yaltaan/rules`, le segment `{ key: undefined }` : `{ reads: [['contacts', anyElement, 'primary']], when: (primary) => primary === true }`. TypeScript vérifie la constante plus vite que le segment écrit en ligne.
 - Une liste tient au plus `maxLength` éléments, 1 000 par défaut, et une écriture lit au plus `maxItems` éléments de tout le formulaire, 10 000 par défaut (une option de `createForm`) : au-delà de l'une ou l'autre, l'écriture lève une `RangeError` et n'écrit rien.
 
+Si `insert` lève une `TypeError` avec `identity`, donnez à la nouvelle ligne une clé non vide qui lui est propre. Une clé initiale vide fait échouer `insert(index)`. Passez la clé dans la valeur de `insert(index, raw)`.
+
+## Réutiliser la description d'une ligne
+
+Un `FieldSpec` décrit un champ. Chaque ligne reçoit son propre `FieldNode` avec son propre état. La même distinction vaut pour les groupes et les tableaux. Avec `satisfies` sur les options, TypeScript sait quelles valeurs peuvent être omises.
+
+```ts
+import { array, createForm, field, group } from '@yaltaan/form';
+import type {
+  ArrayNode, ArrayOptions, ArraySpec, FieldNode, FieldOptions, FieldSpec, GroupNode,
+  GroupOptions, GroupSpec, ItemOf, NodeSpecOptions, Staying,
+} from '@yaltaan/form';
+import { string } from '@yaltaan/schema';
+
+const requiredText = { schema: string({ minLength: 1 }) } satisfies NodeSpecOptions<string>;
+const text = { ...requiredText, equals: (a, b) => a.trim() === b.trim() } satisfies FieldOptions<string> & Staying;
+const label: FieldSpec<string> = field('', text);
+const columns = { label };
+type Row = { label: string };
+const rowOptions = { optional: false } satisfies GroupOptions<Row>;
+const row: GroupSpec<typeof columns> = group(columns, rowOptions);
+const options = { maxLength: 5, initial: [{ label: 'Tea' }] } satisfies ArrayOptions<Row>;
+const rows: ArraySpec<typeof row> = array(row, options);
+const list: ArrayNode<typeof row> = createForm(rows);
+
+function rename(item: GroupNode<typeof columns>, value: string) {
+  const input: FieldNode<string> = item.children.label;
+  input.set(value);
+}
+
+const first: ItemOf<typeof row> = list.items.get()[0]!;
+rename(first, ' Tea ');
+first.dirty.get(); // → false
+first.raw.get(); // → { label: ' Tea ' }
+rename(first, '');
+first.parsed.get().ok; // → false
+```
+
+`equals` ne change que `dirty`. Retirez vous-même les espaces si vous voulez envoyer une valeur sans espaces autour. `Staying` exclut `hidden` et `disabled` dans un type d'options réutilisable. Pour les options conditionnelles, les types en `Given` permettent de préciser la condition fournie. TypeScript la déduit en général des options écrites sur place.
+
+```ts
+import { array, createForm, field, group } from '@yaltaan/form';
+import type { ArrayOptionsGiven, ConditionGiven, FieldOptionsGiven, GroupOptionsGiven } from '@yaltaan/form';
+
+const local = (ship: unknown) => ship !== true;
+const hidden: ConditionGiven<typeof local> = { reads: [['ship']], when: local };
+const city = { hidden } satisfies FieldOptionsGiven<string, string, unknown, typeof local>;
+const address = { hidden } satisfies GroupOptionsGiven<{ zip: string }, { zip: string }, unknown, typeof local, false>;
+const notes = { hidden } satisfies ArrayOptionsGiven<string, string[], unknown, typeof local>;
+
+const order = createForm(group({
+  ship: field(false),
+  city: field('Lyon', city),
+  address: group({ zip: field('69001') }, address),
+  notes: array(field(''), notes),
+}));
+order.submit(); // → { ok: true, value: { ship: false, city: undefined, address: undefined, notes: undefined } }
+order.children.ship.set(true);
+order.submit(); // → { ok: true, value: { ship: true, city: 'Lyon', address: { zip: '69001' }, notes: [] } }
+```
+
 ## Un schéma qui répond plus tard
 
 Un Standard Schema peut répondre par une promesse, une vérification du serveur par exemple. Les nœuds sur lesquels il peut placer des issues sont `pending` jusqu'à sa réponse, et leur valeur lue n'est pas `ok` entre-temps. La réponse pour une valeur que l'utilisateur a remplacée depuis n'est jamais livrée, quel que soit l'ordre d'arrivée des réponses.
@@ -197,6 +298,26 @@ login.issues.get().map((issue) => issue.params?.['message']); // → ['This name
 Une promesse rejetée, un serveur injoignable par exemple, place `form.validation_failed` sur le nœud, avec la raison dans `cause` : la valeur lue n'est pas `ok`, et le formulaire a une issue à montrer. De même pour un schéma qui échoue sans issue.
 
 Une issue d'un autre moteur porte le code `issue.external`, son message dans `params.message` ; un schéma de `@yaltaan/schema` garde ses propres codes et données, pour votre formateur.
+
+Si `submit().ok` vaut `false` sans erreur, lisez `pending`. Attendez la fin des contrôles en cours et relisez `parsed`. Si un contrôle échoue, permettez un nouvel essai. Gardez l'exception hors du message.
+
+```ts
+import { createForm, field, type FormIssue } from '@yaltaan/form';
+
+const login = createForm(field('ada', {
+  validate: async () => { throw new Error('Offline'); },
+}));
+login.submit().ok; // → false
+await new Promise<void>((resolve) => {
+  const stop = login.pending.subscribe(() => {
+    stop();
+    resolve();
+  });
+});
+const failed: FormIssue['code'] = 'form.validation_failed';
+login.issues.get().some(issue => issue.code === failed); // → true
+login.pending.get(); // → false
+```
 
 ## Des règles entre les champs
 
@@ -323,7 +444,7 @@ form.submit().ok; // → true
 - **Une réponse à des valeurs changées depuis** : si l'utilisateur a modifié le formulaire pendant que le serveur répondait, un rang peut nommer une autre ligne, et une valeur tapée depuis reçoit l'issue. `form.parsed.get()` rend le même résultat tant que rien n'a changé : ne posez la réponse que s'il est encore celui que `submit()` a rendu ; sinon montrez-la à côté du formulaire, ou renvoyez.
 - **Ordre et vérifications** : ces issues viennent après celles des schémas, des vérifications `validate` et des règles de leur nœud, et ne retiennent ni n'interrompent aucune vérification.
 - **Un nœud que l'utilisateur ne peut pas changer** : une issue qui nomme un nœud caché ou désactivé se pose sur le nœud envoyé le plus proche au-dessus de lui, chemin gardé, pour que l'utilisateur la voie ; une issue sur un nœud en lecture seule reste jusqu'à une remise à zéro ou au prochain appel, puisque l'utilisateur ne peut pas changer sa valeur.
-- **Les octets** : n'importez `placeIssues` que là où vous l'utilisez ; un formulaire qui ne l'importe pas n'en embarque aucun code.
+- Importez `placeIssues` seulement là où vous traitez les réponses du serveur. Les outils de compilation pourront alors l'omettre ailleurs.
 
 ## Recette : montrer une erreur de façon accessible
 
@@ -345,3 +466,9 @@ shown(form.children.name); // → []
 form.children.name.touch();
 shown(form.children.name); // → ['Too short']
 ```
+
+## Limites
+
+Le formulaire ne produit aucun HTML et n'envoie aucune requête. `submit()` répond immédiatement, même pendant la validation. Une erreur sur un champ caché peut bloquer l'envoi si une règle du parent l'exige. Donnez à la règle la même condition qu'au champ.
+
+[Référence](../../reference/form.md) · [Codes d'erreur](../../issue-codes/form.md) · [Angular](angular.md)

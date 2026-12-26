@@ -6,6 +6,14 @@
 
 Un schéma lit un champ à la fois. Ce qu'un formulaire exige vraiment passe d'un champ à l'autre : un SIREN pour une société française, un numéro de contrat et sa date ensemble ou pas du tout, au moins un contact de facturation, jamais deux produits de même référence. Écrites en `if` après le schéma, ces règles ignorent tout du formulaire, répètent ce qui rend un champ requis, et aucun autre moteur ne peut les reprendre.
 
+## Pour commencer
+
+Un `if` suffit pour comparer deux valeurs connues. Utilisez des règles pour réutiliser ces contrôles sur le serveur ou marquer les champs du formulaire.
+
+Le paquet n'est pas encore publié : [l'essayer depuis le dépôt](README.md#lessayer-avant-la-première-version).
+
+Une entreprise française doit donner un SIREN. Un contrat demande à la fois un numéro et une date. Placez ces contrôles à côté du schéma. Chaque chemin est un tableau de clés qui part de la valeur à vérifier.
+
 ```mermaid
 flowchart LR
   values["Ce que la personne a saisi"] --> schema["N'importe quel Standard Schema"]
@@ -30,9 +38,14 @@ const rules = [
   ordered(['from'], ['to']),
 ];
 
-const values = { country: 'FR', foreignNumber: 'X1', contract: 'C-1', phone: '01', from: '2026-11-02', to: '2026-01-01' };
+const values = {
+  country: 'FR', foreignNumber: 'X1', contract: 'C-1', phone: '01', from: '2026-11-02', to: '2026-01-01',
+};
 
-checkRules(rules, values); // → [{ code: 'rules.required_if', path: ['siren'] }, { code: 'rules.all_or_none', path: ['signedOn'] }, { code: 'rules.ordered', path: ['to'] }]
+const issues = checkRules(rules, values);
+issues[0]; // → { code: 'rules.required_if', path: ['siren'] }
+issues[1]; // → { code: 'rules.all_or_none', path: ['signedOn'] }
+issues[2]; // → { code: 'rules.ordered', path: ['to'] }
 requiredPaths(rules, values); // → [['siren'], ['signedOn']]
 checkRules(rules, { country: 'DE', from: 1, to: 2, email: 'a@b' }); // → []
 ```
@@ -51,20 +64,49 @@ Une règle ne garde aucun état et n'écrit rien. `requiredPaths` ne nomme un ch
 
 Un champ est vide s'il est absent, `undefined`, `null`, une chaîne vide ou un tableau vide. `0` et `false` sont des valeurs, une chaîne d'espaces aussi : retirez ses espaces avant les règles si elle doit compter pour vide. Une valeur se lit par les clés propres seulement : un champ nommé `toString` est vide tant que l'objet n'a pas le sien. `ordered` compare les nombres et les bigints par valeur, les dates par leur instant et les chaînes par unité de code, l'ordre des dates ISO 8601 ; `compare` sert au reste, comme Temporal. Deux valeurs qu'il ne sait pas comparer reçoivent l'issue : une règle qui ne sait pas dire ne laisse pas passer.
 
+## Exiger une fin et exclure les dates égales
+
+`ordered` ignore une fin vide. Ajoutez `requiredIf` pour l'exiger. Utilisez `strict` si la fin doit être postérieure. Pour les dates écrites comme `31/12/2024`, [lisez-les](temporal.md) puis comparez les `PlainDate` obtenues avec une fonction `compare` ou utilisez leurs chaînes ISO.
+
+```ts
+import { checkRules, ordered, requiredIf, type Condition, type OrderedOptions, type RuleIssue } from '@yaltaan/rules';
+
+const booked: Condition = { reads: [['confirmed']], when: value => value === true };
+const order: OrderedOptions = { strict: true };
+const stay = [requiredIf(booked, [['end']]), ordered(['start'], ['end'], order)];
+const messages: Partial<Record<RuleIssue['code'], string>> = {
+  'rules.required_if': 'Choose an end date.',
+  'rules.ordered': 'Choose a later date.',
+};
+
+const booking = { confirmed: true, start: '2024-12-01' };
+checkRules(stay, booking)[0]?.code; // → 'rules.required_if'
+const issues = checkRules(stay, { ...booking, end: booking.start });
+issues[0]?.code === 'rules.ordered' && messages[issues[0].code]; // → 'Choose a later date.'
+checkRules(stay, { ...booking, end: '2024-12-02' }); // → []
+```
+
 ## Les listes
 
 `each` applique des règles à chaque élément, comme si l'élément était les valeurs, et une issue revient avec le chemin de l'élément devant ; les listes s'imbriquent. `identity` nomme le champ qui porte la clé stable d'un élément : le chemin dit alors `{ key, index }` : une issue suit son élément par `key` quand la liste est réordonnée, et `index` dit où il était dans les valeurs que la règle a lues. Un compte sur une liste prend `{ list, at, where }`, et marque la liste.
 
 ```ts
-import { atLeast, checkRules, each, exactly, requiredIf, unique } from '@yaltaan/rules';
+import { anyElement, atLeast, checkRules, each, exactly, requiredIf, unique } from '@yaltaan/rules';
+import type { EachOptions, ElementSegment, ListSource, UniqueOptions } from '@yaltaan/rules';
 
 const lowerCase = (text: unknown): unknown => (typeof text === 'string' ? text.toLowerCase() : text);
 const taxed = requiredIf({ reads: [['taxable']], when: (taxable) => taxable === true }, [['rate']]);
 
+const rows: EachOptions = { identity: ['key'] };
+const matching: UniqueOptions = { ...rows, by: lowerCase };
+const billing: ListSource = { list: ['contacts'], at: ['billing'], where: value => value === true };
+const references = unique(['products'], ['reference'], matching);
+references.reads[0]?.[1] === anyElement; // → true
+
 const rules = [
-  each(['products'], [taxed], { identity: ['key'] }),
-  unique(['products'], ['reference'], { by: lowerCase, identity: ['key'] }),
-  atLeast(1, { list: ['contacts'], at: ['billing'], where: (billing) => billing === true }),
+  each(['products'], [taxed], rows),
+  references,
+  atLeast(1, billing),
   exactly(1, { list: ['contacts'], at: ['primary'], where: (primary) => primary === true }),
 ];
 
@@ -76,7 +118,13 @@ const values = {
   contacts: [{ billing: true, primary: false }],
 };
 
-checkRules(rules, values); // → [{ code: 'rules.required_if', path: ['products', { key: 'p1', index: 0 }, 'rate'] }, { code: 'rules.unique', path: ['products', { key: 'p1', index: 0 }, 'reference'] }, { code: 'rules.unique', path: ['products', { key: 'p2', index: 1 }, 'reference'] }, { code: 'rules.exactly', path: ['contacts'], params: { expected: 1, count: 0 } }]
+const row: ElementSegment = { key: 'p1', index: 0 };
+const issues = checkRules(rules, values);
+issues[0]?.path; // → ['products', row, 'rate']
+issues.map(issue => issue.code); // → ['rules.required_if', 'rules.unique', 'rules.unique', 'rules.exactly']
+issues[1]?.path; // → ['products', row, 'reference']
+issues[2]?.path; // → ['products', { key: 'p2', index: 1 }, 'reference']
+issues[3]; // → { code: 'rules.exactly', path: ['contacts'], params: { expected: 1, count: 0 } }
 ```
 
 Un élément dont le champ `identity` est absent ou vide est nommé par son indice. Un rappel (`by`, `where`, `compare`) ne rencontre jamais une valeur vide, pour qu'une ligne tout juste ajoutée ne fasse pas planter un validateur, et ce qu'il reçoit est typé `unknown`, puisqu'un formulaire peut tout contenir. `unique` compare par SameValueZero, une chaîne sur ses 16 000 premières unités de code, et une valeur vide n'est pas comparée : un champ encore vide relève d'une autre règle.
@@ -86,15 +134,17 @@ Un élément dont le champ `identity` est absent ou vide est nommé par son indi
 `refine` place des règles derrière n'importe quel Standard Schema : le schéma lit d'abord, et les règles ne voient qu'une valeur qu'il a acceptée. Le résultat est un Standard Schema, asynchrone si le schéma l'est, qu'Angular Signal Forms, TanStack Form ou tout autre moteur prend tel quel.
 
 ```ts
-import { atLeast, refine } from '@yaltaan/rules';
+import { atLeast, refine, type RefineOptions } from '@yaltaan/rules';
 import { object, optional, string } from '@yaltaan/schema';
 
-const contact = refine(object({ phone: optional(string()), email: optional(string()) }), [atLeast(1, [['phone'], ['email']])], {
-  format: (issue) => `Check this field: ${issue.code}`,
-});
+const options: RefineOptions = { format: (issue) => `Check this field: ${issue.code}` };
+const fields = object({ phone: optional(string()), email: optional(string()) });
+const contact = refine(fields, [atLeast(1, [['phone'], ['email']])], options);
 
-contact['~standard'].validate({ phone: '01' }); // → { value: { phone: '01' } }
-contact['~standard'].validate({}); // → { issues: [{ message: 'Check this field: rules.at_least', path: ['phone'] }, { message: 'Check this field: rules.at_least', path: ['email'] }] }
+await contact['~standard'].validate({ phone: '01' }); // → { value: { phone: '01' } }
+const bad = await contact['~standard'].validate({});
+bad.issues?.[0]; // → { message: 'Check this field: rules.at_least', path: ['phone'] }
+bad.issues?.[1]; // → { message: 'Check this field: rules.at_least', path: ['email'] }
 ```
 
 Le message d'une issue est son code tant que `format` ne lui donne pas vos mots. Un `warning` ne bloque rien, et l'interface ne connaît aucune autre sorte d'issue : il reste dehors, pour que `checkRules` le montre. Un chemin Standard Schema contient des noms de propriété et des indices : un élément nommé par `{ key, index }` y part avec son indice, celui de la valeur de cette lecture. Seule une règle à vous qui donne un `{ key }` seul a besoin de `resolveKey`, sinon son issue s'arrête à la liste.
@@ -118,7 +168,9 @@ const firstAboveMinimum: Rule = {
 const value = { minimum: 10, tiers: [{ from: 5 }] };
 
 checkRules([firstAboveMinimum], value); // → [{ code: 'app.first_tier', path: ['tiers', 0, 'from'] }]
-checkRules([each(['products'], [firstAboveMinimum])], { products: [value] }); // → [{ code: 'app.first_tier', path: ['products', 0, 'tiers', 0, 'from'] }]
+const products = each(['products'], [firstAboveMinimum]);
+const errors = checkRules([products], { products: [value] });
+errors[0]; // → { code: 'app.first_tier', path: ['products', 0, 'tiers', 0, 'from'] }
 
 assertDeclaredReads(firstAboveMinimum, value);
 const liar: Rule = { reads: [['a']], targets: [], check: (values) => ((values as { b?: unknown }).b === 1 ? [] : []) };
@@ -136,6 +188,10 @@ said; // → 'Error: the rule reads what it does not declare: b'
 ## Ce qu'une entrée peut coûter
 
 Une vérification garde au plus 1 000 erreurs : elle ajoute alors `rules.too_many_issues`, à la racine, et s'arrête. Un avertissement ne compte pas et n'arrête rien, et les 1 000 premiers sont gardés ; `requiredPaths` s'arrête à 1 000 chemins sans rien dire, puisqu'il dit seulement quoi afficher et que `checkRules` décide. Une liste de plus de 1 000 000 d'éléments reçoit `rules.too_large`, sans qu'aucun élément soit lu. Le reste du travail est linéaire en nombre d'éléments d'une valeur qui ne partage aucune liste, comme tout JSON, et la profondeur est celle de vos règles.
+
+## Limites
+
+`checkRules` vérifie seulement les relations. Vérifiez les types au préalable avec un schéma. Les règles sont synchrones et ne gardent aucun état du formulaire. Faites les contrôles distants dans un [validateur de formulaire](form.md) ou sur le serveur. Si une règle personnalisée manque une mise à jour, vérifiez ses `reads` avec `assertDeclaredReads` dans les deux branches de chaque condition.
 
 ## Voir aussi
 

@@ -29,7 +29,7 @@ Outillage de développement (empreinte installée, à ne laisser croître que pa
 
 Une version utilisable d'abord (décision du 2026-10-23, §3) : la 0.1.0 livre `@yaltaan/core`, les utilitaires que les équipes recodent, sur les contrats de §5 d'`ARCHITECTURE.md` ; la 0.2.0 ajoute schéma et règles, validés sur le formulaire pilote ; la 0.3.0 le formulaire et Angular. L'outillage qui reste attend d'être utile. Ces versions sont des jalons de travail : **rien n'est publié avant la v1** (décision du 2026-11-02, §3). Les contrats se gèlent après le pilote (T2.7), pas avant. Une itération peut prendre deux tickets S ou M d'un même domaine.
 
-**Avancement** : 108 étapes closes sur 137 ; prochaine : T2.10 ; premiers tickets que rien ne retient : T7.2, T7.4.
+**Avancement** : 109 étapes closes sur 137 ; prochaine : T2.10 ; premiers tickets que rien ne retient : T7.4.
 
 | # | Lot | Tickets, dans l'ordre | Avancement | Sortie |
 |---|---|---|---|---|
@@ -43,7 +43,7 @@ Une version utilisable d'abord (décision du 2026-10-23, §3) : la 0.1.0 livre `
 | 8 | 4 — Temporal (suite) | T4.4, T4.8 | 1 / 2 clos ; prochain : T4.4 | Codecs des types Temporal, après T5.2 ; second polyfill. |
 | 9 | 5 — Schéma et règles complets | T5.1 a, b, T5.2, T5.3, T5.4, T5.5, T5.6, T5.7, T5.8, T5.9 | 2 / 10 clos ; prochain : T5.1 a | Interopérabilité Standard Schema vérifiée avec au moins deux moteurs tiers. |
 | 10 | 6 — Formulaire complet (si go) | T6.1, T6.2, T6.3, T6.4, T6.5, T6.6, T6.7, T6.8, T6.9 | 0 / 9 clos ; prochain : T6.1 | Second projet pilote. |
-| 11 | 7 — Durcissement | T0.11, T0.12, T7.1, T7.2, T7.3, T7.6, T1.8, T7.4, T7.5, T0.23 | 6 / 10 clos ; prochain : T7.2 | 1.0 = uniquement des modules `@stable`. |
+| 11 | 7 — Durcissement | T0.11, T0.12, T7.1, T7.2, T7.3, T7.6, T1.8, T7.4, T7.5, T0.23 | 7 / 10 clos ; prochain : T7.4 | 1.0 = uniquement des modules `@stable`. |
 
 `core/async` et `core/cache` (`ARCHITECTURE.md` §7.6, §7.7) n'avaient pas de phase : ils entrent au lot 3 (T3.7, T3.8). La validation asynchrone du formulaire n'en a pas eu besoin (T2.4 c, ADR 0045 : un délai qui respecte le signal suffit à attendre) : T3.7 a reste au lot 3.
 
@@ -310,13 +310,6 @@ Une décision de produit (nom, licence, API publique, contrat transverse, exclus
 
 ### Lot 7 — Durcissement vers 1.0
 
-#### T7.2 — Documentation complète
-- **Pourquoi** : « ce que ça ne fait pas » est aussi utile que l'API.
-- **Faire** : référence générée (T0.6), guides par domaine (amorcés en anglais et en français dans `docs/guide/`, tenus à jour par chaque ticket, §8 ; reste : un guide par paquet au-delà de `core`), recettes (formateur d'issues livré ; résolution de locale, configuration), équivalents natifs documentés.
-- **Où** : `docs/`.
-- **Accepté si** : chaque exemple de la documentation est exécuté par la porte.
-- **Taille** M · **Prio** P1
-
 #### T7.4 — Promotion en `@stable`, module par module
 - **Pourquoi** : la rigueur maximale s'exige à la promotion, pas à la naissance (`ARCHITECTURE.md` §10.5).
 - **Faire** : un ADR de promotion par module : catalogue adversarial testé, propriétés, benchmark si chemin chaud, documentation complète, usage réel.
@@ -466,3 +459,4 @@ Une ligne par ticket : `identifiant — commit — résultat mesuré — itérat
 | T4.8 | `test(temporal): judge @js-temporal/polyfill by test262 and by the laws of the package` | ADR 0078 : `@js-temporal/polyfill` 0.5.1 (5,9 M de téléchargements par semaine au 2026-12-24, contre 10,1 M), épinglé par somme hors du verrou ; 5 395 tests sur 6 634, table rejouée à l'identique et confirmée par une seconde méthode (1 539 sur 1 539). Les 49 lois du paquet tiennent, une avec une exception de trois jours : autour de 42 015 changements d'heure de 1850 à 2100, il perd trois minuits (8 octobre 2000, Brésil), défaut tenu par un test. Quatre calendriers illisibles sous ICU 78, dit dans le README du paquet. Porte : juge 33 → 54 s et lois 28 s si une entrée change, 0,6 et 1,3 s sinon. | 0,5 (S) |
 | T0.9 | `test: play the same tests on Node 22, 24 and 26, Deno, Bun, Chromium, Firefox and WebKit` | ADR 0080 : `scripts/check-engines.ts` joue les mêmes octets (tests assemblés contre `dist/`) sur huit moteurs, sous deux fuseaux et deux langues, et refuse tout écart avec Node : 9 842 tests chacun. Un témoin qui dépend de la machine doit échouer ; un saut dit sa raison, vérifiée sur place. Aucune dépendance : versions et SHA-256 épinglés. Aucun défaut de la librairie ; une pile épuisée est un `InternalError` sous Firefox, dit dans la référence. WebKit, sans ses bibliothèques sur le poste, est joué par la CI seule. | 1 (M) |
 | T7.3 | `fix(ci): check what is installed before installing it, and every file of a release` | ADR 0104 et 0105, rapport `docs/supply-chain.md` : 89 archives du verrou comparées au registre (adresse, licence, somme), sept jours d'âge au moins à leur entrée ; `scripts/check-install.ts` passe avant chaque installation de la CI. La publication aurait échoué : npm lit `release/x.tgz` comme une adresse GitHub ; les deux jobs qui publient refusent un fichier de plus, une somme ou un octet changés. Droits réduits, zizmor de six constats à aucun. Hors de la porte, cinq installations ignoraient `.npmrc` : `check-lockfile.ts` les refuse. Scorecard du 2026-12-26 : 5,3 sur 10, le reste tient aux réglages du dépôt et à son âge. | 0,75 (S) |
+| T7.2 | `docs: use every export of the five packages in both guides, with recipes and the native table` | Guides de `schema`, `rules`, `form`, `angular` et `temporal` complétés dans les deux langues : 126 exports sur 126, types compris, servis dans un exemple qui tourne, et `check-exports-documented.ts` refuse un export ou un bloc que rien n'exécute. Deux recettes jugées par `Intl` et `JSON.parse` : choisir une locale, lire une configuration non fiable. Équivalents natifs dans les deux langues, tirés de `docs/native.tsv` et tenus par un test. 260 exemples exécutés, 780 résultats vérifiés, tailles inchangées. | 1 (M) |
