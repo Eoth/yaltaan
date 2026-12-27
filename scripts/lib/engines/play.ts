@@ -7,6 +7,7 @@ import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import { describeError } from '../workspace.ts';
 import { MARK } from './own-reporter.ts';
 import type { Played } from './stand-ins/runner.ts';
 
@@ -136,19 +137,47 @@ export function openOwnRunner(root: string): Engine {
 }
 
 /** What is used here of playwright-core, which no `package.json` names. */
+interface Page {
+  goto(url: string): Promise<unknown>;
+  evaluate<A, R>(run: (argument: A) => Promise<R>, argument: A): Promise<R>;
+  on(event: 'crash', listener: () => void): void;
+}
+interface Context {
+  newPage(): Promise<Page>;
+  close(): Promise<void>;
+}
+interface Launched {
+  version(): string;
+  newContext(options: { readonly timezoneId: string; readonly locale: string }): Promise<Context>;
+  close(): Promise<void>;
+}
 interface Playwright {
-  launch(options: { readonly executablePath: string }): Promise<{
-    version(): string;
-    newContext(options: { readonly timezoneId: string; readonly locale: string }): Promise<{
-      newPage(): Promise<{
-        goto(url: string): Promise<unknown>;
-        evaluate<A, R>(run: (argument: A) => Promise<R>, argument: A): Promise<R>;
-        on(event: 'crash', listener: () => void): void;
-      }>;
-      close(): Promise<void>;
-    }>;
-    close(): Promise<void>;
-  }>;
+  launch(options: { readonly executablePath: string }): Promise<Launched>;
+}
+
+/**
+ * Opens the empty page of `url`. WebKit now and then never ends opening one, on the machines of GitHub, and is stopped
+ * by Playwright after 30 s: no test is loaded yet, so that another page may be tried, twice, and it is told.
+ */
+async function openPage(
+  browser: Launched,
+  { zone, language }: Setting,
+  url: string,
+  tries = 3,
+): Promise<{ readonly page: Page; readonly context: Context }> {
+  const context = await browser.newContext({ timezoneId: zone, locale: language });
+  try {
+    const page = await context.newPage();
+    await page.goto(url);
+    return { page, context };
+  } catch (error) {
+    await context.close();
+    if (tries === 1) {
+      throw error;
+    }
+    console.log(`an empty page did not open, another is tried: ${describeError(error).split('\n')[0]}`);
+    return openPage(browser, { zone, language }, url, tries - 1);
+  }
 }
 
 /** An empty page and the bundles. The two headers give a page a clock fine enough to time a test, and shared memory. */
@@ -185,22 +214,23 @@ export async function openBrowser(
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   return {
     version: browser.version(),
-    async play(file, { zone, language }) {
-      const context = await browser.newContext({ timezoneId: zone, locale: language });
+    async play(file, setting) {
+      let context: Context | undefined;
       let timer: NodeJS.Timeout | undefined;
       try {
-        const page = await context.newPage();
+        const opened = await openPage(browser, setting, `${origin}/`);
+        const { page } = opened;
+        context = opened.context;
         const cut = new Promise<Played>((resolve) => {
           timer = setTimeout(() => resolve(stopped('no result in time')), LONGEST);
           page.on('crash', () => resolve(stopped('the page crashed')));
         });
-        await page.goto(`${origin}/`);
         return await Promise.race([page.evaluate(load, `/${file}`), cut]);
       } catch (error) {
         return stopped(error instanceof Error ? error.message : String(error));
       } finally {
         clearTimeout(timer);
-        await context.close();
+        await context?.close();
       }
     },
     async close() {

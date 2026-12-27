@@ -7,8 +7,10 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 
 import type { Played, Ran } from '../lib/engines/stand-ins/runner.ts';
+import { openBrowser } from '../lib/engines/play.ts';
 import { differences, faults, partings, unsettled, type Results } from '../lib/engines/verdict.ts';
 import { repositoryRoot, type RunResult } from './run-script.ts';
 
@@ -144,4 +146,38 @@ test('the test files changed since a commit play without an engine, though all o
   const alone = since('^examples/pilot-react/page\\.test\\.ts$');
   assert.equal(alone.status, 0, alone.stdout + alone.stderr);
   assert.match(alone.stdout, /^1 test files, 0 tests asked/m);
+});
+
+test('an empty page that does not open is tried again, twice, and the file is played once', async (t) => {
+  // A browser whose first pages never open, as many as the name of its executable says.
+  const folder = mkdtempSync(path.join(os.tmpdir(), 'yaltaan-browser-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const playwright = path.join(folder, 'playwright.mjs');
+  writeFileSync(
+    playwright,
+    `export const events = [];
+    export const webkit = { launch: async ({ executablePath }) => {
+      let lost = Number(executablePath);
+      const goto = async () => { events.push('open'); if (lost-- > 0) throw new Error('Timeout\\nCall log'); };
+      const evaluate = async () => { events.push('play'); return { temporal: true, tests: [] }; };
+      const newPage = async () => ({ on() {}, goto, evaluate });
+      const newContext = async () => ({ newPage, close: async () => events.push('close') });
+      return { version: () => '1', newContext, close: async () => {} };
+    } };`,
+  );
+  const { events } = (await import(pathToFileURL(playwright).href)) as { readonly events: string[] };
+  const said = t.mock.method(console, 'log', () => {});
+  const play = async (lost: number): Promise<readonly [Played, string, number]> => {
+    events.length = 0;
+    said.mock.resetCalls();
+    const browser = await openBrowser('webkit', String(lost), playwright, folder);
+    const played = await browser.play('a.test.mjs', { zone: 'UTC', language: 'en-US' });
+    await browser.close();
+    return [played, events.join(' '), said.mock.callCount()];
+  };
+  const [played, lost] = [{ temporal: true, tests: [] }, 'open close'];
+  assert.deepEqual(await play(0), [played, 'open play close', 0]);
+  assert.deepEqual(await play(2), [played, `${lost} ${lost} open play close`, 2]);
+  const never = { temporal: false, tests: [], error: 'Timeout\nCall log' };
+  assert.deepEqual(await play(3), [never, `${lost} ${lost} ${lost}`, 2]);
 });
