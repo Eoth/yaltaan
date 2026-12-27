@@ -2452,7 +2452,13 @@ async function run(program: Program, scheduler: fc.Scheduler, counts: Counts): P
     }
     // What the listeners of a node out of the tree keep up to date: it and its items now, an item built in the same
     // batch included, which no look saw.
-    const kept = [...new Set(gone.flatMap(([, model]) => naive.nodes(model)))];
+    const held = new Map(
+      gone.flatMap(([node, model]) => {
+        const models = naive.nodes(model);
+        return nodesOf(node).map((below, index) => [below, models[index]!] as const);
+      }),
+    );
+    const kept = [...new Set(held.values())];
     naive.ask(kept);
     for (const [id, list] of calledBy) {
       list.forEach((call, index) => (naive.runs.get(id)![index]!.settled ||= call.released));
@@ -2500,7 +2506,7 @@ async function run(program: Program, scheduler: fc.Scheduler, counts: Counts): P
     const byRaw = new Map<unknown, Model>();
     // In an array, the value a schema was asked: what its node submits, an internal of the form, read here only to
     // tell who asked.
-    for (const [node, model] of [...pairs, ...gone]) {
+    for (const [node, model] of [...pairs, ...held]) {
       if (model.template.shape.schema) {
         byRaw.set(
           model.template.arrays.length
@@ -2517,7 +2523,7 @@ async function run(program: Program, scheduler: fc.Scheduler, counts: Counts): P
       askedBy.set(model.id, [...(askedBy.get(model.id) ?? []), request]);
     }
     attributed = asked.length;
-    for (const [node, model] of [...pairs, ...gone]) {
+    for (const [node, model] of [...pairs, ...held]) {
       if (model.template.shape.schema) {
         const made = (askedBy.get(model.id) ?? []).map((request) => request.value);
         const want = (naive.requests.get(model.id) ?? []).map((request) => request.value);
@@ -2813,7 +2819,19 @@ test('moving items keep their states and issues, under schemas of the item, the 
 // field of an item kept by its key, inserts an item, whose key is checked against the others, then resets the form:
 // the item's raw value is the one it had, so its listener is told nothing. Second, a batch that inserts an item, a
 // field into another, then removes that other: the field's rule is checked, since the issues of the item watched above
-// it read them, but what it requires is read by no `required` that anyone watched, so it is not asked.
+// it read them, but what it requires is read by no `required` that anyone watched, so it is not asked. Third, the same
+// for a list with a schema: no look saw this list, whose question is told by its place below the item watched.
+const LIST: Shape = {
+  kind: 'array',
+  initial: 0,
+  children: [],
+  schema: null,
+  validator: null,
+  condition: null,
+  identity: false,
+  start: [0],
+  rules: [],
+};
 const reduced: readonly (readonly [string, Program])[] = [
   [
     'an item given its raw value back in a batch',
@@ -3001,6 +3019,27 @@ const reduced: readonly (readonly [string, Program])[] = [
           ],
         },
         { kind: 'release' },
+      ],
+      watched: true,
+      frozen: false,
+    },
+  ],
+  [
+    'a list under a schema, built and taken out in one batch with the item that holds it',
+    {
+      root: {
+        ...LIST,
+        start: [1],
+        children: [{ ...LIST, children: [{ ...LIST, schema: 'async', children: [{ ...LIST, kind: 'field' }] }] }],
+      },
+      steps: [
+        {
+          kind: 'batch',
+          steps: [
+            { kind: 'set', node: 0, seed: [2] },
+            { kind: 'remove', node: 0, item: 0 },
+          ],
+        },
       ],
       watched: true,
       frozen: false,
