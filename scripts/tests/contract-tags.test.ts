@@ -25,6 +25,7 @@ function callable(tags: readonly Tag[], parameters: readonly string[] = ['source
     kind: 'callable',
     kindDetail: 'function',
     value: true,
+    file: '',
     tags,
     signatures: [{ names: parameters, positions: parameters.length, booleans: [] }],
     documentation: '',

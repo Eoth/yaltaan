@@ -8,6 +8,11 @@ import { bounded, keyAt, MAX_LENGTH } from './array.ts';
 import { check, isBlank, isObject, MAX_ITEMS, Node, own } from './node.ts';
 import type { FormNode, Spec } from './types.ts';
 
+// What the exports give of other packages, named for applications that cannot reach these (ADR 0135).
+export type { Issue, IssueSeverity } from '@yaltaan/core/issue';
+export type { KeySegment, PathSegment } from '@yaltaan/core/path';
+export type { Err, Ok, Result } from '@yaltaan/core/result';
+
 const MAX_ISSUES = 1000;
 const MAX_DEPTH = 64;
 

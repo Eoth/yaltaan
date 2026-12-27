@@ -4,6 +4,8 @@ Written by `node scripts/check-contract-tags.ts --update` from the contract tags
 
 ## `@yaltaan/angular`
 
+It also names the types of other entries that it gives: `Err`, `Ok`, `Result` of [`@yaltaan/core/result`](core.md#yaltaancoreresult); `Issue`, `IssueFormatter`, `IssueSeverity` of [`@yaltaan/core/issue`](core.md#yaltaancoreissue); `KeySegment`, `PathSegment` of [`@yaltaan/core/path`](core.md#yaltaancorepath).
+
 ### `BindFieldOptions`
 
 A type.

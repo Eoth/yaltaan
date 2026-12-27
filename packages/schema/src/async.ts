@@ -16,9 +16,9 @@ import {
   type SchemaIssue,
   type SchemaPath,
   type StandardOptions,
-  type StandardProps,
   type StandardResult,
   type StandardSchema,
+  type StandardTypes,
 } from './read.ts';
 
 type Predicate<O> = (value: O, options: TaskContext & { readonly context: unknown }) => PromiseLike<boolean>;
@@ -28,24 +28,26 @@ interface Check<O> {
   readonly path?: SchemaPath;
 }
 
-interface AsyncProps<I, O> extends StandardProps<I, O> {
-  /**
-   * Reads the whole value with default options and uses issue codes as messages.
-   * @pure
-   * @sharing structural
-   * @complexity O(n) (n = checks), plus the local read, predicates and conversion of issue paths
-   * @throws what the read or a check throws or rejects with, as a rejection
-   */
-  readonly validate: (input: unknown, options?: StandardOptions) => Promise<StandardResult<O>>;
-}
-
 /**
  * A completed schema with independent asynchronous checks. Read it with `parseAsync` or Standard Schema.
  * @since 0.2
  * @stable
  */
 export interface AsyncSchema<I = unknown, O = I> extends StandardSchema<I, O> {
-  readonly '~standard': AsyncProps<I, O>;
+  // Written out, as in `Schema`.
+  readonly '~standard': {
+    readonly version: 1;
+    readonly vendor: string;
+    /**
+     * Reads the whole value with default options and uses issue codes as messages.
+     * @pure
+     * @sharing structural
+     * @complexity O(n) (n = checks), plus the local read, predicates and conversion of issue paths
+     * @throws what the read or a check throws or rejects with, as a rejection
+     */
+    readonly validate: (input: unknown, options?: StandardOptions) => Promise<StandardResult<O>>;
+    readonly types?: StandardTypes<I, O> | undefined;
+  };
   readonly '~base': Schema<I, O>;
   readonly '~checks': readonly Required<Check<O>>[];
 }

@@ -15,10 +15,17 @@ import {
 /** The folder of the reference, from the repository root. */
 export const REFERENCE_DIR = 'docs/reference';
 
+/** A type an entry names without declaring it, and the entry that does. */
+export interface NamedType {
+  readonly name: string;
+  readonly from: string;
+}
+
 export interface ReferencedSubpath {
   /** The import specifier: `@yaltaan/core/result`. */
   readonly specifier: string;
   readonly exports: readonly PublicExport[];
+  readonly named?: readonly NamedType[];
 }
 
 export interface ReferencedPackage {
@@ -109,6 +116,13 @@ function renderPackage(referenced: ReferencedPackage): string {
   const out = [`# \`${referenced.name}\``, '', GENERATED];
   for (const subpath of referenced.subpaths) {
     out.push('', `## \`${subpath.specifier}\``);
+    const homes = [...new Set(subpath.named?.map(({ from }) => from))].map((from) => {
+      const names = subpath.named?.filter((type) => type.from === from).map(({ name }) => `\`${name}\``);
+      return `${names?.join(', ')} of [\`${from}\`](${from.split('/')[1]}.md#${from.replaceAll(/[^\w-]/g, '')})`;
+    });
+    if (homes.length > 0) {
+      out.push('', `It also names the types of other entries that it gives: ${homes.join('; ')}.`);
+    }
     for (const entry of subpath.exports) {
       out.push('', ...renderExport(entry));
     }

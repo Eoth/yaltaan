@@ -165,18 +165,6 @@ export interface Reading extends Required<Omit<ParseOptions, 'abortEarly'>> {
   remaining: number;
 }
 
-interface SynchronousProps<Input, Output> extends StandardProps<Input, Output> {
-  /**
-   * Reads `value`, synchronously, as `parse` does: the value, or the issues, their messages built by the formatter.
-   * @pure
-   * @sharing structural
-   * @complexity O(n + i × d) (n = slots visited across all trials and merges, i = all issues including failed trials,
-   *   d = segments of their paths), plus callback costs
-   * @throws what a callback throws, unchanged
-   */
-  readonly validate: (value: unknown, options?: StandardOptions | undefined) => StandardResult<Output>;
-}
-
 /**
  * A schema: it reads an unknown value into an `Output`, and is the type of a value of its own `Input`. Its `validate`
  * is synchronous, and its issues carry the code as their message until `withMessages` gives them words.
@@ -184,7 +172,21 @@ interface SynchronousProps<Input, Output> extends StandardProps<Input, Output> {
  * @stable
  */
 export interface Schema<Input = unknown, Output = Input> extends StandardSchema<Input, Output> {
-  readonly '~standard': SynchronousProps<Input, Output>;
+  // Written out: an application that exports what it infers could not name an interface that no entry exports.
+  readonly '~standard': {
+    readonly version: 1;
+    readonly vendor: string;
+    /**
+     * Reads `value`, synchronously, as `parse` does: the value, or the issues, their messages built by the formatter.
+     * @pure
+     * @sharing structural
+     * @complexity O(n + i × d) (n = slots visited across all trials and merges, i = all issues including failed trials,
+     *   d = segments of their paths), plus callback costs
+     * @throws what a callback throws, unchanged
+     */
+    readonly validate: (value: unknown, options?: StandardOptions | undefined) => StandardResult<Output>;
+    readonly types?: StandardTypes<Input, Output> | undefined;
+  };
   /**
    * The read itself, for the schemas that hold this one: adds its issues to `reading`. Not part of the contract: call
    * `parse`.

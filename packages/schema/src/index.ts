@@ -53,6 +53,10 @@ import {
 export { parseAsync, refineAsync, type AsyncSchema, type ParseAsyncOptions } from './async.ts';
 export { versioned } from './versioned.ts';
 export { codec, encode } from './codec.ts';
+// What the exports give of other packages, named for applications that cannot reach these (ADR 0135).
+export type { Clock } from '@yaltaan/core/async';
+export type { StandardIssue, StandardPathSegment } from '@yaltaan/core/issue';
+export type { Err, Ok, Result } from '@yaltaan/core/result';
 
 export {
   parse,

@@ -4,6 +4,8 @@ Written by `node scripts/check-contract-tags.ts --update` from the contract tags
 
 ## `@yaltaan/temporal`
 
+It also names the types of other entries that it gives: `Err`, `Ok`, `Result` of [`@yaltaan/core/result`](core.md#yaltaancoreresult).
+
 ### `BusinessCalendar`
 
 A type.

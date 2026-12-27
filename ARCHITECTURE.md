@@ -257,7 +257,7 @@ Concerns that get no package of their own:
 - localization → out of scope, `Intl` recipes;
 - security primitives → spread where they apply: refusal of dangerous keys in `core/path`, `redact` in `core/object`, size limits in the reads of `@yaltaan/schema` (§7.9).
 
-Publishing: `"sideEffects": false`, an explicit `exports` field per subpath, no barrel that re-exports another package, no code executed when a module loads other than declarations.
+Publishing: `"sideEffects": false`, an explicit `exports` field per subpath, no barrel that re-exports another package but for the names of the types an entry gives ([ADR 0135](docs/adr/0135-name-the-types-a-package-gives.md)), no code executed when a module loads other than declarations.
 
 ## 7. Domains
 

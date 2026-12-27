@@ -115,6 +115,7 @@ function readExport(project: Project, symbol: CompilerSymbol, exported: Readonly
     kind,
     kindDetail: detail,
     value: (target.flags & SymbolFlags.Value) !== 0,
+    file: target.declarations[0]?.resolve(project)?.getSourceFile().fileName ?? '',
     tags: tagsOf(checker, target),
     signatures: [...calls, ...constructs].map((call) => readSignature(project, call)),
     documentation: normalize(checker.getDocumentationCommentOfSymbol(target)).trim(),

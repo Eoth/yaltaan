@@ -36,3 +36,5 @@ export {
   type ParseZonedOptions,
 } from './parse.ts';
 export type { Disambiguation, TemporalIssue } from './shared.ts';
+// What the exports give of other packages, named for applications that cannot reach these (ADR 0135).
+export type { Err, Ok, Result } from '@yaltaan/core/result';

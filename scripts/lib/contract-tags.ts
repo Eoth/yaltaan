@@ -40,6 +40,8 @@ export interface PublicExport {
   readonly kindDetail: string;
   /** Whether it exists at run time, i.e. the module namespace loaded by the runtime holds it. */
   readonly value: boolean;
+  /** The file that declares it, absolute: another package's for a type named from there. */
+  readonly file: string;
   readonly tags: readonly Tag[];
   readonly signatures: readonly PublicSignature[];
   /** The JSDoc text before the tags, with its line breaks. */

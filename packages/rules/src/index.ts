@@ -7,6 +7,10 @@ import { type Description, type Requirement, overlaps } from './diagnostics.ts';
 import { traced, type Origins } from './traced.ts';
 
 export { ruleCycle, type Requirement } from './diagnostics.ts';
+// What the exports give of other packages, named for applications that cannot reach these (ADR 0135).
+export type { Issue, IssueSeverity, StandardIssue, StandardPathSegment } from '@yaltaan/core/issue';
+export type { KeySegment, PathSegment } from '@yaltaan/core/path';
+export type { StandardOptions, StandardProps, StandardResult, StandardSchema, StandardTypes } from '@yaltaan/schema';
 
 /**
  * In a path a rule declares, every element of the list before it: `['contacts', anyElement, 'email']`.

@@ -18,7 +18,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { NPM_SCOPE } from './check-manifests.ts';
-import { REFERENCE_DIR, renderReference, type ReferencedPackage } from './lib/contract-reference.ts';
+import { REFERENCE_DIR, renderReference, type NamedType, type ReferencedPackage } from './lib/contract-reference.ts';
 import { judgeExport, judgeMembers, type PublicExport } from './lib/contract-tags.ts';
 import { readDeclarations } from './lib/declarations.ts';
 import { loadFrameworks } from './lib/frameworks.ts';
@@ -38,6 +38,8 @@ import {
 export interface SubpathSurface {
   readonly specifier: string;
   readonly exports: readonly PublicExport[];
+  /** The types of other packages it names, for who reads what it gives without reaching them (ADR 0135). */
+  readonly named?: readonly NamedType[];
 }
 
 export interface ContractVerdict {
@@ -136,8 +138,30 @@ export async function checkContractTags(
   }
   let exportCount = 0;
   const bySpecifier = new Map<string, readonly PublicExport[]>();
+  // A type that another package declares is judged and told there: here, it is only named.
+  const isOwn = ({ dir }: Entry, { kind, file }: PublicExport): boolean =>
+    kind !== 'type' || !relativePosix(dir, file).startsWith('../');
+  const named = new Map<string, readonly NamedType[]>();
   for (const entry of entries) {
-    const exports = read.modules.get(entry.declarations) ?? [];
+    const others = (read.modules.get(entry.declarations) ?? []).filter((exported) => !isOwn(entry, exported));
+    const found = others.map(({ name, file }) => {
+      const home = entries.find((other) =>
+        read.modules
+          .get(other.declarations)
+          ?.some((one) => one.name === name && one.file === file && isOwn(other, one)),
+      );
+      return { name, from: home?.specifier };
+    });
+    for (const { name } of found.filter(({ from }) => from === undefined)) {
+      problems.push(`${entry.specifier} names ${name}, which no entry of its package exports`);
+    }
+    named.set(
+      entry.specifier,
+      found.flatMap(({ name, from }) => (from === undefined ? [] : [{ name, from }])),
+    );
+  }
+  for (const entry of entries) {
+    const exports = (read.modules.get(entry.declarations) ?? []).filter((exported) => isOwn(entry, exported));
     const shown = relativePosix(root, entry.declarations);
     if (exports.length === 0) {
       problems.push(`${shown}: ${entry.specifier} exports nothing: remove the subpath or export from it`);
@@ -154,7 +178,11 @@ export async function checkContractTags(
     ...referencedPackage,
     subpaths: entries
       .filter((entry) => entry.folder === referencedPackage.folder)
-      .map((entry) => ({ specifier: entry.specifier, exports: bySpecifier.get(entry.specifier) ?? [] })),
+      .map(({ specifier }) => ({
+        specifier,
+        exports: bySpecifier.get(specifier) ?? [],
+        named: named.get(specifier) ?? [],
+      })),
   }));
   const reference = renderReference(referenced);
   let written = false;
@@ -169,6 +197,7 @@ export async function checkContractTags(
   const surface = entries.map((entry) => ({
     specifier: entry.specifier,
     exports: bySpecifier.get(entry.specifier) ?? [],
+    named: named.get(entry.specifier) ?? [],
   }));
   return { problems, surface, packages: packages.length, subpaths: entries.length, exports: exportCount, written };
 }

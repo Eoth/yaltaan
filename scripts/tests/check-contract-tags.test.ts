@@ -904,6 +904,7 @@ test('the index of the reference lists the subpaths whose every export is stable
           kind: 'type',
           kindDetail: '',
           value: false,
+          file: '',
           tags: [{ name, text: '' }],
           signatures: [],
           documentation: '',
@@ -921,4 +922,43 @@ test('the index of the reference lists the subpaths whose every export is stable
   const index = renderReference([{ folder: 'demo', name: '@yaltaan/demo', subpaths }]).get('README.md') ?? '';
   const line = '5 public export(s). Stable: [`@yaltaan/demo/done`](demo.md#yaltaandemodone).';
   assert.equal(index.trimEnd().split('\n').at(-1), `- [\`@yaltaan/demo\`](demo.md): ${line}`);
+});
+
+test('a type of another package is named beside the exports, and judged where it is declared', async () => {
+  const tags = '/**\n * One.\n * @since 0.1\n * @stable\n */\n';
+  const row = `${tags}export interface Row { readonly a: number }\n`;
+  const table = `export type { Row } from '@yaltaan/below';\n${tags}export interface Table { readonly rows: number }\n`;
+  const manifest = (name: string): string =>
+    JSON.stringify({
+      name: `@yaltaan/${name}`,
+      type: 'module',
+      exports: { '.': { types: './dist/index.d.ts', default: './dist/index.js' } },
+    });
+  const root = writeTree(
+    new Map([
+      ['package.json', JSON.stringify({ name: 'fixture', type: 'module', workspaces: ['packages/*'] })],
+      ['packages/above/package.json', manifest('above')],
+      ['packages/above/dist/index.d.ts', table],
+      ['packages/above/dist/index.js', 'export {};\n'],
+      ['packages/below/package.json', manifest('below')],
+      ['packages/below/dist/index.d.ts', `${row}export interface Bare { readonly b: number }\n`],
+      ['packages/below/dist/index.js', 'export {};\n'],
+      ['node_modules/@yaltaan/README', ''],
+    ]),
+  );
+  fs.symlinkSync(path.join(root, 'packages/below'), path.join(root, 'node_modules/@yaltaan/below'), 'junction');
+  const { problems, surface, exports } = await checkContractTags(root);
+  assert.equal(exports, 3);
+  assert.deepEqual(
+    surface.map(({ exports: own, named }) => [own.map(({ name }) => name), named]),
+    [
+      [['Table'], [{ name: 'Row', from: '@yaltaan/below' }]],
+      [['Bare', 'Row'], []],
+    ],
+  );
+  const untagged = problems.filter((problem) => problem.includes('@since'));
+  assert.equal(untagged.length, 1);
+  assert.match(untagged[0]!, /packages\/below\/dist\/index\.d\.ts: Bare /);
+  const page = renderReference([{ folder: 'above', name: '@yaltaan/above', subpaths: surface.slice(0, 1) }]);
+  assert.match(page.get('above.md')!, /that it gives: `Row` of \[`@yaltaan\/below`\]\(below\.md#yaltaanbelow\)\.\n/);
 });

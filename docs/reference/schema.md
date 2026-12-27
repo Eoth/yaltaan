@@ -4,6 +4,8 @@ Written by `node scripts/check-contract-tags.ts --update` from the contract tags
 
 ## `@yaltaan/schema`
 
+It also names the types of other entries that it gives: `Clock` of [`@yaltaan/core/async`](core.md#yaltaancoreasync); `Err`, `Ok`, `Result` of [`@yaltaan/core/result`](core.md#yaltaancoreresult); `StandardIssue`, `StandardPathSegment` of [`@yaltaan/core/issue`](core.md#yaltaancoreissue).
+
 ### `ArrayOptions`
 
 A type.
@@ -30,7 +32,19 @@ A completed schema with independent asynchronous checks. Read it with `parseAsyn
 
 ```ts
 export interface AsyncSchema<I = unknown, O = I> extends StandardSchema<I, O> {
-    readonly '~standard': AsyncProps<I, O>;
+    readonly '~standard': {
+        readonly version: 1;
+        readonly vendor: string;
+        /**
+         * Reads the whole value with default options and uses issue codes as messages.
+         * @pure
+         * @sharing structural
+         * @complexity O(n) (n = checks), plus the local read, predicates and conversion of issue paths
+         * @throws what the read or a check throws or rejects with, as a rejection
+         */
+        readonly validate: (input: unknown, options?: StandardOptions) => Promise<StandardResult<O>>;
+        readonly types?: StandardTypes<I, O> | undefined;
+    };
     readonly '~base': Schema<I, O>;
     readonly '~checks': readonly Required<Check<O>>[];
 }
@@ -331,7 +345,20 @@ A schema: it reads an unknown value into an `Output`, and is the type of a value
 
 ```ts
 export interface Schema<Input = unknown, Output = Input> extends StandardSchema<Input, Output> {
-    readonly '~standard': SynchronousProps<Input, Output>;
+    readonly '~standard': {
+        readonly version: 1;
+        readonly vendor: string;
+        /**
+         * Reads `value`, synchronously, as `parse` does: the value, or the issues, their messages built by the formatter.
+         * @pure
+         * @sharing structural
+         * @complexity O(n + i × d) (n = slots visited across all trials and merges, i = all issues including failed trials,
+         *   d = segments of their paths), plus callback costs
+         * @throws what a callback throws, unchanged
+         */
+        readonly validate: (value: unknown, options?: StandardOptions | undefined) => StandardResult<Output>;
+        readonly types?: StandardTypes<Input, Output> | undefined;
+    };
     /**
      * The read itself, for the schemas that hold this one: adds its issues to `reading`. Not part of the contract: call
      * `parse`.

@@ -91,3 +91,10 @@ export type {
 } from './types.ts';
 export { array } from './array.ts';
 export { placeIssues, submitWithSnapshot } from './place.ts';
+// What the exports give of other packages, named for applications that cannot reach these (ADR 0135).
+export type { Issue, IssueSeverity, StandardIssue, StandardPathSegment } from '@yaltaan/core/issue';
+export type { KeySegment, PathSegment } from '@yaltaan/core/path';
+export type { Graph, NodeOptions, NodeValues, ReadableNode, SourceNode } from '@yaltaan/core/reactive';
+export type { Err, Ok, Result } from '@yaltaan/core/result';
+export type { Condition, Rule } from '@yaltaan/rules';
+export type { StandardOptions, StandardProps, StandardResult, StandardSchema, StandardTypes } from '@yaltaan/schema';

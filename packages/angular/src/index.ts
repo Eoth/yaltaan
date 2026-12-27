@@ -427,3 +427,7 @@ export function validateRules<TValue, TPathKind extends PathKind = PathKind.Root
 }
 
 export { bindField, type BindFieldOptions } from './field.ts';
+// What the exports give of other packages, named for applications that cannot reach these (ADR 0135).
+export type { Issue, IssueFormatter, IssueSeverity } from '@yaltaan/core/issue';
+export type { KeySegment, PathSegment } from '@yaltaan/core/path';
+export type { Err, Ok, Result } from '@yaltaan/core/result';

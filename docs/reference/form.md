@@ -4,6 +4,8 @@ Written by `node scripts/check-contract-tags.ts --update` from the contract tags
 
 ## `@yaltaan/form`
 
+It also names the types of other entries that it gives: `Condition`, `Rule` of [`@yaltaan/rules`](rules.md#yaltaanrules); `Err`, `Ok`, `Result` of [`@yaltaan/core/result`](core.md#yaltaancoreresult); `Graph`, `NodeOptions`, `NodeValues`, `ReadableNode`, `SourceNode` of [`@yaltaan/core/reactive`](core.md#yaltaancorereactive); `Issue`, `IssueSeverity`, `StandardIssue`, `StandardPathSegment` of [`@yaltaan/core/issue`](core.md#yaltaancoreissue); `KeySegment`, `PathSegment` of [`@yaltaan/core/path`](core.md#yaltaancorepath); `StandardOptions`, `StandardProps`, `StandardResult`, `StandardSchema`, `StandardTypes` of [`@yaltaan/schema`](schema.md#yaltaanschema).
+
 ### `AnyFieldNode`
 
 A type.
@@ -1016,6 +1018,8 @@ submitWithSnapshot(form) // { ok: true, value: 'Ada' }
 ```
 
 ## `@yaltaan/form/draft`
+
+It also names the types of other entries that it gives: `Err`, `Ok`, `Result` of [`@yaltaan/core/result`](core.md#yaltaancoreresult); `Issue`, `IssueSeverity` of [`@yaltaan/core/issue`](core.md#yaltaancoreissue); `KeySegment`, `PathSegment` of [`@yaltaan/core/path`](core.md#yaltaancorepath).
 
 ### `parseDraft`
 
