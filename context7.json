@@ -1,0 +1,6 @@
+{
+  "$schema": "https://context7.com/schema/context7.json",
+  "projectTitle": "Yaltaan",
+  "description": "TypeScript library for apps: numbers, collections, Temporal dates, schemas, rules and forms.",
+  "folders": ["docs/guide/en", "docs/reference", "docs/issue-codes", "packages"]
+}
