@@ -1,6 +1,6 @@
 {
   "name": "@yaltaan/schema",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Schemas of Yaltaan: read unknown data into typed values or stable issues, Standard Schema version 1.",
   "keywords": [
     "schema",
@@ -40,6 +40,6 @@
     "node": ">=22.12"
   },
   "dependencies": {
-    "@yaltaan/core": "1.0.0"
+    "@yaltaan/core": "1.0.1"
   }
 }

@@ -1,6 +1,6 @@
 {
   "name": "@yaltaan/rules",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Rules of Yaltaan across fields, pure and declarative: on any Standard Schema, in any form engine.",
   "keywords": [
     "rules",
@@ -39,7 +39,7 @@
     "node": ">=22.12"
   },
   "dependencies": {
-    "@yaltaan/core": "1.0.0",
-    "@yaltaan/schema": "1.0.0"
+    "@yaltaan/core": "1.0.1",
+    "@yaltaan/schema": "1.0.1"
   }
 }

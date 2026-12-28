@@ -6,6 +6,8 @@ No entry predates the first published version; user-visible changes only.
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-29
+
 ### Fixed
 
 - `@yaltaan/core/reactive`: a write made when the call stack was almost full could leave the graph silent, its listeners never called again, once the application had caught the `RangeError`. The notifications now wait for the next write or batch, as documented. Forms, `@yaltaan/react` and `@yaltaan/vue` read the same graph.

@@ -1,6 +1,6 @@
 {
   "name": "@yaltaan/core",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Shared contracts and data primitives of Yaltaan: Result, Issue, Path, deep equality, reactive nodes.",
   "keywords": [
     "utilities",

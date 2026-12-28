@@ -24,4 +24,4 @@ scope.stop();
 
 Create the ref once in `setup()` or an active effect scope. Vue releases the subscription on disposal unless an earlier cleanup throws. Start effects and first read computed values outside graph batches. Server setup does not subscribe. Give each request its own data and hydrate with a fresh application instance.
 
-[Reference](https://github.com/Eoth/yaltaan/blob/v1.0.0/docs/reference/vue.md) · [Decision and measurements](https://github.com/Eoth/yaltaan/blob/v1.0.0/docs/adr/0117-vue-bridge.md)
+[Reference](https://github.com/Eoth/yaltaan/blob/v1.0.1/docs/reference/vue.md) · [Decision and measurements](https://github.com/Eoth/yaltaan/blob/v1.0.1/docs/adr/0117-vue-bridge.md)

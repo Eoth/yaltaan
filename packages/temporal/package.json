@@ -1,6 +1,6 @@
 {
   "name": "@yaltaan/temporal",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "What Temporal does not provide: intervals, declared formats, the boundary with Date, business days.",
   "keywords": [
     "temporal",
@@ -46,6 +46,6 @@
     "node": ">=22.12"
   },
   "dependencies": {
-    "@yaltaan/core": "1.0.0"
+    "@yaltaan/core": "1.0.1"
   }
 }

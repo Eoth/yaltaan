@@ -2,7 +2,7 @@
 
 The shared contracts and data primitives of Yaltaan. The other packages build on them, and they depend on nothing.
 
-The [reference](https://github.com/Eoth/yaltaan/blob/v1.0.0/docs/reference/README.md#packages) lists its `@stable` modules; every other export is `@experimental`, and may change in a minor version.
+The [reference](https://github.com/Eoth/yaltaan/blob/v1.0.1/docs/reference/README.md#packages) lists its `@stable` modules; every other export is `@experimental`, and may change in a minor version.
 
 It holds one sub-path per domain, each imported on its own (`@yaltaan/core/result`), so that an application ships only what it imports:
 
@@ -67,7 +67,7 @@ issue.path; // → ['name']
 toStandardIssue(issue, { format: (held) => `${held.code}` }); // → { message: 'issue.external', path: ['name'] }
 ```
 
-The codes the package produces are listed in its [registry](https://github.com/Eoth/yaltaan/blob/v1.0.0/docs/issue-codes/core.md).
+The codes the package produces are listed in its [registry](https://github.com/Eoth/yaltaan/blob/v1.0.1/docs/issue-codes/core.md).
 
 ## `equal`
 
@@ -219,7 +219,7 @@ await load('page'); // → 'page, version 2'
 await before; // → 'page, version 1'
 ```
 
-How to use each sub-path, in English and in French: the [guide](https://github.com/Eoth/yaltaan/blob/v1.0.0/docs/guide/README.md). The contract of each export is in the [reference](https://github.com/Eoth/yaltaan/blob/v1.0.0/docs/reference/core.md).
+How to use each sub-path, in English and in French: the [guide](https://github.com/Eoth/yaltaan/blob/v1.0.1/docs/guide/README.md). The contract of each export is in the [reference](https://github.com/Eoth/yaltaan/blob/v1.0.1/docs/reference/core.md).
 
 ## `reactive`
 
@@ -246,4 +246,4 @@ The graph instance holds its batches, so nothing lives in the module and nothing
 
 ## License
 
-MIT, see [LICENSE](https://github.com/Eoth/yaltaan/blob/v1.0.0/LICENSE).
+MIT, see [LICENSE](https://github.com/Eoth/yaltaan/blob/v1.0.1/LICENSE).
