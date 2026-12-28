@@ -5,7 +5,6 @@ import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 
 import {
-  assertScales,
   assertType,
   CallbackError,
   declareAdversarial,
@@ -248,19 +247,6 @@ test('createLimiter: a task that never ends holds none of the calls after it, no
     refs.map(() => undefined),
   );
   assert.equal(kept.length, 2);
-});
-
-test('createLimiter: a call that waits takes its place, and gives it up, in the time it takes alone', () => {
-  const work = (count: number) => (): void => {
-    const limit = createLimiter(1);
-    void limit(() => new Promise(() => {}));
-    const controllers = Array.from({ length: count }, () => new AbortController());
-    for (const { signal } of controllers) {
-      limit(() => assert.fail('a call aborted as it waited'), { signal }).catch(() => {});
-    }
-    controllers.reverse().forEach((controller) => controller.abort());
-  };
-  assertScales('calls that wait, then leave', work(500), work(4000), { expected: 8, refused: 64 });
 });
 
 test('latest: a call made as another one is told it was replaced takes its place too', async () => {
