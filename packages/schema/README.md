@@ -2,7 +2,7 @@
 
 Read unknown data with `parse`. On success you get the typed value. On failure you get issues with codes and paths. Each schema also implements [Standard Schema](https://standardschema.dev) version 1 for use with Angular Signal Forms or TanStack Form.
 
-Every export is [stable](../../docs/adr/0127-promote-schema.md). Read the guide in [English](../../docs/guide/en/schema.md) or [French](../../docs/guide/fr/schema.md).
+Every export is [stable](https://github.com/Eoth/yaltaan/blob/v1.0.0/docs/adr/0127-promote-schema.md). Read the guide in [English](https://github.com/Eoth/yaltaan/blob/v1.0.0/docs/guide/en/schema.md) or [French](https://github.com/Eoth/yaltaan/blob/v1.0.0/docs/guide/fr/schema.md).
 
 ```ts
 import { array, object, optional, parse, string, type InferOutput } from '@yaltaan/schema';
@@ -22,7 +22,7 @@ const bad = parse(contact, { name: '', email: 'ada' });
 !bad.ok && bad.error.map(issue => issue.code); // → ['schema.too_short', 'schema.invalid_format']
 ```
 
-- [Reference](../../docs/reference/schema.md) and [issue codes](../../docs/issue-codes/schema.md).
-- [Why it is built this way](../../docs/adr/0032-schema-package.md).
+- [Reference](https://github.com/Eoth/yaltaan/blob/v1.0.0/docs/reference/schema.md) and [issue codes](https://github.com/Eoth/yaltaan/blob/v1.0.0/docs/issue-codes/schema.md).
+- [Why it is built this way](https://github.com/Eoth/yaltaan/blob/v1.0.0/docs/adr/0032-schema-package.md).
 
 Zero third-party runtime dependencies: `@yaltaan/core` only. ESM only, `"sideEffects": false`.

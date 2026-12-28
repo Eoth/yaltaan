@@ -1,7 +1,6 @@
 {
   "name": "@yaltaan/temporal",
-  "version": "0.0.0",
-  "private": true,
+  "version": "1.0.0",
   "description": "What Temporal does not provide: intervals, declared formats, the boundary with Date, business days.",
   "license": "MIT",
   "repository": {
@@ -34,6 +33,6 @@
     "node": ">=22.12"
   },
   "dependencies": {
-    "@yaltaan/core": "0.0.0"
+    "@yaltaan/core": "1.0.0"
   }
 }

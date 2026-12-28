@@ -1,7 +1,6 @@
 {
   "name": "@yaltaan/vue",
-  "version": "0.0.0",
-  "private": true,
+  "version": "1.0.0",
   "description": "Vue custom refs for reactive nodes and form states.",
   "license": "MIT",
   "repository": {
@@ -30,7 +29,7 @@
     "node": ">=22.12"
   },
   "dependencies": {
-    "@yaltaan/core": "0.0.0"
+    "@yaltaan/core": "1.0.0"
   },
   "peerDependencies": {
     "vue": "^3.5.44"

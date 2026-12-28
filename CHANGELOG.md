@@ -6,6 +6,8 @@ No entry predates the first published version; user-visible changes only.
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-28
+
 ### Fixed
 
 - Array copies in `@yaltaan/core/object` and `@yaltaan/core/diff` preserve holes even when the prototype supplies a value at the same index. Path lookups skip inherited array entries.

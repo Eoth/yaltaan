@@ -1,7 +1,6 @@
 {
   "name": "@yaltaan/angular",
-  "version": "0.0.0",
-  "private": true,
+  "version": "1.0.0",
   "description": "Angular bridge of Yaltaan: nodes as signals, rules of @yaltaan/rules as validators of Signal Forms.",
   "license": "MIT",
   "repository": {
@@ -30,10 +29,10 @@
     "node": ">=22.12"
   },
   "dependencies": {
-    "@yaltaan/core": "0.0.0",
-    "@yaltaan/form": "0.0.0",
-    "@yaltaan/rules": "0.0.0",
-    "@yaltaan/schema": "0.0.0"
+    "@yaltaan/core": "1.0.0",
+    "@yaltaan/form": "1.0.0",
+    "@yaltaan/rules": "1.0.0",
+    "@yaltaan/schema": "1.0.0"
   },
   "peerDependencies": {
     "@angular/core": "^22.2.0",
