@@ -32,6 +32,7 @@ Eight npm packages, all ESM, for browsers and Node 22, 24 and 26. Each function 
 - [Choose Yaltaan, or something else](https://github.com/Eoth/yaltaan/blob/main/docs/guide/en/choose.md): needs, alternatives and measured weights
 - [Reference](https://github.com/Eoth/yaltaan/blob/main/docs/reference/README.md): every export with its signature
 - [Native equivalents](https://github.com/Eoth/yaltaan/blob/main/docs/guide/en/native.md): what the platform already gives
+- [Try it](https://eoth.github.io/yaltaan/): every function with an example to change
 
 ## Optional
 
