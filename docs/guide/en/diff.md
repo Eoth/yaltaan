@@ -61,12 +61,19 @@ A patch that a browser sends is input like any other. `apply` never trusts it: a
 
 ```ts
 import { apply, type Operation } from '@yaltaan/core/diff';
+import { parseJson } from '@yaltaan/core/string';
 
 const order = { total: 12, lines: [{ sku: 'a' }] };
-const sent = JSON.parse('[{ "op": "replace", "path": ["totl"], "value": 0 }]') as Operation[];
-apply(order, sent); // → { ok: false, error: { code: 'path.missing', path: ['totl'], params: { index: 0, operation: 0 } } }
-const hostile = JSON.parse('[{ "op": "add", "path": ["__proto__", "isAdmin"], "value": true }]') as Operation[];
-const refused = apply(order, hostile);
+function receive(text: string) {
+  const sent = parseJson(text, { maxLength: 4096 });
+  if (!sent.ok) return sent;
+  return apply(order, sent.value as Operation[]);
+}
+
+receive('['); // → { ok: false, error: { code: 'json.syntax', path: [] } }
+const typo = receive('[{ "op": "replace", "path": ["totl"], "value": 0 }]');
+typo; // → { ok: false, error: { code: 'path.missing', path: ['totl'], params: { index: 0, operation: 0 } } }
+const refused = receive('[{ "op": "add", "path": ["__proto__", "isAdmin"], "value": true }]');
 refused.ok ? '' : refused.error.code; // → 'path.forbidden_segment'
 ```
 

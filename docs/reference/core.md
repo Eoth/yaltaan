@@ -4264,6 +4264,31 @@ export type HiddenKind = 'bidi' | 'invisible' | 'control';
 | `@since` | 0.1 |
 | `@stable` | yes |
 
+### `JsonIssue`
+
+A type.
+
+Why a JSON text could not be read. Lengths count UTF-16 code units.
+
+```ts
+export type JsonIssue = {
+    readonly code: 'json.syntax';
+    readonly path: readonly [];
+} | {
+    readonly code: 'json.too_long';
+    readonly path: readonly [];
+    readonly params: {
+        readonly length: number;
+        readonly maximum: number;
+    };
+};
+```
+
+| Contract | Value |
+|---|---|
+| `@since` | 1.0 |
+| `@stable` | yes |
+
 ### `TruncateOptions`
 
 A type.
@@ -4285,6 +4310,33 @@ export type TruncateOptions = {
 | Contract | Value |
 |---|---|
 | `@since` | 0.1 |
+| `@stable` | yes |
+
+### `UrlPathIssue`
+
+A type.
+
+A missing path, the first segment that cannot keep its place or spelling, or a path over the raw length limit.
+
+```ts
+export type UrlPathIssue = {
+    readonly code: 'url.empty_path';
+    readonly path: readonly [];
+} | {
+    readonly code: 'url.invalid_segment';
+    readonly path: readonly [number];
+} | {
+    readonly code: 'url.too_long';
+    readonly path: readonly [];
+    readonly params: {
+        readonly maximum: number;
+    };
+};
+```
+
+| Contract | Value |
+|---|---|
+| `@since` | 1.0 |
 | `@stable` | yes |
 
 ### `findHidden`
@@ -4362,6 +4414,34 @@ export declare function normalizeWhitespace(text: string): string;
 normalizeWhitespace('  Jean \t\n Dupont ') // 'Jean Dupont'
 ```
 
+### `parseJson`
+
+A function.
+
+Check the length first (at most 1,000,000 UTF-16 code units by default), then read exactly as JSON.parse does. The last duplicate key wins and numbers can round or overflow. Validate the value before using it.
+
+```ts
+export declare function parseJson(text: string, { maxLength }?: {
+    readonly maxLength?: number;
+}): Result<unknown, JsonIssue>;
+```
+
+| Contract | Value |
+|---|---|
+| `@pure` | yes |
+| `@sharing` | none |
+| `@complexity` | O(n) (n = length of the text, with one native JSON parse within the limit) |
+| `@throws` | TypeError when `text` is not a string |
+| `@throws` | RangeError when `maxLength` is not a non-negative safe integer |
+| `@since` | 1.0 |
+| `@stable` | yes |
+
+**Example**
+
+```ts
+parseJson('[') // { ok: false, error: { code: 'json.syntax', path: [] } }
+```
+
 ### `slugify`
 
 A function.
@@ -4411,4 +4491,29 @@ export declare function truncate(text: string, options: TruncateOptions): string
 
 ```ts
 truncate('Crème brûlée', { maxGraphemes: 8 }) // 'Crème b…'
+```
+
+### `urlPath`
+
+A function.
+
+Build an absolute path for an HTTP(S) URL from one or more raw segments, at most 8,192 UTF-16 code units including one slash per segment. Refuse missing, non-string, empty, dot, double-dot and ill-formed segments. Split the resulting pathname at slashes before decoding each segment once. A server or proxy that decodes `%2F` before splitting or normalizing the path can still change the destination.
+
+```ts
+export declare function urlPath(segments: readonly string[]): Result<string, UrlPathIssue>;
+```
+
+| Contract | Value |
+|---|---|
+| `@pure` | yes |
+| `@sharing` | none |
+| `@complexity` | O(n) (n = total length of the segments read including slashes) |
+| `@throws` | TypeError when `segments` is not an array or its length is not a non-negative safe integer |
+| `@since` | 1.0 |
+| `@stable` | yes |
+
+**Example**
+
+```ts
+urlPath(['groups', 'a/b']) // { ok: true, value: '/groups/a%2Fb' }
 ```

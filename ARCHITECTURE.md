@@ -104,7 +104,7 @@ Made from [docs/native.tsv](docs/native.tsv) and the data of web-features by `no
 |---|---|---|---|
 | Grouping | `Object.groupBy`, `Map.groupBy` | Widely (2026-09-05) | `indexBy` (unique key, a collision is an explicit error), `countBy` |
 | Non-mutating sort and edit | `toSorted`, `toReversed`, `toSpliced`, `with`, `findLast` | `toSorted`, `toReversed`, `toSpliced`, `with`: Widely (2026-01-04). `findLast`: Widely (2025-02-23) | Multi-criteria `sortBy` (built on the stable native sort) |
-| Set operations | `Set.prototype.union`, `intersection`, `difference`, … | Widely (2026-12-11) | Key-based variants on arrays (`intersectionBy`, `differenceBy`) |
+| Set operations | `Set.prototype.union`, `intersection`, `difference`, `set.symmetricDifference(new Set([item]))` to toggle one item | Widely (2026-12-11) | Key-based variants on arrays (`intersectionBy`, `differenceBy`) |
 | Lazy iteration | Iterator helpers (`map`, `filter`, `take`, `drop`, `flatMap`, `toArray`, …), `Iterator.from` | Newly; Widely on 2027-09-30 | What browsers do not all have yet, under the names of the language: `chunks`, `windows`, `zip`. `mapConcurrent`, which it lacks |
 | Deep clone | `structuredClone` | Widely (2024-09-14) | Nothing. The real need is a localized update with structural sharing (§7.1). |
 | Graphemes | `Intl.Segmenter` | Widely (2026-10-16) | `graphemeLength`, grapheme-aware `truncate` |
@@ -114,6 +114,7 @@ Made from [docs/native.tsv](docs/native.tsv) and the data of web-features by `no
 | Promises | `Promise.withResolvers`, `Promise.try` | `Promise.withResolvers`: Widely (2026-09-05). `Promise.try`: Newly; Widely on 2027-07-07; absent from Node 22 | Nothing |
 | Exact floating-point sum | `Math.sumPrecise` | Newly; Widely on 2028-10-10; absent from Node 22, 24 and 26 | Nothing: statistics rely on it, so they wait for it to enter the baseline |
 | Binary Base64 | `Uint8Array.fromBase64`, `toBase64` | Newly; Widely on 2028-03-05; absent from Node 22 and 24 | Nothing |
+| Hexadecimal | `Uint8Array.fromHex`, `toHex` | Newly; Widely on 2028-03-05; absent from Node 22 and 24 | Nothing |
 | Dates and durations | Temporal | Newly; Widely on 2029-06-14; absent from Node 22 and 24 | Intervals, parsing of declared formats, `Date` ↔ Temporal guard rails (§7.8) |
 | Formatting | `Intl.*` (DateTimeFormat, NumberFormat, PluralRules, ListFormat, RelativeTimeFormat, DurationFormat, Collator) | `Intl.DateTimeFormat`, `Intl.NumberFormat`, `Intl.Collator`: Widely (2020-03-28). `Intl.PluralRules`: Widely (2022-03-19). `Intl.ListFormat`: Widely (2023-10-26). `Intl.RelativeTimeFormat`: Widely (2023-03-16). `Intl.DurationFormat`: Newly; Widely on 2027-09-04; absent from Node 22 | Nothing beyond a locale-resolution recipe |
 | Equality | `Object.is` | Widely (2018-03-30) | Configurable deep equality (absent from the platform) |
@@ -301,11 +302,11 @@ Each domain is described by its scope, its decisions, what it does not do, and i
 
 ### 7.3 `core/string`
 
-**Scope**: `graphemeLength`, grapheme-aware `truncate` within a bound in graphemes, in code units or both, `slugify` with explicit rules (NFKD normalization, removal of diacritics, the Latin letters of living languages spelt in ASCII, ASCII allowlist), `normalizeWhitespace`, and `findHidden`, the lazy detection of bidirectional controls (Trojan Source attacks), invisible characters and control characters ([ADR 0028](docs/adr/0028-strings.md), [ADR 0069](docs/adr/0069-latin-letters-and-a-lazy-search.md)).
+**Scope**: `graphemeLength`, grapheme-aware `truncate` within a bound in graphemes, in code units or both, `slugify` with explicit rules (NFKD normalization, removal of diacritics, the Latin letters of living languages spelt in ASCII, ASCII allowlist), `normalizeWhitespace`, and `findHidden`, the lazy detection of bidirectional controls (Trojan Source attacks), invisible characters and control characters ([ADR 0028](docs/adr/0028-strings.md), [ADR 0069](docs/adr/0069-latin-letters-and-a-lazy-search.md)). At the boundary of an application, `parseJson`, a read of JSON text bounded in length, and `urlPath`, an absolute path whose every raw segment comes back intact, each to a `Result` ([ADR 0138](docs/adr/0138-json-and-url-paths.md)).
 
 **Does not do**: locale-dependent casing beyond the native methods; comparison (`Intl.Collator` does it).
 
-**Invariants**: `slugify` is idempotent, and gives a text composed or decomposed one slug; `truncate` never cuts inside a grapheme; `normalizeWhitespace` is idempotent.
+**Invariants**: `slugify` is idempotent, and gives a text composed or decomposed one slug; `truncate` never cuts inside a grapheme; `normalizeWhitespace` is idempotent; what `parseJson` reads is what `JSON.parse` gives; the pathname of a URL built on `urlPath`, split at slashes and decoded once, gives the segments back.
 
 ### 7.4 `core/number`
 

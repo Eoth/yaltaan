@@ -1,4 +1,12 @@
-import { findHidden, graphemeLength, normalizeWhitespace, slugify, truncate } from '@yaltaan/core/string';
+import {
+  findHidden,
+  graphemeLength,
+  normalizeWhitespace,
+  parseJson,
+  slugify,
+  truncate,
+  urlPath,
+} from '@yaltaan/core/string';
 import type { Scales } from '../scale.ts';
 
 /** Words with accents, a letter written with a combining one, and spaces of two kinds. */
@@ -33,6 +41,18 @@ const scales: Scales = {
     'normalizeWhitespace: n of O(n): blanks': (n) => {
       const text = ' \u00A0'.repeat(n);
       return () => normalizeWhitespace(text);
+    },
+    'parseJson: n of O(n)': (n) => {
+      const text = JSON.stringify(Array.from({ length: n }, (_, i) => i % 10));
+      return () => parseJson(text);
+    },
+    'urlPath: n of O(n)': (n) => {
+      const parts = Array<string>(n).fill('a/b');
+      return () => urlPath(parts);
+    },
+    'urlPath: n of O(n): one segment': (n) => {
+      const parts = ['a/b'.repeat(n * 4)];
+      return () => urlPath(parts);
     },
     'slugify: n of O(n)': (n) => {
       const text = words(n);

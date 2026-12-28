@@ -19,6 +19,8 @@ yaltaan/core-rate	525	references/es-toolkit-rate
 yaltaan/core-result	150	pilot
 yaltaan/core-ten-primitives	1440	references/es-toolkit-ten-primitives
 yaltaan/core-reactive	1020	references/preact-signals
+yaltaan/core-parse-json	350	hypothesis
+yaltaan/core-url-path	450	hypothesis
 yaltaan/core-string	1500	references/es-toolkit-string
 yaltaan/schema-login	1500	references/valibot-login
 yaltaan/schema-package	8700	hypothesis

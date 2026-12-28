@@ -22,6 +22,7 @@ const translations = new Map<string, [string, string]>([
   ['Promises', ['Promesses', 'Rien']],
   ['Exact floating-point sum', ['Somme exacte de flottants', 'Les statistiques attendent son entrée dans le socle.']],
   ['Binary Base64', ['Données binaires en Base64', 'Rien']],
+  ['Hexadecimal', ['Hexadécimal', 'Rien']],
   [
     'Dates and durations',
     ['Dates et durées', 'Intervalles, lecture de formats déclarés, garde-fous entre # et Temporal (§7.8)'],
@@ -45,6 +46,7 @@ export function frenchTable(natives: readonly Native[], platform: Platform): str
     .replace('Need | Native | Baseline, by', 'Besoin | Plateforme | Baseline selon')
     .replace('What the library adds', 'Apport de Yaltaan')
     .replace('Iterator helpers', 'Méthodes des itérateurs')
+    .replace('to toggle one item', 'pour ajouter ou retirer un élément')
     .replaceAll('Widely on', 'Widely le')
     .replaceAll('absent from Node', 'absent de Node')
     .replaceAll(' and ', ' et ');

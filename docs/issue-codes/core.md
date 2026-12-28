@@ -26,3 +26,8 @@ A row is never deleted: a removed code keeps its row, with the version that remo
 | `diff.not_json` | | A patch brings a value that JSON does not hold, or writes as another one, at the place in the patch that the issue's path names. | 0.1 | |
 | `diff.test_failed` | `operation` | The value does not hold what the `test` operation `operation` of a JSON Patch asks. | 0.1 | |
 | `diff.too_large` | `maximum`, `operation` | What the `copy` and `move` operations of a JSON Patch bring elsewhere holds more than `maximum` values, from the operation `operation` on. | 0.1 | |
+| `json.syntax` | | The native JSON reader refused the text. | 1.0 | |
+| `json.too_long` | `length`, `maximum` | The JSON text has `length` UTF-16 code units, over `maximum`. | 1.0 | |
+| `url.empty_path` | | No segment was supplied. | 1.0 | |
+| `url.invalid_segment` | | The segment at the issue's index is missing, a non-string, empty, a dot or double dot, or contains an unpaired surrogate. | 1.0 | |
+| `url.too_long` | `maximum` | The raw path including slashes exceeds `maximum` UTF-16 code units. The reader stops at the limit, so it cannot report the full `length`. | 1.0 | |

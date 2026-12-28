@@ -318,3 +318,5 @@ export function findHidden(text: string): IteratorObject<HiddenCharacter, undefi
   checkText('text', text);
   return hiddenOf(text);
 }
+
+export { parseJson, urlPath, type JsonIssue, type UrlPathIssue } from './boundaries.ts';

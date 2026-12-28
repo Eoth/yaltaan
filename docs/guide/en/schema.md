@@ -10,9 +10,7 @@ A form, a request body or a stored file holds what it holds, whatever the types 
 
 For a single number, `Number.isFinite(value)` may be enough. Use a schema when you also need a typed result and the location of each error.
 
-The package is not published yet: [try it from the repository](README.md#try-it-before-the-first-release).
-
-Start with `unknown` for a request body. `JSON.parse` checks the JSON syntax. Pass the decoded value to `parse` to check its fields. A TypeScript cast alone checks nothing at run time. See the [schema reference](../../reference/schema.md) and [issue codes](../../issue-codes/schema.md).
+Start with `unknown` for a request body. Use [`parseJson`](string.md) to check length and syntax first. Pass the decoded value to `parse` to check its fields. A TypeScript cast alone checks nothing at run time. See the [schema reference](../../reference/schema.md) and [issue codes](../../issue-codes/schema.md).
 
 ## What it does not do
 
@@ -199,15 +197,20 @@ These policies concern extra own enumerable string keys. Hidden keys and symbols
 
 ```ts
 import { object, parse, string } from '@yaltaan/schema';
+import { parseJson } from '@yaltaan/core/string';
 
-const input: unknown = JSON.parse('{ "name": "Ada", "admin": true, "__proto__": { "polluted": true } }');
-const entries = { name: string() };
+const read = parseJson('{ "name": "Ada", "admin": true, "__proto__": { "polluted": true } }');
+read.ok; // → true
+if (read.ok) {
+  const input = read.value;
+  const entries = { name: string() };
 
-parse(object(entries), input); // → { ok: true, value: { name: 'Ada' } }
-parse(object(entries, { unknownKeys: 'passthrough' }), input); // → { ok: true, value: { name: 'Ada', admin: true } }
-const bad = parse(object(entries, { unknownKeys: 'reject' }), input);
-!bad.ok && bad.error.map(issue => issue.path); // → [['admin'], ['__proto__']]
-!bad.ok && bad.error.every(issue => issue.code === 'schema.unknown_key'); // → true
+  parse(object(entries), input); // → { ok: true, value: { name: 'Ada' } }
+  parse(object(entries, { unknownKeys: 'passthrough' }), input); // → { ok: true, value: { name: 'Ada', admin: true } }
+  const bad = parse(object(entries, { unknownKeys: 'reject' }), input);
+  !bad.ok && bad.error.map(issue => issue.path); // → [['admin'], ['__proto__']]
+  !bad.ok && bad.error.every(issue => issue.code === 'schema.unknown_key'); // → true
+}
 ```
 
 `object` reads the own keys of a plain object only. An array, a `Date`, a `Map`, a class instance or an object of another realm is `schema.invalid_type`, instead of losing its content, and a key inherited from a polluted `Object.prototype` satisfies nothing.
@@ -308,7 +311,7 @@ The reader checks the structure first (kind, upper size limit, tuple length or d
 
 `abortEarly` stops at the first reported issue in that order. Inside a union trial, issues are provisional. Only the issue cap and the other read limits apply there. Lowering the cap can shorten a failed trial and leave more work for the next one. Standard Schema uses the defaults.
 
-Use pure synchronous callbacks with bounded work. Exceptions propagate. A conversion states its type: `(text): unknown => JSON.parse(text)`, since `any` is refused. A conversion can return a shared value and its output need not be valid input. Put `optional` or `withDefault` on the outside to handle a missing key.
+Use pure synchronous callbacks with bounded work. Exceptions propagate. A conversion cannot return `any`. Calling `JSON.parse` inside `transform` can throw. Read the text first as in the [configuration recipe](recipes.md). A conversion can return a shared value and its output need not be valid input. Put `optional` or `withDefault` on the outside to handle a missing key.
 
 ## Write a decoded value
 

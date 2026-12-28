@@ -189,7 +189,7 @@ stored; // → { version: 2, raw: { lines: [{ id: 'a', amount: '3.' }] } }
 
 If you get `schema.unknown_version`, leave the draft intact since a newer application may have written it. For a damaged draft, warn the user and ask before discarding it. Store drafts separately for each user and clear them on sign-out, since the schema may strip an extra `user` property.
 
-Limit stored bytes before decoding and handle malformed JSON before calling `parseDraft`. Use stripping objects, bounded strings and lists and pure synchronous conversions to stable data. Choose a format that preserves every encoded value. JSON loses properties holding `undefined` and the sign of negative zero. For a Temporal date use a reversible field such as `temporalCodec('PlainDate', …)`.
+Limit stored bytes before decoding and check the stored text with [`parseJson`](string.md) before calling `parseDraft`. Use stripping objects, bounded strings and lists and pure synchronous conversions to stable data. Choose a format that preserves every encoded value. JSON loses properties holding `undefined` and the sign of negative zero. For a Temporal date use a reversible field such as `temporalCodec('PlainDate', …)`.
 
 The reader keeps schema issues, including a failed migration at the draft. It then checks the migrated value against each list’s `maxLength` and the form’s remaining `maxItems`. The draft has its own limits of 10,000 rows across all lists and one million slots (group fields, rows and identity path segments per row). At depth 64, counting `raw` as the first level, the reader refuses to enter another group or list. So `reset` can accept 64 nested groups or, with `maxItems: 20_000` and sufficiently large lists, 10,001 rows that `parseDraft` refuses.
 
@@ -203,6 +203,7 @@ Hidden and disabled inputs are part of the raw value. To keep a password out of 
 import { createForm, field, group } from '@yaltaan/form';
 import { parseDraft } from '@yaltaan/form/draft';
 import { encode, literal, object, string, transform } from '@yaltaan/schema';
+import { parseJson } from '@yaltaan/core/string';
 
 const login = createForm(group({ email: field(''), password: field('') }));
 login.set({ email: 'ada@example.org', password: 'secret' });
@@ -212,8 +213,9 @@ const restore = transform(storage, ({ version, raw }) => ({ version, raw: { ...r
 const { email } = login.raw.get();
 const saved = encode(storage, { version: 1, raw: { email } });
 saved.ok && saved.value; // → { version: 1, raw: { email: 'ada@example.org' } }
-if (saved.ok) {
-  const read = parseDraft(login, restore, saved.value);
+const stored = saved.ok && parseJson(JSON.stringify(saved.value), { maxLength: 4096 });
+if (stored && stored.ok) {
+  const read = parseDraft(login, restore, stored.value);
   if (read.ok) login.reset(read.value);
 }
 login.raw.get(); // → { email: 'ada@example.org', password: '' }

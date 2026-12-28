@@ -10,9 +10,7 @@ Un formulaire, le corps d'une requête ou un fichier stocké contient ce qu'il c
 
 Pour un seul nombre, `Number.isFinite(value)` peut suffire. Utilisez un schéma pour obtenir aussi un résultat typé et l'emplacement de chaque erreur.
 
-Le paquet n'est pas encore publié : [l'essayer depuis le dépôt](README.md#lessayer-avant-la-première-version).
-
-Partez de `unknown` pour le corps d'une requête. `JSON.parse` vérifie la syntaxe JSON. Passez la valeur décodée à `parse` pour vérifier ses champs. Une conversion de type TypeScript seule ne vérifie rien à l'exécution. Consultez la [référence du schéma](../../reference/schema.md) et les [codes d’issue](../../issue-codes/schema.md).
+Partez de `unknown` pour le corps d'une requête. Vérifiez d’abord longueur et syntaxe avec [`parseJson`](string.md). Passez la valeur décodée à `parse` pour vérifier ses champs. Une conversion de type TypeScript seule ne vérifie rien à l'exécution. Consultez la [référence du schéma](../../reference/schema.md) et les [codes d’issue](../../issue-codes/schema.md).
 
 ## Ce qu'il ne fait pas
 
@@ -199,15 +197,20 @@ Ces règles concernent les clés supplémentaires propres, énumérables et de t
 
 ```ts
 import { object, parse, string } from '@yaltaan/schema';
+import { parseJson } from '@yaltaan/core/string';
 
-const input: unknown = JSON.parse('{ "name": "Ada", "admin": true, "__proto__": { "polluted": true } }');
-const entries = { name: string() };
+const read = parseJson('{ "name": "Ada", "admin": true, "__proto__": { "polluted": true } }');
+read.ok; // → true
+if (read.ok) {
+  const input = read.value;
+  const entries = { name: string() };
 
-parse(object(entries), input); // → { ok: true, value: { name: 'Ada' } }
-parse(object(entries, { unknownKeys: 'passthrough' }), input); // → { ok: true, value: { name: 'Ada', admin: true } }
-const bad = parse(object(entries, { unknownKeys: 'reject' }), input);
-!bad.ok && bad.error.map(issue => issue.path); // → [['admin'], ['__proto__']]
-!bad.ok && bad.error.every(issue => issue.code === 'schema.unknown_key'); // → true
+  parse(object(entries), input); // → { ok: true, value: { name: 'Ada' } }
+  parse(object(entries, { unknownKeys: 'passthrough' }), input); // → { ok: true, value: { name: 'Ada', admin: true } }
+  const bad = parse(object(entries, { unknownKeys: 'reject' }), input);
+  !bad.ok && bad.error.map(issue => issue.path); // → [['admin'], ['__proto__']]
+  !bad.ok && bad.error.every(issue => issue.code === 'schema.unknown_key'); // → true
+}
 ```
 
 `object` ne lit que les clés propres d'un objet simple. Un tableau, une `Date`, une `Map`, une instance de classe ou un objet d'un autre royaume (`iframe`, `vm`) donne `schema.invalid_type` au lieu de perdre son contenu, et une clé héritée d'un `Object.prototype` pollué ne satisfait rien.
@@ -308,7 +311,7 @@ La lecture vérifie d'abord la structure (nature de la valeur, taille maximale, 
 
 `abortEarly` arrête la lecture à la première issue signalée dans cet ordre. Dans chaque essai d’une union, les issues sont provisoires. Seuls le plafond d’issues et les autres limites de lecture s’y appliquent. Abaisser le plafond peut raccourcir un essai infructueux et laisser plus de travail au suivant. Standard Schema utilise les valeurs par défaut.
 
-Écrivez des rappels purs et synchrones dont le travail est borné. Les exceptions remontent. Une conversion dit son type : `(text): unknown => JSON.parse(text)`, puisque `any` est refusé. Une conversion peut renvoyer une valeur partagée et sa sortie peut être invalide en entrée. Placez `optional` ou `withDefault` à l'extérieur pour traiter une clé absente.
+Écrivez des rappels purs et synchrones dont le travail est borné. Les exceptions remontent. Une conversion ne peut pas renvoyer `any`. Appeler `JSON.parse` dans `transform` peut lever une exception. Lisez d’abord le texte comme dans la [recette de configuration](recipes.md). Une conversion peut renvoyer une valeur partagée et sa sortie peut être invalide en entrée. Placez `optional` ou `withDefault` à l'extérieur pour traiter une clé absente.
 
 ## Écrire une valeur décodée
 

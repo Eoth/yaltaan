@@ -52,13 +52,14 @@ new Intl.NumberFormat(locale).format(1.5); // → '1,5'
 
 ## Read an untrusted configuration
 
-[The configuration recipe](../../../examples/recipes/read-config.ts) reads a small JSON file. Limit the bytes you accept before decoding the file. The reader then checks the length of the decoded text before calling `JSON.parse`. A file over the limit or invalid JSON produces one [issue](issue.md) at the root. The application defines the two `config.*` codes.
+[The configuration recipe](../../../examples/recipes/read-config.ts) reads a small JSON file. Limit the bytes you accept before decoding the file. The reader then checks the length of the decoded text before calling `JSON.parse`. A file over the limit or invalid JSON produces one [issue](issue.md) at the root. The [text reader](string.md) supplies the two `json.*` codes.
 
 The [schema](schema.md) requires exactly two fields. A misspelling gets its own issue alongside the missing field. A quoted number fails. As with any read through `JSON.parse`, the last occurrence of a repeated name wins and the bounds apply to the number JavaScript read.
 
 ```ts
 import type { Issue } from '@yaltaan/core/issue';
 import { err, type Result } from '@yaltaan/core/result';
+import { parseJson } from '@yaltaan/core/string';
 import { number, object, parse, picklist, type InferOutput } from '@yaltaan/schema';
 
 const limit = 4096;
@@ -69,24 +70,13 @@ const fields = {
 const settings = object(fields, { unknownKeys: 'reject' });
 
 export function readConfig(text: string): Result<InferOutput<typeof settings>, readonly Issue[]> {
-  if (text.length > limit) {
-    return err([{ code: 'config.too_long', path: [] }]);
-  }
-  let input: unknown;
-  try {
-    input = JSON.parse(text);
-  } catch (error) {
-    if (error instanceof SyntaxError) {
-      return err([{ code: 'config.invalid_json', path: [] }]);
-    }
-    throw error;
-  }
-  return parse(settings, input);
+  const input = parseJson(text, { maxLength: limit });
+  return input.ok ? parse(settings, input.value) : err([input.error]);
 }
 
 const good = readConfig('{"theme":"dark","pageSize":25}');
 good.ok && good.value.pageSize; // → 25
-readConfig('{'); // → { ok: false, error: [{ code: 'config.invalid_json', path: [] }] }
+readConfig('{'); // → { ok: false, error: [{ code: 'json.syntax', path: [] }] }
 
 const bad = readConfig('{"theme":"light","pageSize":101,"admin":true}');
 const issues = bad.ok ? [] : bad.error;
@@ -104,3 +94,89 @@ issues.map(display); // → ['Show at most 100 rows per page.', 'Unexpected sett
 ```
 
 Keep the issues until you know where to show them. The example gives the two failures above their own wording. For all cases, copy `formatConfigIssue` with the [English formatter](../../../examples/recipes/format-issue-en.ts) and use `read.error.map(formatConfigIssue)` on failure. Only print field names declared in the schema. An unknown name can contain a line break or private data.
+
+## Keep a browser setting
+
+Access to storage itself can throw. Pass `() => localStorage.getItem('theme')` and `text => localStorage.setItem('theme', text)` so the access happens inside the handlers. Use the default on failure and leave the stored value alone until the user chooses a theme. It could belong to a newer version.
+
+```ts
+import { parseJson } from '@yaltaan/core/string';
+import { boolean, literal, object, parse, picklist, versioned } from '@yaltaan/schema';
+
+const old = object({ version: literal(1), dark: boolean() });
+const current = object({ version: literal(2), theme: picklist(['dark', 'light']) });
+const setting = versioned({ 1: old, 2: current }, {
+  1: ({ dark }) => ({ version: 2, theme: dark ? 'dark' : 'light' }),
+});
+
+function load(get: () => string | null) {
+  let text: string | null;
+  try {
+    text = get();
+  } catch {
+    return 'light';
+  }
+  if (text === null) return 'light';
+  const json = parseJson(text, { maxLength: 256 });
+  if (!json.ok) return 'light';
+  const read = parse(setting, json.value);
+  return read.ok ? read.value.theme : 'light';
+}
+
+function save(theme: 'dark' | 'light', put: (text: string) => void) {
+  try {
+    put(JSON.stringify({ version: 2, theme }));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const denied = (): never => { throw new Error('Storage unavailable'); };
+load(denied); // → 'light'
+load(() => null); // → 'light'
+load(() => '{'); // → 'light'
+load(() => '{"version":2,"theme":0}'); // → 'light'
+load(() => '{"version":1,"dark":true}'); // → 'dark'
+save('dark', denied); // → false
+let stored = '';
+save('dark', text => { stored = text; }); // → true
+load(() => stored); // → 'dark'
+```
+
+## Move one item
+
+In a dense list, use the index the item should have after the move. Copy once and keep the original item references. Invalid indices leave the list alone.
+
+```ts
+function move<T>(items: readonly T[], from: number, to: number): readonly T[] {
+  const valid = (i: number) => Number.isInteger(i) && i >= 0 && i < items.length;
+  if (!valid(from) || !valid(to) || from === to) return items;
+  const copy = items.toSpliced(from, 1);
+  copy.splice(to, 0, items[from]!);
+  return copy;
+}
+
+const items = ['a', 'b', 'c'];
+move(items, 0, 2); // → ['b', 'c', 'a']
+move(items, 2, 1); // → ['a', 'c', 'b']
+move(items, -1, 0) === items; // → true
+items; // → ['a', 'b', 'c']
+```
+
+## Name a copy
+
+Take the first free suffix starting at 2. Compare full names exactly, including case. Add the chosen name to the set before making the next copy.
+
+```ts
+function copyName(name: string, used: ReadonlySet<string>) {
+  let n = 2;
+  while (used.has(`${name} (${n})`)) n++;
+  return `${name} (${n})`;
+}
+
+const used = new Set(['Plan', 'Plan (3)']);
+const second = copyName('Plan', used); // → 'Plan (2)'
+used.add(second);
+copyName('Plan', used); // → 'Plan (4)'
+```

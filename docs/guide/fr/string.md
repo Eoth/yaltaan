@@ -1,6 +1,6 @@
-# Chaînes : graphèmes, troncature, slugs, espaces, caractères cachés
+# Chaînes : graphèmes, troncature, slugs, espaces, caractères cachés, JSON et chemins d’URL
 
-`import { graphemeLength, truncate, slugify, normalizeWhitespace, findHidden } from '@yaltaan/core/string';`
+`import { graphemeLength, truncate, slugify, normalizeWhitespace, findHidden, parseJson, urlPath } from '@yaltaan/core/string';`
 
 ## Le problème
 
@@ -125,6 +125,37 @@ firstRefused('pay\u202Eload'); // → { index: 3, codePoint: 0x202e, kind: 'bidi
 ```
 
 Le texte est parcouru à mesure que vous demandez ses caractères, et aucun n'est gardé : arrêtez-vous au premier, comme ici, ou après les vingt que vous montrez, et un texte envoyé pour nuire ne coûte pas plus qu'un autre de sa longueur (un texte que vous avez fait en en joignant d'autres est d'abord mis d'un seul tenant par le moteur, une fois). `[...findHidden(text)]` les garde tous, environ 56 octets chacun : à faire sur un texte dont vous avez borné la longueur. Pour savoir s'il y en a : `findHidden(text).next().done === false`.
+
+## Lire du JSON reçu de l’extérieur
+
+Limitez les octets à la source. `parseJson` vérifie ensuite la longueur du texte décodé avant d’appeler `JSON.parse`. La limite incluse vaut par défaut 1 000 000 d’unités de code UTF-16. Donnez à `maxLength` un entier sûr positif ou nul. Une limite invalide lève une RangeError et une entrée autre qu’une chaîne lève une TypeError. Un échec donne une seule [issue](issue.md) à la racine. Les moteurs ne fournissent aucune position normalisée dans le texte. L’issue ne contient ni position déduite ni extrait.
+
+```ts
+import { parseJson } from '@yaltaan/core/string';
+
+parseJson('{"x":1,"x":2}'); // → { ok: true, value: { x: 2 } }
+parseJson('{"x":1'); // → { ok: false, error: { code: 'json.syntax', path: [] } }
+parseJson('null', { maxLength: 3 }); // → { ok: false, error: { code: 'json.too_long', path: [], params: { length: 4, maximum: 3 } } }
+```
+
+La valeur est de type `unknown`. Passez-la à un [schéma](schema.md) comme dans la [recette de configuration](recipes.md). Les règles natives s’appliquent. La dernière clé répétée l’emporte, `__proto__` est une propriété propre de données et un BOM initial échoue. Les nombres peuvent être arrondis ou devenir infinis. Transmettez les identifiants exacts sous forme de chaînes. Il n’existe pas d’inverse général. Par exemple, écrire `-0` lui fait perdre son signe.
+
+## Garder une valeur dans un seul segment d’URL
+
+Un identifiant qui vaut `..` supprimerait `groups` de l’adresse, même après `encodeURIComponent`. Échapper les deux points à la main en `%2E%2E` a le même effet. Donnez à `urlPath` les segments bruts, y compris les segments fixes. Utilisez le résultat seulement en cas de succès.
+
+```ts
+import { urlPath } from '@yaltaan/core/string';
+
+const services = (id: string) => urlPath(['api', 'groups', id, 'services']);
+services('a/b?'); // → { ok: true, value: '/api/groups/a%2Fb%3F/services' }
+services('..'); // → { ok: false, error: { code: 'url.invalid_segment', path: [2] } }
+services('%2E%2E'); // → { ok: true, value: '/api/groups/%252E%252E/services' }
+```
+
+Un tableau vide donne `url.empty_path`. Passez un tableau ordinaire de chaînes. Une entrée autre qu’un tableau lève une TypeError et un accesseur peut lever une exception. Un trou, une valeur autre qu’une chaîne, une chaîne vide, `.`, `..` ou un substitut isolé échoue à son indice. Le chemin brut admet 8 192 unités de code UTF-16, barre oblique de chaque segment comprise. La longueur est vérifiée avant l’encodage (`url.too_long`), donc un segment trop long échoue avant l’examen des substituts. Le chemin encodé peut être plus long. Vérifiez séparément la limite en octets du serveur.
+
+Utilisez une base HTTP(S) de confiance. En découpant le chemin aux barres obliques puis en décodant chaque segment une seule fois, on retrouve les entrées. Vérifiez que le routeur respecte cet ordre. Un serveur qui décode deux fois ou découpe après décodage peut changer la destination. Pour la requête, utilisez `URLSearchParams`.
 
 ## Bon à savoir
 

@@ -12,7 +12,7 @@ Les numéros de section renvoient à l'[architecture](../../../ARCHITECTURE.md).
 |---|---|---|---|
 | Regroupement | `Object.groupBy`, `Map.groupBy` | Widely (2026-09-05) | `indexBy` (clé unique, erreur explicite en cas de doublon), `countBy` |
 | Tri et modification sur une copie | `toSorted`, `toReversed`, `toSpliced`, `with`, `findLast` | `toSorted`, `toReversed`, `toSpliced`, `with`: Widely (2026-01-04). `findLast`: Widely (2025-02-23) | `sortBy` à plusieurs critères, avec le tri stable natif |
-| Opérations sur les ensembles | `Set.prototype.union`, `intersection`, `difference`, … | Widely (2026-12-11) | Variantes par clé sur les tableaux (`intersectionBy`, `differenceBy`) |
+| Opérations sur les ensembles | `Set.prototype.union`, `intersection`, `difference`, `set.symmetricDifference(new Set([item]))` pour ajouter ou retirer un élément | Widely (2026-12-11) | Variantes par clé sur les tableaux (`intersectionBy`, `differenceBy`) |
 | Itération à la demande | Méthodes des itérateurs (`map`, `filter`, `take`, `drop`, `flatMap`, `toArray`, …), `Iterator.from` | Newly; Widely le 2027-09-30 | `chunks`, `windows` et `zip` en attendant tous les navigateurs, et `mapConcurrent` qui manque au langage |
 | Copie profonde | `structuredClone` | Widely (2024-09-14) | Rien. Pour modifier une partie en partageant le reste, voir le §7.1. |
 | Graphèmes | `Intl.Segmenter` | Widely (2026-10-16) | `graphemeLength` et `truncate` qui coupe entre deux graphèmes |
@@ -22,6 +22,7 @@ Les numéros de section renvoient à l'[architecture](../../../ARCHITECTURE.md).
 | Promesses | `Promise.withResolvers`, `Promise.try` | `Promise.withResolvers`: Widely (2026-09-05). `Promise.try`: Newly; Widely le 2027-07-07; absent de Node 22 | Rien |
 | Somme exacte de flottants | `Math.sumPrecise` | Newly; Widely le 2028-10-10; absent de Node 22, 24 et 26 | Les statistiques attendent son entrée dans le socle. |
 | Données binaires en Base64 | `Uint8Array.fromBase64`, `toBase64` | Newly; Widely le 2028-03-05; absent de Node 22 et 24 | Rien |
+| Hexadécimal | `Uint8Array.fromHex`, `toHex` | Newly; Widely le 2028-03-05; absent de Node 22 et 24 | Rien |
 | Dates et durées | Temporal | Newly; Widely le 2029-06-14; absent de Node 22 et 24 | Intervalles, lecture de formats déclarés, garde-fous entre `Date` et Temporal (§7.8) |
 | Mise en forme | `Intl.*` (DateTimeFormat, NumberFormat, PluralRules, ListFormat, RelativeTimeFormat, DurationFormat, Collator) | `Intl.DateTimeFormat`, `Intl.NumberFormat`, `Intl.Collator`: Widely (2020-03-28). `Intl.PluralRules`: Widely (2022-03-19). `Intl.ListFormat`: Widely (2023-10-26). `Intl.RelativeTimeFormat`: Widely (2023-03-16). `Intl.DurationFormat`: Newly; Widely le 2027-09-04; absent de Node 22 | Une recette pour choisir la locale |
 | Égalité | `Object.is` | Widely (2018-03-30) | Égalité profonde configurable, absente de la plateforme |

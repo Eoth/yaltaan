@@ -1,6 +1,6 @@
-# Strings: graphemes, truncation, slugs, whitespace, hidden characters
+# Strings: graphemes, truncation, slugs, whitespace, hidden characters, JSON and URL paths
 
-`import { graphemeLength, truncate, slugify, normalizeWhitespace, findHidden } from '@yaltaan/core/string';`
+`import { graphemeLength, truncate, slugify, normalizeWhitespace, findHidden, parseJson, urlPath } from '@yaltaan/core/string';`
 
 ## The problem
 
@@ -125,6 +125,37 @@ firstRefused('pay\u202Eload'); // → { index: 3, codePoint: 0x202e, kind: 'bidi
 ```
 
 The text is searched as you ask for its characters, and none is kept: stop at the first, as here, or after the twenty you show, and a text sent to hurt costs no more than another of its length (a text that you made by joining others is first put in one piece by the engine, once). `[...findHidden(text)]` keeps them all, some 56 bytes each: do it on a text whose length you have bounded. To know whether there is any: `findHidden(text).next().done === false`.
+
+## Read JSON from outside
+
+Limit bytes at the source. `parseJson` then checks the decoded length before calling `JSON.parse`. The inclusive limit defaults to 1,000,000 UTF-16 code units. Set `maxLength` to a non-negative safe integer. An invalid limit throws a RangeError and a non-string input throws a TypeError. A failure gives one root [issue](issue.md). Engines expose no standard text offset, so the issue carries no guessed position or excerpt.
+
+```ts
+import { parseJson } from '@yaltaan/core/string';
+
+parseJson('{"x":1,"x":2}'); // → { ok: true, value: { x: 2 } }
+parseJson('{"x":1'); // → { ok: false, error: { code: 'json.syntax', path: [] } }
+parseJson('null', { maxLength: 3 }); // → { ok: false, error: { code: 'json.too_long', path: [], params: { length: 4, maximum: 3 } } }
+```
+
+The value is `unknown`. Pass it to a [schema](schema.md) as in the [configuration recipe](recipes.md). Native rules apply. The last duplicate wins, `__proto__` is an own data property, and a leading BOM fails. Numbers may round or overflow to infinity. Send exact identifiers as strings. JSON has no general inverse here. For example, writing `-0` loses its sign.
+
+## Keep a value in one URL segment
+
+An identifier of `..` would remove `groups` from the address, even after `encodeURIComponent`. Escaping the two dots by hand as `%2E%2E` has the same effect. Give `urlPath` raw segments, including the fixed ones. Use the result only on success.
+
+```ts
+import { urlPath } from '@yaltaan/core/string';
+
+const services = (id: string) => urlPath(['api', 'groups', id, 'services']);
+services('a/b?'); // → { ok: true, value: '/api/groups/a%2Fb%3F/services' }
+services('..'); // → { ok: false, error: { code: 'url.invalid_segment', path: [2] } }
+services('%2E%2E'); // → { ok: true, value: '/api/groups/%252E%252E/services' }
+```
+
+An empty array gives `url.empty_path`. Pass an ordinary array of strings. A non-array throws a TypeError and a getter can throw. A hole, non-string, empty string, `.`, `..` or lone surrogate fails at its index. The raw path may contain at most 8,192 UTF-16 code units including one slash per segment. The length check (`url.too_long`) precedes encoding, so an oversized segment fails before a lone surrogate is examined. The encoded path can be longer. Check your server's byte limit separately.
+
+Resolve against a trusted HTTP(S) base. Splitting the pathname at slashes, then decoding each segment once, recovers the inputs. Verify that your router follows this order. A server that decodes twice or splits after decoding can change the destination. Use `URLSearchParams` for the query.
 
 ## Good to know
 

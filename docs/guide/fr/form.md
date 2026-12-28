@@ -189,7 +189,7 @@ stored; // → { version: 2, raw: { lines: [{ id: 'a', amount: '3.' }] } }
 
 En cas de `schema.unknown_version`, n’écrasez pas le brouillon, qui peut venir d’une application plus récente. Si le brouillon est abîmé, prévenez l’utilisateur et demandez son accord avant de le supprimer. Rangez les brouillons par utilisateur et effacez-les à la déconnexion, car le schéma peut écarter une propriété supplémentaire `user`.
 
-Limitez les octets avant le décodage et traitez un document JSON mal formé avant d’appeler `parseDraft`. Utilisez des objets qui écartent les clés inconnues, des chaînes et listes bornées et des conversions pures et synchrones qui produisent des données stables. Choisissez un format qui conserve chaque valeur encodée. JSON perd les propriétés qui valent `undefined` et le signe du zéro négatif. Pour une date Temporal, utilisez un champ réversible comme `temporalCodec('PlainDate', …)`.
+Limitez les octets avant le décodage et vérifiez le texte enregistré avec [`parseJson`](string.md) avant d’appeler `parseDraft`. Utilisez des objets qui écartent les clés inconnues, des chaînes et listes bornées et des conversions pures et synchrones qui produisent des données stables. Choisissez un format qui conserve chaque valeur encodée. JSON perd les propriétés qui valent `undefined` et le signe du zéro négatif. Pour une date Temporal, utilisez un champ réversible comme `temporalCodec('PlainDate', …)`.
 
 La lecture conserve les issues du schéma, dont l’échec d’une migration sur le brouillon. Elle vérifie ensuite la valeur migrée contre le `maxLength` de chaque liste et le solde de `maxItems` du formulaire. Le brouillon a ses propres limites de 10 000 lignes toutes listes confondues et d’un million d’emplacements (champs de groupe, lignes et segments du chemin d’identité de chaque ligne). Au niveau 64, en comptant `raw` comme premier niveau, la lecture refuse d’entrer dans un groupe ou une liste. Ainsi, `reset` peut accepter 64 groupes emboîtés ou, avec `maxItems: 20_000` et des listes assez grandes, 10 001 lignes que `parseDraft` refuse.
 
@@ -203,6 +203,7 @@ La valeur brute comprend les champs cachés ou désactivés. Pour écarter le mo
 import { createForm, field, group } from '@yaltaan/form';
 import { parseDraft } from '@yaltaan/form/draft';
 import { encode, literal, object, string, transform } from '@yaltaan/schema';
+import { parseJson } from '@yaltaan/core/string';
 
 const login = createForm(group({ email: field(''), password: field('') }));
 login.set({ email: 'ada@example.org', password: 'secret' });
@@ -212,8 +213,9 @@ const restore = transform(storage, ({ version, raw }) => ({ version, raw: { ...r
 const { email } = login.raw.get();
 const saved = encode(storage, { version: 1, raw: { email } });
 saved.ok && saved.value; // → { version: 1, raw: { email: 'ada@example.org' } }
-if (saved.ok) {
-  const read = parseDraft(login, restore, saved.value);
+const stored = saved.ok && parseJson(JSON.stringify(saved.value), { maxLength: 4096 });
+if (stored && stored.ok) {
+  const read = parseDraft(login, restore, stored.value);
   if (read.ok) login.reset(read.value);
 }
 login.raw.get(); // → { email: 'ada@example.org', password: '' }

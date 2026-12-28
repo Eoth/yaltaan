@@ -10,12 +10,14 @@ const valid = '{"theme":"light","pageSize":10}';
 test('the length limit precedes JSON syntax, and both errors belong to the whole file', () => {
   assert.deepEqual(readConfig(valid.padEnd(4096)), { ok: true, value: JSON.parse(valid) });
   for (const [text, code, message] of [
-    ['{', 'config.invalid_json', 'The file must contain valid JSON.'],
-    ['😀'.repeat(2048) + ' ', 'config.too_long', 'The file exceeds 4096 UTF-16 code units.'],
+    ['{', 'json.syntax', 'The file must contain valid JSON.'],
+    ['😀'.repeat(2048) + ' ', 'json.too_long', 'The file exceeds 4096 UTF-16 code units.'],
   ] as const) {
     const read = readConfig(text);
     assert.ok(!read.ok);
-    assert.deepEqual(read.error, [{ code, path: [] }]);
+    const issue =
+      code === 'json.syntax' ? { code, path: [] } : { code, path: [], params: { length: 4097, maximum: 4096 } };
+    assert.deepEqual(read.error, [issue]);
     assert.deepEqual(read.error.map(formatConfigIssue), [message]);
   }
 });
