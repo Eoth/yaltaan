@@ -4,7 +4,13 @@
 
 Yaltaan is a native-first TypeScript standard library for applications. Its value is not a long list of functions but one shared model — `Result`, `Issue`, `Path`, schemas that implement [Standard Schema](https://standardschema.dev), and reactive nodes — used the same way by every domain: an error from a schema, a date parser, a relational rule or a server has the same shape and the same `Path`, and one typed `Path` serves reading, writing, diffs, errors and form fields alike. It ships only what the platform lacks, has no third-party runtime dependency, and its contracts (mutation, complexity, errors, import cost) are written down, checked in CI and measured.
 
-**Status: pre-release. Every package has its first API, `@stable` as the [reference](docs/reference/README.md#packages) lists it; nothing is published yet.**
+**Not published yet.** [Try an unreleased build](CONTRIBUTING.md#try-an-unreleased-build).
+
+The [reference](docs/reference/README.md#packages) lists the stable modules.
+
+## Why
+
+Across companies and projects, teams keep rewriting the same utilities, often in a hurry. Each copy can carry old bugs and introduce new risks. Yaltaan gives teams a small, shared foundation of utilities whose behaviour is documented and tested.
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/demo/registration-still.webp">
@@ -17,14 +23,14 @@ Dependencies flow one way and never back: `core ← temporal`, and `core ← sch
 
 | Package | Status | Purpose |
 |---|---|---|
-| [`@yaltaan/core`](packages/core/README.md) | stable, unpublished | The shared contracts (`Result`, `Issue`, `Path`, reactive nodes) and the data primitives the platform lacks: objects, collections, strings, numbers, deep equality, patches, async control and bounded caches. |
-| [`@yaltaan/temporal`](packages/temporal/README.md) | stable, unpublished | What Temporal does not provide: intervals, parsing of declared formats, `Date` conversions that require an explicit time zone, start and end of a unit, business days. Temporal itself comes from the platform or from a polyfill the application installs. |
-| [`@yaltaan/schema`](packages/schema/README.md) | stable, unpublished | Schemas implementing Standard Schema v1, usable by any engine that reads it, with codecs that write back what they read. |
-| [`@yaltaan/rules`](packages/rules/README.md) | stable, unpublished | Declarative relational rules (required if, all or none, at least n of) that work in any form engine, with or without `@yaltaan/form`. |
-| [`@yaltaan/form`](packages/form/README.md) | stable, unpublished | A form model on reactive nodes: fields, groups and arrays that hold raw values, the parsed value, the issues and nearly every state derived from them, the rules of `@yaltaan/rules` checked again only once a value they read changes, and checks only the application can make, a server's answer for instance. Kept after the same supplier form, written for Angular and for React, took fewer lines and no more bytes than Angular Signal Forms and TanStack Form ([ADR 0102](docs/adr/0102-supplier-form-verdict.md)). |
-| [`@yaltaan/angular`](packages/angular/README.md) | stable, unpublished | Bridge to Angular Signal Forms, Angular 22.2 and later within 22: the rules of `@yaltaan/rules` as its validators, each checked again only once a value it reads changes, and the nodes of the reactive graph and of `@yaltaan/form` as signals. |
-| [`@yaltaan/react`](packages/react/README.md) | stable, unpublished | Bridge to React 19 through `useSyncExternalStore`: a node or a field of a form read by a hook, with a selector to limit renders, and no context provider. |
-| [`@yaltaan/vue`](packages/vue/README.md) | stable, unpublished | Bridge to Vue 3: a node of the reactive graph or a state of a form as a ref, that writes through to a source and lets go with its scope. |
+| [`@yaltaan/core`](packages/core/README.md) | stable | The shared contracts (`Result`, `Issue`, `Path`, reactive nodes) and the data primitives the platform lacks: objects, collections, strings, numbers, deep equality, patches, async control and bounded caches. |
+| [`@yaltaan/temporal`](packages/temporal/README.md) | stable | What Temporal does not provide: intervals, parsing of declared formats, `Date` conversions that require an explicit time zone, start and end of a unit, business days. Temporal itself comes from the platform or from a polyfill the application installs. |
+| [`@yaltaan/schema`](packages/schema/README.md) | stable | Schemas implementing Standard Schema v1, usable by any engine that reads it, with codecs that write back what they read. |
+| [`@yaltaan/rules`](packages/rules/README.md) | stable | Declarative relational rules (required if, all or none, at least n of) that work in any form engine, with or without `@yaltaan/form`. |
+| [`@yaltaan/form`](packages/form/README.md) | stable | A form model on reactive nodes: fields, groups and arrays that hold raw values, the parsed value, the issues and nearly every state derived from them, the rules of `@yaltaan/rules` checked again only once a value they read changes, and checks only the application can make, a server's answer for instance. Kept after the same supplier form, written for Angular and for React, took fewer lines and no more bytes than Angular Signal Forms and TanStack Form ([ADR 0102](docs/adr/0102-supplier-form-verdict.md)). |
+| [`@yaltaan/angular`](packages/angular/README.md) | stable | Bridge to Angular Signal Forms, Angular 22.2 and later within 22: the rules of `@yaltaan/rules` as its validators, each checked again only once a value it reads changes, and the nodes of the reactive graph and of `@yaltaan/form` as signals. |
+| [`@yaltaan/react`](packages/react/README.md) | stable | Bridge to React 19 through `useSyncExternalStore`: a node or a field of a form read by a hook, with a selector to limit renders, and no context provider. |
+| [`@yaltaan/vue`](packages/vue/README.md) | stable | Bridge to Vue 3: a node of the reactive graph or a state of a form as a ref, that writes through to a source and lets go with its scope. |
 
 ## Principles
 

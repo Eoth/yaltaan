@@ -2,7 +2,7 @@
 
 Read dates in a declared format, work with intervals and business days, find the limits of a week or convert a `Date` in a named time zone. Use the platform's Temporal or install a polyfill in the application. This package includes none.
 
-**Not published yet**; every export is `@stable`: [why the main entry](../../docs/adr/0086-promote-temporal.md), [why `@yaltaan/temporal/schema`](../../docs/adr/0133-promote-temporal-schema.md). The guide, in [English](../../docs/guide/en/temporal.md) and in [French](../../docs/guide/fr/temporal.md), says how to try it from the repository.
+Every export is `@stable`: [why the main entry](../../docs/adr/0086-promote-temporal.md), [why `@yaltaan/temporal/schema`](../../docs/adr/0133-promote-temporal-schema.md). Read the guide in [English](../../docs/guide/en/temporal.md) or [French](../../docs/guide/fr/temporal.md).
 
 ```ts
 import 'temporal-polyfill/global';

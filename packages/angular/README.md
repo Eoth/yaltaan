@@ -2,7 +2,7 @@
 
 Use `validateRules` with Angular Signal Forms to put each error on the deepest field that exists along its path. Use `fromNode` for one reactive value or `signalsOf` for the states of a Yaltaan form. In your directive, [`bindField`](../../docs/adr/0116-angular-field-binding.md) connects a native input or single select to a Yaltaan field. You choose the markup and when to show errors.
 
-**Stable and unpublished.** The guide, in [English](../../docs/guide/en/angular.md) and in [French](../../docs/guide/fr/angular.md), says how to try it from the repository. Use matching 22.x versions from 22.2.0 of `@angular/core` and `@angular/forms`.
+**Stable.** Read the guide in [English](../../docs/guide/en/angular.md) or [French](../../docs/guide/fr/angular.md). Use matching 22.x versions from 22.2.0 of `@angular/core` and `@angular/forms`.
 
 ```ts angular
 import { Component, signal } from '@angular/core';

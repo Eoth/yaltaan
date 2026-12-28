@@ -17,6 +17,12 @@ These are the engineering rules of this repository: how a change is decided, tes
 - Once per clone: `git config core.hooksPath githooks`. The pre-commit hook checks what you stage, commit-msg checks the message, pre-push runs the full gate. CI runs the same checks whether or not you enabled them.
 - `bash scripts/verify.sh` is the gate. It runs every step even after one fails, then prints `OK` or the list of failed steps. On Windows, run it from Git Bash.
 
+## Try an unreleased build
+
+Run `npm ci` and `bash scripts/build.sh` at the repository root. Save a standalone TypeScript example from the [English](docs/guide/en/README.md) or [French](docs/guide/fr/README.md) guide there as `try.mts` and run `node try.mts`. Use `console.log` to print the expressions marked with `// →`.
+
+To try the build in another project, pack the packages together with their workspace dependencies. For example, run `npm pack -w @yaltaan/core -w @yaltaan/schema` here for schemas. Add `-w @yaltaan/rules` for rules, then `-w @yaltaan/form` for forms and the Angular or React workspace for its bridge. For Vue or Temporal, pack core and the corresponding workspace. Copy the archives into an empty `local-packages` folder in the other project and run `npm install ./local-packages/yaltaan-*.tgz` from that project's root in a shell that expands `*`.
+
 ## Definition of done
 
 A change is done when all of these hold, not when its own tests pass:
@@ -82,12 +88,14 @@ A verdict from an in-house checker counts only once a second, independent method
 
 ## Releasing
 
-Every published package carries one version, released by the annotated tag `v<version>` on a commit of `main` ([ADR 0029](docs/adr/0029-release-workflow.md)). The release workflow ([.github/workflows/release.yml](.github/workflows/release.yml)) publishes through npm trusted publishing, with provenance: no npm token exists, in the repository or in its secrets, and no version with code is published from a machine (npm needs a package to exist before it trusts a workflow with it: how each new package name is created is in the ADR).
+Every published package carries one version, released by the annotated tag `v<version>` on a commit of `main` ([ADR 0029](docs/adr/0029-release-workflow.md)). The [release workflow](.github/workflows/release.yml) can stage packages with provenance through npm trusted publishing. Only a signed-in maintainer can approve publication. No npm token is stored in the repository or its secrets. Reserve each new name with a code-free placeholder before configuring staging as described in [ADR 0136](docs/adr/0136-stage-the-whole-release.md).
 
-1. `node scripts/release-prepare.ts <version>` sets the version of every published package and of the specs that name one, removes `private`, and moves the entries under `Unreleased` into the section of the version, dated today. Read the diff, commit it as `chore(release): <version>`, and let the gate pass. The section must carry the author or committer date of that commit: prepare again a release committed for the first time on a later day.
-2. `git tag -a v<version> -m v<version>`, then push the commit, then the tag. The workflow checks the tag against the manifests and the changelog, builds twice and compares the tarballs to the byte, inspects them, writes their SBOMs, installs them into an empty project and compiles every sub-path under TypeScript 7 and 6.0, then publishes once the `npm` environment's reviewer approves, and creates the GitHub release with the tarballs, their SHA-512 sums and the SBOMs.
+1. `node scripts/release-prepare.ts <version>` sets the version of every published package and of the specs that name one, removes `private` and the home page notice, pins repository links in package READMEs to the tag and moves the entries under `Unreleased` into the section of the version, dated today. Read the diff, commit it as `chore(release): <version>`, and let the gate pass. The section must carry the author or committer date of that commit: prepare again a release committed for the first time on a later day.
+2. Run `git tag -a v<version> -m v<version>`, push the commit, then push the tag. The workflow checks the tag, builds twice, compares and inspects the tarballs, writes their SBOMs and tests installation with TypeScript 7 and 6.0. Approving the `npm` environment lets the workflow stage the archives in npm's private queue. If staging fails, reject every pending deposit for this version in npm before rerunning the failed jobs of the original push. Matching public versions are skipped.
+3. Build the tag independently with `node scripts/release.ts --tag v<version> --out "$out"` in a clean checkout, using an empty output folder outside it. Compare the sums with the workflow. Signed in to npm, run `bash scripts/release-review.sh "$out"` to check the pending archives byte for byte. Verify the publishers and versions in npm and approve the reviewed deposits with two factors. If a batch succeeds only in part, review the rest again. If a deposit is missing, reject the outstanding deposits before retrying.
+4. Once every version is public, approve `npm-release`. It checks each public digest and archive before creating the GitHub release with the tarballs, SHA-512 sums and SBOMs. If registry visibility lags, retry this job alone.
 
-`bash scripts/release-rehearsal.sh` runs every step but the publication on a test version (`<next minor>-rehearsal.0`) in a temporary clone; the gate runs it on the working tree, the workflow on every push to `main` and every pull request to `main`. A tag of a `-rehearsal.N` version is checked by the workflow like a release and never published, nor is a tag a manual run is started from.
+`bash scripts/release-rehearsal.sh` checks the build and packaging with a dry run on a test version (`<next minor>-rehearsal.0`) in a temporary clone; the gate runs it on the working tree, the workflow on every push to `main` and every pull request to `main`. A tag of a `-rehearsal.N` version is checked by the workflow like a release and never published, nor is a tag a manual run is started from.
 
 ## Proposing a decision
 

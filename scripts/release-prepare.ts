@@ -12,7 +12,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { listPublishedPackages } from './check-package-contents.ts';
-import { cutChangelog, parseVersion, REHEARSAL } from './lib/release.ts';
+import { pinLinks, publicationProblems } from './lib/readme-links.ts';
+import { cutChangelog, parseVersion, prepareReadme, REHEARSAL } from './lib/release.ts';
 import { isJsonObject, listWorkspacePackages, readRootManifest, repositoryRoot, report } from './lib/workspace.ts';
 import type { JsonObject } from './lib/workspace.ts';
 
@@ -53,6 +54,8 @@ export function prepareManifest(
   return prepared;
 }
 
+export { prepareReadme };
+
 /** Prepares the release of `version` in the repository at `root`; returns the problems, empty on success. */
 export function prepareRelease(root: string, version: string, date: string, rehearsal: boolean): string[] {
   if (parseVersion(version) === undefined) {
@@ -76,6 +79,14 @@ export function prepareRelease(root: string, version: string, date: string, rehe
   const names = new Set(
     published.packages.map((workspacePackage) => String(read(`${workspacePackage.dir}/package.json`)['name'])),
   );
+  const notices = publicationProblems(root, false);
+  if (notices.length) return notices;
+  writes.set('README.md', prepareReadme(fs.readFileSync(path.join(root, 'README.md'), 'utf8')));
+  for (const dir of publishedDirs) {
+    const file = dir + '/README.md';
+    const text = fs.readFileSync(path.join(root, file), 'utf8');
+    writes.set(file, pinLinks(text, dir, read(dir + '/package.json'), version));
+  }
   const lock = read('package-lock.json');
   const locked = lock['packages'];
   for (const { dir } of workspace) {

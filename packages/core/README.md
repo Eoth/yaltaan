@@ -2,7 +2,7 @@
 
 The shared contracts and data primitives of Yaltaan. The other packages build on them, and they depend on nothing.
 
-**Not published yet**: the package is private until its first release. The [reference](../../docs/reference/README.md#packages) lists its `@stable` modules; every other export is `@experimental`, and may change in a minor version.
+The [reference](../../docs/reference/README.md#packages) lists its `@stable` modules; every other export is `@experimental`, and may change in a minor version.
 
 It holds one sub-path per domain, each imported on its own (`@yaltaan/core/result`), so that an application ships only what it imports:
 

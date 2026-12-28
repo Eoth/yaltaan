@@ -221,3 +221,49 @@ test('publint judges the bytes of the tarball', async () => {
     problems.join('\n'),
   );
 });
+
+test('the published README can reach only packed files and files of the release', () => {
+  const dir = 'packages/core';
+  const files = new Map(packed.get(dir));
+  const manifest = JSON.parse(files.get('package.json')!.toString());
+  files.set('package.json', Buffer.from(JSON.stringify({ ...manifest, private: false, version: '1.2.3' })));
+  const base = 'https://github.com/Eoth/yaltaan/blob/v1.2.3/';
+  const missing = ['../../missing.md', './absent', base + 'absent', base + '../LICENSE'];
+  files.set(
+    'README.md',
+    Buffer.from(
+      [
+        '[external](https://example.org/LICENSE) [source](../../LICENSE)',
+        '[licence](./LICENSE) [here](#here) [manifest](package.json)',
+        '[contract](' + base + 'ARCHITECTURE.md#contracts)',
+        '`[code](absent)`',
+        ...missing.map((link) => '[link](' + link + ')'),
+        '[see][ref]',
+        '',
+        '[ref]: ../missing.md',
+        '',
+        '![image](missing.svg)',
+      ].join('\n'),
+    ),
+  );
+  const problems = inspectFiles(files, dir, licence);
+  for (const link of [...missing, '../missing.md', 'missing.svg']) {
+    assert.ok(
+      problems.some((problem) => problem.endsWith(' ' + link)),
+      link,
+    );
+  }
+  assert.equal(problems.length, missing.length + 2, problems.join('\n'));
+  for (const url of [base.replace('v1.2.3', 'main') + 'LICENSE', 'https://github.com/eoth/Yaltaan/tree/main']) {
+    files.set('README.md', Buffer.from('[link](' + url + ')'));
+    for (const tagged of [undefined, { prefix: base, files: new Set<string>() }]) {
+      assert.deepEqual(inspectFiles(files, dir, licence, tagged), [
+        dir + '/README.md: repository link must start with ' + base + ': ' + url,
+      ]);
+    }
+  }
+  files.set('README.md', Buffer.from('[local](' + base + 'ARCHITECTURE.md) [published](' + base + 'then.md)'));
+  assert.deepEqual(inspectFiles(files, dir, licence, { prefix: base, files: new Set(['then.md']) }), [
+    dir + '/README.md: unreachable link ' + base + 'ARCHITECTURE.md',
+  ]);
+});

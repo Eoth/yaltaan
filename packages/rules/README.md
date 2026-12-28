@@ -2,7 +2,7 @@
 
 Check related fields, find duplicates in a list and derive which fields are required. Each rule declares the paths it reads and where it can report errors. Use `checkRules` on its own or `refine` to apply the rules after a Standard Schema accepts the data. `when` chooses rules by the value of a field, `withContext` builds one from application data, `explainRequired` says why a field is required and `ruleCycle` finds cycles in declarations.
 
-**Not published yet**. See the [stability decision](../../docs/adr/0128-promote-rules.md) and [list of stable modules](../../docs/reference/README.md#packages). The guide, in [English](../../docs/guide/en/rules.md) and in [French](../../docs/guide/fr/rules.md), says how to try it from the repository.
+See the [stability decision](../../docs/adr/0128-promote-rules.md) and [list of stable modules](../../docs/reference/README.md#packages). Read the guide in [English](../../docs/guide/en/rules.md) or [French](../../docs/guide/fr/rules.md).
 
 ```ts
 import { allOrNone, atLeast, checkRules, each, ordered, requiredIf, requiredPaths } from '@yaltaan/rules';

@@ -10,8 +10,6 @@ Temporal calcule les dates correctement, avec les fuseaux et l'heure d'été, et
 
 Pour une date ISO connue, utilisez `Temporal.PlainDate.from` et `add`. Pour une date saisie, `parsePlainDate` permet de déclarer le format et de traiter une date invalide comme une valeur.
 
-Le paquet n'est pas encore publié : [l'essayer depuis le dépôt](README.md#lessayer-avant-la-première-version).
-
 ```mermaid
 flowchart LR
   text["Texte venu de l'extérieur"] -->|"parsePlainDate : Result"| value["Valeur Temporal"]

@@ -12,7 +12,7 @@ Pour quelques champs indépendants, utilisez les contraintes HTML comme `require
 
 ## Pour commencer
 
-Le paquet n'est pas encore publié : [l'essayer depuis le dépôt](README.md#lessayer-avant-la-première-version).
+Ce paquet sert à suivre les changements, à garder les erreurs sur les lignes déplacées ou à attendre plusieurs contrôles.
 
 Créez un formulaire par éditeur. Envoyez la valeur renvoyée par `submit()` en cas de succès. Le formulaire gère les états. Votre application affiche les champs et envoie la requête.
 

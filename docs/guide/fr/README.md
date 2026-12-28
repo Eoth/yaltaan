@@ -78,17 +78,7 @@ flowchart LR
 |---|---|---|---|
 | [Vue](vue.md) | `@yaltaan/vue` | Suivre un nœud dans une ref et écrire dans une source. | Gérer l'abonnement et sa fin à la main. |
 
-Les [contrats communs](../../adr/0052-contracts-frozen-form-judged-later.md) sont figés. La [référence](../../reference/README.md#packages) donne la liste des modules `@stable` : une fois publiés, seule une version majeure les change. Les autres sont `@experimental` et peuvent changer dans une version mineure. Consultez le [journal des changements](../../../CHANGELOG.md) avant une mise à jour.
-
-## L'essayer avant la première version
-
-Rien n'est encore publié. Avec Node 24, à partir de la version 24.15, lancez `npm ci` puis `bash scripts/build.sh` à la racine du dépôt, enregistrez-y le premier exemple d'une page sous le nom `try.mts`, et lancez `node try.mts`. Une ligne qui finit par `// →` dit ce que donne son expression : affichez-la avec `console.log`.
-
-Dans un autre projet, empaquetez ce qu'il vous faut et ce sur quoi il repose, puis installez les archives ensemble :
-
-- lancez `npm pack -w @yaltaan/core -w @yaltaan/schema` à la racine du dépôt, avec `-w @yaltaan/rules` pour les règles, ces trois-là et `-w @yaltaan/form` pour un formulaire, tous ceux-là et `-w @yaltaan/angular` pour Angular ou `-w @yaltaan/react` pour React, `-w @yaltaan/core -w @yaltaan/vue` pour Vue, ou `-w @yaltaan/core -w @yaltaan/temporal` pour les dates ;
-- copiez les archives dans un dossier vide `local-packages` du projet ;
-- lancez-y `npm install ./local-packages/yaltaan-*.tgz`, dans un terminal qui développe `*`.
+Les [contrats communs](../../adr/0052-contracts-frozen-form-judged-later.md) sont figés. La [référence](../../reference/README.md#packages) donne la liste des modules `@stable` : seule une version majeure les change. Les autres sont `@experimental` et peuvent changer dans une version mineure. Consultez le [journal des changements](../../../CHANGELOG.md) avant une mise à jour.
 
 ## Ce sur quoi vous pouvez compter
 

@@ -2,7 +2,7 @@
 
 Build a form from fields, groups and arrays. Read values and states with `get()` or watch them with `subscribe()`. A row keeps its errors when it moves. Put a Standard Schema in `schema`, checks across fields in `rules` and remote checks in `validate`. Read `submit()` before sending data and put server errors back with `placeIssues`.
 
-The [form and draft reader](../../docs/adr/0129-promote-form.md) are stable. Neither has been published yet. See the [English](../../docs/guide/en/form.md) or [French](../../docs/guide/fr/form.md) instructions for trying them from the repository.
+The [form and draft reader](../../docs/adr/0129-promote-form.md) are stable. See the [English](../../docs/guide/en/form.md) or [French](../../docs/guide/fr/form.md) guide.
 
 ```ts
 import { createForm, field, group } from '@yaltaan/form';

@@ -9,6 +9,7 @@ No entry predates the first published version; user-visible changes only.
 ### Fixed
 
 - Array copies in `@yaltaan/core/object` and `@yaltaan/core/diff` preserve holes even when the prototype supplies a value at the same index. Path lookups skip inherited array entries.
+- Package READMEs link to the documentation of the matching release.
 
 ### Added
 

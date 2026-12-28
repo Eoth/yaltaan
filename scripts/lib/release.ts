@@ -117,6 +117,7 @@ export function cutChangelog(changelog: string, version: string, date: string): 
 /** A published package as the release reads it: its folder (`packages/core`) and its manifest. */
 export interface ReleasePackage {
   readonly dir: string;
+  readonly readme: string;
   readonly manifest: JsonObject;
 }
 
@@ -124,6 +125,7 @@ export interface ReleaseInput {
   readonly tag: string;
   readonly packages: readonly ReleasePackage[];
   readonly changelog: string;
+  readonly readme: string;
   /**
    * Dates of the release commit, YYYY-MM-DD, as git records them: its author date and its committer date (`%as`,
    * `%cs`). An amend or a rebase on a later day keeps the first and moves the second.
@@ -135,13 +137,61 @@ export interface ReleaseInput {
   readonly rehearsal: boolean;
 }
 
+/** Take a package only once each dependency has its exact version earlier in the order. */
+export function orderPackages(packages: readonly ReleasePackage[]): ReleasePackage[] | string {
+  const ordered: ReleasePackage[] = [];
+  const remaining = new Set(packages);
+  const versions = new Map<string, unknown>();
+  while (remaining.size > 0) {
+    const before = remaining.size;
+    for (const pkg of remaining) {
+      const name = pkg.manifest['name'];
+      if (typeof name !== 'string' || versions.has(name)) return `${pkg.dir}: invalid or duplicate name`;
+      const { dependencies: needs = {} } = pkg.manifest;
+      if (!isJsonObject(needs)) return `${pkg.dir}: invalid dependencies`;
+      if (Object.entries(needs).every(([key, spec]) => versions.has(key) && versions.get(key) === spec)) {
+        ordered.push(pkg);
+        remaining.delete(pkg);
+        versions.set(name, pkg.manifest['version']);
+      }
+    }
+    if (before === remaining.size) {
+      return `cyclic, missing or mismatched dependencies in ${[...remaining].map((pkg) => pkg.dir).join(', ')}`;
+    }
+  }
+  return ordered;
+}
+
+const NOTICE = '**Not published yet.** [Try an unreleased build](CONTRIBUTING.md#try-an-unreleased-build).';
+
+export function prepareReadme(text: string): string {
+  return text.replace(NOTICE + '\n\n', '');
+}
+
+const NOTICES = [
+  /\bunpublished\b(?! advisories\b)/,
+  /\b(?:published|released) yet\b/,
+  /\bnot (?:yet )?(?:been )?(?:published|released|(?:available )?on npm)\b/,
+  /\b(?:no (?:package|version)|nothing) (?:is|has been) (?:published|released)\b/,
+  /\b(?:pre-release|private until its first release|before the first release)\b/,
+  /\b(?:try it|trying them) from the repository\b/,
+  /\b(?:pas|non) (?:encore )?(?:publié|(?:disponible )?sur npm\b)/,
+  /\b(?:rien|aucun paquet|aucune version) n'est (?:encore )?publié/,
+  /\b(?:avant la première version|essayer depuis le dépôt)\b/,
+];
+
+export function readmeProblem(file: string, text: string): string[] {
+  const words = text.normalize().toLowerCase().replaceAll('’', "'").replace(/[*_`]/g, '').split(/\s+/).join(' ');
+  return NOTICES.some((notice) => notice.test(words)) ? [`${file}: still describes an unpublished package`] : [];
+}
+
 /** Every problem that makes the tag, the manifests and the changelog disagree about a release. */
 export function checkReleaseConsistency(input: ReleaseInput): string[] {
   const tag = parseReleaseTag(input.tag);
   if (tag === undefined) {
     return [`the tag "${input.tag}" is not "v" followed by a SemVer version without build metadata`];
   }
-  const problems: string[] = [];
+  const problems = readmeProblem('README.md', input.readme);
   if (tag.rehearsal && !input.rehearsal) {
     problems.push(`the tag ${input.tag} names a ${REHEARSAL} version, which is never published`);
   }
@@ -149,7 +199,8 @@ export function checkReleaseConsistency(input: ReleaseInput): string[] {
     problems.push('no published package: there is nothing to release');
   }
   const repository = `git+${input.repositoryUrl}.git`;
-  for (const { dir, manifest } of input.packages) {
+  for (const { dir, manifest, readme } of input.packages) {
+    problems.push(...readmeProblem(`${dir}/README.md`, readme));
     const file = `${dir}/package.json`;
     if (manifest['version'] !== tag.version) {
       problems.push(`${file}: "version" is ${JSON.stringify(manifest['version'])}, not ${tag.version} of the tag`);

@@ -10,8 +10,6 @@ Angular Signal Forms checks one field at a time, and a whole form through a sche
 
 Use Angular's `required` for one mandatory field. For a schema alone, `validateStandardSchema` already accepts a [schema](schema.md). Use `validateRules` to share checks across fields with your server.
 
-The package is not published yet: [try it from the repository](README.md#try-it-before-the-first-release).
-
 Use an application with `@angular/core` and `@angular/forms` at the same 22.x version, starting at 22.2.0. Save the first block as `contract.ts`. Add `Contract` to the parent component's `imports` and put `<app-contract />` in its template.
 
 Choose the entry point that matches your data. Signal Forms takes [rules](rules.md) directly through the bridge. A [Yaltaan form](form.md) exposes its states through `signalsOf`.

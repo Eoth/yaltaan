@@ -33,10 +33,12 @@ import {
   checkReleaseConsistency,
   distTagOf,
   normalizeRepositoryUrl,
+  orderPackages,
   parseReleaseTag,
   readChangelogSection,
 } from './lib/release.ts';
 import type { ReleasePackage, ReleaseVersion } from './lib/release.ts';
+import { publicationProblems } from './lib/readme-links.ts';
 import { LOADED_FIRST } from './lib/frameworks.ts';
 import { describeError, isJsonObject, readJson, repositoryRoot, report } from './lib/workspace.ts';
 import type { JsonObject } from './lib/workspace.ts';
@@ -112,11 +114,12 @@ export async function runRelease(root: string, options: ReleaseOptions): Promise
   }
   const published = listPublishedPackages(root);
   const packages: ReleasePackage[] = [];
-  const problems = [...published.problems, ...facts.problems];
+  const problems = [...published.problems, ...facts.problems, ...publicationProblems(root, true)];
   for (const workspacePackage of published.packages) {
     const read = readJson(root, `${workspacePackage.dir}/package.json`);
     if (read.ok && isJsonObject(read.value)) {
-      packages.push({ dir: workspacePackage.dir, manifest: read.value });
+      const readme = fs.readFileSync(path.join(workspacePackage.path, 'README.md'), 'utf8');
+      packages.push({ dir: workspacePackage.dir, manifest: read.value, readme });
     } else {
       problems.push(read.ok ? `${workspacePackage.dir}/package.json: not a JSON object` : read.problem);
     }
@@ -135,6 +138,7 @@ export async function runRelease(root: string, options: ReleaseOptions): Promise
       tag: options.tag,
       packages,
       changelog,
+      readme: fs.readFileSync(path.join(root, 'README.md'), 'utf8'),
       commitDates: facts.commitDates,
       repositoryUrl: repositoryUrl ?? '',
       rehearsal,
@@ -146,6 +150,8 @@ export async function runRelease(root: string, options: ReleaseOptions): Promise
     return { problems, tarballs: [] };
   }
 
+  const ordered = orderPackages(packages);
+  if (typeof ordered === 'string') return { problems: [ordered], tarballs: [] };
   stage('build from nothing, then pack');
   const build = spawnSync('bash', ['scripts/build.sh'], { cwd: root, encoding: 'utf8' });
   if (build.status !== 0) {
@@ -153,7 +159,7 @@ export async function runRelease(root: string, options: ReleaseOptions): Promise
   }
   fs.mkdirSync(options.out, { recursive: true });
   const tarballs: ReleaseTarball[] = [];
-  for (const { dir, manifest } of packages) {
+  for (const { dir, manifest } of ordered) {
     const packed = packPackage(path.join(root, dir), dir, options.out);
     if (!packed.ok) {
       return { problems: [packed.problem], tarballs };
@@ -165,7 +171,7 @@ export async function runRelease(root: string, options: ReleaseOptions): Promise
 
   const stages: [string, () => Promise<string[]> | string[]][] = [
     ['reproducibility: a second build in another folder', () => reproduce(root, tarballs)],
-    ['inspection of the tarballs', () => inspectAll(root, tarballs)],
+    ['inspection of the tarballs', () => inspectAll(root, tarballs, repositoryUrl!, options.tag)],
     ['SBOM of each tarball', () => tarballs.flatMap((tarball) => writeSbom(tarball, tarballs, options.out))],
     ['a consumer installs, imports, requires and compiles', () => checkConsumer(tarballs)],
   ];
@@ -322,11 +328,23 @@ export function compareTarballs(first: Buffer, second: Buffer, dir: string): str
   return [`${dir}: two builds of the same commit give different tarballs (${where})`];
 }
 
-async function inspectAll(root: string, tarballs: readonly ReleaseTarball[]): Promise<string[]> {
+async function inspectAll(
+  root: string,
+  tarballs: readonly ReleaseTarball[],
+  repository: string,
+  tag: string,
+): Promise<string[]> {
+  const tree = spawnSync('git', ['ls-tree', '-rz', '--name-only', 'refs/tags/' + tag + '^{commit}'], {
+    cwd: root,
+    encoding: 'utf8',
+  });
+  if (tree.status !== 0) return ['could not list the files of ' + tag];
+  const tagged = { prefix: repository + '/blob/' + tag + '/', files: new Set(tree.stdout.split('\0')) };
   const licence = fs.readFileSync(path.join(root, 'LICENSE'));
   const problems: string[] = [];
   for (const tarball of tarballs) {
-    problems.push(...(await inspectTarball(fs.readFileSync(tarball.file), tarball.dir, licence)));
+    const bytes = fs.readFileSync(tarball.file);
+    problems.push(...(await inspectTarball(bytes, tarball.dir, licence, tagged)));
   }
   return problems;
 }

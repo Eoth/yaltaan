@@ -2,7 +2,7 @@
 
 Read unknown data with `parse`. On success you get the typed value. On failure you get issues with codes and paths. Each schema also implements [Standard Schema](https://standardschema.dev) version 1 for use with Angular Signal Forms or TanStack Form.
 
-**Not published yet**. Every export is [stable](../../docs/adr/0127-promote-schema.md). The guide, in [English](../../docs/guide/en/schema.md) and in [French](../../docs/guide/fr/schema.md), says how to try it from the repository.
+Every export is [stable](../../docs/adr/0127-promote-schema.md). Read the guide in [English](../../docs/guide/en/schema.md) or [French](../../docs/guide/fr/schema.md).
 
 ```ts
 import { array, object, optional, parse, string, type InferOutput } from '@yaltaan/schema';

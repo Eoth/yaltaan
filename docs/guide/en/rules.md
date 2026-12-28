@@ -10,8 +10,6 @@ A contract number and its date must go together. A shipment can have many parcel
 
 One `if` is enough to compare two known values. Use rules when the same checks must also mark fields in a form or run on a server.
 
-The package is not published yet: [try it from the repository](README.md#try-it-before-the-first-release).
-
 A French company needs a SIREN. A contract needs both a number and a date. Put those checks next to the schema. Each path is an array of keys, starting from the value you check.
 
 ```mermaid

@@ -7,11 +7,13 @@ import { after, test } from 'node:test';
 import fc from 'fast-check';
 
 import { listPublishedPackages, packPackage, unpackFiles } from '../check-package-contents.ts';
+import { checkLinks, pinLinks, publicationProblems } from '../lib/readme-links.ts';
 import {
   checkReleaseConsistency,
   cutChangelog,
   distTagOf,
   normalizeRepositoryUrl,
+  orderPackages,
   parseReleaseTag,
   parseVersion,
   readChangelogSection,
@@ -19,7 +21,13 @@ import {
 import type { ReleaseInput } from '../lib/release.ts';
 import { repositoryRoot } from '../lib/workspace.ts';
 import type { JsonObject } from '../lib/workspace.ts';
-import { nextRehearsalVersion, prepareManifest, prepareRelease, withRehearsalEntry } from '../release-prepare.ts';
+import {
+  nextRehearsalVersion,
+  prepareManifest,
+  prepareReadme,
+  prepareRelease,
+  withRehearsalEntry,
+} from '../release-prepare.ts';
 import {
   checkConsumer,
   checkSbom,
@@ -31,7 +39,7 @@ import {
   purlOf,
   readGitFacts,
 } from '../release.ts';
-import { withRepo } from './run-script.ts';
+import { FixtureRepo, withRepo } from './run-script.ts';
 import { writeTarball } from './tarball-fixtures.ts';
 
 const folders: string[] = [];
@@ -98,7 +106,7 @@ function validRelease(version: string, date: string, count: number, notes: reado
       repository: { type: 'git', url: `git+${repositoryUrl}.git`, directory: dir },
       publishConfig: { access: 'public', provenance: true },
     };
-    return { dir, manifest };
+    return { dir, manifest, readme: 'Package' };
   });
   const changelog = [
     '# Changelog',
@@ -116,7 +124,15 @@ function validRelease(version: string, date: string, count: number, notes: reado
     '- older',
     '',
   ].join('\n');
-  return { tag: `v${version}`, packages, changelog, commitDates: [date, date], repositoryUrl, rehearsal: false };
+  return {
+    tag: `v${version}`,
+    packages,
+    changelog,
+    readme: 'Library',
+    commitDates: [date, date],
+    repositoryUrl,
+    rehearsal: false,
+  };
 }
 
 /** Each way a release can break one rule, and a fragment of the one problem it must cause. */
@@ -209,6 +225,60 @@ test('the changelog may carry the author date of the release commit, which an am
   ]);
 });
 
+test('a tag refuses a pre-publication notice in the root or any published README', () => {
+  const input = validRelease('1.0.0', '2026-11-01', 2, ['a change']);
+  for (const readme of [
+    '**Not published yet**',
+    'Stable and unpublished.',
+    'No package is published.',
+    'Le paquet n’est pas encore publié.',
+    'Neither has been published yet.',
+    '**Status: pre-release.**',
+    'Nothing is published yet.',
+    'The package is private until its first release.',
+  ]) {
+    const packages = input.packages.map((pkg, index) => (index === 0 ? pkg : { ...pkg, readme }));
+    assert.match(checkReleaseConsistency({ ...input, readme }).join(), /^README.md/, readme);
+    assert.match(checkReleaseConsistency({ ...input, packages }).join(), /^packages\/p1\/README.md/, readme);
+  }
+});
+
+test('each package follows all its dependencies for any permutation of a directed acyclic graph', () => {
+  const nodes = validRelease('1.0.0', '2026-11-01', 8, ['a change']).packages;
+  fc.assert(
+    fc.property(
+      fc.shuffledSubarray([...nodes], { minLength: nodes.length }),
+      fc.array(fc.boolean(), { minLength: 64 }),
+      (permutation, edges) => {
+        const input = permutation.map((pkg) => {
+          const index = nodes.indexOf(pkg);
+          const dependencies = Object.fromEntries(
+            nodes
+              .slice(0, index)
+              .filter((_, j) => edges[index * nodes.length + j])
+              .map((other) => [other.manifest['name'], '1.0.0']),
+          );
+          return { ...pkg, manifest: { ...pkg.manifest, dependencies } };
+        });
+        const ordered = orderPackages(input);
+        assert.ok(typeof ordered !== 'string');
+        const seen = new Set();
+        for (const pkg of ordered) {
+          for (const name of Object.keys(pkg.manifest['dependencies'] as object)) assert.ok(seen.has(name));
+          seen.add(pkg.manifest['name']);
+        }
+        assert.equal(seen.size, nodes.length);
+        assert.equal(ordered.length, nodes.length);
+      },
+    ),
+  );
+  for (const name of ['@yaltaan/p0', '@yaltaan/absent']) {
+    const pkg = nodes[0]!;
+    const manifest = { ...pkg.manifest, dependencies: { [name]: '1.0.0' } };
+    assert.equal(typeof orderPackages([{ ...pkg, manifest }]), 'string');
+  }
+});
+
 test('release.json marks a rehearsal run and a rehearsal version as rehearsals, and names each tarball', () => {
   fc.assert(
     fc.property(fc.tuple(numeric, numeric, numeric), prerelease, fc.boolean(), (core, identifiers, run) => {
@@ -290,17 +360,104 @@ test('preparing a release sets the version, frees the published packages and fol
   });
 });
 
-test('preparing a release writes the manifests, the lockfile and the changelog, or nothing at all', () => {
-  const copy = fs.mkdtempSync(path.join(os.tmpdir(), 'yaltaan-test-'));
-  folders.push(copy);
-  const files = ['package.json', 'package-lock.json', 'ARCHITECTURE.md', 'CHANGELOG.md'];
+function releaseCopy(): { repo: FixtureRepo; files: string[] } {
+  const files = ['package.json', 'package-lock.json', 'ARCHITECTURE.md', 'CHANGELOG.md', 'README.md'];
   for (const workspacePackage of fs.readdirSync(path.join(repositoryRoot, 'packages'))) {
-    files.push(`packages/${workspacePackage}/package.json`);
+    files.push(`packages/${workspacePackage}/package.json`, `packages/${workspacePackage}/README.md`);
   }
-  for (const file of files) {
-    fs.mkdirSync(path.dirname(path.join(copy, file)), { recursive: true });
-    fs.copyFileSync(path.join(repositoryRoot, file), path.join(copy, file));
-  }
+  const repo = new FixtureRepo(
+    Object.fromEntries(files.map((file) => [file, fs.readFileSync(path.join(repositoryRoot, file), 'utf8')])),
+  );
+  folders.push(repo.dir);
+  return { repo, files };
+}
+
+test('the gate and tag check every tracked Markdown file in both languages', () => {
+  const files = [
+    'ARCHITECTURE.md',
+    'docs/beta/README.fr.md',
+    'docs/guide/en/new.md',
+    'docs/guide/fr/README.md',
+    'examples/tutorial.md',
+    'packages/next/README.md',
+    'packages/testing/README.md',
+    'some/other.md',
+  ];
+  const notices = [
+    'The package is not **published** yet.',
+    'No package is published.',
+    'Not yet on npm.',
+    'No version has been released yet.',
+    'Aucun paquet n’est encore publié.',
+    'Pas encore disponible sur npm.',
+    'Le paquet n’est pas encore publié.',
+    "Rien n'est encore publié.",
+    "Il n'est pas sur npm.",
+    'Try it before the first release',
+    "L'essayer avant la première version",
+  ];
+  const ignored = ['docs/adr/record.md', 'ROADMAP.md', 'CHANGELOG.md', 'code.ts'];
+  withRepo(Object.fromEntries(ignored.map((file) => [file, notices[0]!])), (repo) => {
+    for (const notice of notices) {
+      repo.write({
+        ...Object.fromEntries(files.map((file) => [file, notice])),
+        'CONTRIBUTING.md': '# Contributing\n\n## Try an unreleased build\n\n' + notice,
+      });
+      const expected = files
+        .slice()
+        .sort()
+        .map((file) => file + ': still describes an unpublished package');
+      for (const tagged of [false, true]) assert.deepEqual(publicationProblems(repo.dir, tagged), expected, notice);
+    }
+  });
+});
+
+test('the first release removes only the single notice on the home page', () => {
+  const { repo } = releaseCopy();
+  const notice = '**Not published yet.** [Try an unreleased build](CONTRIBUTING.md#try-an-unreleased-build).';
+  assert.equal(prepareReadme(notice + '\n\nKeep.'), 'Keep.');
+  assert.equal(prepareReadme('Not published yet.'), 'Not published yet.');
+  repo.write({ 'README.md': notice + '\n\nKeep.' });
+  assert.deepEqual(publicationProblems(repo.dir, false), []);
+  assert.deepEqual(publicationProblems(repo.dir, true), ['README.md: still describes an unpublished package']);
+  repo.write({ 'README.md': notice + '\n\n' + notice + '\n\nKeep.' });
+  assert.match(prepareRelease(repo.dir, '1.0.0', '2026-11-01', true).join(), /^README.md/);
+});
+
+test('after the first release a package can link to newly tracked documentation until the next tag', () => {
+  const { repo } = releaseCopy();
+  repo.write({ 'CHANGELOG.md': '# Changes\n\n## [Unreleased]\n\n- First release.\n' });
+  assert.deepEqual(prepareRelease(repo.dir, '1.0.0', '2026-11-01', false), []);
+  assert.deepEqual(publicationProblems(repo.dir, true), []);
+  const dir = 'packages/core';
+  const manifest = JSON.parse(fs.readFileSync(path.join(repo.dir, dir, 'package.json'), 'utf8'));
+  assert.ok(!('private' in manifest));
+  const file = 'docs/adr/next.md';
+  const readme = '[decision](../../' + file + '#decision) [spec](https://standardschema.dev)';
+  repo.write({ [dir + '/README.md']: readme, [file]: '# Decision' });
+  const check = () => checkLinks(readme, dir, manifest, new Map(), undefined, repo.dir);
+  assert.deepEqual(check(), []);
+  const prefix = normalizeRepositoryUrl(manifest.repository.url) + '/blob/v1.0.1/';
+  const tag = { prefix, files: new Set([file]) };
+  assert.deepEqual(checkLinks(readme, dir, manifest, new Map(), tag), [
+    dir + '/README.md: unreachable link ../../' + file + '#decision',
+  ]);
+  assert.deepEqual(prepareRelease(repo.dir, '1.0.1', '2026-11-02', true), []);
+  const pinned = fs.readFileSync(path.join(repo.dir, dir, 'README.md'), 'utf8');
+  assert.equal(pinned, readme.replace('../../', prefix));
+  assert.deepEqual(checkLinks(pinned, dir, manifest, new Map(), tag), []);
+  repo.git('update-index', '--force-remove', file);
+  assert.equal(check().length, 1);
+  repo.write({ [file]: '# Decision' });
+  fs.renameSync(path.join(repo.dir, file), path.join(repo.dir, file + '.old'));
+  assert.equal(check().length, 1);
+});
+
+test('preparing a release writes the manifests, the lockfile and the changelog, or nothing at all', () => {
+  const {
+    repo: { dir: copy },
+    files,
+  } = releaseCopy();
   const snapshot = (): string[] => files.map((file) => fs.readFileSync(path.join(copy, file), 'utf8'));
   const before = snapshot();
   // A changelog whose Unreleased holds no entry cannot be released: nothing is written.
@@ -309,9 +466,31 @@ test('preparing a release writes the manifests, the lockfile and the changelog, 
   fs.writeFileSync(changelog, emptied);
   assert.equal(prepareRelease(copy, '0.1.0', '2026-11-01', false).length, 1);
   assert.deepEqual(snapshot(), [...before.slice(0, 3), emptied, ...before.slice(4)]);
-  fs.writeFileSync(changelog, before[3] ?? '');
+  fs.writeFileSync(changelog, `${emptied}\n- A change.\n`);
   assert.deepEqual(prepareRelease(copy, '0.1.0', '2026-11-01', false), []);
   const core = JSON.parse(fs.readFileSync(path.join(copy, 'packages/core/package.json'), 'utf8'));
+  const prefix = normalizeRepositoryUrl(core.repository.url) + '/blob/';
+  const base = prefix + 'v0.1.0/';
+  for (const [i, file] of files.entries()) {
+    if (!file.endsWith('README.md')) continue;
+    const updated = fs.readFileSync(path.join(copy, file), 'utf8');
+    if (file === 'packages/testing/README.md') {
+      assert.equal(updated, before[i]);
+      continue;
+    }
+    assert.doesNotMatch(updated, /unpublished|published yet|pre-release|private until/i, file);
+    const links = (text: string) =>
+      text
+        .split('](')
+        .slice(1)
+        .map((part) => part.split(')')[0]);
+    const expected = links(file === 'README.md' ? prepareReadme(before[i]!) : before[i]!).map((link) => {
+      if (!link || file === 'README.md') return link;
+      if (link.startsWith(prefix)) return base + link.slice(prefix.length).split('/').slice(1).join('/');
+      return link.startsWith('../../') ? new URL(link.slice(6), base).href : link;
+    });
+    assert.deepEqual(links(updated), expected, file);
+  }
   assert.equal(core.version, '0.1.0');
   assert.ok(!('private' in core));
   const testing = JSON.parse(fs.readFileSync(path.join(copy, 'packages/testing/package.json'), 'utf8'));
@@ -536,4 +715,30 @@ test("a consumer is given an adapter's framework as locked, the peers it require
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('another release pins Markdown destinations again, keeping titles, anchors, code and local files', () => {
+  const repository = { url: 'https://github.com/example/lib' };
+  const manifest = { repository };
+  const prefix = repository.url + '/blob/v';
+  fc.assert(
+    fc.property(numeric, numeric, (one, two) => {
+      const file = 'docs/' + one + '.md#part';
+      const source = (link: string) =>
+        [
+          '[label](' + link + ' "title") [license](./LICENSE)',
+          '![image](' + link + ') [other][ref]',
+          '',
+          '[ref]: ' + link,
+          '',
+          '`[example](../../file)`',
+        ].join('\n');
+      const branch = source(repository.url + '/blob/main/' + file);
+      assert.equal(pinLinks(branch, 'packages/x', manifest, '1.0.' + one), branch);
+      const first = pinLinks(source('../../' + file), 'packages/x', manifest, '1.0.' + one);
+      assert.equal(first, source(prefix + '1.0.' + one + '/' + file));
+      const version = '2.0.' + two + '-beta.1';
+      assert.equal(pinLinks(first, 'packages/x', manifest, version), source(prefix + version + '/' + file));
+    }),
+  );
 });

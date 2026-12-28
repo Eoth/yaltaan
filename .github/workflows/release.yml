@@ -1,16 +1,6 @@
-# Releases the published packages (ADR 0029). A tag `v<version>` pushed on a commit of main is checked and
-# published; every other run publishes nothing: a push to main and a pull request rehearse on a test tag, a manual
-# run rehearses (or, started from a tag, checks it), and a tag of a `-rehearsal.N` version is checked like a release.
-# scripts/release-verdict.sh decides, and its tests try every event.
-#
-# In this workflow, only the publishing job may ask GitHub for an OIDC token (`id-token: write`, which the Scorecard
-# workflow also holds for its own results), which npm exchanges for a short-lived
-# publish credential (trusted publishing): no npm token exists, neither in the repository nor in its secrets. That
-# job runs in the environment `npm`, whose reviewers approve each publication; it installs nothing and runs no code
-# of the repository or of a dependency: it publishes the tarballs the checking job made, once their SHA-512 match the
-# sums that job passed on as an output, which an artifact replaced in between cannot change. setup-node is never
-# given a `registry-url`: it would write a token line into .npmrc.
-#
+# Only publish has id-token: write here. npm exchanges OIDC for short-lived staging rights, so we store no npm token.
+# Never give setup-node a registry-url: it writes a token entry to .npmrc. Keep repository and artifact code out of
+# this job so it cannot use those rights. Both consumers check every file against the builder's sums (ADR 0136).
 # Actions are pinned to commit SHAs, the version in the comment: a tag can be moved, a commit cannot. A new version
 # is taken once it has been out seven days, as for npm packages (.npmrc).
 name: Release
@@ -88,7 +78,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    name: Publish to npm (trusted publishing, provenance)
+    name: Stage on npm for review with two-factor authentication
     needs: check
     if: needs.check.outputs.publish == 'true'
     runs-on: ubuntu-24.04
@@ -132,24 +122,43 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
-      - name: Publish each tarball
+      - name: Check the entire release before staging missing archives
         env:
           DIST_TAG: ${{ needs.check.outputs.dist-tag }}
         run: |
-          # Trusted publishing needs npm 11.5.1 or later.
-          npm_version=$(npm --version)
-          if [ "$(printf '%s\n' 11.5.1 "$npm_version" | sort -V | head -n 1)" != 11.5.1 ]; then
-            echo "::error::npm $npm_version cannot publish through trusted publishing (11.5.1 or later)"
+          cli=$(npm --version)
+          if ! [[ $cli =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || ! printf '%s\n' 11.15.0 "$cli" | sort -VC; then
+            echo "::error::npm 11.15.0 or later required for staging, got $cli"
             exit 1
           fi
-          # npm reads a bare pair of path segments as a GitHub shorthand.
-          for tarball in ./release/*.tgz; do
-            npm publish "$tarball" --ignore-scripts --provenance --access public --tag "$DIST_TAG"
+          version=${GITHUB_REF_NAME#v}
+          rows=$(jq -er --arg v "$version" --arg tag "$DIST_TAG" '
+            select(.version == $v and .distTag == $tag and .rehearsal == false)
+            | .tarballs[] | [.name, .file, .integrity] | @tsv
+          ' release/release.json)
+          uploads=()
+          while IFS=$'\t' read -r name file sum; do
+            echo "Checking $name@$version"
+            [[ $name =~ ^@yaltaan/[a-z0-9-]+$ && $file == "yaltaan-${name#*/}-$version.tgz" ]]
+            [[ -f ./release/$file && $sum == sha512-* ]]
+            state=$(curl -fsS --max-time 30 --max-filesize 16777216 "https://registry.npmjs.org/${name/\//%2f}" |
+              jq -er --arg n "$name" --arg v "$version" --arg sum "$sum" '
+                select(.name == $n and (.versions | type) == "object" and (.versions | length) > 0)
+                | if (.versions | has($v) | not) then "missing"
+                  elif .versions[$v].dist.integrity == $sum then "published"
+                  else error("public integrity differs for " + $n) end')
+            if [[ $state == missing ]]; then uploads+=("$file"); fi
+          done <<< "$rows"
+          trap 'echo "::error::Reject all pending deposits for this release on npm before retrying."' ERR
+          for file in "${uploads[@]}"; do
+            npm stage publish "./release/$file" --ignore-scripts --provenance --access public --tag "$DIST_TAG"
           done
+          echo "Review all deposits before approving any. Release on GitHub only after all are public."
 
   github-release:
     name: GitHub release, with the tarballs, their sums and SBOMs
     needs: [check, publish]
+    environment: npm-release
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -173,12 +182,35 @@ jobs:
             if [[ $file != SHA512SUMS ]]; then printf '%s\n' "$file"; fi
           done | diff -u <(cut -c131- SHA512SUMS) -
           sha512sum --check --strict SHA512SUMS
+      - name: Verify that every archive is public and installable
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          rows=$(jq -er --arg v "$version" '
+            select(.version == $v and .rehearsal == false) | .tarballs[] | [.name, .integrity] | @tsv
+          ' release/release.json)
+          while IFS=$'\t' read -r name sum; do
+            echo "Checking $name@$version"
+            [[ $name =~ ^@yaltaan/[a-z0-9-]+$ && $sum == sha512-* ]]
+            curl -fsS --max-time 30 --max-filesize 16777216 "https://registry.npmjs.org/${name/\//%2f}" |
+              jq -e --arg v "$version" --arg sum "$sum" '.versions[$v].dist.integrity == $sum'
+            url="https://registry.npmjs.org/$name/-/${name#*/}-$version.tgz"
+            actual=$(curl -fsS --max-time 30 --max-filesize 16777216 "$url" | openssl dgst -sha512 -binary | base64 -w0)
+            [[ sha512-$actual == "$sum" ]]
+          done <<< "$rows"
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
           PRERELEASE: ${{ needs.check.outputs.prerelease }}
         run: |
+          if existing=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,assets); then
+            jq -e --slurpfile plan release/release.json '
+              ["SHA512SUMS", ($plan[0].tarballs[].file | ., (rtrimstr(".tgz") + ".cdx.json"))] as $expected
+              | .isDraft == false and ([.assets[].name] | sort) == ($expected | sort)
+            ' <<< "$existing" || { echo "::error::Inspect the incomplete GitHub release for $TAG"; exit 1; }
+            echo "Release $TAG already exists"
+            exit 0
+          fi
           prerelease=()
           if [ "$PRERELEASE" = true ]; then
             prerelease=(--prerelease)

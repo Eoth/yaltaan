@@ -4,7 +4,7 @@ Yaltaan is a TypeScript standard library for applications: native-first, frugal,
 
 The product is named Yaltaan and its packages are published under the npm scope `@yaltaan` (ADR 0001).
 
-Status: no package is published; the [reference](docs/reference/README.md) lists the APIs that exist and says which are `@stable`. ROADMAP.md tracks what is built and in which order; this document states the rules the code follows as it lands.
+The [reference](docs/reference/README.md) lists the APIs that exist and says which are `@stable`. ROADMAP.md tracks what is built and in which order; this document states the rules the code follows as it lands.
 
 ## 1. How to read this document
 
@@ -607,7 +607,7 @@ An `@experimental` API can change in a minor version; a `@stable` API follows Se
 - Known vulnerabilities in the lockfile (osv-scanner) and secrets in the whole history (gitleaks) are looked for at every push and once a week, by scanners that first have to refuse something planted (`scripts/check-supply-chain.sh`); CodeQL reads the code and the workflows. Dependabot proposes newer versions once a month, out for a week at least, merged by hand.
 - The repository's `.npmrc` enforces part of this at install time: no dependency lifecycle script runs, versions are saved exactly, nothing is installed from Git, and a version published less than seven days ago is never picked.
 - CI checks the manifests and the lockfile before each installation: every archive at the address of its name and version, with one SHA-512 sum. A release is published only if the files that the publishing jobs receive are, to the byte and to the name, those that the building job gave ([ADR 0104](docs/adr/0104-development-inputs.md), [ADR 0105](docs/adr/0105-workflow-authority.md), [review](docs/supply-chain.md)).
-- Publishing through trusted publishing (OIDC) with npm provenance, by a release workflow that rehearses on every change and publishes only a release tag; no npm token exists; an SBOM with every release; two-factor authentication mandatory ([ADR 0029](docs/adr/0029-release-workflow.md)).
+- The workflow rehearses each change. For a pushed release tag, the `npm` environment stages all packages through trusted publishing (OIDC) with provenance and no npm token. After a staging failure, reject pending deposits before retrying. Compare the deposits with a local build using `scripts/release-review.sh`, approve them in npm with two factors, then approve `npm-release` once all versions are public. It verifies the public archives before announcing the release with its SBOMs ([ADR 0029](docs/adr/0029-release-workflow.md), [ADR 0136](docs/adr/0136-stage-the-whole-release.md)).
 - CI runs `publint` and inspects the actual content of the published tarball: it holds exactly what the targets of `exports` reach, and two builds of the same commit give the same tarball to the byte ([ADR 0029](docs/adr/0029-release-workflow.md)). The published types are compiled by TypeScript 7 and 6.0 from the installed tarball; `arethetypeswrong` is not installed: it judges with a compiler outside the supported versions ([ADR 0030](docs/adr/0030-arethetypeswrong.md)).
 - No `postinstall` script, no telemetry, no network call.
 

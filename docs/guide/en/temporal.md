@@ -10,8 +10,6 @@ Temporal computes dates correctly, with time zones and daylight saving, and this
 
 For a known ISO date, use `Temporal.PlainDate.from` and `add`. For a date typed by a user, `parsePlainDate` lets you declare the format and handle a bad date as a value.
 
-The package is not published yet: [try it from the repository](README.md#try-it-before-the-first-release).
-
 ```mermaid
 flowchart LR
   text["Text from outside"] -->|"parsePlainDate: Result"| value["Temporal value"]

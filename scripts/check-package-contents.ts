@@ -25,6 +25,8 @@ import { formatMessage } from 'publint/utils';
 
 import { readInternalPackages } from './lib/internal-packages.ts';
 import { readModule } from './lib/module-rules.ts';
+import { checkLinks, publicationProblems, type TaggedFiles } from './lib/readme-links.ts';
+import { readmeProblem } from './lib/release.ts';
 import { readTarball } from './lib/tarball.ts';
 import {
   describeError,
@@ -188,13 +190,29 @@ export function followDeclarations(folder: string, roots: readonly string[], dom
 }
 
 /** Every problem of one tarball: its files against what its code reaches, its licence, publint's verdict. */
-export async function inspectTarball(compressed: Buffer, dir: string, licence: Buffer): Promise<string[]> {
+export async function inspectTarball(
+  compressed: Buffer,
+  dir: string,
+  licence: Buffer,
+  tagged?: TaggedFiles,
+  root = repositoryRoot,
+): Promise<string[]> {
   const unpacked = unpackFiles(compressed, dir);
-  return [...unpacked.problems, ...inspectFiles(unpacked.files, dir, licence), ...(await lint(compressed, dir))];
+  return [
+    ...unpacked.problems,
+    ...inspectFiles(unpacked.files, dir, licence, tagged, root),
+    ...(await lint(compressed, dir)),
+  ];
 }
 
 /** The problems of the files of one tarball against what its code reaches, and of its licence. */
-export function inspectFiles(files: ReadonlyMap<string, Buffer>, dir: string, licence: Buffer): string[] {
+export function inspectFiles(
+  files: ReadonlyMap<string, Buffer>,
+  dir: string,
+  licence: Buffer,
+  tagged?: TaggedFiles,
+  root = repositoryRoot,
+): string[] {
   const problems: string[] = [];
   const manifestBytes = files.get('package.json');
   let manifest: unknown;
@@ -205,6 +223,11 @@ export function inspectFiles(files: ReadonlyMap<string, Buffer>, dir: string, li
   }
   if (!isJsonObject(manifest)) {
     return [...problems, `${dir}: the tarball holds no package.json object`];
+  }
+  const readme = files.get('README.md')?.toString('utf8');
+  if (readme !== undefined) {
+    if (tagged) problems.push(...readmeProblem(dir + '/README.md', readme));
+    problems.push(...checkLinks(readme, dir, manifest, files, tagged, root));
   }
   const entries = listEntryTargets(manifest);
   problems.push(...entries.problems.map((problem) => `${dir}: ${problem}`));
@@ -331,7 +354,7 @@ export interface ContentsVerdict {
 /** Packs and inspects the tarball of every published workspace package of the repository at `root`. */
 export async function checkRepositoryPackageContents(root: string): Promise<ContentsVerdict> {
   const published = listPublishedPackages(root);
-  const problems = [...published.problems];
+  const problems = [...published.problems, ...publicationProblems(root, false)];
   const licence = fs.readFileSync(path.join(root, 'LICENSE'));
   const destination = fs.mkdtempSync(path.join(os.tmpdir(), 'yaltaan-pack-'));
   try {
@@ -341,7 +364,8 @@ export async function checkRepositoryPackageContents(root: string): Promise<Cont
         problems.push(packed.problem);
         continue;
       }
-      problems.push(...(await inspectTarball(fs.readFileSync(packed.file), workspacePackage.dir, licence)));
+      const bytes = fs.readFileSync(packed.file);
+      problems.push(...(await inspectTarball(bytes, workspacePackage.dir, licence, undefined, root)));
     }
   } finally {
     fs.rmSync(destination, { recursive: true, force: true });

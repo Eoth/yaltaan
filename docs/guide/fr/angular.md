@@ -10,8 +10,6 @@ Angular Signal Forms contrôle un champ à la fois, et le formulaire entier par 
 
 Le `required` d'Angular suffit pour un champ obligatoire. Pour un [schéma](schema.md) seul, `validateStandardSchema` l'accepte directement. Utilisez `validateRules` pour partager des contrôles entre champs avec le serveur.
 
-Le paquet n'est pas encore publié : [l'essayer depuis le dépôt](README.md#lessayer-avant-la-première-version).
-
 Utilisez une application avec `@angular/core` et `@angular/forms` à la même version 22.x, à partir de 22.2.0. Enregistrez le premier bloc dans `contract.ts`. Ajoutez `Contract` aux `imports` du composant parent et placez `<app-contract />` dans son gabarit.
 
 Choisissez selon vos données. Le pont transmet vos [règles](rules.md) à Signal Forms. Pour un [formulaire Yaltaan](form.md), `signalsOf` donne accès aux états.

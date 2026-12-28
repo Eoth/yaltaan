@@ -1,6 +1,6 @@
 # Yaltaan beta: `@yaltaan/temporal`
 
-This kit is for people who will judge a date library hard on performance, security and documentation. It is not on npm, and nothing here is published: you install archives. Every function is `@experimental`: names and shapes may change from one beta to the next.
+This kit is for people who will judge a date library hard on performance, security and documentation. Install the supplied archives together to evaluate the same build on each platform.
 
 `@yaltaan/temporal` computes nothing itself: Temporal does, native or through a polyfill. It adds what Temporal lacks: intervals, reading a declared format, a boundary with `Date` that always names its time zone, start and end of a unit, business days. The reasons to leave dayjs, and the lines where dayjs is better, are measured below.
 
@@ -8,7 +8,7 @@ This kit is for people who will judge a date library hard on performance, securi
 
 | File | What it is |
 |---|---|
-| `yaltaan-core-*.tgz`, `yaltaan-temporal-*.tgz` | The two packages, installed together. Named `0.1.0-rehearsal.0`: a rehearsal of the release, the only kind of version that exists; `@since 0.3` in a declaration is a working milestone. The links of their READMEs lead to the `docs/` of this kit. |
+| `yaltaan-core-*.tgz`, `yaltaan-temporal-*.tgz` | Install both packages from the same rehearsal build. |
 | `try.mjs` | A first run that checks one function of each kind on your platform. |
 | `docs/guide/en/temporal.md`, `docs/guide/fr/temporal.md` | **The guide of the package**: read it after section 2. |
 | `docs/reference/temporal.md`, `docs/issue-codes/temporal.md` | Every function with its contract; every issue code. |

@@ -12,7 +12,7 @@ For a few independent inputs, use HTML constraints such as `required` and `minle
 
 ## Getting started
 
-The package is not published yet: [try it from the repository](README.md#try-it-before-the-first-release).
+Use this package when you need to watch changes, keep errors with moving rows or wait for several checks.
 
 Build one form per editor. Send the value returned by a successful `submit()`. The form handles state. Your application renders the inputs and sends the request.
 

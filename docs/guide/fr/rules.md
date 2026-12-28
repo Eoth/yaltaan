@@ -10,8 +10,6 @@ Le numéro d'un contrat et sa date vont ensemble. Un envoi peut contenir plusieu
 
 Un `if` suffit pour comparer deux valeurs connues. Utilisez des règles pour réutiliser ces contrôles sur le serveur ou marquer les champs du formulaire.
 
-Le paquet n'est pas encore publié : [l'essayer depuis le dépôt](README.md#lessayer-avant-la-première-version).
-
 Une entreprise française doit donner un SIREN. Un contrat demande à la fois un numéro et une date. Placez ces contrôles à côté du schéma. Chaque chemin est un tableau de clés qui part de la valeur à vérifier.
 
 ```mermaid
