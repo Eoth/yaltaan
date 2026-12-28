@@ -420,7 +420,11 @@ test('the first release removes only the single notice on the home page', () => 
   repo.write({ 'README.md': notice + '\n\nKeep.' });
   assert.deepEqual(publicationProblems(repo.dir, false), []);
   assert.deepEqual(publicationProblems(repo.dir, true), ['README.md: still describes an unpublished package']);
-  repo.write({ 'README.md': notice + '\n\n' + notice + '\n\nKeep.' });
+  // Its own changelog: the one of the repository already holds the version once its release is prepared.
+  repo.write({
+    'README.md': notice + '\n\n' + notice + '\n\nKeep.',
+    'CHANGELOG.md': '# Changes\n\n## [Unreleased]\n\n- First release.\n',
+  });
   assert.match(prepareRelease(repo.dir, '1.0.0', '2026-11-01', true).join(), /^README.md/);
 });
 
