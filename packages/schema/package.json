@@ -2,6 +2,17 @@
   "name": "@yaltaan/schema",
   "version": "1.0.0",
   "description": "Schemas of Yaltaan: read unknown data into typed values or stable issues, Standard Schema version 1.",
+  "keywords": [
+    "schema",
+    "validation",
+    "parse",
+    "codec",
+    "json",
+    "standard-schema",
+    "yaltaan",
+    "typescript"
+  ],
+  "homepage": "https://eoth.github.io/yaltaan/",
   "license": "MIT",
   "repository": {
     "type": "git",

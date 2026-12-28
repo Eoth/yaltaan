@@ -2,6 +2,17 @@
   "name": "@yaltaan/form",
   "version": "1.0.0",
   "description": "Form state of Yaltaan on reactive nodes: raw and parsed values, issues on their field, states.",
+  "keywords": [
+    "form",
+    "forms",
+    "form-state",
+    "form-validation",
+    "field-array",
+    "standard-schema",
+    "yaltaan",
+    "typescript"
+  ],
+  "homepage": "https://eoth.github.io/yaltaan/",
   "license": "MIT",
   "repository": {
     "type": "git",

@@ -2,6 +2,16 @@
   "name": "@yaltaan/rules",
   "version": "1.0.0",
   "description": "Rules of Yaltaan across fields, pure and declarative: on any Standard Schema, in any form engine.",
+  "keywords": [
+    "rules",
+    "validation",
+    "cross-field",
+    "form-validation",
+    "standard-schema",
+    "yaltaan",
+    "typescript"
+  ],
+  "homepage": "https://eoth.github.io/yaltaan/",
   "license": "MIT",
   "repository": {
     "type": "git",

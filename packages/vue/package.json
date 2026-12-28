@@ -2,6 +2,16 @@
   "name": "@yaltaan/vue",
   "version": "1.0.0",
   "description": "Vue custom refs for reactive nodes and form states.",
+  "keywords": [
+    "vue",
+    "vue3",
+    "custom-ref",
+    "forms",
+    "signals",
+    "yaltaan",
+    "typescript"
+  ],
+  "homepage": "https://eoth.github.io/yaltaan/",
   "license": "MIT",
   "repository": {
     "type": "git",

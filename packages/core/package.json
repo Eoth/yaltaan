@@ -2,6 +2,21 @@
   "name": "@yaltaan/core",
   "version": "1.0.0",
   "description": "Shared contracts and data primitives of Yaltaan: Result, Issue, Path, deep equality, reactive nodes.",
+  "keywords": [
+    "utilities",
+    "utils",
+    "result",
+    "deep-equal",
+    "diff",
+    "json-patch",
+    "debounce",
+    "throttle",
+    "cache",
+    "signals",
+    "yaltaan",
+    "typescript"
+  ],
+  "homepage": "https://eoth.github.io/yaltaan/",
   "license": "MIT",
   "repository": {
     "type": "git",

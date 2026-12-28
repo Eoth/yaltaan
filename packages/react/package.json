@@ -2,6 +2,16 @@
   "name": "@yaltaan/react",
   "version": "1.0.0",
   "description": "React hooks for reactive values and form fields, with no context provider.",
+  "keywords": [
+    "react",
+    "react-hooks",
+    "forms",
+    "form-state",
+    "signals",
+    "yaltaan",
+    "typescript"
+  ],
+  "homepage": "https://eoth.github.io/yaltaan/",
   "license": "MIT",
   "repository": {
     "type": "git",

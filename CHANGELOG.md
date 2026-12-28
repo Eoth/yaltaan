@@ -10,6 +10,10 @@ No entry predates the first published version; user-visible changes only.
 
 - `@yaltaan/core/reactive`: a write made when the call stack was almost full could leave the graph silent, its listeners never called again, once the application had caught the `RangeError`. The notifications now wait for the next write or batch, as documented. Forms, `@yaltaan/react` and `@yaltaan/vue` read the same graph.
 
+### Changed
+
+- The npm page of each package links to the [site](https://eoth.github.io/yaltaan/) where every function can be tried, and carries keywords.
+
 ## [1.0.0] - 2026-12-28
 
 ### Fixed

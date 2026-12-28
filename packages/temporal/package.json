@@ -2,6 +2,19 @@
   "name": "@yaltaan/temporal",
   "version": "1.0.0",
   "description": "What Temporal does not provide: intervals, declared formats, the boundary with Date, business days.",
+  "keywords": [
+    "temporal",
+    "date",
+    "time",
+    "time-zone",
+    "interval",
+    "date-format",
+    "date-parse",
+    "business-days",
+    "yaltaan",
+    "typescript"
+  ],
+  "homepage": "https://eoth.github.io/yaltaan/",
   "license": "MIT",
   "repository": {
     "type": "git",

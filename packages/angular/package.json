@@ -2,6 +2,16 @@
   "name": "@yaltaan/angular",
   "version": "1.0.0",
   "description": "Angular bridge of Yaltaan: nodes as signals, rules of @yaltaan/rules as validators of Signal Forms.",
+  "keywords": [
+    "angular",
+    "signal-forms",
+    "signals",
+    "forms",
+    "validation",
+    "yaltaan",
+    "typescript"
+  ],
+  "homepage": "https://eoth.github.io/yaltaan/",
   "license": "MIT",
   "repository": {
     "type": "git",
