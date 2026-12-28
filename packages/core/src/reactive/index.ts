@@ -23,11 +23,13 @@
 //     listener whose last seen value differs is called, once, in the order of subscription, unless it is unsubscribed
 //     by then, a computation of its node included. What a listener writes is notified in a next pass of the same loop,
 //     up to 100 passes.
-//   - A stale node with listeners is in the queue, or in the pass under way, which gives it back when it stops before
-//     its turn: a stale node is never marked again, so out of the queue its listeners would never be told.
-//   - The stack may run out at any call of a function written in JavaScript, never at an assignment or in a method of
-//     `Set` or `Array` that calls none: what walks the graph (marking, refreshing) throws before the value, the
-//     arguments or the epoch it is about to change, and these change together.
+//   - A stale node with listeners is in the queue or in `left`, the nodes of a pass until it ends: a stale node is
+//     never marked again, so out of both its listeners would never be told.
+//   - The stack may run out at any call, one of a method of `Set` or `Array` included, as an array grows, or where a
+//     loop starts again, never at an assignment to a variable or a field: what walks the graph (marking, refreshing)
+//     throws before the value, the arguments or the epoch it is about to change, and these change together; a pass that
+//     stops only assigns. Where a loop starts again, V8 may go on in compiled code that needs more room, and what it
+//     throws then skips the `catch` of the function that holds the loop: only a caller can catch it.
 //   - `rewire` replaces the dependencies of a derived node as a write: the node stale and computed again, whatever its
 //     arguments; its watched dependents marked; the nodes a watched node starts to hold marked too, computing nothing,
 //     since a batch may still be writing; refused when a new dependency reaches the node, so the graph stays acyclic,
@@ -218,6 +220,8 @@ function nodesOf(graph: Graph, deps: readonly ReadableNode<unknown>[]): GraphNod
   return nodes;
 }
 
+const THREW = 'listeners of this graph threw';
+
 class ReactiveGraph implements Graph {
   epoch = 1;
   depth = 0;
@@ -225,6 +229,10 @@ class ReactiveGraph implements Graph {
   /** Computes and `equals` of derived nodes running: a read or a write then throws. */
   computing = 0;
   queue = new Set<GraphNode<unknown>>();
+  /** The nodes of the pass under way, or of one that stopped, for the next to take. */
+  left: readonly GraphNode<unknown>[] = NONE;
+  /** The errors of the listeners told by the flush under way. */
+  report: AggregateError | undefined;
 
   source<T>(initial: T, options?: NodeOptions<NoInfer<T>>): SourceNode<T> {
     return new Source(this, initial, options);
@@ -423,47 +431,57 @@ function refresh(node: GraphNode<unknown>): void {
 }
 
 // Called outside any batch, at depth 0: depth then counts the passes, so that what listeners write waits for the next
-// pass. Two things stop the loop, a listener that writes in every pass, after the hundredth, and a stack that runs out:
-// the pass then puts its nodes back in the queue, those already told included, which have nothing more to hear. A batch
-// that a computation opens and closes leaves the queue too: refreshing a node there would throw.
-function flush(graph: ReactiveGraph, errors?: unknown[]): void {
+// pass. Two things stop them, a listener that writes in every pass, after the hundredth, and a stack that runs out: the
+// nodes of the pass then stay in `left`, those already told included, which have nothing more to hear.
+function flush(graph: ReactiveGraph, errors: readonly unknown[] = NONE): void {
+  let stopped: unknown;
+  try {
+    tell(graph, errors);
+  } catch (error) {
+    stopped = error;
+  }
+  let { report } = graph;
+  graph.depth = 0;
+  graph.report = undefined;
+  if (stopped) {
+    report ??= new AggregateError(errors, THREW);
+    report.errors.push(stopped);
+  }
+  if (report) {
+    throw report.errors.length > 1 ? report : report.errors[0];
+  }
+}
+
+// The passes. A batch that a computation opens and closes leaves the queue: refreshing a node there would throw.
+function tell(graph: ReactiveGraph, errors: readonly unknown[]): void {
   const { queue } = graph;
-  while (queue.size && !graph.computing) {
-    const nodes = [...queue];
-    try {
-      if (++graph.depth > 100) {
-        throw new RangeError('listeners of this graph still write after 100 passes');
-      }
-      nodes.sort((a, b) => a.id - b.id);
-      queue.clear();
-      for (const node of nodes) {
-        // Iterated live: a subscription removed during the pass is skipped, one added has seen the current value, and
-        // the node is refreshed for each, as a listener before may have written.
-        for (const subscription of node.listeners!) {
-          refresh(node);
-          if (!Object.is(node.value, subscription.value) || node.failed !== subscription.failed) {
-            subscription.value = node.value;
-            subscription.failed = node.failed;
-            const { listener } = subscription;
-            try {
-              listener?.();
-            } catch (error) {
-              (errors ??= []).push(error);
-            }
+  while ((queue.size || graph.left.length) && !graph.computing) {
+    if (++graph.depth > 100) {
+      throw new RangeError('listeners of this graph still write after 100 passes');
+    }
+    graph.left.forEach(queue.add, queue);
+    const nodes = (graph.left = [...queue].sort((a, b) => a.id - b.id));
+    queue.clear();
+    for (const node of nodes) {
+      // Iterated live: a subscription removed during the pass is skipped, one added has seen the current value, and the
+      // node is refreshed for each, as a listener before may have written.
+      for (const subscription of node.listeners!) {
+        refresh(node);
+        const { value, failed } = node;
+        if (!Object.is(value, subscription.value) || failed !== subscription.failed) {
+          const { listener } = subscription;
+          try {
+            listener?.();
+          } catch (error) {
+            (graph.report ??= new AggregateError(errors, THREW)).errors.push(error);
           }
+          // Once its error is kept: a listener whose error found no room is called again by the next pass.
+          subscription.value = value;
+          subscription.failed = failed;
         }
       }
-    } catch (error) {
-      (errors ??= []).push(error);
-      for (const node of nodes) {
-        queue.add(node);
-      }
-      break;
     }
-  }
-  graph.depth = 0;
-  if (errors) {
-    throw errors.length === 1 ? errors[0] : new AggregateError(errors, 'listeners of this graph threw');
+    graph.left = NONE;
   }
 }
 

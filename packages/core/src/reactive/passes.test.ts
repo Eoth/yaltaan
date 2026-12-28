@@ -789,6 +789,32 @@ test('every room in turn: a write, a read, a subscription and a rewire lose noth
   }
 });
 
+test('every room in turn, 8 bytes apart: a pass that stops as it keeps an error still tells everyone', SWEEP, () => {
+  const most = mostArguments();
+  const kept = least;
+  const programs: Readonly<Record<string, Program>> = {
+    'one listener': { sources: [0], derived: [], steps: [watch(0), write(0, 1)] },
+    'two listeners of a node': { sources: [0], derived: [], steps: [watch(0), watch(0), write(0, 1)] },
+    'the listeners of two nodes': { sources: [0], derived: [COMPUTED], steps: [watch(0), watch(1), write(0, 1)] },
+    'a batch that throws': {
+      sources: [0],
+      derived: [COMPUTED],
+      steps: [watch(0), watch(0), watch(1), { kind: 'batch', acts: [write(0, 1), { kind: 'throw' }] }],
+    },
+  };
+  for (const [name, program] of Object.entries(programs)) {
+    const ends = new Set<string>();
+    // Found again: here the least room is that of these programs, which take less than those before.
+    least = 0;
+    for (let room = 0; room <= ROOMS.most; room += 8) {
+      runShort(program, most, 8 * most);
+      ends.add(runShort(program, most, room));
+    }
+    assert.deepEqual([...ends].sort(), ['done', 'ran out'], name);
+  }
+  least = Math.max(least, kept);
+});
+
 test('a step run where the stack is about to end loses nothing, whatever the room left', SWEEP, (t) => {
   const most = mostArguments();
   const ends = { done: 0, 'ran out': 0, endless: 0 };

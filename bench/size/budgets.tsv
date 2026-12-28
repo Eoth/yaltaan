@@ -18,7 +18,7 @@ yaltaan/core-parse-path	750	references/es-toolkit-to-path
 yaltaan/core-rate	525	references/es-toolkit-rate
 yaltaan/core-result	150	pilot
 yaltaan/core-ten-primitives	1440	references/es-toolkit-ten-primitives
-yaltaan/core-reactive	1020	references/preact-signals
+yaltaan/core-reactive	1100	references/preact-signals
 yaltaan/core-parse-json	350	hypothesis
 yaltaan/core-url-path	450	hypothesis
 yaltaan/core-string	1500	references/es-toolkit-string
@@ -29,8 +29,8 @@ yaltaan/temporal-layer	1790	references/temporal-polyfill
 yaltaan/temporal-package	3000	references/temporal-polyfill
 # ADR 0128 keeps bounded issue reads, the fast merge of composed checks and full argument errors.
 yaltaan/rules-five	1850	pilot
-yaltaan/form-realistic	8150	pilot
-yaltaan/form-array	10100	pilot
+yaltaan/form-realistic	8220	pilot
+yaltaan/form-array	10150	pilot
 yaltaan/form-draft	4800	hypothesis
 yaltaan/angular-adapter	1720	pilot
 yaltaan/angular-field	950	hypothesis
