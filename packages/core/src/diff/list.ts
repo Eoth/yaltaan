@@ -29,11 +29,20 @@ export function keyIn(element: unknown, keyOf: KeyOf): unknown {
   return element === undefined || element === null ? undefined : keyOf?.(element);
 }
 
+export function holed(elements: readonly unknown[]): boolean {
+  for (let index = 0; index < elements.length; index += 1) {
+    if (!Object.hasOwn(elements, index)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /** A copy of an array, its holes left holes, read by its indexes: a method it has of its own may give anything. */
 export function copyOf(elements: readonly unknown[]): unknown[] {
   const copy = Array<unknown>(elements.length);
   for (let index = 0; index < elements.length; index += 1) {
-    if (index in elements) {
+    if (Object.hasOwn(elements, index)) {
       copy[index] = elements[index];
     }
   }
@@ -58,7 +67,7 @@ export class List {
 
   /** Reads the key of a row, which it names from now on. */
   #name(row: Row): Row {
-    row.key = keyIn(this.copy[row.at], this.#keyOf);
+    row.key = this.holds(row.at) ? keyIn(this.copy[row.at], this.#keyOf) : undefined;
     if (row.key !== undefined) {
       const same = this.#byKey.get(row.key);
       if (same === undefined) {
@@ -88,7 +97,7 @@ export class List {
    * operation goes elsewhere: a key made of two fields is another one between their two changes.
    */
   find(key: unknown): number {
-    this.#rows ??= Array.from(this.copy, (_, at) => this.#name({ key: undefined, at }));
+    this.#rows ??= Array.from({ length: this.copy.length }, (_, at) => this.#name({ key: undefined, at }));
     if (this.#entered !== undefined && [this.#entered.key].includes(key)) {
       return this.#place(this.#entered);
     }
@@ -113,7 +122,7 @@ export class List {
 
   /** Whether there is an element at `index`, neither past the end nor a hole. */
   holds(index: number): boolean {
-    return index in this.copy;
+    return Object.hasOwn(this.copy, index);
   }
 
   get(index: number): unknown {

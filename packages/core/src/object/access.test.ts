@@ -922,3 +922,49 @@ for (const name of ['get', 'has', 'set', 'update', 'remove'] as const) {
     async: { na: `${name} is synchronous and takes no signal` },
   });
 }
+
+test('every write copies only own indexes on both sides of the changed slot', () => {
+  fc.assert(
+    fc.property(fc.array(fc.option(fc.integer(), { nil: undefined }), { maxLength: 8 }), (entries) => {
+      const values = [0, , ...entries, , 2];
+      for (const prototype of [Array.prototype, Object.prototype]) {
+        for (let at = 0; at <= values.length; at++) {
+          const expected = values.slice();
+          expected[at] = 9;
+          const shorter = values.slice();
+          shorter.splice(at, 1);
+          const present = Object.getOwnPropertyDescriptor(values, at) !== undefined;
+          const length = Array.prototype.length;
+          let written, changed, removed;
+          try {
+            for (let i = 0; i < values.length; i++) {
+              Object.defineProperty(prototype, i, { value: -1, configurable: true, writable: true });
+            }
+            written = set(values, [at], 9);
+            changed = update(values, [at], () => 9);
+            removed = remove(values, [at]);
+          } finally {
+            for (let i = 0; i < values.length; i++) Reflect.deleteProperty(prototype, i);
+            Array.prototype.length = length;
+          }
+          const missing = { ok: false, error: { code: 'path.missing', path: [at], params: { index: 0 } } };
+          assert.deepEqual(written, { ok: true, value: expected });
+          assert.deepEqual(changed, present ? written : missing);
+          assert.deepEqual(removed, present ? { ok: true, value: shorter } : missing);
+        }
+      }
+    }),
+  );
+});
+
+test('a write propagates a failing presence check on either side of the change', () => {
+  for (const index of [0, 2]) {
+    const values = new Proxy([0, 1, 2], {
+      has(target, key) {
+        if (key === String(index)) throw new HostileError();
+        return Reflect.has(target, key);
+      },
+    });
+    assert.throws(() => set(values, [1], 9), HostileError);
+  }
+});

@@ -102,7 +102,12 @@ test('law: a hole of an array that is copied stays one, whatever its methods are
 });
 
 test('an array is copied up to its length, whatever a Proxy says that it holds', () => {
-  const value = new Proxy([1, 2], { has: () => true });
+  const value = new Proxy([1, 2], {
+    getOwnPropertyDescriptor(target, key) {
+      assert.notEqual(key, '2');
+      return Reflect.getOwnPropertyDescriptor(target, key);
+    },
+  });
   assert.deepEqual(apply(value, [{ op: 'add', path: [2], value: 9 }]), { ok: true, value: [1, 2, 9] });
 });
 
@@ -170,5 +175,24 @@ test('table: a path of 64 segments is read, a longer one is refused by all that 
       const result = fromJsonPatch([{ op: 'add', path: '/b', value: 0 }, operation], value);
       assert.deepEqual(result.ok ? true : result.error, read ? true : tooDeep(field));
     }
+  }
+});
+
+test('an inherited operation is missing data', () => {
+  const inherited = <T>(value: T): T[] => Object.setPrototypeOf(Array<T>(1), [value]);
+  const virtual = new Proxy(Array(1), {
+    get: (target, key) => (key === '0' ? 1 : Reflect.get(target, key)),
+  });
+  const put = (value: unknown) => toJsonPatch([{ op: 'add', path: ['a'], value }], {});
+  assert.equal(put(virtual).ok, false);
+  assert.equal(put({ length: 1 }).ok, true);
+  const patch = inherited<Operation>({ op: 'add', path: ['a'], value: 1 });
+  for (const result of [
+    apply({}, patch),
+    invert(patch),
+    toJsonPatch(patch, {}),
+    fromJsonPatch(inherited({ op: 'add', path: '/a', value: 1 }), {}),
+  ]) {
+    assert.deepEqual(result, { ok: false, error: { code: 'diff.malformed', path: [0] } });
   }
 });

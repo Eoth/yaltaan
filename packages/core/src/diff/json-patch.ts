@@ -20,7 +20,7 @@ import { blank, Copy, isPlainArray, isRecord, keysOf } from '../object/mask.ts';
 import type { Path } from '../path/index.ts';
 import { err, ok, type Result } from '../result/index.ts';
 import { Draft, elementBy, type Resolve } from './draft.ts';
-import { checkKeyOf, List } from './list.ts';
+import { checkKeyOf, holed, List } from './list.ts';
 import { faultOf, isIndex, isKeySegment, MOST_SEGMENTS, type Operation, type Patch, type PatchIssue } from './patch.ts';
 
 /**
@@ -116,7 +116,7 @@ function writtenOf(value: unknown): Iterator<unknown> | undefined {
   if (!list && !(isRecord(value) && keysOf(value, true).every((key) => typeof key === 'string'))) {
     return undefined;
   }
-  if (isReplaced(value)) {
+  if ((list && holed(value)) || isReplaced(value)) {
     return undefined;
   }
   return Array.prototype.values.call(list ? value : Object.values(value));
@@ -185,7 +185,7 @@ export function toJsonPatch(
   const known = new Map<unknown, boolean>();
   const written: JsonPatchOperation[] = [];
   for (let index = 0; index < patch.length; index += 1) {
-    const operation = patch[index] as Operation;
+    const operation = (Object.hasOwn(patch, index) ? patch[index] : undefined) as Operation;
     const fault = faultOf(operation);
     if (fault !== undefined) {
       return malformed(index, ...fault);
@@ -242,7 +242,7 @@ function cloned(value: unknown, most: number): { readonly value: unknown; readon
     }
     for (let index = 0; index < keys.length; index += 1) {
       const key = list ? index : (keys[index] as PropertyKey);
-      if (key in from) {
+      if (Object.hasOwn(from, key)) {
         const held = from[key];
         const inner = isRecord(held) ? blank(held) : isPlainArray(held) ? [] : undefined;
         if (inner !== undefined) {
@@ -301,7 +301,7 @@ export function fromJsonPatch(
   }
   const reader = new Reader(value, maxCopied);
   for (let index = 0; index < patch.length; index += 1) {
-    const operation: unknown = patch[index];
+    const operation: unknown = Object.hasOwn(patch, index) ? patch[index] : undefined;
     const fault = jsonFaultOf(operation);
     if (fault !== undefined) {
       return malformed(index, ...fault);

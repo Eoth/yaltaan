@@ -859,7 +859,7 @@ function checkEach({ walk, path }: ListWalk, inner: readonly Rule[], values: unk
       const n = size(list.length);
       for (let i = 0; i < n; i++) {
         const index = found.issues.length;
-        if (!add(found, list[i]!, fresh)) return false;
+        if (!add(found, own(list, i) as Issue, fresh)) return false;
         if (found.issues.length === index) continue;
         const issue = found.issues[index]! as Copy;
         const relative = issue.path;
@@ -918,7 +918,7 @@ function collect(rules: readonly Rule[], values: unknown): Found {
     } else {
       const list = Reflect.apply(check, rule, [values]);
       const n = size(list.length);
-      for (let i = 0; i < n; i++) if (!add(found, list[i]!)) return found;
+      for (let i = 0; i < n; i++) if (!add(found, own(list, i) as Issue)) return found;
     }
   }
   return found;

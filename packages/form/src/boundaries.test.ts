@@ -76,6 +76,10 @@ test('a failed lookup never follows unrelated properties of the row list', () =>
 
 test('an identity ending at a group reads no segment for its children', () => {
   const identity = new Proxy(['child'], {
+    getOwnPropertyDescriptor(target, key) {
+      assert.notEqual(key, '1');
+      return Reflect.getOwnPropertyDescriptor(target, key);
+    },
     get(target, key) {
       assert.notEqual(key, '1');
       return Reflect.get(target, key);
@@ -84,6 +88,8 @@ test('an identity ending at a group reads no segment for its children', () => {
   const row = group({ child: group({ id: field('') }) });
   const form = createForm(array(row, { identity }));
   const value = [{ child: { id: 'B' } }];
+  form.set(value);
+  assert.deepEqual(form.raw.get(), value);
   form.set(value);
   assert.deepEqual(form.raw.get(), value);
 });

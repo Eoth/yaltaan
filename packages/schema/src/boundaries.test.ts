@@ -91,13 +91,20 @@ test('array comparison never asks for a position past the last', () => {
   const values = [1, 2];
   const positions: string[] = [];
   const observed = new Proxy(values, {
-    has(array, key) {
+    getOwnPropertyDescriptor(array, key) {
       positions.push(String(key));
-      return Reflect.has(array, key);
+      return Reflect.getOwnPropertyDescriptor(array, key);
     },
   });
   assert.deepEqual(s.encode(fixed(observed), [...values]), success);
   assert.deepEqual(positions, Object.keys(values));
+  const sparse = new Proxy(Array(1), {
+    get(array, key) {
+      assert.notEqual(key, '0');
+      return Reflect.get(array, key);
+    },
+  });
+  assert.deepEqual(s.encode(fixed(sparse), Array(1)), success);
 });
 
 test('record comparison pays for exactly both key lists, even in a union trial', () => {
@@ -285,6 +292,7 @@ test('each rejected container names its expected kind before any child issue', (
 test('impossible array lengths fail before the width limit, in declarations and in data', () => {
   for (const length of [-1, 0.1, NaN, 2 ** 32, Number.MAX_SAFE_INTEGER]) {
     const list = new Proxy([], {
+      getOwnPropertyDescriptor: () => assert.fail('a position was inspected before the length was checked'),
       get(_target, key) {
         assert.equal(key, 'length');
         return length;

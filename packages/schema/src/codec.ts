@@ -74,7 +74,8 @@ function agrees(a: unknown, b: unknown, reading: Reading, depth: number): boolea
     const size = lengthOf(a, reading, b, depth);
     if (size < 0) return false;
     for (let i = 0; i < size; i++) {
-      if (i in a !== i in b || !agrees(a[i], b[i], reading, depth + 1)) return false;
+      const present = Object.hasOwn(a, i);
+      if (present !== Object.hasOwn(b, i) || (present && !agrees(a[i], b[i], reading, depth + 1))) return false;
     }
     return true;
   }

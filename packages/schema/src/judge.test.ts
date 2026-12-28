@@ -82,7 +82,7 @@ judge.compare<SchemaCase>('parse', {
       }),
     },
     {
-      text: 'an array over maxLength gets that one issue and its elements are not read; valibot reads them too',
+      text: 'over maxLength, only the length fails; valibot also reads the elements',
       applies: anywhere((shape, input) => {
         if (shape.kind !== 'array' || !Array.isArray(input)) {
           return false;
@@ -92,9 +92,7 @@ judge.compare<SchemaCase>('parse', {
       }),
     },
     {
-      text:
-        'the count of an array under minLength is reported even when an element is invalid; valibot skips it when ' +
-        'an element has the wrong type',
+      text: 'under minLength, the length fails even with a mistyped element; valibot skips the length issue',
       applies: anywhere((shape, input) => {
         if (shape.kind !== 'array' || !Array.isArray(input)) {
           return false;

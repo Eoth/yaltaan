@@ -6,9 +6,11 @@
 
 Un formulaire garde plus que des valeurs : ce que l'utilisateur a changé, les champs qu'il a visités, s'il a déjà tenté d'envoyer, quel champ est désactivé, ce qu'une vérification lente du serveur n'a pas encore répondu, et chaque erreur à côté de son champ. Tenu à la main, chacun de ces états est un drapeau que quelqu'un oublie de mettre à jour, et un champ qui montre une erreur qu'il n'a plus.
 
-## Pour commencer
+## Quand s’en passer
 
-Pour quelques champs dans le navigateur, utilisez les contraintes HTML, `checkValidity()` et `new FormData(form)`. Ce paquet sert à suivre les changements, à garder les erreurs sur les lignes déplacées ou à attendre plusieurs contrôles.
+Pour quelques champs indépendants, utilisez les contraintes HTML comme `required` et `minlength`, puis lisez `new FormData(form)`. Si vous avez aussi besoin d'un résultat typé, [schema](schema.md) suffit. Pour deux champs texte obligatoires sans règle entre eux, le poids des états dépasse le service rendu. Dans un paquet JavaScript minifié pour le navigateur, envoyer le même schéma avec `createForm`, `group` et deux champs a pris 7 887 octets Brotli contre 1 429 avec `parse` seul sous esbuild (+6 458), et 7 738 contre 1 266 sous Rollup (+6 472). Les imports partagés changent cet écart.
+
+## Pour commencer
 
 Le paquet n'est pas encore publié : [l'essayer depuis le dépôt](README.md#lessayer-avant-la-première-version).
 
@@ -81,6 +83,44 @@ if (result.ok) {
   const saved: OutputOf<typeof book> = result.value;
   saved.title; // → 'Journal'
 }
+```
+
+## Svelte 5
+
+À partir de Svelte 5.7, enveloppez chaque [nœud réactif](reactive.md) une seule fois. `createSubscriber` appelle la fonction de désabonnement renvoyée par `subscribe` quand le dernier lecteur disparaît. Appelez la fonction de lecture dans le gabarit ou une expression `$derived`.
+
+Suivez à la fois `submitted` et `issues`. L'envoi du champ vide ne change que le premier. La correction après l'envoi ne change que le second. Dans cet exemple, le navigateur garde le texte saisi et le formulaire s'arrête à la validation.
+
+```svelte
+<script lang="ts">
+  import { createSubscriber } from 'svelte/reactivity';
+  import type { ReadableNode } from '@yaltaan/core/reactive';
+  import { createForm, field } from '@yaltaan/form';
+  import { string } from '@yaltaan/schema';
+
+  function watch<T>(node: ReadableNode<T>) {
+    const track = createSubscriber((update) => node.subscribe(update));
+    return () => {
+      track();
+      return node.get();
+    };
+  }
+
+  const name = createForm(field('', { schema: string({ minLength: 2 }) }));
+  const submitted = watch(name.submitted);
+  const issues = watch(name.issues);
+  const error = $derived(submitted() && issues()[0]?.code === 'schema.too_short');
+</script>
+
+<form onsubmit={(event) => { event.preventDefault(); name.submit(); }}>
+  <label>
+    Name
+    <input oninput={(event) => name.set(event.currentTarget.value)}
+      aria-invalid={error} aria-describedby="hint" />
+  </label>
+  <span id="hint" aria-live="polite">{error ? 'Enter at least two characters' : ''}</span>
+  <button>Save</button>
+</form>
 ```
 
 ## Les états
@@ -475,6 +515,8 @@ login.pending.get(); // → false
 ```
 
 ## Des règles entre les champs
+
+Pour un champ tableau, `atLeast(1, [['rules']])` compte le champ comme rempli dès que sa longueur est positive, même pour `['']`, tandis que `atLeast(1, { list: ['rules'] })` compte les éléments non vides et refuse `['']`.
 
 `rules` donne à un champ, un groupe ou une liste les règles de [`@yaltaan/rules`](rules.md), leurs chemins depuis ce nœud. Le formulaire lit chaque règle comme un nœud à part, qui lit les valeurs des chemins que la règle déclare et rien d'autre : elle n'est vérifiée à nouveau qu'une fois l'une d'elles changée, et seulement quand un état qui en a besoin est lu. Écrire le nom d'un contact ne vérifie aucune règle qui lit les courriels. Ses issues gardent leur code et leurs données, sur le nœud que nomme leur chemin, après les issues du schéma de ce nœud ; `required` dit quels nœuds une règle exige.
 

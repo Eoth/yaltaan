@@ -96,6 +96,9 @@ test('the key of an element is read once until it changes, and not from null, un
   assert.equal(list.find(3), 0);
   assert.deepEqual(asked, [{ id: 3 }]);
   assert.equal(new List([row], undefined).find(1), NONE);
+  const sparse = new List(Array(1), keyOf);
+  Object.setPrototypeOf(sparse.copy, [{ key: 1 }]);
+  assert.equal(sparse.find(1), NONE);
 });
 
 /** The length of a longest increasing subsequence, in the square of the length. */

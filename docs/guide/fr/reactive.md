@@ -6,6 +6,8 @@
 
 Un formulaire est plein de valeurs qui dépendent d'autres : un total calculé depuis ses lignes, un champ requis dès qu'une case est cochée, un bouton actif quand tout est valide. Les recalculer à la main après chaque changement oublie un cas. Un événement par champ montre un écran à moitié à jour, le total changé et pas encore sa taxe. Les signaux d'un framework lient cette logique au framework, et son test à un composant.
 
+Avec Svelte 5, utilisez [`createSubscriber` avec un nœud lisible](form.md#svelte-5). La même fonction convient à une source, une valeur dérivée ou un état de formulaire.
+
 ## Ce que vous écrivez
 
 Un graphe contient des sources, des valeurs que vous fixez, et des valeurs dérivées, chacune calculée depuis les nœuds qu'elle nomme. Une valeur dérivée ne calcule rien tant qu'on ne la lit pas, puis seulement quand une de ses dépendances a changé.

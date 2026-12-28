@@ -6,6 +6,8 @@
 
 A form is full of values that depend on others: a total from its lines, a field required once a box is ticked, a button enabled when everything is valid. Recomputing them by hand after each change forgets a case. An event per field shows a half-updated screen, the total changed and not yet its tax. A framework's signals tie that logic to the framework, and a test of it to a component.
 
+In Svelte 5, use [`createSubscriber` with a readable node](form.md#svelte-5). The same helper works for a source, a derived value or a form state.
+
 ## What you write
 
 A graph holds sources, values you set, and derived values, each computed from the nodes it names. A derived value computes nothing until it is read, then again only when one of its dependencies has changed.

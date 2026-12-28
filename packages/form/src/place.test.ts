@@ -1104,3 +1104,21 @@ declareAdversarial('@yaltaan/form', 'submitWithSnapshot', {
   callbacks: { na: 'submission calls the checks of createForm, with no additional callback' },
   async: { na: 'snapshot capture is synchronous and takes no signal' },
 });
+
+test('a server cannot place an issue through a missing index of the list or path', () => {
+  const form = supplier();
+  const path = Object.setPrototypeOf(Array<string>(1), ['name']);
+  const list = Object.setPrototypeOf(Array<Issue>(1), [taken(['name'])]);
+  assert.throws(() => placeIssues(form, list), TypeError);
+  assert.throws(() => placeIssues(form, [taken(path)]), TypeError);
+  const rows = createForm(array(field(''), { initial: ['A'] }));
+  const past = 100_000;
+  Object.defineProperty(Array.prototype, past, { value: rows.items.get()[0], configurable: true });
+  try {
+    placeIssues(rows, [taken([past])]);
+    assert.deepEqual(codes(rows), ['app.taken']);
+  } finally {
+    Reflect.deleteProperty(Array.prototype, past);
+    Array.prototype.length = 0;
+  }
+});

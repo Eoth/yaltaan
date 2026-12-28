@@ -218,7 +218,7 @@ export function readIssues(
   const issues: Issue[] = [];
   let segments = 0;
   for (let i = 0; i < length; i++) {
-    const source = list[i] as Issue & { message: string };
+    const source = own(list, i) as Issue & { message: string };
     if (!source) return;
     const { path = standard ? NONE : undefined } = source;
     if (!Array.isArray(path)) return;
@@ -228,14 +228,15 @@ export function readIssues(
     if (segments > 1_000_000) return outside(segments, 1_000_000, 'path segments');
     const full: Path[number][] = [];
     for (let j = 0; j < size; j++) {
-      let part = path[j];
+      let part = own(path, j);
+      if (part === undefined) return;
       if (isObject(part)) {
         const { key } = part;
         const index = standard ? undefined : part['index'];
         part = standard ? key : index === undefined ? { key } : { key, index };
       }
       if (standard) check(KEY_TYPES.includes(typeof part), 'invalid issue key');
-      full.push(part);
+      full.push(part as Path[number]);
     }
     if (standard) {
       const { message } = source;

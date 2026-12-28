@@ -39,7 +39,7 @@ export function invert(patch: readonly Operation[]): Result<Patch, InvertIssue> 
   }
   const inverse: Operation[] = [];
   for (let index = 0; index < patch.length; index += 1) {
-    const operation = patch[index] as Operation;
+    const operation = (Object.hasOwn(patch, index) ? patch[index] : undefined) as Operation;
     const fault = faultOf(operation);
     if (fault !== undefined) {
       return err({ code: 'diff.malformed', path: [index, ...fault] });

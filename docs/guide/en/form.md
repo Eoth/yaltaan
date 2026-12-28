@@ -6,9 +6,11 @@
 
 A form keeps more than values: what the user changed, which fields they visited, whether they already tried to submit, which field is disabled, what a slow server check has not answered yet, and each error beside its field. Kept by hand, every one of these is a flag someone forgets to update, and a field that shows an error it no longer has.
 
-## Getting started
+## When not to use it
 
-For a few browser inputs, use HTML constraints, `checkValidity()` and `new FormData(form)`. Use this package when you need to watch changes, keep errors with moving rows or wait for several checks.
+For a few independent inputs, use HTML constraints such as `required` and `minlength`, then read `new FormData(form)`. If you also need a typed result, use [schema](schema.md) alone. For two required text fields with no rule between them, the extra state costs more than it saves. In a minified browser bundle, submitting the same schema with `createForm`, `group` and two fields took 7,887 bytes Brotli against 1,429 for `parse` alone with esbuild (+6,458), and 7,738 against 1,266 with Rollup (+6,472). Shared imports change the difference.
+
+## Getting started
 
 The package is not published yet: [try it from the repository](README.md#try-it-before-the-first-release).
 
@@ -81,6 +83,44 @@ if (result.ok) {
   const saved: OutputOf<typeof book> = result.value;
   saved.title; // → 'Journal'
 }
+```
+
+## Svelte 5
+
+With Svelte 5.7 or later, wrap each [reactive node](reactive.md) once. `createSubscriber` calls the cleanup returned by `subscribe` when the last reader goes away. Call the resulting getter inside the template or a `$derived` expression.
+
+Watch both `submitted` and `issues`. Submitting an empty input changes only the first. Correcting it after submission changes only the second. The example uses an uncontrolled input and stops at validation.
+
+```svelte
+<script lang="ts">
+  import { createSubscriber } from 'svelte/reactivity';
+  import type { ReadableNode } from '@yaltaan/core/reactive';
+  import { createForm, field } from '@yaltaan/form';
+  import { string } from '@yaltaan/schema';
+
+  function watch<T>(node: ReadableNode<T>) {
+    const track = createSubscriber((update) => node.subscribe(update));
+    return () => {
+      track();
+      return node.get();
+    };
+  }
+
+  const name = createForm(field('', { schema: string({ minLength: 2 }) }));
+  const submitted = watch(name.submitted);
+  const issues = watch(name.issues);
+  const error = $derived(submitted() && issues()[0]?.code === 'schema.too_short');
+</script>
+
+<form onsubmit={(event) => { event.preventDefault(); name.submit(); }}>
+  <label>
+    Name
+    <input oninput={(event) => name.set(event.currentTarget.value)}
+      aria-invalid={error} aria-describedby="hint" />
+  </label>
+  <span id="hint" aria-live="polite">{error ? 'Enter at least two characters' : ''}</span>
+  <button>Save</button>
+</form>
 ```
 
 ## The states
@@ -475,6 +515,8 @@ login.pending.get(); // → false
 ```
 
 ## Rules across fields
+
+For an array field, `atLeast(1, [['rules']])` counts the field as filled as soon as its length is positive, even for `['']`, while `atLeast(1, { list: ['rules'] })` counts nonblank elements and rejects `['']`.
 
 `rules` gives a field, a group or an array the rules of [`@yaltaan/rules`](rules.md), their paths from that node. The form reads each rule as a node of its own, which reads the values of the paths the rule declares and nothing else: it is checked again only once one of them changes, and only when a state that needs it is read. Writing a contact's name checks no rule that reads emails. Its issues keep their code and their data, on the node their path names, after the issues of that node's schema; `required` says which nodes a rule requires.
 

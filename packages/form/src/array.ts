@@ -214,7 +214,7 @@ export class List extends Node {
     const current = this.items.get();
     let changed = entries.length !== current.length;
     const items = entries.map((entry, index) => {
-      if (entry !== current[index]) changed = true;
+      changed ||= entry !== current[index];
       return entry ?? wire(item(this, values[index]));
     });
     if (changed) relist(this, items);
@@ -234,7 +234,8 @@ export class List extends Node {
     const { identity } = (this.spec as ArraySpec).options;
     const given = isObject(segment) ? segment['index'] : segment;
     let index = typeof given === 'number' ? given : -1;
-    if (isObject(segment) && items.length && (identity ? !by || !items[index] : index < 0 && by !== 'rule')) {
+    let found = own(items, index) as Node | undefined;
+    if (isObject(segment) && items.length && (identity ? !by || !found : index < 0 && by !== 'rule')) {
       const { key } = segment;
       let saved = (indexes ??= new WeakMap()).get(value as object);
       if (!saved) {
@@ -247,9 +248,11 @@ export class List extends Node {
         }
         indexes.set(value as object, (saved = [positions, keys]));
       }
-      if (!items[index] || !sameKey(saved[1][index], key)) index = saved[0].get(bounded(key)) ?? -1;
+      if (!found || !sameKey(saved[1][index], key)) {
+        index = saved[0].get(bounded(key)) ?? -1;
+        found = own(items, index) as Node | undefined;
+      }
     }
-    const found = items[index];
     return found && [found, (value as unknown[])[index]];
   }
 
@@ -293,7 +296,7 @@ export class List extends Node {
     const items = node && Array<Node | undefined>(length);
     for (let index = 0; index < length; index++) {
       const value = read(raw, index);
-      let found = current[index];
+      let found = current.at(index);
       if (kept) {
         path![0] = value;
         at = 0;

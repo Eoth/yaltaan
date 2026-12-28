@@ -14,7 +14,7 @@ import { equal, type EqualOptions } from '../equal/index.ts';
 import type { AccessOptions } from '../object/index.ts';
 import { isPlainArray, isRecord, keysOf } from '../object/mask.ts';
 import type { PathSegment } from '../path/index.ts';
-import { checkKeyOf, keyIn, type KeyOf } from './list.ts';
+import { checkKeyOf, holed, keyIn, type KeyOf } from './list.ts';
 import { moves } from './order.ts';
 import { MOST_SEGMENTS, type Operation, type Patch } from './patch.ts';
 
@@ -42,15 +42,6 @@ type Elements = readonly unknown[];
 const has = (record: object, key: PropertyKey): boolean => Object.prototype.propertyIsEnumerable.call(record, key);
 
 const named = (record: object): boolean => REFUSED.some((key) => has(record, key));
-
-function holed(elements: Elements): boolean {
-  for (let index = 0; index < elements.length; index += 1) {
-    if (!(index in elements)) {
-      return true;
-    }
-  }
-  return false;
-}
 
 /**
  * The index of each element by its key; nothing when one has no key, or two the same. An object is no key, nor is a

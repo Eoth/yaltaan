@@ -101,7 +101,7 @@ export function refineAsync<I, O>(
   if (count > MAX_ISSUES) throw new RangeError('too many checks');
   const copy: Required<Check<O>>[] = [];
   for (let index = 0; index < count; index++) {
-    const check = list[index] as Check<O>;
+    const check = option(list, index) as Check<O>;
     const { test } = check;
     if (typeof test !== 'function') throw new TypeError('expected a predicate');
     copy.push(Object.freeze({ test, path: copyPath(option(check, 'path')) }));

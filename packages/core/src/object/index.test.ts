@@ -356,6 +356,7 @@ test('an array is asked for no index past its end', () => {
   const watched: unknown = new Proxy([1, , 3], {
     get: (list, key) => (asked.push(key), Reflect.get(list, key) as unknown),
     has: (list, key) => (asked.push(key), Reflect.has(list, key)),
+    getOwnPropertyDescriptor: (list, key) => (asked.push(key), Reflect.getOwnPropertyDescriptor(list, key)),
   });
   const keyOf = (element: unknown): unknown => element;
   for (const [call, expected] of [

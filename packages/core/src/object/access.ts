@@ -201,7 +201,7 @@ function locate(
     return 'path.not_traversable';
   } else if (typeof key === 'number') {
     if (!Number.isSafeInteger(key) || key < 0) return 'path.not_traversable';
-    if (key >= container.length || !(key in container)) return undefined;
+    if (key >= container.length || !Object.hasOwn(container, key)) return undefined;
   } else {
     if (typeof key !== 'object' || key === null) return 'path.not_traversable';
     if (keyOf === undefined) throw new TypeError('keyOf: missing');
@@ -209,7 +209,7 @@ function locate(
     // A write reuses the start of its copy so that it never reads the preceding getters again.
     const prefix: unknown[] | undefined = writing ? [] : undefined;
     for (let index = 0, length = container.length; index < length; index += 1) {
-      if (index in container) {
+      if (Object.hasOwn(container, index)) {
         const value = container[index];
         const id = keyOf(value);
         if (id === target || Object.is(id, target)) {
@@ -275,6 +275,13 @@ export function has<T, const P extends Path>(value: T, path: ValidPath<T, P>, op
 // What a write does at the end of the path, given what is there: a new value, or the removal of the slot.
 const REMOVE = {};
 
+// On a plain array, "in" can mistake a hole for an element only if that index is on the prototype chain.
+function copyRange(array: readonly unknown[], copy: unknown[], i: number, end: number, offset: number): void {
+  for (; i < end; i += 1) {
+    if (i in Array.prototype ? Object.hasOwn(array, i) : i in array) copy[i - offset] = array[i];
+  }
+}
+
 // A copy of `container` with `slot` replaced by `change`. Every other key is read once, in its order.
 function replaced(slot: Slot, change: unknown): Container {
   const { container, key } = slot;
@@ -286,13 +293,9 @@ function replaced(slot: Slot, change: unknown): Container {
     if (slot.prefix) {
       copy.length = length - offset;
     } else {
-      for (let i = 0; i < key; i += 1) {
-        if (i in array) copy[i] = array[i];
-      }
+      copyRange(array, copy, 0, key, 0);
     }
-    for (let i = key + 1; i < length; i += 1) {
-      if (i in array) copy[i - offset] = array[i];
-    }
+    copyRange(array, copy, key + 1, length, offset);
     if (change !== REMOVE) copy[key] = change;
     return copy;
   }

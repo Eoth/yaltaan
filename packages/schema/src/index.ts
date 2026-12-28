@@ -1,7 +1,6 @@
 // Standard Schema v1 readers (ARCHITECTURE.md §7.9). Free functions let a bundler drop unused combinators.
-// Each branch checks its own fields, including a tag already read to choose a branch or version. Containers
-// are fresh. Passthrough values and callback results can be shared.
-//
+// Each branch checks its own fields, including the tag that selected the branch or version.
+// Containers are fresh. Passthrough values and callback results can be shared.
 // Only an issue copies the path stack. Lazy calls count even at the same path. Discarded trials spend work
 // (ADR 0091). Patterns require maxLength and the application must still avoid exponential backtracking.
 //
@@ -11,9 +10,8 @@
 //     valibot also takes an array, a Date, a Map or a class instance, and reads their keys
 //   - parse: a key is read only if it is the object's own; valibot also reads an inherited one, such as toString
 //   - parse: reject gives every unknown key an issue; valibot stops at the first
-//   - parse: an array over maxLength gets that one issue and its elements are not read; valibot reads them too
-//   - parse: the count of an array under minLength is reported even when an element is invalid; valibot skips it when
-//     an element has the wrong type
+//   - parse: over maxLength, only the length fails; valibot also reads the elements
+//   - parse: under minLength, the length fails even with a mistyped element; valibot skips the length issue
 //   - parse: a pattern is not tested on a text over maxLength; valibot tests it as well, and gives a second issue
 //   - record: reserved names fail at the key instead of being silently dropped
 //   - record: arrays are not plain objects
@@ -603,7 +601,7 @@ export function discriminatedUnion<K extends string, const O extends readonly Un
   const optionOf = new Map<unknown, Schema>();
   const size = listSize(options);
   for (let i = 0; i < size; i++) {
-    const option = options[i]!;
+    const option = optionAt(options, i);
     checkedRun(option);
     const entries = option.entries;
     const field = entries && Object.hasOwn(entries, key) ? entries[key] : undefined;
@@ -754,10 +752,15 @@ function listSize(items: readonly unknown[], allowEmpty = false): number {
   return size;
 }
 
+function optionAt<T>(items: readonly T[], i: number): T {
+  if (!Object.hasOwn(items, i)) throw new TypeError('missing declaration');
+  return items[i]!;
+}
+
 function snapshot<T>(items: readonly T[], allowEmpty = false): T[] {
   const size = listSize(items, allowEmpty);
   const copy: T[] = [];
-  for (let i = 0; i < size; i++) copy.push(items[i]!);
+  for (let i = 0; i < size; i++) copy.push(optionAt(items, i));
   return copy;
 }
 
@@ -1005,7 +1008,7 @@ function select(
   const names = new Set<string>();
   const size = listSize(keys, true);
   for (let i = 0; i < size; i++) {
-    const name = String(keys[i]);
+    const name = String(optionAt(keys, i));
     if (!Object.hasOwn(entries, name)) throw new TypeError('undeclared field');
     names.add(name);
   }

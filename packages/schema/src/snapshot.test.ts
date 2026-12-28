@@ -112,3 +112,19 @@ test('an abort while reading options wins before the next stage can touch a gett
     assert.equal(touched, false);
   }
 });
+
+test('each declared position must be its own even on a subclass', () => {
+  class Options<T> extends Array<T> {}
+  const inherited = <T>(value: T) => {
+    Object.defineProperty(Options.prototype, 0, { value, configurable: true });
+    return new Options<T>(1);
+  };
+  assert.throws(() => s.picklist(inherited('x')), /missing declaration/);
+  assert.throws(() => s.discriminatedUnion('id', inherited(s.object({ id: s.literal(1) }))), TypeError);
+  assert.throws(() => s.pick(s.object({ x: s.number() }), inherited('x' as const)), TypeError);
+  assert.throws(() => s.refineAsync(s.number(), inherited({ test: async () => true })), TypeError);
+  const a = inherited(12);
+  for (const schema of [s.array(s.optional(s.number())), s.tuple([s.optional(s.number())])]) {
+    assert.deepEqual(s.parse(schema, a), { ok: true, value: [...a] });
+  }
+});

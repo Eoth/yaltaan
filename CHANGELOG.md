@@ -6,6 +6,10 @@ No entry predates the first published version; user-visible changes only.
 
 ## [Unreleased]
 
+### Fixed
+
+- Array copies in `@yaltaan/core/object` and `@yaltaan/core/diff` preserve holes even when the prototype supplies a value at the same index. Path lookups skip inherited array entries.
+
 ### Added
 
 - `@yaltaan/schema` adds `record`, `tuple`, `map`, `set`, `union`, `intersect`, `lazy`, `withDefault`, `refine`, `transform`, `partial`, `deepPartial`, `pick`, `omit` and `extend`. Use `versioned` for checked migrations, `codec` to supply an inverse, `decode` to parse and `encode` to check a round trip. Attach `refineAsync` last and use `parseAsync` for cancellable checks with bounded concurrency and an optional deadline. Both readers accept `context`, `abortEarly`, `maxDepth`, `maxKeys`, `maxElements` and `maxIssues` as own options. **Breaking** — `array`, `optional` and `nullable` infer the child schema itself. Remove explicit input and output type arguments. Field declarations reject symbols and hidden keys. For uncertain declarations, extensions or selections, narrow unknown fields before use and supply a whole inverse to write. Array comparisons and merges check depth before charging the larger valid length. Read limits apply even with a larger field maximum. Throwing input access gives `schema.unreadable`, exhausted work gives `schema.too_complex`. Exact optional fields keep absence visible when reused. Records skip values under rejected names. Patterns spend work by text length. Passing a missing or asynchronous schema to `parse` or `encode` throws a `TypeError`. Every export is `@stable` ([ADR 0127](docs/adr/0127-promote-schema.md)): `discriminatedUnion` and `pick` take arrays only, a tagged union needs at least one option, and a minor version may add an issue code, so keep a `default` branch.

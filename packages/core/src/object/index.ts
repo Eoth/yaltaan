@@ -210,7 +210,7 @@ function each(
   start = 0,
 ): unknown[] {
   for (let index = 0; index < array.length; index += 1) {
-    if (index in array) {
+    if (Object.hasOwn(array, index)) {
       copy[start + index] = walk(array[index]);
     }
   }

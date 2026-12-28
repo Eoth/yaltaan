@@ -235,7 +235,7 @@ function* rowsOf(
           if (mode !== 'longest' || open === 0) {
             return;
           }
-          row.push(padding[index]);
+          row.push(padding.at(index));
         }
       }
       yield row;
