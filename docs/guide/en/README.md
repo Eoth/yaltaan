@@ -12,6 +12,7 @@ flowchart LR
 
 ## Before you import
 
+- [Choose Yaltaan, or something else](choose.md) says when another library, or none, is the better answer.
 - Check [native equivalents](native.md) for browser and Node support and what Yaltaan adds.
 - [Application recipes](recipes.md) cover choosing a locale and reading an untrusted JSON configuration. Use the [issue formatter](issue.md) to put failures into your own words.
 

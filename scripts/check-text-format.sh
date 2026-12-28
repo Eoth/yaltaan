@@ -3,11 +3,13 @@
 # every editor and terminal:
 # - indentation in spaces, never a tab, by an even number of them; a line whose first non-space character is `*` is
 #   let through, since the continuation lines of a block comment (` * @param`) sit one space in;
-# - at most 120 characters per line, counted in characters, not bytes, but in Markdown and in tables (`.tsv`), whose
-#   line is a record that nothing can wrap;
+# - at most 120 characters per line, counted in characters, not bytes, but in Markdown, in tables (`.tsv`), whose line
+#   is a record that nothing can wrap, and in the languages of the site (`site/languages/`), whose line is a sentence to
+#   translate;
 # - no trailing white space outside Markdown, where two trailing spaces are a hard line break;
-# - in Markdown, outside fenced code, no paragraph or list item wrapped over several lines: with one line per
-#   paragraph, a diff names the sentence that changed and the reader's editor does the wrapping;
+# - in Markdown (`.md`, and `llms.txt`, whose format it is), outside fenced code, no paragraph or list item wrapped
+#   over several lines: with one line per paragraph, a diff names the sentence that changed and the reader's editor does
+#   the wrapping;
 # - a newline at the end of every file: without it the last line shows as changed when a line is added after it.
 # Exceptions: LICENSE, legal text reproduced verbatim; package-lock.json, written by npm.
 #
@@ -87,7 +89,7 @@ LC_ALL=C awk -v limit=120 '
   }
   function judge(path, text,    file, md, lines, n, i, line, rest, k, blank, start, prose, fence) {
     file = substr(path, 3)
-    md = (file ~ /\.md$/)
+    md = (file ~ /\.md$/ || file ~ /(^|\/)llms\.txt$/)
     n = split(text, lines, "\n")
     if (substr(text, length(text)) == "\n") n--
     else report(file, n, "no newline at the end of the file")
@@ -113,7 +115,7 @@ LC_ALL=C awk -v limit=120 '
       } else {
         rest = line
         k = gsub(/[\200-\277]/, "", rest)
-        if (length(line) - k > limit && file !~ /\.tsv$/) {
+        if (length(line) - k > limit && file !~ /\.tsv$/ && file !~ /^site\/languages\//) {
           report(file, i, sprintf("%d characters (maximum %d)", length(line) - k, limit))
         }
         if (line ~ /[ \t]$/) report(file, i, "trailing white space")

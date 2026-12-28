@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="{{language}}">
+  <head>
+    <meta charset="utf-8" />
+    <title>{{page.title}}</title>
+    <meta name="description" content="{{page.description}}" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <link rel="canonical" href="{{address}}" />
+    <!-- alternates -->
+    <meta property="og:title" content="{{page.title}}" />
+    <meta property="og:description" content="{{page.description}}" />
+    <meta property="og:url" content="{{address}}" />
+    <meta property="og:type" content="website" />
+    <link rel="stylesheet" href="{{root}}theme.css" />
+    <link rel="icon" href="{{root}}logo.svg" type="image/svg+xml" />
+    <script>
+      document.documentElement.classList.add('js');
+    </script>
+  </head>
+  <body>
+    <a class="skip" href="#content">{{page.skip}}</a>
+    <header>
+      <div class="frame">
+        <a class="brand" href="#tools"
+          ><svg viewBox="0 0 64 64" width="34" height="34" aria-hidden="true">
+            <path d="M12 10 32 32M52 10 32 32v24" />
+            <circle cx="32" cy="32" r="8" /></svg
+          >Yaltaan</a
+        >
+        <nav aria-label="{{page.parts}}">
+          <a href="#tools">{{page.tools}}</a><a href="#example">{{page.example}}</a
+          ><a href="#playground">{{page.playground}}</a><a href="#project">{{page.project}}</a>
+        </nav>
+        <nav class="languages" aria-label="{{page.languages}}"><!-- languages --></nav>
+      </div>
+    </header>
+
+    <main id="content" tabindex="-1">
+      <section id="view-tools" aria-labelledby="title-tools">
+        <div class="band">
+          <div class="frame">
+            <div>
+              <h1 id="title-tools" tabindex="-1">{{tools.title}}</h1>
+              <p>{{tools.intro}}</p>
+            </div>
+            <div class="search">
+              <label for="search">{{tools.search}}</label>
+              <input id="search" type="search" autocomplete="off" spellcheck="false" aria-describedby="search-hint" />
+              <small id="search-hint">{{tools.hint}}</small>
+            </div>
+          </div>
+        </div>
+        <div class="frame tools">
+          <div class="side">
+            <h2 id="title-families">{{tools.families}}</h2>
+            <ul id="families" aria-labelledby="title-families"></ul>
+          </div>
+          <div class="column">
+            <div class="choice">
+              <label for="family">{{tools.family}}</label
+              ><select id="family"></select>
+            </div>
+            <h2 id="title-list">{{tools.all}}</h2>
+            <p class="soft" id="about">{{tools.needsScript}}</p>
+            <p id="count" role="status"></p>
+            <div id="list"><!-- catalogue --></div>
+          </div>
+        </div>
+      </section>
+
+      <section id="view-example" aria-labelledby="title-example" hidden>
+        <div class="frame">
+          <div class="head">
+            <div>
+              <h1 id="title-example" tabindex="-1">{{example.title}}</h1>
+              <p>{{example.intro}}</p>
+              <p class="soft">{{example.note}}</p>
+            </div>
+            <svg viewBox="0 0 420 250" role="img" aria-label="{{example.drawing}}">
+              <path class="branch" d="M62 52C68 110 140 122 210 146M210 52v94M358 52c-6 58-78 70-148 94" />
+              <path class="trunk" d="M210 146v64" />
+              <circle class="node" cx="210" cy="146" r="22" />
+              <circle class="tip" cx="62" cy="48" r="10" />
+              <circle class="tip" cx="210" cy="48" r="10" />
+              <circle class="tip" cx="358" cy="48" r="10" />
+              <g text-anchor="middle">
+                <text x="62" y="25">{{example.field}}</text>
+                <text x="210" y="25">{{example.rule}}</text>
+                <text x="358" y="25">{{example.server}}</text>
+                <text x="210" y="238">{{example.rightField}}</text>
+              </g>
+              <text x="246" y="172">{{example.oneShape}}</text>
+            </svg>
+          </div>
+          <div class="pair">
+            <form id="registration" novalidate aria-labelledby="title-form">
+              <h2 id="title-form" class="wide">{{example.form}}</h2>
+              <div class="field">
+                <label for="name">{{example.name}}</label
+                ><input id="name" autocomplete="off" aria-describedby="fault-name" /><span
+                  class="fault"
+                  id="fault-name"
+                ></span>
+              </div>
+              <div class="field">
+                <label for="email">{{example.email}}</label
+                ><input id="email" type="email" autocomplete="off" aria-describedby="fault-email" /><span
+                  class="fault"
+                  id="fault-email"
+                ></span>
+              </div>
+              <label class="check wide"><input id="invoice" type="checkbox" />{{example.invoice}}</label>
+              <div class="field wide">
+                <label for="company">{{example.company}} <span class="soft" id="company-need"></span></label
+                ><input id="company" autocomplete="off" aria-describedby="fault-company" /><span
+                  class="fault"
+                  id="fault-company"
+                ></span>
+              </div>
+              <div class="field">
+                <label for="arrival">{{example.arrival}}</label
+                ><input id="arrival" type="date" aria-describedby="fault-arrival" /><span
+                  class="fault"
+                  id="fault-arrival"
+                ></span>
+              </div>
+              <div class="field">
+                <label for="departure">{{example.departure}}</label
+                ><input id="departure" type="date" aria-describedby="fault-departure" /><span
+                  class="fault"
+                  id="fault-departure"
+                ></span>
+              </div>
+              <div class="row wide">
+                <button class="main" id="send">{{example.send}}</button
+                ><button type="button" id="correct">{{example.correct}}</button
+                ><button type="button" id="refuse">{{example.refuse}}</button
+                ><button type="button" id="reset">{{example.reset}}</button>
+              </div>
+            </form>
+            <div class="answer">
+              <h2>{{example.answer}}</h2>
+              <p role="status" id="verdict"></p>
+              <ul id="issues"></ul>
+              <details>
+                <summary>{{example.raw}}</summary>
+                <pre id="raw"></pre>
+              </details>
+              <details>
+                <summary>{{example.code}}</summary>
+                <pre>
+const schema = object({
+  name: string({ minLength: 2 }),
+  email: string({ pattern: /^\S+@\S+\.\w+$/ }),
+  invoice: boolean(),
+  company: string(),
+  arrival: string(),
+  departure: string(),
+});
+
+const rules = [
+  requiredIf(
+    { reads: [['invoice']], when: (yes) =&gt; yes === true },
+    [['company']],
+  ),
+  ordered(['arrival'], ['departure']),
+];
+
+const registration = createForm(
+  group({ /* one field() each */ },
+        { schema, rules }),
+);
+
+placeIssues(registration, [
+  { code: 'app.registered', path: ['email'] },
+]);</pre>
+              </details>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="view-playground" aria-labelledby="title-playground" hidden>
+        <div class="frame">
+          <div class="head">
+            <div>
+              <h1 id="title-playground" tabindex="-1">{{playground.title}}</h1>
+              <p>{{playground.intro}}</p>
+            </div>
+          </div>
+          <div class="pair">
+            <div class="pile">
+              <div class="field">
+                <label for="sample">{{playground.start}}</label
+                ><select id="sample"></select>
+              </div>
+              <div class="field">
+                <label for="source">{{playground.code}}</label
+                ><textarea
+                  id="source"
+                  spellcheck="false"
+                  autocapitalize="off"
+                  autocomplete="off"
+                  aria-describedby="source-hint"
+                ></textarea>
+              </div>
+              <div class="row">
+                <button class="main" id="run">{{playground.run}}</button
+                ><button id="restore">{{playground.restore}}</button>
+              </div>
+              <p class="soft" id="source-hint">{{playground.hint}}</p>
+            </div>
+            <div class="pile">
+              <h2 id="title-output">{{playground.result}}</h2>
+              <div id="output" role="log" aria-labelledby="title-output"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="view-project" aria-labelledby="title-project" hidden>
+        <div class="frame">
+          <div class="head">
+            <div>
+              <h1 id="title-project" tabindex="-1">{{project.title}}</h1>
+              <p>{{project.intro}}</p>
+            </div>
+          </div>
+          <h2>{{project.install}}</h2>
+          <pre>npm install @yaltaan/core</pre>
+          <p class="soft">{{project.installNote}}</p>
+          <dl class="facts">
+            <div>
+              <dt>{{project.dependencies}}</dt>
+              <dd>0</dd>
+            </div>
+            <div>
+              <dt>{{project.size}}</dt>
+              <dd>{{size}}</dd>
+            </div>
+            <div>
+              <dt>{{project.license}}</dt>
+              <dd>MIT</dd>
+            </div>
+          </dl>
+          <h2>{{project.choose}}</h2>
+          <p>{{project.chooseFor}}</p>
+          <p>{{project.chooseAgainst}}</p>
+          <p><a href="{{choose}}">{{project.chooseMore}}</a></p>
+          <h2>{{project.packages}}</h2>
+          <ul class="packages">
+            <li><code>@yaltaan/core</code><span>{{project.core}}</span></li>
+            <li><code>@yaltaan/temporal</code><span>{{project.temporal}}</span></li>
+            <li><code>@yaltaan/schema</code><span>{{project.schema}}</span></li>
+            <li><code>@yaltaan/rules</code><span>{{project.rules}}</span></li>
+            <li><code>@yaltaan/form</code><span>{{project.formPackage}}</span></li>
+            <li><code>@yaltaan/angular</code><span>{{project.angular}}</span></li>
+            <li><code>@yaltaan/react</code><span>{{project.react}}</span></li>
+            <li><code>@yaltaan/vue</code><span>{{project.vue}}</span></li>
+          </ul>
+          <h2>{{project.limits}}</h2>
+          <p>{{project.limitsText}}</p>
+          <h2>{{project.links}}</h2>
+          <ul class="links">
+            <li><a href="{{guide}}">{{project.guide}}</a></li>
+            <li><a href="https://github.com/Eoth/yaltaan">{{project.source}}</a></li>
+            <li><a href="https://www.npmjs.com/org/yaltaan">{{project.npm}}</a></li>
+          </ul>
+        </div>
+      </section>
+    </main>
+    <p class="unseen" role="status" id="announcement"></p>
+    <script id="words" type="application/json" data-root="{{root}}" data-language="{{language}}">
+      <!-- words -->
+    </script>
+    <script src="{{root}}app.js"></script>
+  </body>
+</html>

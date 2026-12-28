@@ -1,0 +1,39 @@
+# Yaltaan
+
+> A TypeScript standard library for applications, MIT, with no third-party runtime dependency: utilities, dates, schemas, rules between fields and forms that all report an expected failure in the same shape.
+
+Eight npm packages, all ESM, for browsers and Node 22, 24 and 26. Each function is imported from its sub-path, so an application ships only what it calls. Every module is stable since 1.0.0 (2026-12-28).
+
+- `@yaltaan/core`: results, issues, paths, objects, collections, strings, numbers, deep equality, differences, async control, caches, reactive nodes. `npm install @yaltaan/core`
+- `@yaltaan/temporal`: intervals, strict date parsing, business days, on the Temporal API
+- `@yaltaan/schema`: schemas that implement Standard Schema v1, with codecs and versioned data
+- `@yaltaan/rules`: rules between fields, usable in any form engine
+- `@yaltaan/form`: a form model with no display imposed
+- `@yaltaan/angular`, `@yaltaan/react`, `@yaltaan/vue`: bridges to Angular 22.2 and later, React 19, Vue 3.5.44 and later
+
+## What to know before writing code with it
+
+- A function that can fail returns `{ ok: true, value }` or `{ ok: false, error }`. Test `ok` before reading `value`. An exception means that the caller made a mistake.
+- An issue is `{ code, path, params }`. It holds no message: the application writes the words from the code.
+- There is no root entry for `core`: write `import { round } from '@yaltaan/core/number'`, not `from '@yaltaan/core'`.
+- `round`, `sortBy`, `get`, `set` and the others take the data first, and an options object last.
+- Dates need the global `Temporal`. Where the platform lacks it, install `temporal-polyfill` and import it once.
+
+## When not to use it
+
+- The platform already does it: see the list of native equivalents.
+- A single small utility, at the lowest weight: es-toolkit is smaller. A single small form schema: Valibot is smaller.
+- The project already uses Zod, Valibot or ArkType: keep it, the rules and the forms read any Standard Schema.
+- Ready-made messages, CommonJS, or a library with years of use behind it are required.
+
+## Documentation
+
+- [Guide](https://github.com/Eoth/yaltaan/blob/main/docs/guide/en/README.md): one page per module, every example run by the tests
+- [Choose Yaltaan, or something else](https://github.com/Eoth/yaltaan/blob/main/docs/guide/en/choose.md): needs, alternatives and measured weights
+- [Reference](https://github.com/Eoth/yaltaan/blob/main/docs/reference/README.md): every export with its signature
+- [Native equivalents](https://github.com/Eoth/yaltaan/blob/main/docs/guide/en/native.md): what the platform already gives
+
+## Optional
+
+- [Moving from dayjs](https://github.com/Eoth/yaltaan/blob/main/docs/comparisons/dayjs-migration.md)
+- [Changelog](https://github.com/Eoth/yaltaan/blob/main/CHANGELOG.md)

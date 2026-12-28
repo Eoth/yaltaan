@@ -12,6 +12,7 @@ flowchart LR
 
 ## Avant d'importer
 
+- [Choisir Yaltaan, ou autre chose](choose.md) dit quand une autre librairie, ou aucune, est la meilleure réponse.
 - Les [équivalents natifs](native.md) indiquent la disponibilité des fonctions dans les navigateurs et Node, ainsi que l'apport de Yaltaan.
 - Les [recettes pour une application](recipes.md) montrent comment choisir une locale et lire une configuration JSON non fiable. Le [formateur d'issues](issue.md) vous permet d'expliquer les erreurs avec vos mots.
 

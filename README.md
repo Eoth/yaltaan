@@ -15,6 +15,20 @@ Across companies and projects, teams keep rewriting the same utilities, often in
   <img src="docs/demo/registration.webp" width="960" alt="An event registration in five frames, each showing code that runs and what it gives. A schema refuses a name and an email with a code and a path each. Two rules across fields report a missing company and a departure before the arrival, in the same shape. A form built from that schema and those rules shows each issue under the field its path names. Once the values are fixed the issues go and the submission is accepted. The server then answers that the email is already registered, and that issue lands under the same email field.">
 </picture>
 
+## Install
+
+```sh
+npm install @yaltaan/core
+```
+
+```ts
+import { round } from '@yaltaan/core/number';
+
+round(1.005, { digits: 2, mode: 'halfExpand' }); // 1.01, where Math.round(1.005 * 100) / 100 gives 1
+```
+
+Install the other packages the same way, only those you need. The [guide](docs/guide/en/README.md) has a page for each module, in English and in [French](docs/guide/fr/README.md). [Choose Yaltaan, or something else](docs/guide/en/choose.md) says when another library is the better answer.
+
 ## Packages
 
 Dependencies flow one way and never back: `core ← temporal`, and `core ← schema ← rules ← form ← angular | react | vue`. No adapter depends on another.

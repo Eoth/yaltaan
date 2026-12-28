@@ -29,7 +29,7 @@ Outillage de développement (empreinte installée, à ne laisser croître que pa
 
 Une version utilisable d'abord (décision du 2026-10-23, §3) : la 0.1.0 livre `@yaltaan/core`, les utilitaires que les équipes recodent, sur les contrats de §5 d'`ARCHITECTURE.md` ; la 0.2.0 ajoute schéma et règles, validés sur le formulaire pilote ; la 0.3.0 le formulaire et Angular. L'outillage qui reste attend d'être utile. Ces versions sont des jalons de travail : **rien n'est publié avant la v1** (décision du 2026-11-02, §3). Les contrats sont gelés depuis le pilote (T2.7 a, ADR 0052). Une itération peut prendre deux tickets S ou M d'un même domaine.
 
-**Avancement** : 156 étapes closes sur 156.
+**Avancement** : 157 étapes closes sur 157.
 
 | # | Lot | Tickets, dans l'ordre | Avancement | Sortie |
 |---|---|---|---|---|
@@ -44,6 +44,7 @@ Une version utilisable d'abord (décision du 2026-10-23, §3) : la 0.1.0 livre `
 | 9 | 5 — Schéma et règles complets | T5.1 a, b, T5.2, T5.3, T5.4, T5.5, T5.6, T5.7, T5.8, T5.9 | 10 / 10 clos, terminé | Interopérabilité Standard Schema vérifiée avec au moins deux moteurs tiers. |
 | 10 | 6 — Formulaire complet (gardé, ADR 0102) | T6.4, T6.5 a, b, T6.1, T6.2, T6.3, T6.6, T6.7, T6.8, T6.9, T6.10, T6.11 | 12 / 12 clos, terminé | Second projet pilote. |
 | 11 | 7 — Durcissement | T0.11, T0.12, T7.1, T7.2, T7.3, T7.6, T1.8, T7.4 a, b, c, d, e, f, g, h, i, j, k, l, T1.9, T0.41, T1.10, T3.16, T7.5, T0.23 | 25 / 25 clos, terminé | 1.0 = uniquement des modules `@stable`. |
+| 12 | 8 — Faire connaître | T8.1 | 1 / 1 clos, terminé | Un visiteur essaie la librairie sans rien installer, et sait quand prendre autre chose. |
 
 `core/async` et `core/cache` (`ARCHITECTURE.md` §7.6, §7.7) n'avaient pas de phase : ils entrent au lot 3 (T3.7, T3.8). La validation asynchrone du formulaire n'en a pas eu besoin (T2.4 c, ADR 0045 : un délai qui respecte le signal suffit à attendre) : T3.7 a reste au lot 3.
 
@@ -324,3 +325,4 @@ Une ligne par ticket : `identifiant — commit — résultat mesuré — itérat
 | T3.16 | `feat(core): read bounded JSON text, and build a URL path that keeps every segment` | ADR 0138 accepté : `transform(string(), JSON.parse)` laissait passer l'exception d'un texte abîmé, et un identifiant `..` faisait remonter d'un dossier l'adresse d'une requête, même encodé. `parseJson` et `urlPath`, `@stable`, 255 et 348 octets au plus. Juges : les 318 textes de JSONTestSuite, les 65 536 unités UTF-16 une à une, huit moteurs. Trois recettes pour ce qui ne mérite pas une fonction : garder un réglage dans le navigateur, déplacer un élément, nommer une copie. 384 fautes plantées, aucune manquée. | 1 (M) |
 | T7.5 | `chore(release): 1.0.0` | Les huit paquets passent à 1.0.0, leurs 22 points d'entrée tous `@stable`. Préparer la version avant la poussée a trouvé un test de publication qui supposait le journal encore sans 1.0.0. La CI a refusé une fois le commit : le chronomètre de `createLimiter`, troublé par le ramasse-miettes de Node 22, ne voyait pas sur Node 24 le parcours de file qu'il devait refuser ; un compte des voisins lus le remplace. | 1 (S) |
 | T0.23 | `chore(release): 1.0.0` | `v1.0.0` publiée le 2026-12-28 par l'ADR 0136, premier essai contre le vrai registre. Les huit archives en attente égalent à l'octet la construction locale de l'étiquette. Depuis un projet vide : huit paquets installés, signatures et attestations vérifiées, la provenance de `core` nomme ce dépôt, `release.yml` et le commit `bc369d4`. Aucun jeton de publication créé, seulement une connexion à deux facteurs, fermée ensuite. Constaté : un nom neuf montre d'abord `0.0.0-stage`, posée par npm, et la version de réservation quelques minutes plus tard. | 1 (S) |
+| T8.1 | `feat(site): try every function in the browser, one file per language` | ADR 0139 : `site/`, publié sur GitHub Pages, montre les 149 fonctions, chacune avec un exemple à modifier, en anglais et en français. Une langue de plus est un seul fichier, et la construction nomme chaque phrase qui manque. Juges : le catalogue comparé aux exports des paquets, chaque exemple de chaque langue exécuté par la porte. Le premier passage a trouvé que `numberToBigInt` ne répondait pas à son propre nom en anglais, où « to » était un mot ignoré. Le README dit enfin comment installer, `choose.md` quand prendre autre chose, `llms.txt` résume le tout. | 1 (M) |

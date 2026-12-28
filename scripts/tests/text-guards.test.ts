@@ -21,6 +21,8 @@ test('text format: clean files pass', () => {
     'b.md': '# Title\n\nOne paragraph on one line.\n\n- item\n  - nested item\n\n```\ncode\nmore code\n```\n',
     'c.ts': `const s = '${'é'.repeat(100)}';\n`,
     'd.tsv': `a\t${'x'.repeat(200)}\n`,
+    'llms.txt': `# Title\n\n${'x'.repeat(200)}\n`,
+    'site/languages/en.ts': `const s = '${'x'.repeat(200)}';\n`,
     LICENSE: `${'x'.repeat(200)}\n`,
   };
   assert.equal(status(files, TEXT), 0);
@@ -31,6 +33,7 @@ test('text format: each rule refuses its violation', () => {
     ['a tab in the indentation', { 'a.ts': '\tconst x = 1;\n' }],
     ['an odd indentation', { 'a.ts': 'if (x) {\n   y();\n}\n' }],
     ['121 characters, multibyte ones counted once', { 'a.ts': `// ${'é'.repeat(118)}\n` }],
+    ['a long line of the site that is no sentence', { 'site/app.ts': `const s = '${'x'.repeat(200)}';\n` }],
     ['a trailing space', { 'a.ts': 'const x = 1; \n' }],
     ['no final newline', { 'a.ts': 'const x = 1;' }],
     ['a wrapped Markdown paragraph', { 'a.md': 'First half of a sentence\nand its second half.\n' }],

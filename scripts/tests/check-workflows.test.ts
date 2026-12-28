@@ -96,6 +96,7 @@ const grants = new Map<string, unknown>([
   ['ci.yml/ci-passed', {}],
   ['codeql.yml/analyze', { ...read, 'security-events': 'write' }],
   ['release.yml/publish', { 'id-token': 'write' }],
+  ['site.yml/deploy', { pages: 'write', 'id-token': 'write' }],
   ['release.yml/github-release', { contents: 'write' }],
   [
     'scorecard.yml/analysis',
@@ -117,6 +118,7 @@ test('each trigger and permission belongs to its workflow and job', () => {
     ['fuzz.yml', ['schedule', 'workflow_dispatch']],
     ['release.yml', ['pull_request', 'push', 'workflow_dispatch']],
     ['scorecard.yml', ['branch_protection_rule', 'push', 'schedule']],
+    ['site.yml', ['push', 'workflow_dispatch']],
   ]);
   assert.deepEqual([...workflows.keys()].sort(), [...events.keys()]);
   for (const [file, workflow] of workflows) {
@@ -137,6 +139,7 @@ test('only pinned actions run, without persisted credentials, package caches or 
     'actions/setup-node',
     'actions/upload-artifact',
     'actions/download-artifact',
+    'actions/deploy-pages',
     'github/codeql-action/init',
     'github/codeql-action/analyze',
     'github/codeql-action/upload-sarif',
